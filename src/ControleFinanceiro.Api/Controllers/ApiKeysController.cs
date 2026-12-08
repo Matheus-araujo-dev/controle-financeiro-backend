@@ -1,4 +1,3 @@
-using ControleFinanceiro.Api.Authentication;
 using ControleFinanceiro.Application.Identidade;
 using ControleFinanceiro.Contracts.Auth;
 using ControleFinanceiro.Contracts.Errors;

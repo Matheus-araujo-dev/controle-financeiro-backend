@@ -44,17 +44,40 @@ public sealed class ApiKeyAuthTests(CustomWebApplicationFactory factory)
         return rawKey;
     }
 
+    private HttpClient CriarClienteComApiKey(string rawKey)
+    {
+        var client = _factory.CreateAnonymousClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", rawKey);
+        return client;
+    }
+
     [Fact]
-    public async Task Request_ComApiKeyValida_DeveAutenticar()
+    public async Task Request_ComApiKeyValida_NaoPodeGerenciarChaves_DeveRetornar403()
     {
         await _factory.ResetDatabaseAsync();
         var familiaId = Guid.NewGuid();
         var rawKey = await SeedApiKeyAsync(familiaId);
 
-        using var client = _factory.CreateAnonymousClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", rawKey);
+        using var client = CriarClienteComApiKey(rawKey);
 
         var response = await client.GetAsync("/api/v1/api-keys");
+
+        // Autenticação por X-Api-Key funciona (não é 401), mas chaves de API
+        // nunca gerenciam chaves de API: uma chave roubada não pode criar,
+        // listar nem revogar outras chaves.
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Request_ComApiKeyValida_EmOutroRecurso_DeveAutenticar()
+    {
+        await _factory.ResetDatabaseAsync();
+        var familiaId = Guid.NewGuid();
+        var rawKey = await SeedApiKeyAsync(familiaId);
+
+        using var client = CriarClienteComApiKey(rawKey);
+
+        var response = await client.GetAsync("/api/v1/familias");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
@@ -78,8 +101,7 @@ public sealed class ApiKeyAuthTests(CustomWebApplicationFactory factory)
         var familiaId = Guid.NewGuid();
         var rawKey = await SeedApiKeyAsync(familiaId, revogada: true);
 
-        using var client = _factory.CreateAnonymousClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", rawKey);
+        using var client = CriarClienteComApiKey(rawKey);
 
         var response = await client.GetAsync("/api/v1/api-keys");
 
@@ -93,8 +115,7 @@ public sealed class ApiKeyAuthTests(CustomWebApplicationFactory factory)
         var familiaId = Guid.NewGuid();
         var rawKey = await SeedApiKeyAsync(familiaId, expiraEmUtc: DateTime.UtcNow.AddDays(-1));
 
-        using var client = _factory.CreateAnonymousClient();
-        client.DefaultRequestHeaders.Add("X-Api-Key", rawKey);
+        using var client = CriarClienteComApiKey(rawKey);
 
         var response = await client.GetAsync("/api/v1/api-keys");
 

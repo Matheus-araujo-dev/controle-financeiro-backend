@@ -11,6 +11,23 @@ public sealed class ApiKeysControllerTests(CustomWebApplicationFactory factory)
 {
     private readonly CustomWebApplicationFactory _factory = factory;
 
+    private async Task<string> CriarChaveComoAdministradorAsync(string nome = "Chave Teste")
+    {
+        using var adminClient = _factory.CreateClient();
+        var response = await adminClient.PostAsJsonAsync("/api/v1/api-keys", new CriarApiKeyRequest(nome, null));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = await response.Content.ReadFromJsonAsync<ApiKeyCriadaResponse>();
+        return created!.Key;
+    }
+
+    private HttpClient CriarClienteComApiKey(string rawKey)
+    {
+        var client = _factory.CreateAnonymousClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", rawKey);
+        return client;
+    }
+
     [Fact]
     public async Task Criar_DeveRetornarChaveComPrefixo()
     {
@@ -45,6 +62,60 @@ public sealed class ApiKeysControllerTests(CustomWebApplicationFactory factory)
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<ApiKeyCriadaResponse>();
         body!.ExpiraEmUtc.Should().BeCloseTo(expira, TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Criar_SemExpiracao_DeveAplicarValidadePadraoDe90Dias()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/v1/api-keys", new CriarApiKeyRequest("Sem Expiracao", null));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadFromJsonAsync<ApiKeyCriadaResponse>();
+        body!.ExpiraEmUtc.Should().BeCloseTo(DateTime.UtcNow.AddDays(90), TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
+    public async Task Criar_ComApiKey_DeveRetornar403()
+    {
+        await _factory.ResetDatabaseAsync();
+        var rawKey = await CriarChaveComoAdministradorAsync();
+        using var client = CriarClienteComApiKey(rawKey);
+
+        var response = await client.PostAsJsonAsync("/api/v1/api-keys", new CriarApiKeyRequest("Outra", null));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Listar_ComApiKey_DeveRetornar403()
+    {
+        await _factory.ResetDatabaseAsync();
+        var rawKey = await CriarChaveComoAdministradorAsync();
+        using var client = CriarClienteComApiKey(rawKey);
+
+        var response = await client.GetAsync("/api/v1/api-keys");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Revogar_ComApiKey_DeveRetornar403_EChaveContinuaAtiva()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var adminClient = _factory.CreateClient();
+        var createResponse = await adminClient.PostAsJsonAsync("/api/v1/api-keys", new CriarApiKeyRequest("Para Revogar", null));
+        var created = await createResponse.Content.ReadFromJsonAsync<ApiKeyCriadaResponse>();
+
+        using var client = CriarClienteComApiKey(created!.Key);
+        var response = await client.DeleteAsync($"/api/v1/api-keys/{created.Id}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var keys = await adminClient.GetFromJsonAsync<List<ApiKeyResponse>>("/api/v1/api-keys");
+        keys!.Should().ContainSingle().Which.Ativo.Should().BeTrue();
     }
 
     [Fact]

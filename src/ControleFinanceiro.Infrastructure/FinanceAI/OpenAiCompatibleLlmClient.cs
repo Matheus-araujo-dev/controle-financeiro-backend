@@ -1,7 +1,9 @@
+successfully downloaded text file (SHA: 1e8eb1d717606916a14aed534681813bf07a8b32)
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.FinanceAI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -84,7 +86,7 @@ public sealed class OpenAiCompatibleLlmClient(
         {
             var error = await response.Content.ReadAsStringAsync(cancellationToken);
             logger.LogError("LLM API erro {Status}: {Body}", (int)response.StatusCode, error);
-            throw new InvalidOperationException($"LLM API retornou {(int)response.StatusCode}: {error}");
+            throw new LlmUnavailableException((int)response.StatusCode, error);
         }
 
         var node = await response.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: cancellationToken)

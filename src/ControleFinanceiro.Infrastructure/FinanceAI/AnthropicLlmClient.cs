@@ -1,7 +1,9 @@
+successfully downloaded text file (SHA: 14a2def709aba46a656748c5a76513c5c567418a)
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.FinanceAI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -55,7 +57,7 @@ public sealed class AnthropicLlmClient(
         {
             var error = await response.Content.ReadAsStringAsync(cancellationToken);
             logger.LogError("Anthropic API erro {Status}: {Body}", (int)response.StatusCode, error);
-            throw new InvalidOperationException($"Anthropic API retornou {(int)response.StatusCode}: {error}");
+            throw new LlmUnavailableException((int)response.StatusCode, error);
         }
 
         var node = await response.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: cancellationToken)

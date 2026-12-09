@@ -74,4 +74,3 @@ public sealed class ExceptionHandlingMiddlewareLlmTests
         body.Should().NotContain("detalhe interno");
     }
 }
-

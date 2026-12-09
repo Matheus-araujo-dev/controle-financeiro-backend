@@ -127,4 +127,3 @@ public sealed class OpenAiCompatibleLlmClientTests
         excecao.Which.ProviderStatusCode.Should().Be(500);
     }
 }
-

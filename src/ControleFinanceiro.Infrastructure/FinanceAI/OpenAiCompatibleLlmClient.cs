@@ -178,3 +178,4 @@ public sealed class OpenAiCompatibleLlmClient(
             ?["message"]?["content"]?.GetValue<string>();
     }
 }
+

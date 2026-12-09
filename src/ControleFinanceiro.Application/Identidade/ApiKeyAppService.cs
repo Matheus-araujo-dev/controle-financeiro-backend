@@ -1,21 +1,28 @@
-using ControleFinanceiro.SharedKernel.Abstractions;
-using System.Security.Cryptography;
-using System.Text;
+using ControleFinanceiro.Application.Common.Exceptions;
+using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Contracts.Auth;
 using ControleFinanceiro.Domain.Identidade;
-using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace ControleFinanceiro.Application.Identidade;
 
 public sealed class ApiKeyAppService(
     IAppDbContext dbContext,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    IClock clock)
 {
+    /// <summary>
+    /// Validade aplicada quando a criação não informa uma expiração explícita.
+    /// Uma chave sem validade expõe o workspace indefinidamente caso vaze.
+    /// </summary>
+    private const int ValidadePadraoDias = 90;
+
     public async Task<ApiKeyCriadaResponse> CriarAsync(CriarApiKeyRequest request, CancellationToken ct)
     {
-        var familiaId = currentUser.FamiliaId
-            ?? throw new InvalidOperationException("Workspace não identificado.");
+        var familiaId = ExigirFamiliaAdministrada();
 
         var rawKey = GenerateRawKey();
         var keyHash = HashKey(rawKey);
@@ -26,7 +33,7 @@ public sealed class ApiKeyAppService(
             keyHash,
             keyPrefix,
             familiaId,
-            expiraEmUtc: request.ExpiraEmUtc);
+            expiraEmUtc: request.ExpiraEmUtc ?? clock.UtcNow.AddDays(ValidadePadraoDias));
 
         dbContext.ApiKeys.Add(apiKey);
         await dbContext.SaveChangesAsync(ct);
@@ -44,8 +51,7 @@ public sealed class ApiKeyAppService(
 
     public async Task<IReadOnlyList<ApiKeyResponse>> ListarAsync(CancellationToken ct)
     {
-        var familiaId = currentUser.FamiliaId
-            ?? throw new InvalidOperationException("Workspace não identificado.");
+        var familiaId = ExigirFamiliaAdministrada();
 
         return await dbContext.ApiKeys
             .Where(k => k.FamiliaId == familiaId)
@@ -65,8 +71,7 @@ public sealed class ApiKeyAppService(
 
     public async Task<bool> RevogarAsync(Guid id, CancellationToken ct)
     {
-        var familiaId = currentUser.FamiliaId
-            ?? throw new InvalidOperationException("Workspace não identificado.");
+        var familiaId = ExigirFamiliaAdministrada();
 
         var apiKey = await dbContext.ApiKeys
             .FirstOrDefaultAsync(k => k.Id == id && k.FamiliaId == familiaId, ct);
@@ -77,6 +82,27 @@ public sealed class ApiKeyAppService(
         apiKey.Revogar();
         await dbContext.SaveChangesAsync(ct);
         return true;
+    }
+
+    /// <summary>
+    /// Mesmo critério usado por FamiliaAppService para ações de administrador:
+    /// gerenciar chaves de API é uma ação de administrador do workspace. Sem
+    /// isso, qualquer membro (inclusive Visualizador) poderia criar uma chave
+    /// com papel "Agente" e ganhar escrita via agente — escalação de privilégio.
+    /// </summary>
+    private Guid ExigirFamiliaAdministrada()
+    {
+        var familiaId = currentUser.FamiliaId
+            ?? throw new AuthenticationFailedException("Usuário sem família associada.");
+
+        if (!string.Equals(currentUser.Papel, PapelFamilia.Administrador.ToString(), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ApplicationValidationException(
+                "Apenas administradores do workspace podem executar esta acao.",
+                new Dictionary<string, string[]> { ["papel"] = ["Permissão insuficiente."] });
+        }
+
+        return familiaId;
     }
 
     private static string GenerateRawKey()

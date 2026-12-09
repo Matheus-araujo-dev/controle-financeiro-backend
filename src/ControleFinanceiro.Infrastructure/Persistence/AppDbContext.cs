@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Cadastros.Cartoes;
 using ControleFinanceiro.Domain.Events;
@@ -124,6 +124,10 @@ public sealed class AppDbContext(
 
     public DbSet<ConfiguracaoNotificacao> ConfiguracoesNotificacao => Set<ConfiguracaoNotificacao>();
 
+    public DbSet<ConfiguracaoLlm> ConfiguracoesLlm => Set<ConfiguracaoLlm>();
+
+    public DbSet<MuseLlmSolicitacao> MuseLlmSolicitacoes => Set<MuseLlmSolicitacao>();
+
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
 
     public DbSet<AlertaDigitalEnviado> AlertasDigitaisEnviados => Set<AlertaDigitalEnviado>();
@@ -207,6 +211,8 @@ public sealed class AppDbContext(
         modelBuilder.ApplyConfiguration(new ConviteFamiliaConfiguration());
         modelBuilder.ApplyConfiguration(new RefreshTokenConfiguration());
         modelBuilder.ApplyConfiguration(new ApiKeyConfiguration());
+        modelBuilder.ApplyConfiguration(new ConfiguracaoLlmConfiguration());
+        modelBuilder.ApplyConfiguration(new MuseLlmSolicitacaoConfiguration());
         modelBuilder.ApplyConfiguration(new AiConversaConfiguration());
         modelBuilder.ApplyConfiguration(new AiMensagemConfiguration());
         modelBuilder.ApplyConfiguration(new AiToolCallConfiguration());

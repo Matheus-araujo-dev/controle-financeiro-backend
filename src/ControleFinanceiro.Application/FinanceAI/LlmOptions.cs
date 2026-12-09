@@ -7,13 +7,15 @@ public sealed class LlmOptions
     public string ApiKey { get; set; } = string.Empty;
 
     /// <summary>
-    /// Provider da LLM: "Anthropic" ou "OpenAiCompatible" (MiniMax, OpenAI, Groq, etc.).
+    /// Provider da LLM: "Anthropic", "OpenAiCompatible" (OpenAI, Groq, etc.) ou "Muse".
+    /// "Muse" usa a fila de solicitações (MuseLlmSolicitacao) respondida pelo
+    /// worker Muse, sem chamar API de provedor.
     /// </summary>
     public string Provider { get; set; } = "Anthropic";
 
     /// <summary>
     /// Base URL da API. Usado apenas quando Provider = OpenAiCompatible.
-    /// Exemplos: https://api.minimax.chat/v1, https://api.openai.com/v1
+    /// Exemplos: https://api.openai.com/v1
     /// </summary>
     public string BaseUrl { get; set; } = string.Empty;
 
@@ -24,4 +26,7 @@ public sealed class LlmOptions
 
     public bool IsOpenAiCompatible =>
         string.Equals(Provider, "OpenAiCompatible", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsMuse =>
+        string.Equals(Provider, "Muse", StringComparison.OrdinalIgnoreCase);
 }

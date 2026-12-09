@@ -19,7 +19,9 @@ public sealed class FinanceAgentService(
     ILogger<FinanceAgentService> logger) : IFinanceAgentService
 {
     private const int MaxToolRounds = 15;
-    private static readonly Regex ThinkTagRegex = new(@"<think>[\s\S]*?</think>\s*", RegexOptions.Compiled);
+    // Alguns modelos incluem blocos de raciocínio (<think>…</think>) na resposta;
+    // eles são removidos antes de devolver o texto ao usuário.
+    private static readonly Regex ReasoningTagRegex = new(@"<think>[\s\S]*?</think>\s*", RegexOptions.Compiled);
 
     public async Task<AgentResponse> ProcessarAsync(AgentRequest request, CancellationToken cancellationToken)
     {
@@ -187,7 +189,7 @@ public sealed class FinanceAgentService(
         if (string.IsNullOrEmpty(resposta))
             resposta = "Não consegui concluir a consulta. Tente novamente.";
 
-        resposta = ThinkTagRegex.Replace(resposta, string.Empty).Trim();
+        resposta = ReasoningTagRegex.Replace(resposta, string.Empty).Trim();
 
         // Persist conversation data
         await SalvarConversaAsync(conversa, isNewConversa, mensagemFinal, request.ExternalMessageId, resposta, toolCallsData, cancellationToken);
@@ -411,7 +413,7 @@ public sealed class FinanceAgentService(
         if (string.IsNullOrEmpty(resposta))
             resposta = "Não consegui concluir a consulta. Tente novamente.";
 
-        resposta = ThinkTagRegex.Replace(resposta, string.Empty).Trim();
+        resposta = ReasoningTagRegex.Replace(resposta, string.Empty).Trim();
 
         // Report generated files
         foreach (var arquivo in toolContext.ArquivosGerados)

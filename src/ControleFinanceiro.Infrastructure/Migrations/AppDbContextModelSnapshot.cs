@@ -910,6 +910,70 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.ToTable("AlertasWhatsappEnviados");
                 });
 
+            modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.ConfiguracaoLlm", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BaseUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ChaveProtegida")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ChaveUltimos4")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("FamiliaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FastModel")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("MaxTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("ReasoningModel")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FamiliaId");
+
+                    b.HasIndex("FamiliaId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_configuracoes_llm_familia_unique");
+
+                    b.ToTable("configuracoes_llm", (string)null);
+                });
+
             modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.ConfiguracaoNotificacao", b =>
                 {
                     b.Property<Guid>("Id")
@@ -966,6 +1030,59 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasIndex("FamiliaId");
 
                     b.ToTable("ConfiguracoesNotificacao");
+                });
+
+            modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.MuseLlmSolicitacao", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CriadaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ExpiraEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FamiliaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RequestJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("RespondidaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ResponseJson")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiraEm")
+                        .HasDatabaseName("IX_muse_llm_solicitacoes_expira_em");
+
+                    b.HasIndex("FamiliaId");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("IX_muse_llm_solicitacoes_status");
+
+                    b.ToTable("muse_llm_solicitacoes", (string)null);
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.PushSubscription", b =>
@@ -3224,3 +3341,4 @@ namespace ControleFinanceiro.Infrastructure.Migrations
         }
     }
 }
+

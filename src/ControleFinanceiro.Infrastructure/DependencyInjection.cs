@@ -206,55 +206,22 @@ public static class DependencyInjection
         });
 
 
-        var llmOptions = configuration.GetSection(LlmOptions.SectionName).Get<LlmOptions>() ?? new LlmOptions();
-        {
-            var setupLogger = services.BuildServiceProvider().GetRequiredService<ILoggerFactory>().CreateLogger("LlmSetup");
-            setupLogger.LogInformation(
-                "FinanceAI config — Enabled={Enabled} Provider={Provider} HasKey={HasKey} FastModel={FastModel} BaseUrl={BaseUrl}",
-                llmOptions.Enabled, llmOptions.Provider,
-                !string.IsNullOrWhiteSpace(llmOptions.ApiKey),
-                llmOptions.FastModel, llmOptions.BaseUrl);
-        }
-        if (llmOptions.Enabled && !string.IsNullOrWhiteSpace(llmOptions.ApiKey))
-        {
-            if (llmOptions.IsOpenAiCompatible)
-            {
-                var baseUrl = string.IsNullOrWhiteSpace(llmOptions.BaseUrl)
-                    ? "https://api.minimax.io/v1/"
-                    : llmOptions.BaseUrl.TrimEnd('/') + "/";
-
-                services.AddHttpClient<OpenAiCompatibleLlmClient>(client =>
-                {
-                    client.BaseAddress = new Uri(baseUrl);
-                    client.DefaultRequestHeaders.Add("Authorization", $"Bearer {llmOptions.ApiKey}");
-                    client.Timeout = TimeSpan.FromSeconds(60);
-                })
-                    .AddPolicyHandlerFromRegistry("Anthropic.retry")
-                    .AddPolicyHandlerFromRegistry("Anthropic.cb");
-                services.AddScoped<ILlmClient>(sp => sp.GetRequiredService<OpenAiCompatibleLlmClient>());
-                services.AddScoped<ILlmVisionClient>(sp => sp.GetRequiredService<OpenAiCompatibleLlmClient>());
-            }
-            else
-            {
-                services.AddHttpClient<AnthropicLlmClient>(client =>
-                {
-                    client.BaseAddress = new Uri("https://api.anthropic.com/v1/");
-                    client.DefaultRequestHeaders.Add("x-api-key", llmOptions.ApiKey);
-                    client.DefaultRequestHeaders.Add("anthropic-version", "2023-06-01");
-                    client.Timeout = TimeSpan.FromSeconds(60);
-                })
-                    .AddPolicyHandlerFromRegistry("Anthropic.retry")
-                    .AddPolicyHandlerFromRegistry("Anthropic.cb");
-                services.AddScoped<ILlmClient>(sp => sp.GetRequiredService<AnthropicLlmClient>());
-                services.AddScoped<ILlmVisionClient>(sp => sp.GetRequiredService<AnthropicLlmClient>());
-            }
-        }
-        else
-        {
-            services.AddScoped<FakeLlmClient>();
-            services.AddScoped<ILlmClient>(sp => sp.GetRequiredService<FakeLlmClient>());
-            services.AddScoped<ILlmVisionClient>(sp => sp.GetRequiredService<FakeLlmClient>());
-        }
+        // LLM — resolução por requisição (não em startup): a configuração do
+        // banco (por família) prevalece sobre o appsettings, então trocar o
+        // provedor na UI não exige restart. Ver ResolvingLlmClient.
+        services.AddDataProtection();
+        services.AddHttpClient("Anthropic")
+            .AddPolicyHandlerFromRegistry("Anthropic.retry")
+            .AddPolicyHandlerFromRegistry("Anthropic.cb");
+        services.AddHttpClient("OpenAiCompatible")
+            .AddPolicyHandlerFromRegistry("Anthropic.retry")
+            .AddPolicyHandlerFromRegistry("Anthropic.cb");
+        services.AddScoped<ILlmEffectiveOptionsResolver, LlmEffectiveOptionsResolver>();
+        services.AddScoped<ILlmApiKeyProtector, LlmApiKeyProtector>();
+        services.AddScoped<MuseLlmClient>();
+        services.AddScoped<ResolvingLlmClient>();
+        services.AddScoped<ILlmClient>(sp => sp.GetRequiredService<ResolvingLlmClient>());
+        services.AddScoped<ILlmVisionClient>(sp => sp.GetRequiredService<ResolvingLlmClient>());
 
         var openAiOptions = configuration.GetSection(OpenAiOptions.SectionName).Get<OpenAiOptions>() ?? new OpenAiOptions();
         if (!string.IsNullOrWhiteSpace(openAiOptions.ApiKey))

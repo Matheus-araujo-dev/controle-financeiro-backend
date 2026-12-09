@@ -72,7 +72,18 @@ public sealed class MuseLlmClient(
 
             if (atual?.Status == StatusMuseSolicitacao.Respondida && atual.ResponseJson is not null)
             {
-                var completion = JsonSerializer.Deserialize<LlmCompletion>(atual.ResponseJson, JsonOpts);
+                LlmCompletion? completion;
+                try
+                {
+                    completion = JsonSerializer.Deserialize<LlmCompletion>(atual.ResponseJson, JsonOpts);
+                }
+                catch (JsonException)
+                {
+                    // Resposta malformada do worker: mesma falha acionável (503) de
+                    // uma resposta inválida, sem vazar o conteúdo ao cliente.
+                    throw new LlmUnavailableException(503, "resposta do worker Muse inválida");
+                }
+
                 if (completion is not null)
                     return completion;
 

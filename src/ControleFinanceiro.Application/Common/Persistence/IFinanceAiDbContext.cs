@@ -8,4 +8,6 @@ public interface IFinanceAiDbContext : IUnitOfWork
     DbSet<AiConversa> AiConversas { get; }
     DbSet<AiMensagem> AiMensagens { get; }
     DbSet<AiToolCall> AiToolCalls { get; }
+    DbSet<ConfiguracaoLlm> ConfiguracoesLlm { get; }
+    DbSet<MuseLlmSolicitacao> MuseLlmSolicitacoes { get; }
 }

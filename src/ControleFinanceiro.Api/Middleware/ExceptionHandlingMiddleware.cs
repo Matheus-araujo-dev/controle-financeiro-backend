@@ -1,4 +1,3 @@
-successfully downloaded text file (SHA: 757036d55067245c87381bbd91aaf0c8d109f1b3)
 using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Contracts.Errors;
 using Microsoft.EntityFrameworkCore;

@@ -1,0 +1,139 @@
+using System.Text.Json;
+using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.FinanceAI;
+using ControleFinanceiro.Contracts.Errors;
+using ControleFinanceiro.Contracts.FinanceAI;
+using ControleFinanceiro.Domain.FinanceAI;
+using ControleFinanceiro.SharedKernel.Abstractions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+
+namespace ControleFinanceiro.Api.Controllers;
+
+/// <summary>
+/// Fila do provedor "Muse": o worker Muse (externo, autenticado por X-Api-Key
+/// com papel Agente) busca as solicitações pendentes e devolve as respostas.
+/// Sem esses endpoints o provedor Muse não funciona.
+/// </summary>
+[ApiController]
+[Authorize]
+[EnableRateLimiting("Relaxed")]
+[Route("api/v1/agente/muse")]
+public sealed class MuseLlmController(
+    IAppDbContext db,
+    ICurrentUser currentUser,
+    IClock clock,
+    ILogger<MuseLlmController> logger) : ApiControllerBase
+{
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    [HttpGet("pendentes")]
+    [ProducesResponseType(typeof(IReadOnlyList<MuseSolicitacaoPendenteResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<MuseSolicitacaoPendenteResponse>>> ListarPendentes(
+        CancellationToken cancellationToken)
+    {
+        if (!EhWorkerMuse())
+            return Forbid();
+
+        var familiaId = currentUser.FamiliaId!.Value;
+        var agora = clock.UtcNow;
+
+        var pendentes = await db.MuseLlmSolicitacoes.AsNoTracking()
+            .Where(s => s.FamiliaId == familiaId
+                && s.Status == StatusMuseSolicitacao.Pendente
+                && s.ExpiraEm > agora)
+            .OrderBy(s => s.CriadaEm)
+            .ToListAsync(cancellationToken);
+
+        var resposta = pendentes.Select(s =>
+        {
+            var request = JsonSerializer.Deserialize<LlmRequest>(s.RequestJson, JsonOpts)
+                ?? throw new InvalidOperationException("Solicitação Muse com RequestJson inválido.");
+            return new MuseSolicitacaoPendenteResponse(
+                s.Id,
+                s.FamiliaId,
+                request.Tier.ToString(),
+                request.SystemPrompt,
+                request.Messages.Select(m => new MuseMensagemResponse(m.Role.ToString(), m.Content)).ToList(),
+                request.Tools?.Select(t => new MuseToolResponse(t.Name, t.Description, t.InputSchema)).ToList(),
+                s.CriadaEm,
+                s.ExpiraEm);
+        }).ToList();
+
+        return Ok(resposta);
+    }
+
+    [HttpPost("responder")]
+    [ProducesResponseType(typeof(MuseSolicitacaoRespostaResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<MuseSolicitacaoRespostaResponse>> Responder(
+        [FromBody] ResponderMuseSolicitacaoRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!EhWorkerMuse())
+            return Forbid();
+
+        var familiaId = currentUser.FamiliaId!.Value;
+
+        // Valida o completion antes de tocar no banco: o worker deve devolver
+        // um LlmCompletion válido (text/toolCalls/usage/stopReason).
+        try
+        {
+            if (JsonSerializer.Deserialize<LlmCompletion>(request.CompletionJson, JsonOpts) is null)
+                return BadRequestResponse("CompletionJson inválido.", "completionJson");
+        }
+        catch (JsonException)
+        {
+            return BadRequestResponse("CompletionJson inválido.", "completionJson");
+        }
+
+        var solicitacao = await db.MuseLlmSolicitacoes
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(s => s.Id == request.SolicitacaoId, cancellationToken);
+
+        // 404 também para solicitação de outra família: não vazar existência.
+        if (solicitacao is null || solicitacao.FamiliaId != familiaId)
+            return NotFoundResponse("Solicitação não encontrada.");
+
+        if (solicitacao.Status != StatusMuseSolicitacao.Pendente)
+        {
+            return Conflict(new ApiErrorResponse(
+                "CONFLICT",
+                "A solicitação já foi respondida ou expirou.",
+                new Dictionary<string, string[]>(),
+                HttpContext.TraceIdentifier));
+        }
+
+        solicitacao.MarcarRespondida(request.CompletionJson, clock.UtcNow);
+        await db.SaveChangesAsync(cancellationToken);
+
+        logger.LogInformation("Solicitação Muse {SolicitacaoId} respondida pelo worker.", solicitacao.Id);
+        return Ok(new MuseSolicitacaoRespostaResponse(
+            solicitacao.Id,
+            solicitacao.Status.ToString(),
+            solicitacao.RespondidaEm!.Value));
+    }
+
+    // Worker = autenticado por X-Api-Key com papel Agente. JWT de usuário
+    // (mesmo administrador) não opera a fila: o worker é um agente externo
+    // que só enxerga as solicitações da família da sua chave.
+    private bool EhWorkerMuse()
+    {
+        if (!string.Equals(User.FindFirst("auth_method")?.Value, "api_key", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (currentUser.FamiliaId is null)
+            return false;
+
+        return string.Equals(currentUser.Papel, "Agente", StringComparison.OrdinalIgnoreCase);
+    }
+}

@@ -70,6 +70,25 @@ public sealed class ExceptionHandlingMiddleware(
                 "O registro foi modificado por outra operação. Recarregue os dados e tente novamente.",
                 new Dictionary<string, string[]>());
         }
+        catch (LlmUnavailableException exception)
+        {
+            // Provedor de LLM fora do ar (ex.: saldo insuficiente — HTTP 402 —,
+            // rate limit ou 5xx). Não é um erro inesperado da aplicação: responde
+            // 503 para o cliente poder tentar novamente depois que a causa for resolvida.
+            logger.LogWarning(
+                exception,
+                "Provedor de LLM indisponível (HTTP {ProviderStatusCode}) em {Path}. Detalhe do provedor: {ProviderError}",
+                exception.ProviderStatusCode,
+                SanitizeLog(context.Request.Path.ToString()),
+                exception.ProviderError);
+
+            await WriteErrorAsync(
+                context,
+                StatusCodes.Status503ServiceUnavailable,
+                "LLM_UNAVAILABLE",
+                exception.Message,
+                new Dictionary<string, string[]>());
+        }
         catch (Exception exception)
         {
             var sanitizedPath = SanitizeLog(context.Request.Path.ToString());

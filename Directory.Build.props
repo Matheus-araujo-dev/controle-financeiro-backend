@@ -6,16 +6,18 @@
     <AnalysisLevel>latest</AnalysisLevel>
   </PropertyGroup>
 
-  <!-- Pin central dos pacotes afetados por GHSA-jhxf-6qff-p2jg / CVE-2026-128145
-       (.NET DoS, High, CVSS 7.5): System.Text.Json, Microsoft.Bcl.Cryptography
-       e System.Formats.Cbor nas versões 10.0.0–10.0.15. Eles chegam por via
-       transitiva (framework/pacotes Microsoft) e o NU1903 é erro aqui
-       (TreatWarningsAsErrors), então o pin direto eleva a versão resolvida
-       em todos os projetos para 10.0.16, que corrige a falha. -->
+  <!-- Pin do pacote afetado por GHSA-jhxf-6qff-p2jg / CVE-2026-128145
+       (.NET DoS, High, CVSS 7.5): Microsoft.Bcl.Cryptography nas versões
+       10.0.0–10.0.15. Ele chega por via transitiva (Microsoft.IdentityModel
+       pede >= 10.0.2) e o NU1903 é erro aqui (TreatWarningsAsErrors), então
+       o pin direto eleva a versão resolvida em todos os projetos para
+       10.0.16, que corrige a falha.
+       System.Text.Json e System.Formats.Cbor NÃO entram aqui de propósito:
+       o SDK .NET 10 já os fornece via framework e poda referências diretas
+       a eles (NU1510, que também vira erro com TreatWarningsAsErrors) —
+       foi o que quebrou o Restore do PR #242. -->
   <ItemGroup>
-    <PackageReference Include="System.Text.Json" Version="10.0.16" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
-    <PackageReference Include="System.Formats.Cbor" Version="10.0.16" />
   </ItemGroup>
 
   <!-- Cobertura é coletada via coverlet.collector (data collector "XPlat Code Coverage").

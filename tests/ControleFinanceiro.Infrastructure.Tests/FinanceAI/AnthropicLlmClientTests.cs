@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.FinanceAI;
 using ControleFinanceiro.Infrastructure.FinanceAI;
 using FluentAssertions;
@@ -120,13 +121,28 @@ public sealed class AnthropicLlmClientTests
     }
 
     [Fact]
-    public async Task CompleteAsync_ComErroHttp_DeveLancar()
+    public async Task CompleteAsync_ComErroHttp_DeveLancarLlmUnavailable()
     {
         var (client, _) = CriarClient(HttpStatusCode.InternalServerError, "boom");
 
         var acao = async () => await client.CompleteAsync(PerguntaSimples(), CancellationToken.None);
 
-        await acao.Should().ThrowAsync<InvalidOperationException>();
+        var excecao = await acao.Should().ThrowAsync<LlmUnavailableException>();
+        excecao.Which.ProviderStatusCode.Should().Be(500);
+        excecao.Which.Message.Should().Be("O serviço de IA está indisponível no momento. Tente novamente mais tarde.");
+    }
+
+    [Fact]
+    public async Task CompleteAsync_ComSaldoInsuficiente402_DeveLancarLlmUnavailableComStatusDoProvedor()
+    {
+        const string erroProvedor = """{"type":"error","error":{"type":"insufficient_balance_error","message":"insufficient balance (1008)"}}""";
+        var (client, _) = CriarClient((HttpStatusCode)402, erroProvedor);
+
+        var acao = async () => await client.CompleteAsync(PerguntaSimples(), CancellationToken.None);
+
+        var excecao = await acao.Should().ThrowAsync<LlmUnavailableException>();
+        excecao.Which.ProviderStatusCode.Should().Be(402);
+        excecao.Which.ProviderError.Should().Contain("insufficient balance");
     }
 
     [Fact]

@@ -21,11 +21,14 @@ public sealed class AiToolCall : AuditableEntity
         string outputJson,
         string status,
         int tokensEntrada,
-        int tokensSaida)
+        int tokensSaida,
+        Guid? id = null)
     {
         return new AiToolCall
         {
-            Id = Guid.NewGuid(),
+            // Ids ordenáveis (v7) permitem reconstruir a ordem das chamadas de um
+            // mesmo turno, que compartilham o mesmo CreatedAtUtc.
+            Id = id ?? Guid.CreateVersion7(),
             ConversaId = conversaId,
             NomeFerramenta = nomeFerramenta,
             InputJson = inputJson,

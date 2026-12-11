@@ -9,6 +9,8 @@ namespace ControleFinanceiro.Application.Financeiro.ContasPagar;
 public interface IContaPagarCriacaoService
 {
     Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, CancellationToken cancellationToken);
+
+    Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, OrigemLancamento origem, CancellationToken cancellationToken);
 }
 
 public sealed class ContaPagarCriacaoService(
@@ -23,17 +25,20 @@ public sealed class ContaPagarCriacaoService(
         return new DateOnly(horizonte.Year, horizonte.Month, DateTime.DaysInMonth(horizonte.Year, horizonte.Month));
     }
 
-    public async Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, CancellationToken cancellationToken)
+    public Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, CancellationToken cancellationToken) =>
+        CriarAsync(request, OrigemLancamento.Manual, cancellationToken);
+
+    public async Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, OrigemLancamento origem, CancellationToken cancellationToken)
     {
         var responsaveisIds = request.PagadoresAdicionaisIds?.Where(id => id != Guid.Empty).Distinct().ToArray();
         if (responsaveisIds is { Length: >= 2 })
-            return await CriarComMultiplosResponsaveisAsync(request, responsaveisIds, cancellationToken);
+            return await CriarComMultiplosResponsaveisAsync(request, responsaveisIds, origem, cancellationToken);
 
-        return await CriarSimplexAsync(request, request.PagadorId, cancellationToken);
+        return await CriarSimplexAsync(request, request.PagadorId, origem, cancellationToken);
     }
 
     private async Task<ContaPagarDetalheResponse> CriarSimplexAsync(
-        CriarContaPagarRequest request, Guid? pagadorId, CancellationToken cancellationToken)
+        CriarContaPagarRequest request, Guid? pagadorId, OrigemLancamento origem, CancellationToken cancellationToken)
     {
         helper.ValidarRecorrencia(request.DataEmissao, request.Recorrencia, request.QuantidadeParcelas);
         var compraPlanejada = await helper.ObterCompraPlanejadaOrigemAsync(request.OrigemCompraPlanejadaId, cancellationToken);
@@ -59,7 +64,7 @@ public sealed class ContaPagarCriacaoService(
                 request.ValorOriginal, request.ValorDesconto, request.ValorJuros, request.ValorMulta,
                 request.QuantidadeParcelas, request.OrigemCompraPlanejadaId, request.Descricao,
                 request.Observacao, StatusConta.EmFaturaId, regra is not null, regra?.Id,
-                OrigemLancamento.Manual, rateios,
+                origem, rateios,
                 contexto.Cartao.DiaFechamentoFatura, contexto.Cartao.DiaVencimentoFatura,
                 contexto.DataCompraCartao, contexto.DataVencimentoEfetivo)
             : ContaPagar.CriarParcelas(
@@ -69,7 +74,7 @@ public sealed class ContaPagarCriacaoService(
                 request.ValorDesconto, request.ValorJuros, request.ValorMulta,
                 request.QuantidadeParcelas, request.OrigemCompraPlanejadaId, request.Descricao,
                 request.Observacao, StatusConta.PendenteId, regra is not null, regra?.Id,
-                OrigemLancamento.Manual, rateios, DateOnly.FromDateTime(DateTime.Today));
+                origem, rateios, DateOnly.FromDateTime(DateTime.Today));
 
         dbContext.ContasPagar.AddRange(contas);
         dbContext.RateiosContaGerencial.AddRange(contas.SelectMany(x => x.Rateios));
@@ -95,7 +100,7 @@ public sealed class ContaPagarCriacaoService(
     }
 
     private async Task<ContaPagarDetalheResponse> CriarComMultiplosResponsaveisAsync(
-        CriarContaPagarRequest request, Guid[] responsaveisIds, CancellationToken cancellationToken)
+        CriarContaPagarRequest request, Guid[] responsaveisIds, OrigemLancamento origem, CancellationToken cancellationToken)
     {
         helper.ValidarRecorrencia(request.DataEmissao, request.Recorrencia, request.QuantidadeParcelas);
 
@@ -139,7 +144,7 @@ public sealed class ContaPagarCriacaoService(
                 request.ValorMulta / responsaveisIds.Length,
                 request.QuantidadeParcelas, request.OrigemCompraPlanejadaId, request.Descricao,
                 request.Observacao, StatusConta.PendenteId, false, null,
-                OrigemLancamento.Manual, rateiosParcela, DateOnly.FromDateTime(DateTime.Today));
+                origem, rateiosParcela, DateOnly.FromDateTime(DateTime.Today));
 
             foreach (var conta in contas)
                 conta.DefinirGrupoPagadores(grupoPagadoresId);

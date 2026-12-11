@@ -3,6 +3,7 @@ using ControleFinanceiro.Application.Cadastros.Pessoas;
 using ControleFinanceiro.Application.Common.Alertas;
 using ControleFinanceiro.Application.Dashboard;
 using ControleFinanceiro.Application.FinanceAI;
+using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Application.FinanceAI.Tools;
 using ControleFinanceiro.Application.Financeiro.ContasPagar;
 using ControleFinanceiro.Application.Financeiro.ContasReceber;
@@ -99,6 +100,7 @@ public static class DependencyInjection
         services.AddScoped<IDomainEventHandler<ContaReceberRecebidaEvent>, ContaReceberRecebidaEventHandler>();
 
         // Agente IA — ferramentas (cada IFinanceTool é resolvida por IEnumerable<IFinanceTool>)
+        services.AddAgenteFinanceiro();
         services.AddScoped<IFinanceTool, ListarCategoriasTool>();
         services.AddScoped<IFinanceTool, BuscarSaldoAtualTool>();
         services.AddScoped<IFinanceTool, BuscarResumoMensalTool>();
@@ -110,8 +112,6 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, BuscarContasAReceberTool>();
         services.AddScoped<IFinanceTool, BuscarFaturasCartaoTool>();
         services.AddScoped<IFinanceTool, BuscarMovimentacoesTool>();
-        services.AddScoped<IFinanceTool, CriarLancamentoTool>();
-        services.AddScoped<IFinanceTool, CriarRecebimentoTool>();
         services.AddScoped<IFinanceTool, AlterarLancamentoTool>();
         services.AddScoped<IFinanceTool, CancelarLancamentoTool>();
         services.AddScoped<IFinanceTool, ListarRecorrenciasTool>();
@@ -123,8 +123,6 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, BuscarMetasOrcamentoTool>();
         services.AddScoped<IFinanceTool, BuscarFechamentosMensaisTool>();
         services.AddScoped<IFinanceTool, ProjetarFluxoCaixaTool>();
-        services.AddScoped<IFinanceTool, LiquidarLancamentoTool>();
-        services.AddScoped<IFinanceTool, CriarTransferenciaTool>();
         services.AddScoped<IFinanceTool, GerenciarRecorrenciaTool>();
         services.AddScoped<IFinanceTool, GerenciarInvestimentoTool>();
         services.AddScoped<IFinanceTool, GerenciarPlanoTool>();

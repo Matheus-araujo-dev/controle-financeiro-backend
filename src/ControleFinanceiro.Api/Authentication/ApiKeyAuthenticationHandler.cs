@@ -21,14 +21,43 @@ public sealed class ApiKeyAuthenticationHandler(
     public const string SchemeName = "ApiKey";
     public const string HeaderName = "X-Api-Key";
 
+    /// <summary>Prefixo das chaves geradas pelo sistema (permite enviá-las como Bearer, padrão de clientes MCP).</summary>
+    public const string PrefixoChave = "cfk_";
+
+    private const string PrefixoBearer = "Bearer ";
+
+    /// <summary>
+    /// Extrai a API key do header X-Api-Key ou de "Authorization: Bearer cfk_…".
+    /// Tokens Bearer sem o prefixo das chaves continuam sendo tratados como JWT.
+    /// </summary>
+    public static bool TentarObterChave(HttpRequest request, out string chave)
+    {
+        if (request.Headers.TryGetValue(HeaderName, out var headerValue) && !string.IsNullOrWhiteSpace(headerValue))
+        {
+            chave = headerValue.ToString().Trim();
+            return true;
+        }
+
+        var autorizacao = request.Headers.Authorization.ToString();
+        if (autorizacao.StartsWith(PrefixoBearer, StringComparison.OrdinalIgnoreCase)
+            && autorizacao[PrefixoBearer.Length..].Trim() is { } token
+            && token.StartsWith(PrefixoChave, StringComparison.Ordinal))
+        {
+            chave = token;
+            return true;
+        }
+
+        chave = string.Empty;
+        return false;
+    }
+
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        if (!Request.Headers.TryGetValue(HeaderName, out var headerValue) || string.IsNullOrWhiteSpace(headerValue))
+        if (!TentarObterChave(Request, out var rawKey))
         {
             return AuthenticateResult.NoResult();
         }
 
-        var rawKey = headerValue.ToString().Trim();
         if (rawKey.Length < 32)
         {
             return AuthenticateResult.Fail("API key format is invalid.");

@@ -182,10 +182,12 @@ public static class DependencyInjection
             client.BaseAddress = new Uri("https://api.resend.com/");
             client.DefaultRequestHeaders.Add("Authorization", $"Bearer {resendOpts.ApiKey}");
         });
-        services.AddScoped<IEmailAlertaService, ResendEmailService>();
+        // Resolve pelo cliente tipado: registrar a classe direto injetava um HttpClient sem BaseAddress.
+        services.AddScoped<IEmailAlertaService>(sp => sp.GetRequiredService<ResendEmailService>());
 
         services.AddHttpClient<WebPushService>();
-        services.AddScoped<IPushAlertaService, WebPushService>();
+        // Resolve pelo cliente tipado: registrar a classe direto injetava um HttpClient sem BaseAddress.
+        services.AddScoped<IPushAlertaService>(sp => sp.GetRequiredService<WebPushService>());
 
         services.AddHostedService<AlertasEmailPushHostedService>();
         services.Configure<LlmOptions>(configuration.GetSection(LlmOptions.SectionName));

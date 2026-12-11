@@ -385,7 +385,7 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
 
     private static PrioridadePlanejamentoCompra ParsePrioridade(string prioridade)
     {
-        if (Enum.TryParse<PrioridadePlanejamentoCompra>(prioridade, true, out var result))
+        if (Enum.TryParse<PrioridadePlanejamentoCompra>(prioridade, true, out var result) && Enum.IsDefined(result))
         {
             return result;
         }
@@ -395,7 +395,7 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
 
     private static StatusPlanejamentoCompra ParseStatus(string status)
     {
-        if (Enum.TryParse<StatusPlanejamentoCompra>(status, true, out var result))
+        if (Enum.TryParse<StatusPlanejamentoCompra>(status, true, out var result) && Enum.IsDefined(result))
         {
             return result;
         }

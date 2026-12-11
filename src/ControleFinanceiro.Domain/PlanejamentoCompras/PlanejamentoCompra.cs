@@ -117,9 +117,10 @@ public sealed class PlanejamentoCompra : TenantEntity
         }
 
         if (!string.IsNullOrWhiteSpace(link) &&
-            (!Uri.TryCreate(link.Trim(), UriKind.Absolute, out var parsedLink) || string.IsNullOrWhiteSpace(parsedLink.Scheme)))
+            (!Uri.TryCreate(link.Trim(), UriKind.Absolute, out var parsedLink)
+                || (parsedLink.Scheme != Uri.UriSchemeHttp && parsedLink.Scheme != Uri.UriSchemeHttps)))
         {
-            throw new ArgumentException("Link inválido. Informe uma URL absoluta.", nameof(link));
+            throw new ArgumentException("Link inválido. Informe uma URL http ou https.", nameof(link));
         }
 
         if (quantidadeParcelasDesejada.HasValue && quantidadeParcelasDesejada.Value < 2)

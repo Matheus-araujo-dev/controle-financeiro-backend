@@ -60,7 +60,8 @@ public sealed class LlmEffectiveOptionsResolver(
             ReasoningModel = cfg.ReasoningModel,
             MaxTokens = cfg.MaxTokens,
             Enabled = cfg.Enabled,
-            ApiKey = apiKey
+            ApiKey = apiKey,
+            DefinidaPelaFamilia = true
         };
     }
 }

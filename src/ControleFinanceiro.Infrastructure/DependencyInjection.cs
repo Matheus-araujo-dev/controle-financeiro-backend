@@ -216,6 +216,12 @@ public static class DependencyInjection
         services.AddHttpClient("OpenAiCompatible")
             .AddPolicyHandlerFromRegistry("Anthropic.retry")
             .AddPolicyHandlerFromRegistry("Anthropic.cb");
+        // BaseUrl definida pela família: sem o circuit breaker compartilhado (uma
+        // URL ruim de uma família não pode derrubar o provedor das outras) e só
+        // conecta em endereço público.
+        services.AddHttpClient(ResolvingLlmClient.ClienteBaseUrlDaFamilia)
+            .ConfigurePrimaryHttpMessageHandler(ConexaoDestinoPublico.CriarHandler)
+            .AddPolicyHandlerFromRegistry("Anthropic.retry");
         services.AddScoped<ILlmEffectiveOptionsResolver, LlmEffectiveOptionsResolver>();
         services.AddScoped<ILlmApiKeyProtector, LlmApiKeyProtector>();
         services.AddScoped<MuseLlmClient>();

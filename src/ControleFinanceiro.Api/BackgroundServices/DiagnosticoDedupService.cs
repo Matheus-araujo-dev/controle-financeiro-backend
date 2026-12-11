@@ -65,7 +65,7 @@ public sealed class DiagnosticoDedupService(
         SELECT classe, fatura_id, COUNT(*) AS qtd, SUM(valor) AS total,
                COUNT(*) FILTER (WHERE importada) AS importadas,
                COUNT(*) FILTER (WHERE grupo_id IS NOT NULL) AS com_grupo_pagadores,
-               STRING_AGG(id::text || ':' || valor::text, ',' ORDER BY valor DESC) AS itens
+               STRING_AGG(id::text || ':' || valor::text || ':' || COALESCE(vencimento::text, '') || ':p' || COALESCE(parcela::text, '') || ':' || REPLACE(REPLACE(LEFT(descricao, 40), ',', ' '), ':', ' '), ',' ORDER BY valor DESC) AS itens
         FROM classificadas
         GROUP BY classe, fatura_id
         ORDER BY classe, total DESC

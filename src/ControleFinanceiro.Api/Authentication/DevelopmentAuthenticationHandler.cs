@@ -56,13 +56,15 @@ public sealed class DevelopmentAuthenticationHandler(
         return Task.FromResult(AuthenticateResult.Success(ticket));
     }
 
+    public const string PapelHeader = "X-Debug-Papel";
+
     /// <summary>
     /// Papel simulado em desenvolvimento/testes pelo cabeçalho X-Debug-Papel
     /// (Administrador, Membro ou Visualizador). Sem cabeçalho, Administrador.
     /// </summary>
     private string ResolverPapel()
     {
-        var informado = Request.Headers["X-Debug-Papel"].ToString().Trim();
+        var informado = Request.Headers[PapelHeader].ToString().Trim();
         return informado is "Membro" or "Visualizador" ? informado : "Administrador";
     }
 

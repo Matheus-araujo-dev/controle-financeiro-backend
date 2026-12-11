@@ -17,14 +17,15 @@ public static class AuthenticationServiceCollectionExtensions
         IHostEnvironment environment)
     {
         services.ConfigureApiBehavior();
-        services.AddApiCors(configuration);
+        services.AddApiCors(configuration, environment);
         services.AddApiAuthentication(configuration, environment);
         return services;
     }
 
     private static IServiceCollection AddApiCors(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
         var corsOptions = configuration.GetSection(CorsOptions.SectionName).Get<CorsOptions>() ?? new CorsOptions();
         var allowedOrigins = corsOptions.AllowedOrigins
@@ -38,12 +39,24 @@ public static class AuthenticationServiceCollectionExtensions
             allowedOrigins = new CorsOptions().AllowedOrigins;
         }
 
+        var allowedHeaders = new List<string> { "Authorization", "Content-Type", "X-Correlation-ID", "Accept", "Origin", "X-Api-Key" };
+
+        // Cabeçalhos do modo de autenticação Development (usuário e papel simulados):
+        // só entram na política quando esse modo está ativo em ambiente de desenvolvimento.
+        var authOptions = configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>() ?? new AuthOptions();
+        if (string.Equals(authOptions.Mode, AuthOptions.DevelopmentMode, StringComparison.OrdinalIgnoreCase)
+            && (environment.IsDevelopment() || environment.IsEnvironment("Testing")))
+        {
+            allowedHeaders.Add(authOptions.DevelopmentUserHeader);
+            allowedHeaders.Add(DevelopmentAuthenticationHandler.PapelHeader);
+        }
+
         services.AddCors(options =>
         {
             options.AddPolicy(CorsOptions.PolicyName, policy =>
             {
                 policy.WithOrigins(allowedOrigins)
-                    .WithHeaders("Authorization", "Content-Type", "X-Correlation-ID", "Accept", "Origin", "X-Api-Key")
+                    .WithHeaders([.. allowedHeaders])
                     .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                     .AllowCredentials();
             });

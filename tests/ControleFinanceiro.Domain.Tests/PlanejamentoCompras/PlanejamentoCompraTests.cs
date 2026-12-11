@@ -148,4 +148,44 @@ public sealed class PlanejamentoCompraTests
         planejamento.ContaPagarGeradaId.Should().BeNull();
         planejamento.ConvertidaEmContaPagarEmUtc.Should().BeNull();
     }
+
+    [Theory]
+    [InlineData("javascript:alert(document.cookie)")]
+    [InlineData("data:text/html,<script>alert(1)</script>")]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("ftp://loja.exemplo.com/produto")]
+    [InlineData("vbscript:msgbox(1)")]
+    public void Criar_QuandoLinkNaoForHttpOuHttps_DeveFalhar(string link)
+    {
+        var action = () => CriarComLink(link);
+
+        action.Should().Throw<ArgumentException>()
+            .WithParameterName("link");
+    }
+
+    [Theory]
+    [InlineData("https://loja.exemplo.com/produto/notebook")]
+    [InlineData("http://loja.exemplo.com/produto/notebook")]
+    [InlineData("HTTPS://LOJA.EXEMPLO.COM/produto")]
+    public void Criar_QuandoLinkForHttpOuHttps_DeveAceitar(string link)
+    {
+        var planejamento = CriarComLink(link);
+
+        planejamento.Link.Should().Be(link);
+    }
+
+    private static PlanejamentoCompra CriarComLink(string? link) =>
+        PlanejamentoCompra.Criar(
+            "Notebook novo",
+            "Compra planejada",
+            3500m,
+            new DateOnly(2026, 5, 10),
+            PrioridadePlanejamentoCompra.Alta,
+            StatusPlanejamentoCompra.Planejada,
+            true,
+            6,
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            link,
+            null);
 }

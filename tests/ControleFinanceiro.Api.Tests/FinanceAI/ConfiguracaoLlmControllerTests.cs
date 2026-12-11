@@ -128,6 +128,38 @@ public sealed class ConfiguracaoLlmControllerTests(CustomWebApplicationFactory f
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Theory]
+    [InlineData("http://api.exemplo.com/v1")]
+    [InlineData("https://127.0.0.1:8080/v1")]
+    [InlineData("https://169.254.169.254/latest/meta-data")]
+    [InlineData("https://postgres.railway.internal/v1")]
+    [InlineData("https://192.168.0.10/v1")]
+    public async Task Salvar_BaseUrlInseguraOuInterna_DeveRetornar400(string baseUrl)
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var response = await client.PutAsJsonAsync(
+            "/api/v1/llm/configuracao",
+            new SalvarConfiguracaoLlmRequest("OpenAiCompatible", baseUrl, "fast", "reasoning", 1024, true, "sk-teste-1234", false));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("baseUrl");
+    }
+
+    [Fact]
+    public async Task Salvar_BaseUrlHttpsPublica_DeveAceitar()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var response = await client.PutAsJsonAsync(
+            "/api/v1/llm/configuracao",
+            new SalvarConfiguracaoLlmRequest("OpenAiCompatible", "https://api.exemplo.com/v1", "fast", "reasoning", 1024, true, "sk-teste-1234", false));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task Remover_AposSalvar_DeveVoltarParaAppsettings()
     {

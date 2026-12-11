@@ -24,6 +24,13 @@ public sealed class LlmOptions
     public int MaxTokens { get; set; } = 1024;
     public bool Enabled { get; set; } = false;
 
+    /// <summary>
+    /// true quando a configuração veio do banco (definida pelo administrador da
+    /// família) e não do appsettings: a BaseUrl é dado de usuário e só pode
+    /// apontar para destino público.
+    /// </summary>
+    public bool DefinidaPelaFamilia { get; set; }
+
     public bool IsOpenAiCompatible =>
         string.Equals(Provider, "OpenAiCompatible", StringComparison.OrdinalIgnoreCase);
 

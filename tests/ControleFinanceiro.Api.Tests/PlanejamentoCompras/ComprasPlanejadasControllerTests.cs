@@ -73,6 +73,39 @@ public sealed class ComprasPlanejadasControllerTests(CustomWebApplicationFactory
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Theory]
+    [InlineData("javascript:alert(document.cookie)", "Alta", "Planejada")]
+    [InlineData("data:text/html,<script>alert(1)</script>", "Alta", "Planejada")]
+    [InlineData("https://loja.exemplo.com/produto", "99", "Planejada")]
+    [InlineData("https://loja.exemplo.com/produto", "Alta", "99")]
+    public async Task Post_QuandoLinkNaoForHttpOuEnumForaDoIntervalo_DeveRetornarErroDeValidacao(
+        string link, string prioridade, string status)
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var pagadorId = await CriarPessoaAsync(client, "Michelle");
+        var contaGerencialId = await CriarContaGerencialAsync(client, "TEC", "Tecnologia");
+
+        var response = await client.PostAsJsonAsync("/api/v1/compras-planejadas", new
+        {
+            titulo = "Notebook novo",
+            descricao = (string?)null,
+            valorEstimado = 4500m,
+            dataDesejada = "2026-11-20",
+            prioridade,
+            status,
+            parcelavel = false,
+            quantidadeParcelasDesejada = (int?)null,
+            contaGerencialId,
+            pagadorId,
+            link,
+            observacao = (string?)null
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task Post_QuandoContaGerencialForPai_DeveRetornarErroDeValidacao()
     {

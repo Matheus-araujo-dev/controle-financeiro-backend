@@ -68,7 +68,7 @@ O backend tem base sólida (ver seção 12): filtro global de tenant em todas as
 
 Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo problema. Além dos 186 itens acima, a seção 10 lista 67 itens de código morto e 43 de documentação desatualizada, que os relatórios trouxeram sem severidade (aqui tratados como BAIXO).
 
-**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248). Os demais estão **Aberto**.
+**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. Os demais estão **Aberto**.
 
 ---
 
@@ -117,7 +117,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** (1) no `ExecutorFerramentas`, classificar cada ferramenta como leitura/escrita e exigir para escrita o protocolo de duas etapas, ou bloquear escritas antigas no turno em que houve leitura de conteúdo externo; (2) envolver saídas de `ler_documento_anexo`/`buscar_importacoes_whatsapp` em delimitador com aviso de conteúdo de terceiros; (3) no WhatsApp, enviar os campos da imagem como dado extraído, não como fala do usuário.
 
 ### SEG-07 — SSRF pela `BaseUrl` do provedor de LLM compatível
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #253 (só `https` para destino público, validado ao salvar, ao usar configuração já gravada e na conexão, sobre o IP resolvido; a `BaseUrl` do appsettings continua livre para o operador). O corpo de erro do provedor em log/exceção segue em SEG-33
 - **Onde:** `App/FinanceAI/ConfiguracaoLlmAppService.cs:171-173`; `Infra/FinanceAI/ResolvingLlmClient.cs:73-81`; `Infra/FinanceAI/OpenAiCompatibleLlmClient.cs:52-58,146-148`
 - **Problema:** a validação só exige URI absoluta. O administrador da família define qualquer URL (http, IP interno, `*.railway.internal`, `169.254.169.254`); o backend faz POST nela a cada mensagem, o corpo de erro vai para log e exceção, e o `content` de uma resposta 2xx volta ao usuário.
 - **Impacto:** todo usuário que se cadastra vira Administrador da própria família (`App/Identidade/AuthAppService.cs:158`), então qualquer conta consegue sondar a rede privada (banco, bridge do WhatsApp) e observar status/corpo das respostas.
@@ -159,7 +159,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** gravar a confirmação pendente (código aleatório, hash dos dados, conversa, expiração ~15 min, uso único), aceitar só código emitido em turno anterior e marcar como consumido ao concluir.
 
 ### SEG-13 — Papéis inconsistentes entre ferramentas do agente; escopo de Membro prometido no prompt não existe
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Parcial no PR #253 (o `ExecutorFerramentas` nega ao Visualizador toda ferramenta fora de `FerramentasSomenteLeitura`, cobrindo as 8 sem checagem). Abertos: diferença Membro × Administrador entre ferramentas, escopo de Membro do prompt e `saldoInicial` em `GerenciarContaBancariaTool`
 - **Onde:** sem checagem de papel: `App/FinanceAI/Tools/CriarItemConciliacaoTool.cs`, `GerenciarImportacaoWhatsappTool.cs`, `GerenciarItemConciliacaoBancariaTool.cs`, `GerenciarItemImportacaoWhatsappTool.cs`, `IgnorarItemConciliacaoTool.cs`, `VincularItemConciliacaoTool.cs`, `IniciarConciliacaoBancariaTool.cs`, `IniciarConciliacaoFaturaTool.cs`; `App/FinanceAI/FinanceAgentSystemPrompt.cs:17`; `App/FinanceAI/Tools/BuscarGastosPorMembroTool.cs:35`; `App/FinanceAI/Agente/Operacoes/OperacaoTool.cs:40`
 - **Problema:** três padrões convivem (sem checagem, só bloqueia Visualizador, só Administrador). Um Visualizador cria lançamentos por `criar_item_conciliacao` e confirma importações de WhatsApp. O prompt diz "Membro consulta os próprios dados", mas `ToolContext` nem carrega a pessoa do usuário. `GerenciarContaBancariaTool` permite a Membro alterar `saldoInicial`.
 - **Impacto:** o papel Visualizador não protege nada nessas 8 ferramentas; como o REST também não valida papel (SEG-02), o agente é hoje o único lugar com alguma regra, e ela é inconsistente.
@@ -201,7 +201,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** rejeitar remetente não vinculado quando houver mais de uma família (ou restringir o fallback a desenvolvimento); injetar `ILogger`; não capturar cancelamento.
 
 ### SEG-19 — Link de compra planejada aceita qualquer esquema de URL
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #253 (domínio aceita só `http`/`https`; `Enum.IsDefined` em prioridade e status)
 - **Onde:** `App/PlanejamentoCompras/PlanejamentoCompraAppService.cs:244, 290`; `Domain/PlanejamentoCompras/PlanejamentoCompra.cs:119-122`
 - **Problema:** a validação só exige URI absoluta; `javascript:` e `data:` passam. No mesmo arquivo, `Enum.TryParse` sem `Enum.IsDefined` (linhas 388, 398) aceita `"99"` como prioridade/status.
 - **Impacto:** um membro grava `javascript:` no link; se o frontend renderiza como `href`, outro membro que clicar executa script na sessão dele (frontend não verificado).

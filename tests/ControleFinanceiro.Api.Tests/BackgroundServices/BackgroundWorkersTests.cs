@@ -96,6 +96,55 @@ public sealed class BackgroundWorkersTests(CustomWebApplicationFactory factory)
         await parar.Should().NotThrowAsync();
     }
 
+    [Fact]
+    public async Task DiagnosticoDedup_DeveListarContaApagadaPorSqlSemRegistroDeExclusao()
+    {
+        await _factory.ResetDatabaseAsync();
+        await RegistrarWorkspaceAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+
+        var ids = new List<Guid>();
+        foreach (var valor in new[] { 70m, 45m })
+        {
+            var resposta = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
+            {
+                dataEmissao = "2026-01-01",
+                recebedorId = fixture.RecebedorId,
+                dataVencimento = "2026-01-10",
+                formaPagamentoId = fixture.FormaPagamentoManualId,
+                valorOriginal = valor,
+                valorDesconto = 0m,
+                valorJuros = 0m,
+                valorMulta = 0m,
+                quantidadeParcelas = 1,
+                descricao = "Diagnostico dedup",
+                rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor } }
+            });
+            resposta.EnsureSuccessStatusCode();
+            ids.Add((await resposta.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        }
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ControleFinanceiro.Infrastructure.Persistence.AppDbContext>();
+
+        (await DiagnosticoDedupService.LerAsync(db, CancellationToken.None)).Should().BeEmpty();
+
+        // Simula o que as migrations fizeram: DELETE direto, sem passar pela auditoria.
+        await Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlAsync(
+            db.Database, $"DELETE FROM rateios_conta_gerencial WHERE \"ContaPagarId\" = {ids[0]}");
+        await Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlAsync(
+            db.Database, $"DELETE FROM contas_pagar WHERE \"Id\" = {ids[0]}");
+
+        var linhas = await DiagnosticoDedupService.LerAsync(db, CancellationToken.None);
+
+        var linha = linhas.Should().ContainSingle().Subject;
+        linha.Classe.Should().Be("fora_do_cartao");
+        linha.Quantidade.Should().Be(1);
+        linha.Total.Should().Be(70m);
+        linha.Itens.Should().StartWith(ids[0].ToString());
+    }
+
     private async Task RegistrarWorkspaceAsync()
     {
         using var scope = _factory.Services.CreateScope();

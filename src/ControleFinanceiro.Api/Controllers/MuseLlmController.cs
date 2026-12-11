@@ -20,6 +20,7 @@ namespace ControleFinanceiro.Api.Controllers;
 /// Sem esses endpoints o provedor Muse não funciona.
 /// </summary>
 [ApiController]
+[ControleFinanceiro.Api.Filters.PermiteVisualizador]
 [Authorize]
 [EnableRateLimiting("Relaxed")]
 [Route("api/v1/agente/muse")]

@@ -9,6 +9,7 @@ using System.Security.Claims;
 namespace ControleFinanceiro.Api.Controllers;
 
 [ApiController]
+[ControleFinanceiro.Api.Filters.PermiteVisualizador]
 [Authorize]
 [EnableRateLimiting("Strict")]
 [Route("api/v1/api-keys")]

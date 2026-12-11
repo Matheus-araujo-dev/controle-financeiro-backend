@@ -89,6 +89,26 @@ public sealed class ExceptionHandlingMiddleware(
                 exception.Message,
                 new Dictionary<string, string[]>());
         }
+        catch (KeyNotFoundException exception) when (VemDoNegocio(exception))
+        {
+            await WriteErrorAsync(
+                context,
+                StatusCodes.Status404NotFound,
+                "NOT_FOUND",
+                exception.Message,
+                new Dictionary<string, string[]>());
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException && VemDoNegocio(exception))
+        {
+            // Regra de negócio violada no domínio ou na aplicação (mês já fechado, investimento
+            // encerrado, valor inválido...). O usuário precisa ver o motivo; não é falha do servidor.
+            await WriteErrorAsync(
+                context,
+                StatusCodes.Status422UnprocessableEntity,
+                "BUSINESS_RULE",
+                MensagemSemParametro(exception),
+                new Dictionary<string, string[]>());
+        }
         catch (Exception exception)
         {
             var sanitizedPath = SanitizeLog(context.Request.Path.ToString());
@@ -110,6 +130,24 @@ public sealed class ExceptionHandlingMiddleware(
         
         var semParesSensiveis = SensitiveDataPattern.Replace(input, "$1=[REDACTED]");
         return DocumentoPattern.Replace(semParesSensiveis, "[REDACTED]");
+    }
+
+    /// <summary>
+    /// Só trata como regra de negócio a exceção lançada diretamente por código do domínio ou da
+    /// aplicação. A mesma classe vinda do framework (LINQ, EF, DI) continua sendo erro 500,
+    /// para não expor mensagem interna.
+    /// </summary>
+    private static bool VemDoNegocio(Exception exception)
+    {
+        var assembly = exception.TargetSite?.DeclaringType?.Assembly.GetName().Name;
+        return assembly is "ControleFinanceiro.Domain" or "ControleFinanceiro.Application";
+    }
+
+    private static string MensagemSemParametro(Exception exception)
+    {
+        var mensagem = exception.Message;
+        var sufixo = mensagem.IndexOf(" (Parameter '", StringComparison.Ordinal);
+        return sufixo > 0 ? mensagem[..sufixo] : mensagem;
     }
 
     private static Task WriteErrorAsync(

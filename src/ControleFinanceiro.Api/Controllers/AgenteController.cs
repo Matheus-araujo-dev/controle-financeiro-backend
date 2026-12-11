@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ControleFinanceiro.Api.Controllers;
 
 [ApiController]
+[ControleFinanceiro.Api.Filters.PermiteVisualizador]
 [Authorize]
 [Route("api/v1/agente")]
 public sealed class AgenteController(

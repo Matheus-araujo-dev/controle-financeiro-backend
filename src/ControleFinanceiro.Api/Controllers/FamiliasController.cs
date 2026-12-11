@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace ControleFinanceiro.Api.Controllers;
 
 [ApiController]
+[ControleFinanceiro.Api.Filters.PermiteVisualizador]
 [Authorize]
 [EnableRateLimiting("Standard")]
 [Route("api/v1/familias")]
@@ -43,7 +44,7 @@ public sealed class FamiliasController(FamiliaAppService familiaAppService, IWeb
     public async Task<ActionResult<FamiliaDetalheResponse>> ObterMinhaFamilia(CancellationToken cancellationToken)
     {
         var response = await familiaAppService.ObterMinhaFamiliaAsync(cancellationToken);
-        return response is null ? NotFoundResponse("Fam�lia n�o encontrada.") : Ok(response);
+        return response is null ? NotFoundResponse("Família não encontrada.") : Ok(response);
     }
 
     [HttpPut("minha")]
@@ -54,7 +55,7 @@ public sealed class FamiliasController(FamiliaAppService familiaAppService, IWeb
         CancellationToken cancellationToken)
     {
         var response = await familiaAppService.RenomearAsync(request.Nome, cancellationToken);
-        return response is null ? NotFoundResponse("Fam�lia n�o encontrada.") : Ok(response);
+        return response is null ? NotFoundResponse("Família não encontrada.") : Ok(response);
     }
 
     [HttpPost("{id:guid}/selecionar")]
@@ -65,7 +66,7 @@ public sealed class FamiliasController(FamiliaAppService familiaAppService, IWeb
         var response = await familiaAppService.SelecionarFamiliaAtivaAsync(id, cancellationToken);
         if (response is null)
         {
-            return NotFoundResponse("Participa��o n�o encontrada.");
+            return NotFoundResponse("Participação não encontrada.");
         }
 
         SetRefreshTokenCookie(response.RefreshToken);
@@ -89,7 +90,7 @@ public sealed class FamiliasController(FamiliaAppService familiaAppService, IWeb
     public async Task<IActionResult> RevogarConvite(Guid id, CancellationToken cancellationToken)
     {
         var revogado = await familiaAppService.RevogarConviteAsync(id, cancellationToken);
-        return revogado ? NoContent() : NotFoundResponse("Convite n�o encontrado.");
+        return revogado ? NoContent() : NotFoundResponse("Convite não encontrado.");
     }
 
     [AllowAnonymous]
@@ -101,7 +102,7 @@ public sealed class FamiliasController(FamiliaAppService familiaAppService, IWeb
         CancellationToken cancellationToken)
     {
         var response = await familiaAppService.ObterConvitePorTokenAsync(token, cancellationToken);
-        return response is null ? NotFoundResponse("Convite n�o encontrado.") : Ok(response);
+        return response is null ? NotFoundResponse("Convite não encontrado.") : Ok(response);
     }
 
     [HttpPost("convites/{token}/aceitar")]
@@ -113,7 +114,7 @@ public sealed class FamiliasController(FamiliaAppService familiaAppService, IWeb
     {
         var response = await familiaAppService.AceitarConviteAsync(token, cancellationToken);
         return response is null
-            ? NotFoundResponse("Convite inv�lido ou expirado.")
+            ? NotFoundResponse("Convite inválido ou expirado.")
             : Ok(response);
     }
 
@@ -135,7 +136,7 @@ public sealed class FamiliasController(FamiliaAppService familiaAppService, IWeb
         CancellationToken cancellationToken)
     {
         var alterado = await familiaAppService.AlterarPapelMembroAsync(id, request.Papel, cancellationToken);
-        return alterado ? NoContent() : NotFoundResponse("Membro n�o encontrado.");
+        return alterado ? NoContent() : NotFoundResponse("Membro não encontrado.");
     }
 
     [HttpDelete("membros/{id:guid}")]
@@ -144,7 +145,7 @@ public sealed class FamiliasController(FamiliaAppService familiaAppService, IWeb
     public async Task<IActionResult> RemoverMembro(Guid id, CancellationToken cancellationToken)
     {
         var removido = await familiaAppService.RemoverMembroAsync(id, cancellationToken);
-        return removido ? NoContent() : NotFoundResponse("Membro n�o encontrado.");
+        return removido ? NoContent() : NotFoundResponse("Membro não encontrado.");
     }
 
     private void SetRefreshTokenCookie(string token)

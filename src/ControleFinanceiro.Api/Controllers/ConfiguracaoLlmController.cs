@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace ControleFinanceiro.Api.Controllers;
 
 [ApiController]
+[ControleFinanceiro.Api.Filters.PermiteVisualizador]
 [Authorize]
 [EnableRateLimiting("Strict")]
 [Route("api/v1/llm/configuracao")]

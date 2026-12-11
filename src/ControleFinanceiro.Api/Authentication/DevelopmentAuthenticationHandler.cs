@@ -46,7 +46,7 @@ public sealed class DevelopmentAuthenticationHandler(
             new Claim("userId", userId.ToString()),
             new Claim(ClaimTypes.Name, rawUser),
             new Claim("familiaId", authOptions.Value.DevelopmentFamiliaId.ToString()),
-            new Claim("papel", "Administrador")
+            new Claim("papel", ResolverPapel())
         };
 
         var identity = new ClaimsIdentity(claims, Scheme.Name);
@@ -54,6 +54,16 @@ public sealed class DevelopmentAuthenticationHandler(
         var ticket = new AuthenticationTicket(principal, Scheme.Name);
 
         return Task.FromResult(AuthenticateResult.Success(ticket));
+    }
+
+    /// <summary>
+    /// Papel simulado em desenvolvimento/testes pelo cabeçalho X-Debug-Papel
+    /// (Administrador, Membro ou Visualizador). Sem cabeçalho, Administrador.
+    /// </summary>
+    private string ResolverPapel()
+    {
+        var informado = Request.Headers["X-Debug-Papel"].ToString().Trim();
+        return informado is "Membro" or "Visualizador" ? informado : "Administrador";
     }
 
     /// <summary>

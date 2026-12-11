@@ -41,6 +41,44 @@ public sealed class TenantIsolationTests : IDisposable
     }
 
     [Fact]
+    public async Task HistoricoDeConta_DeOutraFamilia_DeveVirVazio()
+    {
+        using var client = _selfJwtFactory.CreateClient();
+
+        var loginMaria = await LoginAsync(client, "token-maria");
+        var loginPedro = await LoginAsync(client, "token-pedro");
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", loginMaria.AccessToken);
+        var fixture = await ControleFinanceiro.Api.Tests.Financeiro.FinancialFixtureSeed.CreateAsync(client);
+        var criar = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
+        {
+            dataEmissao = "2026-01-01",
+            recebedorId = fixture.RecebedorId,
+            dataVencimento = "2026-01-10",
+            formaPagamentoId = fixture.FormaPagamentoManualId,
+            valorOriginal = 70m,
+            valorDesconto = 0m,
+            valorJuros = 0m,
+            valorMulta = 0m,
+            quantidadeParcelas = 1,
+            descricao = "Conta da Maria",
+            rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor = 70m } }
+        });
+        criar.StatusCode.Should().Be(HttpStatusCode.Created);
+        var contaId = (await ReadJsonAsync(criar)).GetProperty("id").GetGuid();
+        client.DefaultRequestHeaders.Authorization = null;
+
+        var historicoMaria = await SendAsync(
+            client, HttpMethod.Get, $"/api/v1/contas-pagar/{contaId}/historico", body: (object?)null, loginMaria.AccessToken);
+        (await ReadJsonAsync(historicoMaria)).GetArrayLength().Should().BeGreaterThan(0);
+
+        var historicoPedro = await SendAsync(
+            client, HttpMethod.Get, $"/api/v1/contas-pagar/{contaId}/historico", body: (object?)null, loginPedro.AccessToken);
+        historicoPedro.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ReadJsonAsync(historicoPedro)).GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
     public async Task Pessoas_DeOutraFamilia_NaoDevemSerVisiveis()
     {
         using var client = _selfJwtFactory.CreateClient();

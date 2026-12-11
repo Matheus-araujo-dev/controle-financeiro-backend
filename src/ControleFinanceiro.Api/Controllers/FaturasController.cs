@@ -95,6 +95,7 @@ public sealed class FaturasController(
     // ── Importação de fatura CSV ──────────────────────────────────────────────
 
     [HttpPost("importar/preview")]
+    [ControleFinanceiro.Api.Filters.PermiteVisualizador]
     [RequireFamiliaId]
     [Consumes("multipart/form-data")]
     [ProducesResponseType(typeof(ImportacaoFaturaPreviewResponse), StatusCodes.Status200OK)]

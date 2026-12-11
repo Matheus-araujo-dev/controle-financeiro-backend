@@ -14,6 +14,7 @@ namespace ControleFinanceiro.Api.Controllers;
 /// Fica fora do OpenAPI: o contrato é o do protocolo MCP.
 /// </summary>
 [ApiController]
+[ControleFinanceiro.Api.Filters.PermiteVisualizador]
 [Authorize]
 [Route("api/v1/mcp")]
 [ApiExplorerSettings(IgnoreApi = true)]

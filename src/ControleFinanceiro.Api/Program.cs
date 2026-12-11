@@ -1,4 +1,5 @@
-﻿using ControleFinanceiro.Api.Configuration;
+﻿using Microsoft.AspNetCore.HttpOverrides;
+using ControleFinanceiro.Api.Configuration;
 using ControleFinanceiro.Api.Extensions;
 using ControleFinanceiro.Api.Middleware;
 using ControleFinanceiro.Api.Swagger;
@@ -130,7 +131,7 @@ if (!builder.Environment.IsEnvironment("Testing"))
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.RecorrenciaMensalWorker>();
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.AtualizacaoStatusContasWorker>();
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.TransicaoStatusFuturoWorker>();
-builder.Services.AddControllers()
+builder.Services.AddControllers(options => options.Filters.Add<ControleFinanceiro.Api.Filters.PapelEscritaFilter>())
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
@@ -179,6 +180,17 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 var app = builder.Build();
+
+// A API fica atrás do proxy de borda da hospedagem: sem isto, todo cliente anônimo aparece
+// com o IP do proxy e divide o mesmo balde de rate limit (login e refresh incluídos).
+var forwardedHeaders = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 1
+};
+forwardedHeaders.KnownIPNetworks.Clear();
+forwardedHeaders.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedHeaders);
 
 app.UseResponseCompression();
 

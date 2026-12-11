@@ -18,12 +18,14 @@ public sealed class FechamentosController(FechamentoMensalAppService service) : 
         Ok(await service.ObterAsync(competencia, cancellationToken));
 
     [HttpPost("{competencia}/fechar")]
+    [ControleFinanceiro.Api.Filters.ApenasAdministrador]
     [ProducesResponseType(typeof(FechamentoMensalResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<FechamentoMensalResponse>> Fechar(string competencia, CancellationToken cancellationToken) =>
         Ok(await service.FecharAsync(competencia, cancellationToken));
 
     [HttpPost("{competencia}/reabrir")]
+    [ControleFinanceiro.Api.Filters.ApenasAdministrador]
     [ProducesResponseType(typeof(FechamentoMensalResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<FechamentoMensalResponse>> Reabrir(string competencia, ReabrirFechamentoMensalRequest request, CancellationToken cancellationToken) =>

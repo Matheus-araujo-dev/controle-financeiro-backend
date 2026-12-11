@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace ControleFinanceiro.Api.Controllers;
 
 [ApiController]
+[ControleFinanceiro.Api.Filters.PermiteVisualizador]
 [AllowAnonymous]
 [Route("api/v1/bootstrap")]
 public sealed class BootstrapController(

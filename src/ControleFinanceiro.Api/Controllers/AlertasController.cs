@@ -13,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ControleFinanceiro.Api.Controllers;
 
 [ApiController]
+[ControleFinanceiro.Api.Filters.PermiteVisualizador]
 [Authorize]
 [EnableRateLimiting("Relaxed")]
 [Route("api/v1/alertas")]

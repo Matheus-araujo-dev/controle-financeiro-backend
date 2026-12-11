@@ -21,7 +21,9 @@ public enum LancamentoOrigem
 {
     Manual = 1,
     Recorrencia = 2,
-    Importacao = 3
+    Importacao = 3,
+    AgenteIA = 4,
+    Plano = 5
 }
 
 public sealed record ContaPagarListQueryRequest : ListQueryRequest

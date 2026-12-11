@@ -586,6 +586,8 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
             OrigemLancamento.Manual => LancamentoOrigem.Manual,
             OrigemLancamento.Recorrencia => LancamentoOrigem.Recorrencia,
             OrigemLancamento.Importacao => LancamentoOrigem.Importacao,
+            OrigemLancamento.AgenteIA => LancamentoOrigem.AgenteIA,
+            OrigemLancamento.Plano => LancamentoOrigem.Plano,
             _ => throw new ArgumentOutOfRangeException(nameof(origem))
         };
     }

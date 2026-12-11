@@ -16,6 +16,14 @@ public sealed record LlmMessage(LlmRole Role, string Content)
 {
     public string? ImageBase64 { get; init; }
     public string? ImageMimeType { get; init; }
+
+    /// <summary>Chamadas de ferramenta feitas pelo assistente neste turno (Role = Assistant).</summary>
+    public IReadOnlyList<LlmToolCall>? ToolCalls { get; init; }
+
+    /// <summary>Id da chamada que este resultado responde (Role = ToolResult).</summary>
+    public string? ToolUseId { get; init; }
+
+    public bool IsError { get; init; }
 }
 
 public sealed record LlmToolDefinition(

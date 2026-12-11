@@ -21,37 +21,7 @@ public sealed class OpenAiCompatibleLlmClient(
         var opts = options.Value;
         var model = request.Tier == LlmModelTier.Fast ? opts.FastModel : opts.ReasoningModel;
 
-        var messages = new List<object>
-        {
-            new { role = "system", content = request.SystemPrompt }
-        };
-
-        foreach (var m in request.Messages)
-        {
-            var role = m.Role switch
-            {
-                LlmRole.Assistant => "assistant",
-                LlmRole.ToolResult => "tool",
-                _ => "user"
-            };
-
-            if (m.ImageBase64 is not null && m.ImageMimeType is not null)
-            {
-                messages.Add(new
-                {
-                    role,
-                    content = (object)new object[]
-                    {
-                        new { type = "image_url", image_url = new { url = $"data:{m.ImageMimeType};base64,{m.ImageBase64}" } },
-                        new { type = "text", text = m.Content }
-                    }
-                });
-            }
-            else
-            {
-                messages.Add(new { role, content = (object)m.Content });
-            }
-        }
+        var messages = LlmMensagensFormatter.ParaOpenAi(request.SystemPrompt, request.Messages);
 
         var body = new Dictionary<string, object>
         {

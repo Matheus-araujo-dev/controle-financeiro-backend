@@ -1,0 +1,157 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ControleFinanceiro.Application.Common.Exceptions;
+using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
+using ControleFinanceiro.Application.FinanceAI.Tools;
+using Microsoft.Extensions.Logging;
+
+namespace ControleFinanceiro.Application.FinanceAI.Agente;
+
+/// <summary>
+/// Ferramentas que resolvem as próprias referências por nome (com regras mais
+/// ricas, ex.: cadastrar o fornecedor novo) e não passam pela resolução genérica.
+/// </summary>
+public interface IFerramentaComResolucaoPropria;
+
+public sealed record ResultadoFerramenta(string Saida, bool Sucesso);
+
+public interface IExecutorFerramentas
+{
+    Task<ResultadoFerramenta> ExecutarAsync(
+        IFinanceTool ferramenta,
+        string? entradaJson,
+        ToolContext contexto,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Pipeline único de execução de ferramentas, usado pelo chat, pelo WhatsApp e
+/// pelo servidor MCP: valida a entrada, troca nomes por IDs, executa e converte
+/// exceções de regra de negócio em erros estruturados que dizem à LLM o que fazer.
+/// </summary>
+public sealed class ExecutorFerramentas(
+    IAppDbContext db,
+    ResolvedorArgumentos resolvedorArgumentos,
+    ILogger<ExecutorFerramentas> logger) : IExecutorFerramentas
+{
+    public async Task<ResultadoFerramenta> ExecutarAsync(
+        IFinanceTool ferramenta,
+        string? entradaJson,
+        ToolContext contexto,
+        CancellationToken cancellationToken)
+    {
+        JsonObject entrada;
+        try
+        {
+            var no = string.IsNullOrWhiteSpace(entradaJson) ? new JsonObject() : JsonNode.Parse(entradaJson);
+            if (no is not JsonObject obj)
+                return Falha(ErroFerramenta.Criar(
+                    CodigoErroFerramenta.EntradaInvalida,
+                    "Os argumentos da ferramenta devem ser um objeto JSON.",
+                    proximoPasso: "Chame a ferramenta novamente com um objeto JSON conforme o schema."));
+            entrada = obj;
+        }
+        catch (JsonException)
+        {
+            return Falha(ErroFerramenta.Criar(
+                CodigoErroFerramenta.EntradaInvalida,
+                "Os argumentos da ferramenta não são um JSON válido.",
+                proximoPasso: "Chame a ferramenta novamente com um objeto JSON válido conforme o schema."));
+        }
+
+        IReadOnlyList<ReferenciaResolvidaInfo> resolvidas = [];
+        if (ferramenta is not IFerramentaComResolucaoPropria)
+        {
+            var resolucao = await resolvedorArgumentos.ResolverAsync(entrada, cancellationToken);
+            if (resolucao.Pendencias.Count > 0)
+            {
+                return Falha(ErroFerramenta.Criar(
+                    resolucao.Ambiguo ? CodigoErroFerramenta.ReferenciaAmbigua : CodigoErroFerramenta.ReferenciaNaoEncontrada,
+                    resolucao.Pendencias[0].Mensagem,
+                    campo: resolucao.Pendencias[0].Campo,
+                    opcoes: resolucao.Pendencias[0].Opcoes,
+                    pendencias: resolucao.Pendencias,
+                    proximoPasso: "Pergunte ao usuário qual opção ele quer (mostre as opções) e chame a ferramenta de novo com o nome exato ou o ID."));
+            }
+
+            resolvidas = resolucao.Resolvidas;
+        }
+
+        try
+        {
+            var saida = await ferramenta.ExecuteAsync(entrada.ToJsonString(), contexto, cancellationToken);
+            saida = AnexarResolucoes(saida, resolvidas);
+            return new ResultadoFerramenta(saida, !AgenteJson.IndicaFalha(saida));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (LlmUnavailableException)
+        {
+            throw;
+        }
+        catch (ApplicationValidationException ex)
+        {
+            var pendencias = ex.Errors
+                .Select(e => new PendenciaCampo(e.Key, string.Join(" ", e.Value)))
+                .ToList();
+            var primeira = pendencias.FirstOrDefault();
+
+            return Falha(ErroFerramenta.Criar(
+                CodigoErroFerramenta.Validacao,
+                primeira is null ? ex.Message : $"{primeira.Campo}: {primeira.Mensagem}",
+                campo: primeira?.Campo,
+                pendencias: pendencias,
+                proximoPasso: "Explique a regra ao usuário, pergunte o dado correto e tente de novo. Não invente valores."));
+        }
+        catch (FaturaIndisponivelException ex)
+        {
+            return Falha(ErroFerramenta.Criar(
+                CodigoErroFerramenta.FaturaIndisponivel,
+                ex.Message,
+                campo: "forcarProximaFatura",
+                opcoes: [new OpcaoSugerida("true", "Lançar na próxima fatura em aberto"), new OpcaoSugerida("false", "Não lançar")],
+                proximoPasso: "Pergunte ao usuário se deseja lançar na próxima fatura; se sim, repita com forcarProximaFatura=true."));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            logger.LogInformation(ex, "Regra de negócio violada pela ferramenta {Ferramenta}", ferramenta.Name);
+            return Falha(ErroFerramenta.Criar(
+                CodigoErroFerramenta.RegraNegocio,
+                ex.Message,
+                proximoPasso: "Explique a regra ao usuário e ajuste os dados com ele antes de tentar de novo."));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Erro inesperado ao executar a ferramenta {Ferramenta}", ferramenta.Name);
+            return Falha(ErroFerramenta.Criar(
+                CodigoErroFerramenta.ErroInterno,
+                "Erro inesperado ao executar a ferramenta.",
+                proximoPasso: "Informe ao usuário que houve uma falha técnica; não repita a mesma chamada mais de uma vez."));
+        }
+        finally
+        {
+            // Ferramentas persistem o próprio trabalho. Entidades rastreadas por uma
+            // execução que falhou não podem vazar para o SaveChanges seguinte
+            // (ex.: o que grava a conversa).
+            db.LimparChangeTracker();
+        }
+    }
+
+    private static ResultadoFerramenta Falha(string saida) => new(saida, false);
+
+    private static string AnexarResolucoes(string saida, IReadOnlyList<ReferenciaResolvidaInfo> resolvidas)
+    {
+        if (resolvidas.Count == 0)
+            return saida;
+
+        var obj = AgenteJson.TentarObjeto(saida);
+        if (obj is null)
+            return saida;
+
+        obj["referenciasResolvidas"] = JsonSerializer.SerializeToNode(resolvidas, AgenteJson.Opcoes);
+        return obj.ToJsonString(AgenteJson.Opcoes);
+    }
+}

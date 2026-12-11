@@ -1,0 +1,315 @@
+using System.Text.Json;
+using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.FinanceAI;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
+using ControleFinanceiro.Application.FinanceAI.Tools;
+using ControleFinanceiro.Domain.Cadastros.Pessoas;
+using ControleFinanceiro.Domain.FinanceAI;
+using ControleFinanceiro.Domain.Identidade;
+using ControleFinanceiro.Infrastructure.Persistence;
+using ControleFinanceiro.SharedKernel.Abstractions;
+using FluentAssertions;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace ControleFinanceiro.Api.Tests.FinanceAI;
+
+public sealed class FinanceAgentServiceTests : IAsyncLifetime
+{
+    private SqliteConnection _connection = null!;
+    private AppDbContext _db = null!;
+    private Familia _familiaA = null!;
+    private Guid _usuarioId;
+
+    public async Task InitializeAsync()
+    {
+        _connection = new SqliteConnection("Data Source=:memory:");
+        await _connection.OpenAsync();
+
+        _db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options, currentUser: AnonymousUser.Instance);
+        await _db.Database.EnsureCreatedAsync();
+
+        _familiaA = Familia.Criar("Familia A");
+        var familiaB = Familia.Criar("Familia B");
+        var usuario = Usuario.Criar("google-sub", "usuario@teste.local", "Usuario", null);
+        usuario.DefinirFamiliaAtiva(_familiaA.Id);
+        _usuarioId = usuario.Id;
+
+        _db.Familias.AddRange(_familiaA, familiaB);
+        _db.Usuarios.Add(usuario);
+        _db.MembrosFamilia.Add(MembroFamilia.Criar(_familiaA.Id, _usuarioId, PapelFamilia.Administrador));
+
+        var pessoaA = Pessoa.Criar("Pessoa A", TipoPessoa.Fisica, null, null, null, null, [], true);
+        pessoaA.AtribuirFamilia(_familiaA.Id);
+        var pessoaB = Pessoa.Criar("Pessoa B", TipoPessoa.Fisica, null, null, null, null, [], true);
+        pessoaB.AtribuirFamilia(familiaB.Id);
+        _db.Pessoas.AddRange(pessoaA, pessoaB);
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _db.DisposeAsync();
+        await _connection.DisposeAsync();
+    }
+
+    private FinanceAgentService Criar(ILlmClient llm, params IFinanceTool[] tools)
+    {
+        var resolver = new ReferenciaResolver(_db);
+        return new FinanceAgentService(
+            llm,
+            _db,
+            AnonymousUser.Instance,
+            tools,
+            new ExecutorFerramentas(_db, new ResolvedorArgumentos(resolver), NullLogger<ExecutorFerramentas>.Instance),
+            new ResumoCadastroPrompt(resolver, _db),
+            new NullAgentFileService(),
+            new FakeTranscricao(),
+            new Relogio(),
+            NullLogger<FinanceAgentService>.Instance);
+    }
+
+    private AgentRequest Pedido(string mensagem, Guid? conversaId = null) => new(mensagem, conversaId)
+    {
+        FamiliaId = _familiaA.Id,
+        UsuarioId = _usuarioId,
+        Canal = CanalAi.WhatsApp,
+        ContatoExterno = "5531999999999"
+    };
+
+    private static LlmCompletion ChamarFerramenta(string nome, string id = "tool-1", string input = "{}") =>
+        new(null, [new LlmToolCall(nome, input, id)], new LlmUsage(1, 1), "tool_use");
+
+    private static LlmCompletion Texto(string texto) => new(texto, [], new LlmUsage(1, 1), "end_turn");
+
+    [Fact]
+    public async Task Processar_ComFamiliaInformada_DeveAplicarTenantNasFerramentas()
+    {
+        var tool = new ContarPessoasTool(_db);
+        var llm = new LlmGravador(ChamarFerramenta(tool.Name), Texto("ok"));
+
+        await Criar(llm, tool).ProcessarAsync(Pedido("conte as pessoas"), CancellationToken.None);
+
+        tool.TotalPessoasVisiveis.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Processar_DeveEnviarToolUseEToolResultNativosEPersistirChamadas()
+    {
+        var tool = new ContarPessoasTool(_db);
+        var llm = new LlmGravador(ChamarFerramenta(tool.Name), Texto("<think>pensando</think>Há 1 pessoa."));
+
+        var resposta = await Criar(llm, tool).ProcessarAsync(Pedido("quantas pessoas?"), CancellationToken.None);
+
+        resposta.Resposta.Should().Be("Há 1 pessoa.");
+        resposta.TokensUsados.Should().Be(4);
+
+        var segunda = llm.Requisicoes[1];
+        segunda.Messages.Select(m => m.Role).Should().Equal(LlmRole.User, LlmRole.Assistant, LlmRole.ToolResult);
+        segunda.Messages[1].ToolCalls!.Single().ToolUseId.Should().Be("tool-1");
+        segunda.Messages[2].ToolUseId.Should().Be("tool-1");
+        segunda.Messages[2].IsError.Should().BeFalse();
+        segunda.Messages[2].Content.Should().Contain("\"total\":1");
+        segunda.SystemPrompt.Should().Contain("Familia A").And.Contain("CADASTRO DA FAMÍLIA").And.Contain("Pessoa A");
+        llm.Requisicoes[0].Tools!.Select(t => t.Name).Should().Contain(tool.Name);
+
+        var chamadas = await _db.AiToolCalls.AsNoTracking().ToListAsync();
+        chamadas.Should().ContainSingle(c => c.NomeFerramenta == tool.Name && c.Status == "ok");
+        (await _db.AiMensagens.AsNoTracking().CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Processar_FerramentaInexistente_DeveDevolverErroEstruturadoAoModelo()
+    {
+        var llm = new LlmGravador(ChamarFerramenta("nao_existe", id: ""), Texto("Desculpe."));
+
+        await Criar(llm).ProcessarAsync(Pedido("x"), CancellationToken.None);
+
+        var resultado = llm.Requisicoes[1].Messages[^1];
+        resultado.Role.Should().Be(LlmRole.ToolResult);
+        resultado.IsError.Should().BeTrue();
+        resultado.ToolUseId.Should().Be("call_0_0");
+        resultado.Content.Should().Contain(CodigoErroFerramenta.FerramentaDesconhecida);
+        (await _db.AiToolCalls.AsNoTracking().SingleAsync()).Status.Should().Be("erro");
+    }
+
+    [Fact]
+    public async Task Processar_ContinuacaoDaConversa_DeveReenviarHistoricoComFerramentas()
+    {
+        var tool = new ContarPessoasTool(_db);
+        var primeira = await Criar(new LlmGravador(ChamarFerramenta(tool.Name), Texto("Há 1 pessoa.")), tool)
+            .ProcessarAsync(Pedido("quantas pessoas?"), CancellationToken.None);
+
+        _db.ChangeTracker.Clear();
+        var llm = new LlmGravador(Texto("De nada!"));
+        var segunda = await Criar(llm, tool).ProcessarAsync(Pedido("obrigado", primeira.ConversaId), CancellationToken.None);
+
+        segunda.ConversaId.Should().Be(primeira.ConversaId);
+        var mensagens = llm.Requisicoes[0].Messages;
+        mensagens.Select(m => m.Role).Should().Equal(
+            LlmRole.User, LlmRole.Assistant, LlmRole.ToolResult, LlmRole.Assistant, LlmRole.User);
+        mensagens[1].ToolCalls!.Single().ToolName.Should().Be(tool.Name);
+        mensagens[3].Content.Should().Be("Há 1 pessoa.");
+        mensagens[4].Content.Should().Be("obrigado");
+        (await _db.AiMensagens.AsNoTracking().CountAsync(m => m.ConversaId == primeira.ConversaId)).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Processar_ConversaDeOutroUsuario_DeveIniciarNovaConversa()
+    {
+        var outra = AiConversa.Criar(_familiaA.Id, Guid.NewGuid(), CanalAi.Web);
+        outra.AdicionarMensagem("user", "segredo");
+        outra.AdicionarMensagem("assistant", "resposta secreta");
+        _db.AiConversas.Add(outra);
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        var llm = new LlmGravador(Texto("oi"));
+        var resposta = await Criar(llm).ProcessarAsync(Pedido("olá", outra.Id), CancellationToken.None);
+
+        resposta.ConversaId.Should().NotBe(outra.Id);
+        llm.Requisicoes[0].Messages.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Processar_LimiteDeRodadas_DeveForcarRespostaFinal()
+    {
+        var tool = new ContarPessoasTool(_db);
+        var respostas = Enumerable.Range(0, 15).Select(i => ChamarFerramenta(tool.Name, id: $"t{i}")).ToArray();
+        var llm = new LlmGravador(respostas);
+
+        var resposta = await Criar(llm, tool).ProcessarAsync(Pedido("loop"), CancellationToken.None);
+
+        llm.Requisicoes.Should().HaveCount(15);
+        llm.Requisicoes[^1].SystemPrompt.Should().Contain("LIMITE DE FERRAMENTAS");
+        llm.Requisicoes[0].SystemPrompt.Should().NotContain("LIMITE DE FERRAMENTAS");
+        resposta.Resposta.Should().Contain("Não consegui concluir");
+        (await _db.AiToolCalls.AsNoTracking().CountAsync()).Should().Be(14);
+    }
+
+    [Fact]
+    public async Task ProcessarStream_DeveEmitirEventosNaOrdem()
+    {
+        var tool = new ContarPessoasTool(_db);
+        var llm = new LlmGravador(ChamarFerramenta(tool.Name), Texto("pronto"));
+        var eventos = new List<AgentStreamEvent>();
+
+        await Criar(llm, tool).ProcessarStreamAsync(Pedido("x"), e => { eventos.Add(e); return Task.CompletedTask; }, CancellationToken.None);
+
+        eventos.Select(e => e.Tipo).Should().ContainInOrder(
+            AgentStreamEventType.Processando, AgentStreamEventType.Ferramenta, AgentStreamEventType.Texto, AgentStreamEventType.Concluido);
+        eventos.Single(e => e.Tipo == AgentStreamEventType.Ferramenta).Dados.Should().Be(tool.Name);
+    }
+
+    [Fact]
+    public async Task Processar_ComImagem_DeveUsarModeloDeRaciocinioEAnexarImagem()
+    {
+        var caminho = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png");
+        await File.WriteAllBytesAsync(caminho, [1, 2, 3]);
+        try
+        {
+            var llm = new LlmGravador(Texto("vi a imagem"));
+
+            await Criar(llm).ProcessarAsync(Pedido("o que é isso?") with { ArquivoAnexoPath = caminho, ArquivoAnexoNome = "foto.png" }, CancellationToken.None);
+
+            llm.Requisicoes[0].Tier.Should().Be(LlmModelTier.Reasoning);
+            llm.Requisicoes[0].Messages[^1].ImageMimeType.Should().Be("image/png");
+            llm.Requisicoes[0].Messages[^1].ImageBase64.Should().Be(Convert.ToBase64String([1, 2, 3]));
+        }
+        finally
+        {
+            File.Delete(caminho);
+        }
+    }
+
+    [Fact]
+    public async Task Processar_ComAudio_DeveTranscreverAntes()
+    {
+        var caminho = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.ogg");
+        await File.WriteAllBytesAsync(caminho, [9]);
+        try
+        {
+            var llm = new LlmGravador(Texto("ok"));
+
+            await Criar(llm).ProcessarAsync(Pedido("") with { ArquivoAnexoPath = caminho }, CancellationToken.None);
+
+            llm.Requisicoes[0].Messages[^1].Content.Should().Be("[Áudio transcrito]: gastei 10 reais");
+            llm.Requisicoes[0].Tier.Should().Be(LlmModelTier.Fast);
+        }
+        finally
+        {
+            File.Delete(caminho);
+        }
+    }
+
+    private sealed class ContarPessoasTool(IAppDbContext db) : IFinanceTool
+    {
+        public int TotalPessoasVisiveis { get; private set; }
+
+        public string Name => "contar_pessoas";
+
+        public string Description => "Conta pessoas visiveis no tenant corrente.";
+
+        public string InputSchema => """{"type":"object","properties":{}}""";
+
+        public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
+        {
+            TotalPessoasVisiveis = await db.Pessoas.CountAsync(cancellationToken);
+            return JsonSerializer.Serialize(new { total = TotalPessoasVisiveis });
+        }
+    }
+
+    /// <summary>Devolve as respostas em sequência e guarda uma cópia de cada requisição.</summary>
+    private sealed class LlmGravador(params LlmCompletion[] completions) : ILlmClient
+    {
+        private readonly Queue<LlmCompletion> _completions = new(completions);
+
+        public List<LlmRequest> Requisicoes { get; } = [];
+
+        public Task<LlmCompletion> CompleteAsync(LlmRequest request, CancellationToken cancellationToken)
+        {
+            Requisicoes.Add(request with { Messages = request.Messages.ToList() });
+            return Task.FromResult(_completions.Dequeue());
+        }
+    }
+
+    private sealed class Relogio : IClock
+    {
+        public DateTime UtcNow => DateTime.UtcNow;
+    }
+
+    private sealed class AnonymousUser : ICurrentUser
+    {
+        public static readonly AnonymousUser Instance = new();
+
+        public bool IsAuthenticated => false;
+
+        public string? UserId => null;
+
+        public string? UserEmail => null;
+
+        public Guid? WorkspaceId => null;
+
+        public Guid? FamiliaId => WorkspaceId;
+
+        public string? Papel => null;
+    }
+
+    private sealed class NullAgentFileService : IAgentFileService
+    {
+        public Task<AgentFileOutput> SalvarAsync(Guid familiaId, string nomeArquivo, string mimeType, byte[] conteudo, CancellationToken cancellationToken)
+            => Task.FromResult(new AgentFileOutput(nomeArquivo, mimeType, $"/fake/{nomeArquivo}", conteudo.Length));
+
+        public Task<byte[]> LerAsync(string url, CancellationToken cancellationToken)
+            => Task.FromResult(Array.Empty<byte>());
+    }
+
+    private sealed class FakeTranscricao : ITranscricaoAudioService
+    {
+        public Task<string?> TranscreverAsync(string midiaBase64, string mimeType, CancellationToken cancellationToken)
+            => Task.FromResult<string?>("gastei 10 reais");
+    }
+}

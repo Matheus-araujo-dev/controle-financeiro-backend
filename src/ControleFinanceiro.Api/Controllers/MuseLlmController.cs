@@ -5,6 +5,7 @@ using ControleFinanceiro.Application.FinanceAI;
 using ControleFinanceiro.Contracts.Errors;
 using ControleFinanceiro.Contracts.FinanceAI;
 using ControleFinanceiro.Domain.FinanceAI;
+using ControleFinanceiro.Infrastructure.FinanceAI;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -62,7 +63,11 @@ public sealed class MuseLlmController(
                 s.FamiliaId,
                 request.Tier.ToString(),
                 request.SystemPrompt,
-                request.Messages.Select(m => new MuseMensagemResponse(m.Role.ToString(), m.Content)).ToList(),
+                // O worker recebe texto: chamadas/resultados de ferramenta são renderizados
+                // (resultados com papel User, como o worker já espera).
+                request.Messages.Select(m => new MuseMensagemResponse(
+                    (m.Role == LlmRole.ToolResult ? LlmRole.User : m.Role).ToString(),
+                    LlmMensagensFormatter.ParaTexto(m))).ToList(),
                 request.Tools?.Select(t => new MuseToolResponse(t.Name, t.Description, t.InputSchema)).ToList(),
                 s.CriadaEm,
                 s.ExpiraEm);

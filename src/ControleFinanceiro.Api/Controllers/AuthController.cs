@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace ControleFinanceiro.Api.Controllers;
 
 [ApiController]
+[ControleFinanceiro.Api.Filters.PermiteVisualizador]
 [EnableRateLimiting("Strict")]
 [Route("api/v1/auth")]
 public sealed class AuthController(AuthAppService authAppService, IWebHostEnvironment env) : ControllerBase

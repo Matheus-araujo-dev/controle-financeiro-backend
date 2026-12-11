@@ -729,6 +729,13 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
 
     public async Task<IReadOnlyList<HistoricoEntradaResponse>> ObterHistoricoAsync(Guid id, CancellationToken cancellationToken)
     {
+        // A trilha de auditoria não tem tenant; só devolve o histórico se a conta
+        // pertencer à família corrente (o DbSet abaixo aplica o filtro global).
+        if (!await dbContext.ContasPagar.AnyAsync(c => c.Id == id, cancellationToken))
+        {
+            return [];
+        }
+
         var entries = await dbContext.GetAuditEntriesAsync("ContaPagar", id, cancellationToken);
         return HistoricoMapper.Mapear(entries);
     }

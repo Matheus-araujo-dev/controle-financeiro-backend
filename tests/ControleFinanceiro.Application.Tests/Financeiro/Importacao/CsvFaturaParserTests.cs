@@ -34,6 +34,27 @@ public sealed class CsvFaturaParserTests
         resultado.Itens[0].Valor.Should().Be(99.90m);
     }
 
+    [Theory]
+    [InlineData("35.90", "35.90")]
+    [InlineData("100.00", "100.00")]
+    [InlineData("1234.56", "1234.56")]
+    [InlineData("1,234.56", "1234.56")]
+    [InlineData("\"1.234,56\"", "1234.56")]
+    [InlineData("\"12,5\"", "12.5")]
+    [InlineData("\"R$ 1.234\"", "1234")]
+    [InlineData("1.234.567", "1234567")]
+    [InlineData("45", "45")]
+    public void Parse_DeveInterpretarSeparadorDecimalPeloUltimoSeparador(string bruto, string esperado)
+    {
+        var separador = bruto.Contains(',') && !bruto.StartsWith('"') ? ';' : ',';
+        var csv = $"data{separador}descricao{separador}valor\n2026-06-01{separador}Compra{separador}{bruto}";
+
+        var resultado = CsvFaturaParser.Parse(csv);
+
+        resultado.Itens.Should().ContainSingle()
+            .Which.Valor.Should().Be(decimal.Parse(esperado, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     [Fact]
     public void Parse_DeveIgnorarCreditosEValoresInvalidos()
     {

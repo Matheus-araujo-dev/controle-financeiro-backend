@@ -101,4 +101,39 @@ public sealed class HeuristicImportSuggestionServiceTests
         payload.GetProperty("valor").GetDecimal().Should().Be(1073.53m);
         payload.GetProperty("parcela").GetString().Should().Be("4/4");
     }
+
+    [Fact]
+    public async Task GenerateAsync_WhenAmountsUseDotAsDecimalSeparator_ShouldNotMultiplyByHundred()
+    {
+        var service = new HeuristicImportSuggestionService();
+
+        var suggestions = await service.GenerateAsync(
+            new ImportSuggestionRequest(
+                TipoOrigemImportacaoWhatsapp.Pdf,
+                "5511999999999",
+                """
+                DOCUMENTO|FATURA_CARTAO
+                EMISSOR|NUBANK
+                VENCIMENTO|2026-04-13
+                ITEM|2026-03-07|Loja Gringa|150.00|VALOR_MOEDA_ORIGEM=12.34|COTACAO=5,25
+                """,
+                "fatura.pdf",
+                "application/pdf"),
+            CancellationToken.None);
+
+        var payload = JsonDocument.Parse(suggestions.Should().ContainSingle().Which.PayloadSugeridoJson).RootElement;
+        payload.GetProperty("valor").GetDecimal().Should().Be(150.00m);
+        payload.GetProperty("valorMoedaOrigem").GetDecimal().Should().Be(12.34m);
+    }
+
+    [Theory]
+    [InlineData("12.34", "12.34")]
+    [InlineData("US$ 12.34", "12.34")]
+    [InlineData("1.234,56", "1234.56")]
+    [InlineData("-12,96", "-12.96")]
+    public void CardInvoiceTextNormalizer_TryParseAmount_ShouldHonorDecimalSeparator(string raw, string expected)
+    {
+        CardInvoiceTextNormalizer.TryParseAmount(raw)
+            .Should().Be(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture));
+    }
 }

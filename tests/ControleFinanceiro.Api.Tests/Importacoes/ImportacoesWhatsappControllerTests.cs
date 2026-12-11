@@ -1451,6 +1451,130 @@ public sealed class ImportacoesWhatsappControllerTests(CustomWebApplicationFacto
         predicao.PagadorId.Should().Be(membroPadraoId);
     }
 
+    private const string PayloadCompraAvulsaMercado =
+        """
+        {
+          "descricao":"Mercado Central",
+          "valor":150.00,
+          "dataIdentificada":"2026-03-20",
+          "dataVencimento":"2026-04-13",
+          "tipoMovimentacaoSugerido":"Saida",
+          "emissor":"NUBANK",
+          "cartaoFinal":"0101",
+          "portador":"Michelle Ribeiro Macedo"
+        }
+        """;
+
+    private const string PayloadCompraAvulsaFarmacia =
+        """
+        {
+          "descricao":"Farmacia Popular",
+          "valor":42.50,
+          "dataIdentificada":"2026-03-21",
+          "dataVencimento":"2026-04-13",
+          "tipoMovimentacaoSugerido":"Saida",
+          "emissor":"NUBANK",
+          "cartaoFinal":"0101",
+          "portador":"Michelle Ribeiro Macedo"
+        }
+        """;
+
+    [Fact]
+    public async Task AprovarImportacaoDuasVezes_NaoDeveDuplicarLancamentos()
+    {
+        await using var factory = new CustomWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IImportSuggestionService>();
+            services.AddScoped<IImportSuggestionService>(_ => new FixedImportSuggestionService(PayloadCompraAvulsaMercado));
+        });
+
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+
+        var contaGerencialId = await CreateContaGerencialAsync(client, "DES.01.01", "Mercado", "Despesa");
+        var pagadorId = await CreatePessoaAsync(client, "Michelle", "Fisica");
+        var recebedorFaturaId = await CreatePessoaAsync(client, "Nubank", "Juridica");
+        await CreateFormaPagamentoAsync(client, "Cartao de credito", "Credito", true, false);
+        var cartaoId = await CreateCartaoAsync(client, "Cartao Nubank", "Mastercard", "0101", 5, 13);
+
+        var detalhe = await ReceberImportacaoAsync(client, "Compra avulsa no mercado");
+        (await client.PostAsJsonAsync(
+            $"/api/v1/importacoes-whatsapp/itens/{detalhe!.Itens.Single().Id}/confirmar",
+            new { contaGerencialId, pagadorId })).EnsureSuccessStatusCode();
+
+        var corpoAprovacao = new { recebedorFaturaId, pagadorFaturaId = pagadorId, cartaoIds = new[] { cartaoId } };
+        var primeira = await client.PostAsJsonAsync($"/api/v1/importacoes-whatsapp/{detalhe.Id}/confirmar", corpoAprovacao);
+        primeira.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var contasAposPrimeira = await ContarContasPagarDoCartaoAsync(factory, cartaoId);
+        contasAposPrimeira.Should().BeGreaterThan(0);
+
+        var segunda = await client.PostAsJsonAsync($"/api/v1/importacoes-whatsapp/{detalhe.Id}/confirmar", corpoAprovacao);
+        segunda.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await segunda.Content.ReadFromJsonAsync<ImportacaoWhatsappDetalheResponse>())!.StatusCodigo.Should().Be("CONFIRMADO");
+
+        (await ContarContasPagarDoCartaoAsync(factory, cartaoId)).Should().Be(contasAposPrimeira);
+        await using var scope = factory.Services.CreateWorkspaceAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        dbContext.ContasPagar.Count(x => x.OrigemImportacaoWhatsappId == detalhe.Id && x.Descricao == "Mercado Central")
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AprovarImportacaoComItemAindaNaoRevisado_NaoDeveGravarLancamentosParciais()
+    {
+        await using var factory = new CustomWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IImportSuggestionService>();
+            services.AddScoped<IImportSuggestionService>(_ => new FixedImportSuggestionCollectionService(
+            [
+                new(TipoSugestaoImportacaoWhatsapp.CompraCartao, PayloadCompraAvulsaMercado),
+                new(TipoSugestaoImportacaoWhatsapp.CompraCartao, PayloadCompraAvulsaFarmacia)
+            ]));
+        });
+
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+
+        var contaGerencialId = await CreateContaGerencialAsync(client, "DES.01.01", "Mercado", "Despesa");
+        var pagadorId = await CreatePessoaAsync(client, "Michelle", "Fisica");
+        var recebedorFaturaId = await CreatePessoaAsync(client, "Nubank", "Juridica");
+        await CreateFormaPagamentoAsync(client, "Cartao de credito", "Credito", true, false);
+        var cartaoId = await CreateCartaoAsync(client, "Cartao Nubank", "Mastercard", "0101", 5, 13);
+
+        var detalhe = await ReceberImportacaoAsync(client, "Duas compras avulsas");
+        detalhe!.Itens.Should().HaveCount(2);
+        (await client.PostAsJsonAsync(
+            $"/api/v1/importacoes-whatsapp/itens/{detalhe.Itens.First().Id}/confirmar",
+            new { contaGerencialId, pagadorId })).EnsureSuccessStatusCode();
+
+        var corpoAprovacao = new { recebedorFaturaId, pagadorFaturaId = pagadorId, cartaoIds = new[] { cartaoId } };
+        var incompleta = await client.PostAsJsonAsync($"/api/v1/importacoes-whatsapp/{detalhe.Id}/confirmar", corpoAprovacao);
+
+        incompleta.IsSuccessStatusCode.Should().BeFalse();
+        (await ContarContasPagarDoCartaoAsync(factory, cartaoId)).Should().Be(0);
+
+        (await client.PostAsJsonAsync(
+            $"/api/v1/importacoes-whatsapp/itens/{detalhe.Itens.Last().Id}/confirmar",
+            new { contaGerencialId, pagadorId })).EnsureSuccessStatusCode();
+        var completa = await client.PostAsJsonAsync($"/api/v1/importacoes-whatsapp/{detalhe.Id}/confirmar", corpoAprovacao);
+        completa.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var scope = factory.Services.CreateWorkspaceAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        dbContext.ContasPagar.Count(x => x.OrigemImportacaoWhatsappId == detalhe.Id && x.Descricao == "Mercado Central")
+            .Should().Be(1);
+        dbContext.ContasPagar.Count(x => x.OrigemImportacaoWhatsappId == detalhe.Id && x.Descricao == "Farmacia Popular")
+            .Should().Be(1);
+    }
+
+    private static async Task<int> ContarContasPagarDoCartaoAsync(CustomWebApplicationFactory factory, Guid cartaoId)
+    {
+        await using var scope = factory.Services.CreateWorkspaceAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        return await dbContext.ContasPagar.CountAsync(x => x.CartaoId == cartaoId);
+    }
+
     private static async Task<ImportacaoWhatsappDetalheResponse?> ReceberImportacaoAsync(HttpClient client, string textoBruto)
     {
         var webhookResponse = await client.PostAsJsonAsync("/api/v1/importacoes-whatsapp/webhook", new

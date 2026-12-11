@@ -13,6 +13,10 @@ public static partial class PdfFaturaParser
     [GeneratedRegex(@"^-?\d{1,3}(\.\d{3})*,\d{2}$|^-?\d+,\d{2}$")]
     private static partial Regex ValueRegex();
 
+    // Formato en-US ("1,234.56" / "35.90"): só é considerado quando a linha não traz valor em pt-BR.
+    [GeneratedRegex(@"^-?\d{1,3}(,\d{3})*\.\d{2}$|^-?\d+\.\d{2}$")]
+    private static partial Regex ValueEnUsRegex();
+
     public static CsvFaturaParser.ParseResult Parse(Stream stream)
     {
         var itens = new List<CsvFaturaItem>();
@@ -108,9 +112,20 @@ public static partial class PdfFaturaParser
                 break;
             }
         }
+        if (valorIdx < 0)
+        {
+            for (int i = tokens.Count - 1; i > dataIdx; i--)
+            {
+                if (ValueEnUsRegex().IsMatch(tokens[i]))
+                {
+                    valorIdx = i;
+                    break;
+                }
+            }
+        }
         if (valorIdx < 0) return null;
 
-        if (!TryParseDecimalBR(tokens[valorIdx], out var valor)) return null;
+        if (!ValorMonetarioParser.TryParse(tokens[valorIdx], out var valor)) return null;
         if (valor <= 0) return null; // ignora créditos/estornos
 
         // Descrição = tokens entre data e valor
@@ -157,20 +172,6 @@ public static partial class PdfFaturaParser
         {
             if (DateOnly.TryParseExact(s, fmt, CultureInfo.InvariantCulture, DateTimeStyles.None, out result))
                 return true;
-        }
-        return false;
-    }
-
-    private static bool TryParseDecimalBR(string s, out decimal result)
-    {
-        result = 0;
-        s = s.Replace("R$", "").Trim();
-        bool negative = s.StartsWith('-');
-        if (negative) s = s[1..];
-        if (decimal.TryParse(s, NumberStyles.Any, new CultureInfo("pt-BR"), out result))
-        {
-            if (negative) result = -result;
-            return true;
         }
         return false;
     }

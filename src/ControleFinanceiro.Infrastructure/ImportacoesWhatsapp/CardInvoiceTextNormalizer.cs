@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using ControleFinanceiro.Application.Financeiro.Importacao;
 
 namespace ControleFinanceiro.Infrastructure.ImportacoesWhatsapp;
 
@@ -709,7 +710,7 @@ internal static partial class CardInvoiceTextNormalizer
         return $"{description} {installment}";
     }
 
-    private static decimal? TryParseAmount(string value)
+    internal static decimal? TryParseAmount(string value)
     {
         if (InstallmentRegex().IsMatch(value) && !value.Contains(',') && !value.Contains('.'))
         {
@@ -733,9 +734,7 @@ internal static partial class CardInvoiceTextNormalizer
             return null;
         }
 
-        normalized = normalized.Replace(".", string.Empty, StringComparison.Ordinal).Replace(',', '.');
-
-        return decimal.TryParse(normalized, NumberStyles.Number | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var amount)
+        return ValorMonetarioParser.TryParse(normalized, out var amount)
             ? decimal.Round(amount, 2, MidpointRounding.AwayFromZero)
             : null;
     }

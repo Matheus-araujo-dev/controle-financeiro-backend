@@ -1,4 +1,6 @@
 using System.Net.Http.Headers;
+using ControleFinanceiro.Application.Common.Exceptions;
+using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Application.FinanceAI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -17,6 +19,9 @@ public sealed class ResolvingLlmClient(
     MuseLlmClient museClient,
     ILoggerFactory loggerFactory) : ILlmClient, ILlmVisionClient
 {
+    /// <summary>HttpClient nomeado que só conecta em endereço público (ver <see cref="ConexaoDestinoPublico"/>).</summary>
+    public const string ClienteBaseUrlDaFamilia = "OpenAiCompatible.BaseUrlDaFamilia";
+
     public async Task<LlmCompletion> CompleteAsync(LlmRequest request, CancellationToken cancellationToken)
     {
         var opts = await optionsResolver.ResolverAsync(cancellationToken);
@@ -70,7 +75,13 @@ public sealed class ResolvingLlmClient(
     {
         if (opts.IsOpenAiCompatible)
         {
-            var http = httpClientFactory.CreateClient("OpenAiCompatible");
+            // BaseUrl gravada pela família é dado de usuário: só https para destino
+            // público, por um cliente que confere o IP resolvido antes de conectar.
+            var baseUrlDaFamilia = opts.DefinidaPelaFamilia && !string.IsNullOrWhiteSpace(opts.BaseUrl);
+            if (baseUrlDaFamilia && !DestinoExternoSeguro.UrlPermitida(opts.BaseUrl))
+                throw new LlmUnavailableException(0, "BaseUrl da LLM recusada: use https e um endereço público.");
+
+            var http = httpClientFactory.CreateClient(baseUrlDaFamilia ? ClienteBaseUrlDaFamilia : "OpenAiCompatible");
             // Sem BaseUrl configurada, o padrão genérico é o endpoint público
             // da OpenAI — nenhum outro provedor é assumido (o MiniMax foi removido).
             var baseUrl = string.IsNullOrWhiteSpace(opts.BaseUrl)

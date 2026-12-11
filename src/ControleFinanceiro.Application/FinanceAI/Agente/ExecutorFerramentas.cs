@@ -4,6 +4,7 @@ using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
 using ControleFinanceiro.Application.FinanceAI.Tools;
+using ControleFinanceiro.Domain.Identidade;
 using Microsoft.Extensions.Logging;
 
 namespace ControleFinanceiro.Application.FinanceAI.Agente;
@@ -41,6 +42,16 @@ public sealed class ExecutorFerramentas(
         ToolContext contexto,
         CancellationToken cancellationToken)
     {
+        // Mesma regra do PapelEscritaFilter da API REST, aplicada no despacho
+        // (chat, WhatsApp e MCP) em vez de depender de cada ferramenta.
+        if (contexto.Papel == PapelFamilia.Visualizador && !FerramentasSomenteLeitura.Contem(ferramenta.Name))
+        {
+            return Falha(ErroFerramenta.Criar(
+                CodigoErroFerramenta.Permissao,
+                "Seu acesso a esta família é somente leitura.",
+                proximoPasso: "Informe ao usuário que o papel dele permite apenas consultas."));
+        }
+
         JsonObject entrada;
         try
         {

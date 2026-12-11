@@ -1,5 +1,6 @@
 using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.FinanceAI;
 using ControleFinanceiro.Domain.FinanceAI;
 using ControleFinanceiro.Domain.Identidade;
@@ -171,6 +172,8 @@ public sealed class ConfiguracaoLlmAppService(
         if (!string.IsNullOrWhiteSpace(request.BaseUrl)
             && !Uri.TryCreate(request.BaseUrl.Trim(), UriKind.Absolute, out _))
             erros["baseUrl"] = ["BaseUrl deve ser uma URL absoluta válida."];
+        else if (!string.IsNullOrWhiteSpace(request.BaseUrl) && !DestinoExternoSeguro.UrlPermitida(request.BaseUrl))
+            erros["baseUrl"] = ["BaseUrl deve usar https e apontar para um endereço público (sem IP interno, localhost ou credenciais na URL)."];
 
         if (erros.Count > 0)
             throw new ApplicationValidationException("Configuração da LLM inválida.", erros);

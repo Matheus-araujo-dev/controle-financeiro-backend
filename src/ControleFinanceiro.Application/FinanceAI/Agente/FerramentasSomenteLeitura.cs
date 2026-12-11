@@ -1,0 +1,52 @@
+namespace ControleFinanceiro.Application.FinanceAI.Agente;
+
+/// <summary>
+/// Ferramentas que não criam, alteram nem excluem dados da família — as únicas
+/// que um Visualizador pode executar. A lista é de permissão: ferramenta nova
+/// que não entrar aqui é tratada como escrita (negada por padrão).
+/// Gerar arquivo (PDF, planilha, gráfico) e montar a prévia de importação são
+/// leituras: nada do cadastro ou dos lançamentos muda.
+/// </summary>
+public static class FerramentasSomenteLeitura
+{
+    public static IReadOnlySet<string> Nomes { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "carregar_contexto",
+        "descrever_operacoes",
+        "buscar_anexos",
+        "buscar_conciliacoes_bancarias",
+        "buscar_contas_a_pagar",
+        "buscar_contas_a_receber",
+        "buscar_dashboard",
+        "buscar_faturas_cartao",
+        "buscar_fechamentos_mensais",
+        "buscar_gastos_por_categoria",
+        "buscar_gastos_por_membro",
+        "buscar_importacoes_whatsapp",
+        "buscar_investimentos",
+        "buscar_metas_orcamento",
+        "buscar_movimentacoes",
+        "buscar_planos",
+        "buscar_resumo_mensal",
+        "buscar_saldo_atual",
+        "buscar_transferencias",
+        "comparar_meses",
+        "gerar_apresentacao",
+        "gerar_excel",
+        "gerar_grafico",
+        "gerar_pdf",
+        "gerar_relatorio",
+        "importar_fatura_cartao",
+        "ler_documento_anexo",
+        "listar_cartoes",
+        "listar_categorias",
+        "listar_contas_bancarias",
+        "listar_itens_pendentes_conciliacao",
+        "listar_meios_pagamento",
+        "listar_pessoas",
+        "listar_recorrencias",
+        "projetar_fluxo_caixa"
+    };
+
+    public static bool Contem(string nomeFerramenta) => Nomes.Contains(nomeFerramenta);
+}

@@ -1,0 +1,131 @@
+using System.Text.Json.Nodes;
+using ControleFinanceiro.Api.Tests.Infrastructure;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.FinanceAI.Tools;
+using ControleFinanceiro.Domain.Identidade;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace ControleFinanceiro.Api.Tests.FinanceAI.Agente;
+
+/// <summary>
+/// O papel é aplicado no ponto único de despacho (chat, WhatsApp e MCP): um
+/// Visualizador só executa ferramentas declaradas como somente leitura.
+/// </summary>
+public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory factory) : AgenteTestBase(factory)
+{
+    private sealed class FerramentaEspia(string nome) : IFinanceTool
+    {
+        public bool Executou { get; private set; }
+        public string Name => nome;
+        public string Description => nome;
+        public string InputSchema => "{}";
+
+        public Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
+        {
+            Executou = true;
+            return Task.FromResult("""{"sucesso":true}""");
+        }
+    }
+
+    private async Task<(ResultadoFerramenta Resultado, JsonObject Saida)> ExecutarAsync(
+        IServiceProvider services, IFinanceTool ferramenta, PapelFamilia papel)
+    {
+        var executor = services.GetRequiredService<IExecutorFerramentas>();
+        var resultado = await executor.ExecutarAsync(ferramenta, "{}", Contexto(papel), CancellationToken.None);
+        return (resultado, JsonNode.Parse(resultado.Saida)!.AsObject());
+    }
+
+    [Theory]
+    [InlineData("criar_item_conciliacao")]
+    [InlineData("gerenciar_importacao_whatsapp")]
+    [InlineData("ferramenta_nova_sem_classificacao")]
+    public async Task Visualizador_NaoExecutaFerramentaQueNaoSejaSomenteLeitura(string nome)
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var espia = new FerramentaEspia(nome);
+
+            var (resultado, saida) = await ExecutarAsync(scope.ServiceProvider, espia, PapelFamilia.Visualizador);
+
+            resultado.Sucesso.Should().BeFalse();
+            saida["codigo"]!.GetValue<string>().Should().Be(CodigoErroFerramenta.Permissao);
+            espia.Executou.Should().BeFalse("a ferramenta não pode rodar para um Visualizador");
+        }
+    }
+
+    [Theory]
+    [InlineData(PapelFamilia.Membro)]
+    [InlineData(PapelFamilia.Administrador)]
+    public async Task MembroEAdministrador_ContinuamExecutandoFerramentasDeEscrita(PapelFamilia papel)
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var espia = new FerramentaEspia("criar_item_conciliacao");
+
+            var (resultado, _) = await ExecutarAsync(scope.ServiceProvider, espia, papel);
+
+            resultado.Sucesso.Should().BeTrue();
+            espia.Executou.Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task Visualizador_ExecutaFerramentaSomenteLeitura()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var espia = new FerramentaEspia("buscar_saldo_atual");
+
+            var (resultado, _) = await ExecutarAsync(scope.ServiceProvider, espia, PapelFamilia.Visualizador);
+
+            resultado.Sucesso.Should().BeTrue();
+            espia.Executou.Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task TodaFerramentaRegistradaDeEscrita_DeveSerNegadaAoVisualizador()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var registradas = scope.ServiceProvider.GetServices<IFinanceTool>().ToList();
+            var escrita = registradas.Where(f => !FerramentasSomenteLeitura.Contem(f.Name)).ToList();
+
+            escrita.Select(f => f.Name).Should().Contain([
+                "criar_lancamento", "criar_recebimento", "liquidar_lancamento", "criar_transferencia",
+                "alterar_lancamento", "cancelar_lancamento", "criar_reembolso", "confirmar_importacao_fatura",
+                "criar_item_conciliacao", "vincular_item_conciliacao", "ignorar_item_conciliacao",
+                "iniciar_conciliacao_bancaria", "iniciar_conciliacao_fatura", "gerenciar_item_conciliacao_bancaria",
+                "gerenciar_importacao_whatsapp", "gerenciar_item_importacao_whatsapp"]);
+            escrita.Should().OnlyContain(f =>
+                !f.Name.StartsWith("buscar_") && !f.Name.StartsWith("listar_"));
+            registradas.Where(f => f.Name.StartsWith("gerenciar_") || f.Name.StartsWith("criar_"))
+                .Should().OnlyContain(f => !FerramentasSomenteLeitura.Contem(f.Name));
+
+            foreach (var ferramenta in escrita)
+            {
+                var (resultado, saida) = await ExecutarAsync(scope.ServiceProvider, ferramenta, PapelFamilia.Visualizador);
+
+                resultado.Sucesso.Should().BeFalse(ferramenta.Name);
+                saida["codigo"]!.GetValue<string>().Should().Be(CodigoErroFerramenta.Permissao, ferramenta.Name);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ListaDeSomenteLeitura_SoTemFerramentasRegistradas()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var registradas = scope.ServiceProvider.GetServices<IFinanceTool>().Select(f => f.Name).ToHashSet();
+
+            FerramentasSomenteLeitura.Nomes.Should().BeSubsetOf(registradas);
+        }
+    }
+}

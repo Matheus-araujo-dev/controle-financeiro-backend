@@ -68,7 +68,7 @@ O backend tem base sólida (ver seção 12): filtro global de tenant em todas as
 
 Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo problema. Além dos 186 itens acima, a seção 10 lista 67 itens de código morto e 43 de documentação desatualizada, que os relatórios trouxeram sem severidade (aqui tratados como BAIXO).
 
-**Status:** todos os itens estão **Aberto**, exceto **SEG-01**, que está **Corrigido no PR #245**.
+**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248). Os demais estão **Aberto**.
 
 ---
 
@@ -82,14 +82,14 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** rota `{fileId:guid}`; caminho exato em vez de busca; validar `Path.GetFileName(nome) == nome` e rejeitar `*`/`?`; exigir autenticação e conferir a família, ou URL assinada com expiração se o link precisar abrir fora do app. Teste de API cobrindo curinga, GUID inexistente e outra família.
 
 ### SEG-02 — Papéis Membro/Visualizador não são aplicados na API REST
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #248
 - **Onde:** todos os controllers de negócio (ex.: `Api/Controllers/ContasPagarController.cs:48-166`, `TransferenciasController.cs:36-57`, `FaturasController.cs:52-93`, `FechamentosController.cs:20-30`, `PlanosController.cs:36-95`); `App/Cadastros/*/*AppService.cs` (nenhum recebe `ICurrentUser`); `App/Cadastros/ContasGerenciais/ContaGerencialAppService.cs:332`; únicas checagens: `App/Identidade/FamiliaAppService.cs:378-391`, `App/Identidade/ApiKeyAppService.cs:93-106`, `App/FinanceAI/ConfiguracaoLlmAppService.cs:188`; enum em `Domain/Identidade/MembroFamilia.cs:5-10`
 - **Problema:** o papel vai no JWT, mas nenhum controller, policy ou app service de cadastro/financeiro o consulta. "Visualizador só consulta" existe apenas nas ferramentas do agente de IA. Nenhum controller usa `Roles`/`Policy`.
 - **Impacto:** um convidado Visualizador chama `POST /api/v1/contas-pagar/{id}/liquidar`, `DELETE /api/v1/transferencias/{id}`, `POST /api/v1/fechamentos/2026-11/reabrir` ou `POST /api/v1/faturas/{id}/pagar` com o próprio JWT e a operação é executada. Ações que as ferramentas tratam como "só administrador" (fechamento) estão abertas a qualquer Membro. `seed-plano-inicial` é aberto a qualquer papel, enquanto o equivalente em `FamiliaAppService.cs:120` exige administrador.
 - **Correção recomendada:** políticas no `AddAuthorization` (`PodeEscrever` = papel em {Administrador, Membro, Agente}; `Administrador`) aplicadas por convenção a todo verbo não-GET, com allowlist para auth, aceite de convite e seleção de família, e policy `Administrador` explícita nos endpoints administrativos. Cobrir API key com papel "Agente".
 
 ### SEG-03 — Trilha de auditoria sem tenant, exposta por id (IDOR entre famílias)
-- **Severidade:** ALTO (um relatório classificou como MÉDIO, por depender de vazamento de GUID) · **Status:** Aberto
+- **Severidade:** ALTO (um relatório classificou como MÉDIO, por depender de vazamento de GUID) · **Status:** Mitigado no PR #248 (checagem de tenant antes de ler o histórico; a coluna `FamiliaId` na auditoria segue aberta)
 - **Onde:** `Infra/Persistence/AppDbContext.cs:56-67`; `Infra/Persistence/AuditTrailEntry.cs:5-13`; `Infra/Persistence/Configurations/AuditTrailEntryConfiguration.cs`; `App/Financeiro/ContasPagar/ContaPagarQueryService.cs:730-734`; `App/Financeiro/ContasReceber/ContaReceberQueryService.cs:418-422`; `Api/Controllers/ContasPagarController.cs:168-173`
 - **Problema:** `AuditTrailEntry` herda de `Entity`, não de `TenantEntity`: não tem `FamiliaId` nem filtro global. `ObterHistoricoAsync` consulta por `EntityName` + `EntityId` sem antes carregar a conta pelo DbSet filtrado.
 - **Impacto:** usuário autenticado da família A chama `/historico` com o id de uma conta da família B e recebe antes/depois de cada alteração (descrição, valores, pessoas, observação) e o e-mail de quem alterou. É o único ponto de leitura sem isolamento encontrado nessas áreas. Também não é possível apagar a auditoria de uma família (LGPD).
@@ -103,7 +103,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** índice único filtrado em `Telefone` onde `Ativo`; `Criar`/`AtualizarTelefone` deixam `Ativo=false` e a ativação só ocorre após o usuário devolver um código enviado pelo bot. No controller, buscar a linha com `IgnoreQueryFilters()` e decidir explicitamente o workspace. Exige migration e tratamento de duplicatas existentes.
 
 ### SEG-05 — Rate limit de endpoints anônimos particionado pelo IP do proxy
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #248
 - **Onde:** `Api/Program.cs:99-119` (partição), `:267-272` (pipeline); `Api/Controllers/AuthController.cs:12`; `Api/Controllers/ImportacoesWhatsappController.cs:38`; ausência de `UseForwardedHeaders` em `Program.cs` e no `Dockerfile`
 - **Problema:** para requisição não autenticada a chave é `Connection.RemoteIpAddress`. Atrás do proxy de borda do Railway e sem `UseForwardedHeaders`, todo cliente anônimo cai na mesma partição. `auth/google`, `auth/refresh`, `auth/logout` e o webhook de importação compartilham a política Strict (5/min).
 - **Impacto:** 5 `POST /api/v1/auth/refresh` por minuto, de qualquer lugar, fazem todos os usuários receberem 429 no login e no refresh. Sem ataque: duas pessoas com algumas abas no mesmo minuto já esgotam o limite.
@@ -357,7 +357,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 ## 4. Integridade de dados e regras financeiras
 
 ### INT-01 — Migrations de dedup apagam compras legítimas de cartão (perda irreversível)
-- **Severidade:** CRÍTICO · **Status:** Aberto
+- **Severidade:** CRÍTICO · **Status:** Parcial — PR #247 neutraliza as migrations; o dano em produção ainda está em apuração
 - **Onde:** `Infra/Migrations/20261109180000_CleanAdditionalPayerDuplicatesAndBackfill.cs:22-71` e `:75-130`; `Infra/Migrations/20261109200000_AggressiveDedup.cs:26-170`; `Infra/Migrations/20261110120000_UltraAggressiveDedup.cs:20-155`
 - **Problema:** três critérios apagam `contas_pagar` (mais rateios e `contas_receber` de reembolso do grupo) que não são duplicatas: (1) toda conta com `CartaoId`, sem `ChaveSerieImportacaoCartao` e com `GrupoPagadoresId` cujo grupo não tenha membro com chave — exatamente o formato de uma compra de cartão lançada manualmente e dividida entre pagadores (`ContaPagarCriacaoService.cs:138-150`); (2) qualquer par com mesmo cartão, vencimento, descrição, data de compra, valor, parcela e pagador; (3) o mesmo, ignorando a descrição. O código de leitura afirma o contrário como regra (`BradescoPdfFaturaReader.cs:93-94`, `invoice_image.py:20-21`).
 - **Impacto:** fatura com iFood R$ 30,00 e Uber R$ 30,00, à vista, mesmo pagador → sobra um; o passo final recalcula `faturas_cartao.ValorTotal` e a fatura fica R$ 30 menor, sem rastro (DELETE em SQL bruto não passa pela auditoria). Como `MigrationStartupService.cs:40` roda `MigrateAsync` no boot, provavelmente já rodou em produção e roda de novo em banco novo ou restaurado de backup antigo. **O banco de produção não foi verificado**: o tamanho do dano real depende dos dados que existiam em 09–10/11.
@@ -913,7 +913,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** um `RefreshTokenCookie` único (Set/Clear) usado pelos dois controllers, com validade de `Auth:RefreshTokenDays` em vez do `AddDays(30)` fixo.
 
 ### LOG-33 — Texto com encoding corrompido devolvido ao cliente
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Parcial — PR #248 corrige `FamiliasController`; demais pontos abertos
 - **Onde:** `Api/Controllers/FamiliasController.cs:46,57,68,92,104,116,138,147` (8 ocorrências de U+FFFD); `Api/Program.cs:37`; `App/Identidade/AuthAppService.cs:35, 65, 70, 73` (a linha 87 está correta)
 - **Problema:** literais salvos com encoding errado ("Fam�lia n�o encontrada.", "UsuÃ¡rio desativado", "SessÃ£o expirada").
 - **Impacto:** mensagens corrompidas na tela em 401, convite inválido e família inexistente.

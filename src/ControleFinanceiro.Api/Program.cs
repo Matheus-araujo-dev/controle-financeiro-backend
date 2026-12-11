@@ -76,6 +76,7 @@ builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApiFoundation(builder.Configuration, builder.Environment);
 builder.Services.AddAuthorization();
+builder.Services.AddScoped<ControleFinanceiro.Api.Mcp.McpServidor>();
 builder.Services.AddRateLimiter(options =>
 {
     var rateLimitPolicies = RateLimitPolicies.Policies;

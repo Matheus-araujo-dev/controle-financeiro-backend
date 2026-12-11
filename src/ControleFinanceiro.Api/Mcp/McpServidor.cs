@@ -1,0 +1,275 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.FinanceAI;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.FinanceAI.Tools;
+using ControleFinanceiro.Domain.Identidade;
+using ControleFinanceiro.SharedKernel.Abstractions;
+using Microsoft.EntityFrameworkCore;
+
+namespace ControleFinanceiro.Api.Mcp;
+
+/// <summary>
+/// Servidor MCP (Model Context Protocol) sem estado: expõe as mesmas
+/// ferramentas do assistente (com resolução de nomes, erros estruturados e
+/// operações com confirmação) para agentes externos — Claude, Cursor, n8n…
+/// O transporte é JSON-RPC 2.0 sobre HTTP (Streamable HTTP, respostas JSON).
+/// </summary>
+public sealed class McpServidor(
+    IEnumerable<IFinanceTool> ferramentas,
+    IExecutorFerramentas executor,
+    IAgentFileService fileService,
+    IAppDbContext db,
+    ICurrentUser currentUser,
+    ILogger<McpServidor> logger)
+{
+    public const string VersaoProtocoloPadrao = "2025-06-18";
+
+    public static readonly IReadOnlyList<string> VersoesSuportadas = [VersaoProtocoloPadrao, "2025-03-26", "2024-11-05"];
+
+    /// <summary>Ferramentas que dependem de arquivo anexado ao chat (não existe anexo no MCP).</summary>
+    public static readonly IReadOnlySet<string> FerramentasSomenteChat = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "ler_documento_anexo",
+        "iniciar_conciliacao_fatura",
+        "iniciar_conciliacao_bancaria"
+    };
+
+    private static readonly string[] PrefixosSomenteLeitura = ["buscar_", "listar_", "comparar_", "projetar_", "carregar_", "descrever_"];
+    private static readonly string[] PrefixosDestrutivos = ["cancelar_", "alterar_", "gerenciar_", "ignorar_"];
+
+    internal const string Instrucoes =
+        "Servidor do Controle Financeiro da família. Comece por carregar_contexto (cadastro: contas, cartões, categorias, membros). " +
+        "Nomes são aceitos no lugar de IDs em todas as ferramentas. Operações de escrita guiadas (criar_lancamento, criar_recebimento, " +
+        "liquidar_lancamento, criar_transferencia) funcionam em duas etapas: chame só com o que o usuário informou; se o status for " +
+        "'incompleto', pergunte o que está em 'faltando'; se for 'aguardando_confirmacao', mostre o resumo ao usuário e, após o 'sim', " +
+        "chame de novo com os mesmos dados e o código em 'confirmacao'. Erros trazem 'codigo', 'opcoes' e 'proximoPasso'.";
+
+    /// <summary>Processa o corpo de um POST. Retorna null quando não há resposta (só notificações).</summary>
+    public async Task<JsonNode?> ProcessarAsync(JsonNode? corpo, McpContextoRequisicao requisicao, CancellationToken cancellationToken)
+    {
+        if (corpo is JsonArray lote)
+        {
+            if (lote.Count == 0)
+                return Erro(null, McpCodigosErro.RequisicaoInvalida, "Lote vazio.");
+
+            var respostas = new JsonArray();
+            foreach (var item in lote)
+            {
+                if (await ProcessarMensagemAsync(item, requisicao, cancellationToken) is { } resposta)
+                    respostas.Add(resposta);
+            }
+
+            return respostas.Count == 0 ? null : respostas;
+        }
+
+        return await ProcessarMensagemAsync(corpo, requisicao, cancellationToken);
+    }
+
+    private async Task<JsonNode?> ProcessarMensagemAsync(JsonNode? mensagem, McpContextoRequisicao requisicao, CancellationToken cancellationToken)
+    {
+        if (mensagem is not JsonObject objeto || objeto["jsonrpc"]?.ToString() != "2.0")
+            return Erro(null, McpCodigosErro.RequisicaoInvalida, "Mensagem JSON-RPC 2.0 inválida.");
+
+        var id = objeto["id"]?.DeepClone();
+        var metodo = objeto["method"] is JsonValue valorMetodo && valorMetodo.TryGetValue<string>(out var m) ? m : null;
+
+        // Respostas/notificações do cliente não têm resposta.
+        if (metodo is null)
+            return id is null ? null : Erro(id, McpCodigosErro.RequisicaoInvalida, "Campo 'method' ausente.");
+        if (id is null)
+            return null;
+
+        var parametros = objeto["params"] as JsonObject;
+        try
+        {
+            return metodo switch
+            {
+                "initialize" => Sucesso(id, Inicializar(parametros)),
+                "ping" => Sucesso(id, new JsonObject()),
+                "tools/list" => Sucesso(id, ListarFerramentas()),
+                "tools/call" => await ChamarFerramentaAsync(id, parametros, requisicao, cancellationToken),
+                "resources/list" => Sucesso(id, new JsonObject { ["resources"] = new JsonArray() }),
+                "prompts/list" => Sucesso(id, new JsonObject { ["prompts"] = new JsonArray() }),
+                _ => Erro(id, McpCodigosErro.MetodoNaoEncontrado, $"Método '{metodo}' não suportado.")
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Erro ao processar método MCP {Metodo}", metodo);
+            return Erro(id, McpCodigosErro.ErroInterno, "Erro interno ao processar a requisição.");
+        }
+    }
+
+    internal static JsonObject Inicializar(JsonObject? parametros)
+    {
+        var solicitada = parametros?["protocolVersion"]?.ToString();
+        var versao = solicitada is not null && VersoesSuportadas.Contains(solicitada) ? solicitada : VersaoProtocoloPadrao;
+
+        return new JsonObject
+        {
+            ["protocolVersion"] = versao,
+            ["capabilities"] = new JsonObject
+            {
+                ["tools"] = new JsonObject { ["listChanged"] = false }
+            },
+            ["serverInfo"] = new JsonObject
+            {
+                ["name"] = "controle-financeiro",
+                ["title"] = "Controle Financeiro",
+                ["version"] = typeof(McpServidor).Assembly.GetName().Version?.ToString(3) ?? "1.0.0"
+            },
+            ["instructions"] = Instrucoes
+        };
+    }
+
+    private JsonObject ListarFerramentas()
+    {
+        var lista = new JsonArray();
+        foreach (var ferramenta in Disponiveis().OrderBy(f => f.Name, StringComparer.Ordinal))
+        {
+            var somenteLeitura = PrefixosSomenteLeitura.Any(p => ferramenta.Name.StartsWith(p, StringComparison.Ordinal));
+            lista.Add(new JsonObject
+            {
+                ["name"] = ferramenta.Name,
+                ["description"] = ferramenta.Description,
+                ["inputSchema"] = Esquema(ferramenta.InputSchema),
+                ["annotations"] = new JsonObject
+                {
+                    ["readOnlyHint"] = somenteLeitura,
+                    ["destructiveHint"] = !somenteLeitura && PrefixosDestrutivos.Any(p => ferramenta.Name.StartsWith(p, StringComparison.Ordinal)),
+                    ["openWorldHint"] = false
+                }
+            });
+        }
+
+        return new JsonObject { ["tools"] = lista };
+    }
+
+    private async Task<JsonObject> ChamarFerramentaAsync(JsonNode id, JsonObject? parametros, McpContextoRequisicao requisicao, CancellationToken cancellationToken)
+    {
+        var nome = parametros?["name"] is JsonValue valorNome && valorNome.TryGetValue<string>(out var n) ? n : null;
+        if (string.IsNullOrWhiteSpace(nome))
+            return Erro(id, McpCodigosErro.ParametrosInvalidos, "Parâmetro 'name' é obrigatório.");
+
+        var ferramenta = Disponiveis().FirstOrDefault(f => f.Name == nome);
+        if (ferramenta is null)
+            return Erro(id, McpCodigosErro.ParametrosInvalidos, $"Ferramenta '{nome}' não existe.");
+
+        var argumentos = parametros!["arguments"];
+        if (argumentos is not null and not JsonObject)
+            return Erro(id, McpCodigosErro.ParametrosInvalidos, "'arguments' deve ser um objeto.");
+
+        var contexto = await CriarContextoAsync(cancellationToken);
+        if (contexto is null)
+            return Erro(id, McpCodigosErro.ParametrosInvalidos, "Credencial sem família associada.");
+
+        var resultado = await executor.ExecutarAsync(ferramenta, argumentos?.ToJsonString() ?? "{}", contexto, cancellationToken);
+
+        var conteudo = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = resultado.Saida } };
+        foreach (var arquivo in contexto.ArquivosGerados)
+        {
+            conteudo.Add(new JsonObject
+            {
+                ["type"] = "resource_link",
+                ["uri"] = requisicao.UrlAbsoluta(arquivo.Url),
+                ["name"] = arquivo.Nome,
+                ["mimeType"] = arquivo.MimeType
+            });
+        }
+
+        var resposta = new JsonObject
+        {
+            ["content"] = conteudo,
+            ["isError"] = !resultado.Sucesso
+        };
+        if (AgenteJson.TentarObjeto(resultado.Saida) is { } estruturado)
+            resposta["structuredContent"] = estruturado;
+
+        return Sucesso(id, resposta);
+    }
+
+    private async Task<ToolContext?> CriarContextoAsync(CancellationToken cancellationToken)
+    {
+        if (currentUser.FamiliaId is not { } familiaId)
+            return null;
+
+        db.DefinirFamiliaCorrente(familiaId);
+
+        var usuarioId = Guid.TryParse(currentUser.UserId, out var u) ? u : Guid.Empty;
+        var membro = usuarioId == Guid.Empty
+            ? null
+            : await db.MembrosFamilia.AsNoTracking()
+                .Where(x => x.FamiliaId == familiaId && x.UsuarioId == usuarioId)
+                .Select(x => (PapelFamilia?)x.Papel)
+                .FirstOrDefaultAsync(cancellationToken);
+
+        var nomeFamilia = await db.Familias.AsNoTracking()
+            .Where(f => f.Id == familiaId)
+            .Select(f => f.Nome)
+            .FirstOrDefaultAsync(cancellationToken) ?? "Família";
+
+        return new ToolContext(familiaId, usuarioId, membro ?? PapelDaCredencial(currentUser.Papel), nomeFamilia, FileService: fileService);
+    }
+
+    /// <summary>
+    /// Papel de quem não é membro (API key): o papel gravado na chave, e o
+    /// padrão "Agente" opera como Membro (lança e consulta, sem ações de administrador).
+    /// </summary>
+    public static PapelFamilia PapelDaCredencial(string? papel) =>
+        Enum.TryParse<PapelFamilia>(papel, ignoreCase: true, out var valor) && Enum.IsDefined(valor)
+            ? valor
+            : PapelFamilia.Membro;
+
+    private IEnumerable<IFinanceTool> Disponiveis() =>
+        ferramentas.Where(f => !FerramentasSomenteChat.Contains(f.Name));
+
+    private static JsonNode Esquema(string inputSchema)
+    {
+        try
+        {
+            if (JsonNode.Parse(inputSchema) is JsonObject esquema)
+            {
+                esquema["type"] ??= "object";
+                return esquema;
+            }
+        }
+        catch (JsonException)
+        {
+            // Esquema inválido não deve derrubar a listagem inteira.
+        }
+
+        return new JsonObject { ["type"] = "object" };
+    }
+
+    internal static JsonObject Sucesso(JsonNode id, JsonNode resultado) => new()
+    {
+        ["jsonrpc"] = "2.0",
+        ["id"] = id.DeepClone(),
+        ["result"] = resultado
+    };
+
+    internal static JsonObject Erro(JsonNode? id, int codigo, string mensagem) => new()
+    {
+        ["jsonrpc"] = "2.0",
+        ["id"] = id?.DeepClone(),
+        ["error"] = new JsonObject { ["code"] = codigo, ["message"] = mensagem }
+    };
+}
+
+public static class McpCodigosErro
+{
+    public const int ErroParse = -32700;
+    public const int RequisicaoInvalida = -32600;
+    public const int MetodoNaoEncontrado = -32601;
+    public const int ParametrosInvalidos = -32602;
+    public const int ErroInterno = -32603;
+}
+
+/// <summary>Dados do transporte HTTP necessários ao servidor (ex.: montar links absolutos).</summary>
+public sealed record McpContextoRequisicao(string UrlBase)
+{
+    public string UrlAbsoluta(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out _) ? url : UrlBase.TrimEnd('/') + "/" + url.TrimStart('/');
+}

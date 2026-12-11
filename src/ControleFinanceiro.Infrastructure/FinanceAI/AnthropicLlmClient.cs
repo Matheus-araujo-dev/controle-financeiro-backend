@@ -21,11 +21,7 @@ public sealed class AnthropicLlmClient(
         var opts = options.Value;
         var model = request.Tier == LlmModelTier.Fast ? opts.FastModel : opts.ReasoningModel;
 
-        var messages = request.Messages.Select(m => new
-        {
-            role = m.Role == LlmRole.Assistant ? "assistant" : "user",
-            content = m.Content
-        }).ToList();
+        var messages = LlmMensagensFormatter.ParaAnthropic(request.Messages);
 
         var body = new Dictionary<string, object>
         {
@@ -67,16 +63,13 @@ public sealed class AnthropicLlmClient(
             node["usage"]?["output_tokens"]?.GetValue<int>() ?? 0);
 
         var stopReason = node["stop_reason"]?.GetValue<string>();
-        var text = default(string);
         var toolCalls = new List<LlmToolCall>();
 
         var contentBlocks = node["content"]?.AsArray() ?? [];
+        var text = LlmMensagensFormatter.TextoAnthropic(contentBlocks);
         foreach (var block in contentBlocks)
         {
-            var blockType = block?["type"]?.GetValue<string>();
-            if (blockType == "text")
-                text = block?["text"]?.GetValue<string>();
-            else if (blockType == "tool_use")
+            if (block?["type"]?.GetValue<string>() == "tool_use")
             {
                 var toolName = block?["name"]?.GetValue<string>() ?? string.Empty;
                 var toolId = block?["id"]?.GetValue<string>() ?? string.Empty;

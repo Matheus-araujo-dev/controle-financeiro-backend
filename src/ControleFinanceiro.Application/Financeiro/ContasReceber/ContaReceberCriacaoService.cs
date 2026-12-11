@@ -9,6 +9,8 @@ namespace ControleFinanceiro.Application.Financeiro.ContasReceber;
 public interface IContaReceberCriacaoService
 {
     Task<ContaReceberDetalheResponse> CriarAsync(CriarContaReceberRequest request, CancellationToken cancellationToken);
+
+    Task<ContaReceberDetalheResponse> CriarAsync(CriarContaReceberRequest request, OrigemLancamento origem, CancellationToken cancellationToken);
 }
 
 public sealed class ContaReceberCriacaoService(
@@ -23,18 +25,22 @@ public sealed class ContaReceberCriacaoService(
         return new DateOnly(horizonte.Year, horizonte.Month, DateTime.DaysInMonth(horizonte.Year, horizonte.Month));
     }
 
+    public Task<ContaReceberDetalheResponse> CriarAsync(
+        CriarContaReceberRequest request, CancellationToken cancellationToken) =>
+        CriarAsync(request, OrigemLancamento.Manual, cancellationToken);
+
     public async Task<ContaReceberDetalheResponse> CriarAsync(
-        CriarContaReceberRequest request, CancellationToken cancellationToken)
+        CriarContaReceberRequest request, OrigemLancamento origem, CancellationToken cancellationToken)
     {
         var pagadoresIds = request.PagadoresAdicionaisIds?.Where(id => id != Guid.Empty).Distinct().ToArray();
         if (pagadoresIds is { Length: >= 2 })
-            return await CriarComMultiplosPagadoresAsync(request, pagadoresIds, cancellationToken);
+            return await CriarComMultiplosPagadoresAsync(request, pagadoresIds, origem, cancellationToken);
 
-        return await CriarSimplexAsync(request, request.PagadorId, cancellationToken);
+        return await CriarSimplexAsync(request, request.PagadorId, origem, cancellationToken);
     }
 
     private async Task<ContaReceberDetalheResponse> CriarSimplexAsync(
-        CriarContaReceberRequest request, Guid pagadorId, CancellationToken cancellationToken)
+        CriarContaReceberRequest request, Guid pagadorId, OrigemLancamento origem, CancellationToken cancellationToken)
     {
         ContaReceberSharedHelper.ValidarRecorrencia(request.DataEmissao, request.Recorrencia, request.QuantidadeParcelas);
 
@@ -57,7 +63,7 @@ public sealed class ContaReceberCriacaoService(
             request.ValorDesconto, request.ValorJuros, request.ValorMulta,
             request.QuantidadeParcelas, request.Descricao, request.Observacao,
             StatusConta.PendenteId, regra is not null, regra?.Id,
-            OrigemLancamento.Manual,
+            origem,
             ContaReceberSharedHelper.ConverterRateios(request.Rateios),
             DateOnly.FromDateTime(DateTime.Today));
 
@@ -83,7 +89,7 @@ public sealed class ContaReceberCriacaoService(
     }
 
     private async Task<ContaReceberDetalheResponse> CriarComMultiplosPagadoresAsync(
-        CriarContaReceberRequest request, Guid[] pagadoresIds, CancellationToken cancellationToken)
+        CriarContaReceberRequest request, Guid[] pagadoresIds, OrigemLancamento origem, CancellationToken cancellationToken)
     {
         ContaReceberSharedHelper.ValidarRecorrencia(request.DataEmissao, request.Recorrencia, request.QuantidadeParcelas);
 
@@ -123,7 +129,7 @@ public sealed class ContaReceberCriacaoService(
                 request.ValorMulta / pagadoresIds.Length,
                 request.QuantidadeParcelas, request.Descricao, request.Observacao,
                 StatusConta.PendenteId, false, null,
-                OrigemLancamento.Manual, rateiosPagador,
+                origem, rateiosPagador,
                 DateOnly.FromDateTime(DateTime.Today));
 
             foreach (var conta in contas)

@@ -89,7 +89,7 @@ public static class AuthenticationServiceCollectionExtensions
         {
             options.ForwardDefaultSelector = context =>
             {
-                if (context.Request.Headers.ContainsKey(ApiKeyAuthenticationHandler.HeaderName))
+                if (ApiKeyAuthenticationHandler.TentarObterChave(context.Request, out _))
                     return ApiKeyAuthenticationHandler.SchemeName;
                 return primaryScheme;
             };

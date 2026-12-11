@@ -22027,7 +22027,9 @@
         "enum": [
           "Manual",
           "Recorrencia",
-          "Importacao"
+          "Importacao",
+          "AgenteIA",
+          "Plano"
         ],
         "type": "string"
       },

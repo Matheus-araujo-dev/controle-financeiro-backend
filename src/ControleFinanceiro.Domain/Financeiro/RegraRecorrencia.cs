@@ -123,7 +123,15 @@ public sealed class RegraRecorrencia : TenantEntity
             : ateData;
 
         var datas = new List<DateOnly>();
-        var datasExistentesSet = datasExistentes.ToHashSet();
+        // A identidade de uma ocorrência mensal é o mês, não o dia: se o usuário mudar o
+        // vencimento de uma ocorrência (ou o dia da regra), o mês continua atendido e não
+        // deve ganhar uma segunda conta na próxima geração.
+        // Uma conta anterior ao início da regra (a conta de origem com vencimento antes de
+        // DataInicio) não é ocorrência da série e não atende o mês.
+        var mesesExistentes = datasExistentes
+            .Where(d => d >= DataInicio)
+            .Select(d => (d.Year, d.Month))
+            .ToHashSet();
         
         // Após uma retomada, não gerar cobranças retroativas do período pausado.
         var inicioGeracao = GerarAPartirDe.HasValue && GerarAPartirDe.Value > DataInicio ? GerarAPartirDe.Value : DataInicio;
@@ -134,7 +142,7 @@ public sealed class RegraRecorrencia : TenantEntity
         {
             var dataOcorrencia = CalcularDataParaMes(dataReferencia.Year, dataReferencia.Month);
             
-            if (dataOcorrencia >= DataInicio && dataOcorrencia <= dataLimite && !datasExistentesSet.Contains(dataOcorrencia))
+            if (dataOcorrencia >= DataInicio && dataOcorrencia <= dataLimite && !mesesExistentes.Contains((dataOcorrencia.Year, dataOcorrencia.Month)))
             {
                 datas.Add(dataOcorrencia);
             }

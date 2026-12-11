@@ -369,6 +369,25 @@ public sealed class RegraRecorrenciaTests
     }
 
     [Fact]
+    public void CalcularDatasPendentes_OcorrenciaComVencimentoEditadoNoMes_NaoDeveGerarOutra()
+    {
+        var regra = RegraRecorrencia.Criar(
+            TipoLancamentoRecorrencia.ContaPagar,
+            TipoPeriodicidadeRecorrencia.Mensal,
+            TipoDiaRecorrencia.DiaFixo,
+            10,
+            new DateOnly(2026, 1, 10),
+            null, false, null, "{}");
+
+        // Fevereiro teve o vencimento movido do dia 10 para o dia 15 pelo usuário.
+        var datasExistentes = new List<DateOnly> { new(2026, 1, 10), new(2026, 2, 15) };
+
+        var datas = regra.CalcularDatasPendentes(datasExistentes, new DateOnly(2026, 3, 31));
+
+        datas.Should().Equal(new DateOnly(2026, 3, 10));
+    }
+
+    [Fact]
     public void CalcularDatasPendentes_NaoGeraParaDatasJaExistentes()
     {
         var regra = RegraRecorrencia.Criar(

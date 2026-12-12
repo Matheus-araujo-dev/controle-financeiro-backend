@@ -61,7 +61,9 @@ public sealed class ContaPagarConfiguration : IEntityTypeConfiguration<ContaPaga
         builder.HasIndex(x => new { x.CartaoId, x.StatusContaId })
             .HasFilter("\"CartaoId\" IS NOT NULL");
         builder.HasIndex(x => x.OrigemImportacaoWhatsappId);
+        // INT-46: nome curto; o calculado tinha 86 caracteres e o Postgres o truncava diferente do EF.
         builder.HasIndex(x => new { x.CartaoId, x.ChaveSerieImportacaoCartao, x.NumeroParcela, x.QuantidadeParcelas, x.DataVencimento })
+            .HasDatabaseName("UX_contas_pagar_chave_importacao_cartao")
             .IsUnique()
             .HasFilter("\"CartaoId\" IS NOT NULL AND \"ChaveSerieImportacaoCartao\" IS NOT NULL");
         builder.HasIndex(x => x.Descricao);

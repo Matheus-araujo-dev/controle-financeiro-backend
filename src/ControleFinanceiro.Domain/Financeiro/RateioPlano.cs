@@ -1,7 +1,21 @@
 namespace ControleFinanceiro.Domain.Financeiro;
 
-public sealed record RateioPlano(Guid ContaGerencialId, decimal Valor)
+/// <summary>
+/// Valor de um rateio por conta gerencial. Só é criado pelas fábricas (<see cref="Create"/> e
+/// <see cref="CreateSigned"/>), que validam e arredondam o valor.
+/// </summary>
+public sealed record RateioPlano
 {
+    private RateioPlano(Guid contaGerencialId, decimal valor)
+    {
+        ContaGerencialId = contaGerencialId;
+        Valor = valor;
+    }
+
+    public Guid ContaGerencialId { get; }
+
+    public decimal Valor { get; }
+
     public static RateioPlano Create(Guid contaGerencialId, decimal valor)
     {
         if (contaGerencialId == Guid.Empty)

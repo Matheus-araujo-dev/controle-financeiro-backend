@@ -448,4 +448,44 @@ public sealed class FaturaIntegridadeTests(CustomWebApplicationFactory factory)
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
+
+
+    // INT-38: valores por pagador precisam fechar o valor do item.
+    [Fact]
+    public async Task ConciliacaoCriarItem_ValoresPorPagadorQueNaoFecham_Retorna400ESemContas()
+    {
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        await CriarCompraCartaoAsync(client, fixture, "2026-09-05", 3000m, "Compra grande", dataVencimento: "2026-09-20");
+
+        Guid faturaId, sessionId, itemId;
+        using (var scope = factory.Services.CreateWorkspaceScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            faturaId = await db.FaturasCartao.Where(x => x.Competencia == "2026-09").Select(x => x.Id).SingleAsync();
+            var item = ItemConciliacao.CriarFatura(new DateOnly(2026, 9, 1), "LOJA", 100m, "faltante-valores", 1, 1);
+            var session = ControleFinanceiro.Domain.Conciliacao.Conciliacao.CriarFatura("fatura.pdf", faturaId, "hash-valores", [item], null, 3100m);
+            db.Conciliacoes.Add(session);
+            await db.SaveChangesAsync(CancellationToken.None);
+            sessionId = session.Id;
+            itemId = item.Id;
+        }
+
+        var response = await client.PostAsJsonAsync($"/api/v1/faturas/{faturaId}/conciliacoes/{sessionId}/itens/{itemId}/criar", new
+        {
+            descricao = "Compra dividida",
+            recebedorId = fixture.RecebedorId,
+            pagadorId = fixture.PagadorId,
+            pagadoresAdicionaisIds = new[] { fixture.MembroId },
+            valoresPorPagador = new[] { 10m, 10m },
+            formaPagamentoId = fixture.FormaPagamentoCartaoId,
+            rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor = 100m } }
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+        using var verificacao = factory.Services.CreateWorkspaceScope();
+        var contexto = verificacao.ServiceProvider.GetRequiredService<IAppDbContext>();
+        (await contexto.ContasPagar.CountAsync(x => x.Descricao.StartsWith("Compra dividida"))).Should().Be(0);
+    }
 }

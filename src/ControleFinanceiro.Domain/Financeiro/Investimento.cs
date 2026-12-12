@@ -79,11 +79,11 @@ public sealed class Investimento : TenantEntity
             Emissor = string.IsNullOrWhiteSpace(emissor) ? null : emissor.Trim(),
             Tipo = tipo,
             Liquidez = liquidez,
-            ValorInvestido = decimal.Round(valorInvestido, 2),
-            ValorAtual = decimal.Round(valorInvestido, 2),
+            ValorInvestido = CalculoFinanceiro.Arredondar(valorInvestido),
+            ValorAtual = CalculoFinanceiro.Arredondar(valorInvestido),
             DataAplicacao = dataAplicacao,
             DataVencimento = dataVencimento,
-            TaxaAnual = taxaAnual.HasValue ? decimal.Round(taxaAnual.Value, 4) : null,
+            TaxaAnual = taxaAnual.HasValue ? decimal.Round(taxaAnual.Value, 4, MidpointRounding.AwayFromZero) : null,
             ContaBancariaVinculadaId = contaBancariaVinculadaId,
             Encerrado = false
         };
@@ -108,7 +108,7 @@ public sealed class Investimento : TenantEntity
         Tipo = tipo;
         Liquidez = liquidez;
         DataVencimento = dataVencimento;
-        TaxaAnual = taxaAnual.HasValue ? decimal.Round(taxaAnual.Value, 4) : null;
+        TaxaAnual = taxaAnual.HasValue ? decimal.Round(taxaAnual.Value, 4, MidpointRounding.AwayFromZero) : null;
     }
 
     public void AtualizarValorAtual(decimal valorAtual)
@@ -119,7 +119,7 @@ public sealed class Investimento : TenantEntity
         if (Encerrado)
             throw new InvalidOperationException("Não é possível atualizar um investimento encerrado.");
 
-        ValorAtual = decimal.Round(valorAtual, 2);
+        ValorAtual = CalculoFinanceiro.Arredondar(valorAtual);
     }
 
     public void Encerrar(decimal valorResgate)
@@ -130,7 +130,7 @@ public sealed class Investimento : TenantEntity
         if (valorResgate < 0)
             throw new ArgumentException("Valor de resgate não pode ser negativo.", nameof(valorResgate));
 
-        ValorAtual = decimal.Round(valorResgate, 2);
+        ValorAtual = CalculoFinanceiro.Arredondar(valorResgate);
         Encerrado = true;
     }
 }

@@ -1568,6 +1568,112 @@ public sealed class ImportacoesWhatsappControllerTests(CustomWebApplicationFacto
             .Should().Be(1);
     }
 
+    private static string PayloadCafe(string data) =>
+        "{\"descricao\":\"Cafeteria\",\"valor\":12.00,\"dataIdentificada\":\"" + data +
+        "\",\"dataVencimento\":\"2026-04-13\",\"tipoMovimentacaoSugerido\":\"Saida\",\"emissor\":\"NUBANK\",\"cartaoFinal\":\"0101\"}";
+
+    [Fact]
+    public async Task AprovarImportacao_DuasComprasIguaisEUmLancamentoManual_AproveitaOManualUmaVezSo()
+    {
+        // INT-35: o lançamento manual casa com uma única compra importada; a outra é criada.
+        await using var factory = new CustomWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IImportSuggestionService>();
+            services.AddScoped<IImportSuggestionService>(_ => new FixedImportSuggestionCollectionService(
+            [
+                new(TipoSugestaoImportacaoWhatsapp.CompraCartao, PayloadCafe("2026-03-10")),
+                new(TipoSugestaoImportacaoWhatsapp.CompraCartao, PayloadCafe("2026-03-11"))
+            ]));
+        });
+
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+
+        var contaGerencialId = await CreateContaGerencialAsync(client, "DES.01.01", "Cafe", "Despesa");
+        var pagadorId = await CreatePessoaAsync(client, "Michelle", "Fisica");
+        var recebedorFaturaId = await CreatePessoaAsync(client, "Nubank", "Juridica");
+        var formaPagamentoId = await CreateFormaPagamentoAsync(client, "Cartao de credito", "Credito", true, false);
+        var cartaoId = await CreateCartaoAsync(client, "Cartao Nubank", "Mastercard", "0101", 5, 13);
+
+        Guid manualId;
+        await using (var scope = factory.Services.CreateWorkspaceAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var manual = ContaPagar.Criar(
+                null, new DateOnly(2026, 3, 10), pagadorId, recebedorFaturaId, new DateOnly(2026, 4, 13),
+                formaPagamentoId, cartaoId, null, 12m, 0m, 0m, 0m, 1, 1, null, null, "Cafe lancado a mao", null,
+                StatusConta.EmFaturaId, false, null, OrigemLancamento.Manual,
+                [RateioPlano.Create(contaGerencialId, 12m)]);
+            db.ContasPagar.Add(manual);
+            db.RateiosContaGerencial.AddRange(manual.Rateios);
+            await db.SaveChangesAsync();
+            manualId = manual.Id;
+        }
+
+        var detalhe = await ReceberImportacaoAsync(client, "Dois cafes");
+        foreach (var item in detalhe!.Itens)
+        {
+            (await client.PostAsJsonAsync(
+                $"/api/v1/importacoes-whatsapp/itens/{item.Id}/confirmar",
+                new { contaGerencialId, pagadorId })).EnsureSuccessStatusCode();
+        }
+
+        var aprovacao = await client.PostAsJsonAsync(
+            $"/api/v1/importacoes-whatsapp/{detalhe.Id}/confirmar",
+            new { recebedorFaturaId, pagadorFaturaId = pagadorId, cartaoIds = new[] { cartaoId } });
+        aprovacao.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var verificacao = factory.Services.CreateWorkspaceAsyncScope();
+        var dbContext = verificacao.ServiceProvider.GetRequiredService<IAppDbContext>();
+        (await dbContext.ContasPagar.CountAsync(x => x.CartaoId == cartaoId && x.OrigemImportacaoWhatsappId == detalhe.Id))
+            .Should().Be(1);
+        var itens = await dbContext.ItensImportadosWhatsapp.Where(x => x.ImportacaoWhatsappId == detalhe.Id).ToListAsync();
+        itens.Count(x => x.ContaPagarAproveitadaId == manualId).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ConfirmarItemDuasVezesComContaReceber_NaoDuplicaERejeitarRemoveAContaReceber()
+    {
+        // INT-37: reconfirmar não cria outra conta a receber; rejeitar remove a pendente.
+        await using var factory = new CustomWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IImportSuggestionService>();
+            services.AddScoped<IImportSuggestionService>(_ => new FixedImportSuggestionService(PayloadCompraAvulsaMercado));
+        });
+
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+
+        var contaGerencialId = await CreateContaGerencialAsync(client, "DESP.MERC", "Supermercado", "Despesa");
+        await CreateContaGerencialAsync(client, "REC.DIV", "Recebimento de divida", "Receita", true);
+        var pagadorId = await CreatePessoaAsync(client, "Pessoa Reembolsavel", "Fisica");
+        await CreateFormaPagamentoAsync(client, "Pix recebimento", "Pix", false, false);
+
+        var detalhe = await ReceberImportacaoAsync(client, "Compra com reembolso");
+        var itemId = detalhe!.Itens.Single().Id;
+        var corpo = new { contaGerencialId, pagadorId, gerarContaReceber = true };
+
+        (await client.PostAsJsonAsync($"/api/v1/importacoes-whatsapp/itens/{itemId}/confirmar", corpo)).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync($"/api/v1/importacoes-whatsapp/itens/{itemId}/confirmar", corpo)).EnsureSuccessStatusCode();
+
+        await using (var scope = factory.Services.CreateWorkspaceAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasReceber.CountAsync()).Should().Be(1);
+            (await db.RateiosContaGerencial.CountAsync(x => x.ContaReceberId.HasValue)).Should().Be(1);
+        }
+
+        (await client.PostAsJsonAsync($"/api/v1/importacoes-whatsapp/itens/{itemId}/rejeitar", new { observacao = "nao e reembolso" }))
+            .EnsureSuccessStatusCode();
+
+        await using (var scope = factory.Services.CreateWorkspaceAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasReceber.CountAsync()).Should().Be(0);
+            (await db.ItensImportadosWhatsapp.SingleAsync(x => x.Id == itemId)).ContaReceberId.Should().BeNull();
+        }
+    }
+
     private static async Task<int> ContarContasPagarDoCartaoAsync(CustomWebApplicationFactory factory, Guid cartaoId)
     {
         await using var scope = factory.Services.CreateWorkspaceAsyncScope();

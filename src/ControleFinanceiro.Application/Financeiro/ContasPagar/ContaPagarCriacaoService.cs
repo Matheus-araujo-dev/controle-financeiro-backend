@@ -12,6 +12,9 @@ public interface IContaPagarCriacaoService
     Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, CancellationToken cancellationToken);
 
     Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, OrigemLancamento origem, CancellationToken cancellationToken);
+
+    /// <summary>Criação manual com chave de idempotência (cabeçalho <c>Idempotency-Key</c>).</summary>
+    Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, string? chaveIdempotencia, CancellationToken cancellationToken);
 }
 
 public sealed class ContaPagarCriacaoService(
@@ -20,6 +23,7 @@ public sealed class ContaPagarCriacaoService(
     ContaPagarSharedHelper helper,
     IContaPagarRecorrenciaService recorrenciaService,
     IAtomicOperation atomico,
+    ExecucaoIdempotente idempotente,
     IClock clock) : IContaPagarCriacaoService
 {
     private DateOnly HorizonteSeisMeses()
@@ -36,14 +40,34 @@ public sealed class ContaPagarCriacaoService(
     /// única transação: qualquer erro desfaz tudo e o reenvio não duplica a conta nem a regra.
     /// </summary>
     public Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, OrigemLancamento origem, CancellationToken cancellationToken) =>
-        atomico.ExecutarAsync(async () =>
-        {
-            var responsaveisIds = request.PagadoresAdicionaisIds?.Where(id => id != Guid.Empty).Distinct().ToArray();
-            if (responsaveisIds is { Length: >= 2 })
-                return await CriarComMultiplosResponsaveisAsync(request, responsaveisIds, origem, cancellationToken);
+        atomico.ExecutarAsync(() => CriarNaTransacaoAsync(request, origem, cancellationToken), cancellationToken);
 
-            return await CriarSimplexAsync(request, request.PagadorId, origem, cancellationToken);
-        }, cancellationToken);
+    /// <summary>
+    /// Repetir a mesma chave (duplo clique, reenvio por timeout) devolve a conta criada da primeira
+    /// vez em vez de criar outra (INT-08).
+    /// </summary>
+    public Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, string? chaveIdempotencia, CancellationToken cancellationToken) =>
+        idempotente.ExecutarAsync(
+            "contas-pagar:criar",
+            chaveIdempotencia,
+            async () =>
+            {
+                var criada = await CriarNaTransacaoAsync(request, OrigemLancamento.Manual, cancellationToken);
+                return (criada.Id, criada);
+            },
+            async id => await queryService.ObterPorIdAsync(id, cancellationToken)
+                ?? throw new InvalidOperationException("Conta criada com a chave de idempotência não encontrada."),
+            cancellationToken);
+
+    private async Task<ContaPagarDetalheResponse> CriarNaTransacaoAsync(
+        CriarContaPagarRequest request, OrigemLancamento origem, CancellationToken cancellationToken)
+    {
+        var responsaveisIds = request.PagadoresAdicionaisIds?.Where(id => id != Guid.Empty).Distinct().ToArray();
+        if (responsaveisIds is { Length: >= 2 })
+            return await CriarComMultiplosResponsaveisAsync(request, responsaveisIds, origem, cancellationToken);
+
+        return await CriarSimplexAsync(request, request.PagadorId, origem, cancellationToken);
+    }
 
     private async Task<ContaPagarDetalheResponse> CriarSimplexAsync(
         CriarContaPagarRequest request, Guid? pagadorId, OrigemLancamento origem, CancellationToken cancellationToken)
@@ -112,6 +136,11 @@ public sealed class ContaPagarCriacaoService(
         CriarContaPagarRequest request, Guid[] responsaveisIds, OrigemLancamento origem, CancellationToken cancellationToken)
     {
         helper.ValidarRecorrencia(request.DataEmissao, request.Recorrencia, request.QuantidadeParcelas);
+        // INT-30: a regra de recorrência nunca era criada nesse modo; recusar é melhor que ignorar.
+        if (request.Recorrencia is not null)
+            throw ValidationExceptionFactory.Create(
+                "Recorrencia", "Recorrência não é suportada em lançamento dividido entre vários pagadores.");
+        var compraPlanejada = await helper.ObterCompraPlanejadaOrigemAsync(request.OrigemCompraPlanejadaId, cancellationToken);
 
         // Validate base context with first pagador
         var contexto = await helper.ValidarCriacaoOuAtualizacaoAsync(
@@ -131,45 +160,67 @@ public sealed class ContaPagarCriacaoService(
                 throw ValidationExceptionFactory.Create("PagadoresAdicionaisIds", $"A pessoa '{resp.Nome}' não está marcada como pagador.");
         }
 
+        // INT-30: cada pagador recebe a sua parte de cada componente (original, desconto, juros,
+        // multa) distribuída em centavos, e o rateio proporcional ao líquido da parte. Com cartão as
+        // contas são compras "Em fatura" (CriarParcelasCartao), como no lançamento simples.
         var grupoPagadoresId = Guid.NewGuid();
-        var valoresPorPagador = (request.ValoresPorPagador?.Count == responsaveisIds.Length)
-            ? request.ValoresPorPagador.ToArray()
-            : ParcelamentoHelper.Distribuir(request.ValorOriginal, responsaveisIds.Length).ToArray();
+        var valoresPorPagador = ValoresPorPagador(request.ValoresPorPagador, request.ValorOriginal, responsaveisIds.Length);
+        var descontos = ParcelamentoHelper.Distribuir(request.ValorDesconto, responsaveisIds.Length).ToArray();
+        var juros = ParcelamentoHelper.Distribuir(request.ValorJuros, responsaveisIds.Length).ToArray();
+        var multas = ParcelamentoHelper.Distribuir(request.ValorMulta, responsaveisIds.Length).ToArray();
         var baseRateios = helper.ConverterRateios(request.Rateios);
-        var valorLiquidoBase = request.ValorOriginal - request.ValorDesconto + request.ValorJuros + request.ValorMulta;
+        var valorLiquidoBase = CalculoFinanceiro.ValorLiquido(request.ValorOriginal, request.ValorDesconto, request.ValorJuros, request.ValorMulta);
         var todasContas = new List<ContaPagar>();
 
-        for (var i = 0; i < responsaveisIds.Length; i++)
+        try
         {
-            var pagadorId = responsaveisIds[i];
-            var valorPagador = valoresPorPagador[i];
-            var rateiosParcela = ParcelamentoHelper.DistribuirRateios(baseRateios, valorPagador, valorLiquidoBase > 0 ? valorLiquidoBase : request.ValorOriginal);
+            for (var i = 0; i < responsaveisIds.Length; i++)
+            {
+                var pagadorId = responsaveisIds[i];
+                var liquidoPagador = CalculoFinanceiro.ValorLiquido(valoresPorPagador[i], descontos[i], juros[i], multas[i]);
+                var rateiosParcela = ParcelamentoHelper.DistribuirRateios(baseRateios, liquidoPagador, valorLiquidoBase);
 
-            var contas = ContaPagar.CriarParcelas(
-                request.NumeroDocumento, request.DataEmissao, pagadorId,
-                request.RecebedorId, request.DataVencimento, request.FormaPagamentoId,
-                request.CartaoId, request.ContaBancariaId, valorPagador,
-                request.ValorDesconto / responsaveisIds.Length,
-                request.ValorJuros / responsaveisIds.Length,
-                request.ValorMulta / responsaveisIds.Length,
-                request.QuantidadeParcelas, request.OrigemCompraPlanejadaId, request.Descricao,
-                request.Observacao, StatusConta.PendenteId, false, null,
-                origem, rateiosParcela, DataReferencia.Hoje(clock));
+                var contas = contexto.CompraCartao
+                    ? ContaPagar.CriarParcelasCartao(
+                        request.NumeroDocumento, request.DataEmissao, pagadorId,
+                        request.RecebedorId, request.FormaPagamentoId, contexto.Cartao!.Id,
+                        valoresPorPagador[i], descontos[i], juros[i], multas[i],
+                        request.QuantidadeParcelas, request.OrigemCompraPlanejadaId, request.Descricao,
+                        request.Observacao, StatusConta.EmFaturaId, false, null,
+                        origem, rateiosParcela,
+                        contexto.Cartao.DiaFechamentoFatura, contexto.Cartao.DiaVencimentoFatura,
+                        contexto.DataCompraCartao, contexto.DataVencimentoEfetivo)
+                    : ContaPagar.CriarParcelas(
+                        request.NumeroDocumento, request.DataEmissao, pagadorId,
+                        request.RecebedorId, request.DataVencimento, request.FormaPagamentoId,
+                        request.CartaoId, request.ContaBancariaId, valoresPorPagador[i],
+                        descontos[i], juros[i], multas[i],
+                        request.QuantidadeParcelas, request.OrigemCompraPlanejadaId, request.Descricao,
+                        request.Observacao, StatusConta.PendenteId, false, null,
+                        origem, rateiosParcela, DataReferencia.Hoje(clock));
 
-            foreach (var conta in contas)
-                conta.DefinirGrupoPagadores(grupoPagadoresId);
+                foreach (var conta in contas)
+                    conta.DefinirGrupoPagadores(grupoPagadoresId);
 
-            todasContas.AddRange(contas);
+                todasContas.AddRange(contas);
+            }
+        }
+        catch (ArgumentException ex)
+        {
+            throw ValidationExceptionFactory.Create("ValoresPorPagador", ex.Message);
         }
 
         dbContext.ContasPagar.AddRange(todasContas);
         dbContext.RateiosContaGerencial.AddRange(todasContas.SelectMany(x => x.Rateios));
 
+        if (contexto.CompraCartao) compraPlanejada?.MarcarComoComprada();
+        else compraPlanejada?.MarcarComoConvertidaEmContaPagar(todasContas.First().Id);
+
+        // A liquidação automática vale para a parte de todos os pagadores, não só a do primeiro.
         if (contexto.LiquidarNaCriacao)
             dbContext.MovimentacoesFinanceiras.AddRange(
                 ContaPagarSharedHelper.AplicarLiquidacaoAutomatica(
-                    todasContas.Where(c => c.PagadorId == responsaveisIds[0]).ToList(),
-                    request.DataLiquidacao, request.ContaBancariaId!.Value));
+                    todasContas, request.DataLiquidacao, request.ContaBancariaId!.Value));
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -179,6 +230,27 @@ public sealed class ContaPagarCriacaoService(
 
         return await queryService.ObterPorIdAsync(primeira.Id, cancellationToken)
             ?? throw new InvalidOperationException("Falha ao mapear conta criada.");
+    }
+
+    /// <summary>
+    /// Valor original de cada pagador: o informado (que precisa fechar o total, com o mesmo sinal)
+    /// ou a divisão igual em centavos.
+    /// </summary>
+    internal static decimal[] ValoresPorPagador(IReadOnlyCollection<decimal>? informados, decimal valorOriginal, int quantidade)
+    {
+        // Como no contrato: sem um valor para cada pagador, divide igualmente.
+        if (informados is null || informados.Count != quantidade)
+            return ParcelamentoHelper.Distribuir(valorOriginal, quantidade).ToArray();
+
+        if (informados.Sum() != valorOriginal)
+            throw ValidationExceptionFactory.Create(
+                "ValoresPorPagador", "A soma dos valores por pagador deve fechar o valor original.");
+
+        if (informados.Any(x => x == 0 || Math.Sign(x) != Math.Sign(valorOriginal)))
+            throw ValidationExceptionFactory.Create(
+                "ValoresPorPagador", "Cada valor por pagador deve ser diferente de zero e ter o mesmo sinal do total.");
+
+        return informados.ToArray();
     }
 
     /// <summary>Valida o vínculo de origem antes de gravar qualquer coisa.</summary>

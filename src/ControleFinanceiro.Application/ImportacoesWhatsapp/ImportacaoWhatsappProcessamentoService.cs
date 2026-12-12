@@ -105,6 +105,8 @@ public sealed class ImportacaoWhatsappProcessamentoService(
 
         if (importacao.Itens.Count > 0)
         {
+            // INT-37: as contas a receber geradas na revisão dos itens antigos não ficam órfãs.
+            await helper.RemoverContasReceberGeradasAsync(importacao.Itens, cancellationToken);
             dbContext.ItensImportadosWhatsapp.RemoveRange(importacao.Itens);
             importacao.SubstituirItens([]);
         }

@@ -1,7 +1,9 @@
 using System.Text.Json;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Financeiro.Faturas;
+using ControleFinanceiro.Application.Financeiro.Fechamentos;
 using ControleFinanceiro.Domain.Cadastros.Cartoes;
+using ControleFinanceiro.Domain.Common;
 using ControleFinanceiro.Domain.Events;
 using SharedKernelEvent = ControleFinanceiro.SharedKernel.Common.IDomainEvent;
 using ControleFinanceiro.Domain.Cadastros.ContasBancarias;
@@ -20,6 +22,7 @@ using ControleFinanceiro.SharedKernel.Common;
 using ControleFinanceiro.Infrastructure.Persistence.Configurations;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace ControleFinanceiro.Infrastructure.Persistence;
 
@@ -105,6 +108,8 @@ public sealed class AppDbContext(
 
     public DbSet<Plano> Planos => Set<Plano>();
 
+    public DbSet<ChaveIdempotencia> ChavesIdempotencia => Set<ChaveIdempotencia>();
+
     public DbSet<Investimento> Investimentos => Set<Investimento>();
 
     public DbSet<FechamentoMensal> FechamentosMensais => Set<FechamentoMensal>();
@@ -118,6 +123,8 @@ public sealed class AppDbContext(
     public DbSet<AiConversa> AiConversas => Set<AiConversa>();
 
     public DbSet<AiMensagem> AiMensagens => Set<AiMensagem>();
+
+    public DbSet<WhatsappMensagemRecebida> WhatsappMensagensRecebidas => Set<WhatsappMensagemRecebida>();
 
     public DbSet<AiToolCall> AiToolCalls => Set<AiToolCall>();
 
@@ -161,6 +168,7 @@ public sealed class AppDbContext(
 
     public override int SaveChanges()
     {
+        GarantirCompetenciasAbertasAsync(CancellationToken.None).GetAwaiter().GetResult();
         SincronizarFaturasCartaoAsync(CancellationToken.None).GetAwaiter().GetResult();
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
@@ -169,6 +177,7 @@ public sealed class AppDbContext(
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        await GarantirCompetenciasAbertasAsync(cancellationToken);
         await SincronizarFaturasCartaoAsync(cancellationToken);
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
@@ -201,6 +210,53 @@ public sealed class AppDbContext(
     ];
 
     private bool _sincronizandoFaturas;
+
+    /// <summary>
+    /// INT-29: contas a pagar/receber incluídas, alteradas ou excluídas não podem vencer (antes ou
+    /// depois da alteração) num mês fechado. A ativação de ocorrência futura pelo worker fica de fora.
+    /// </summary>
+    private async Task GarantirCompetenciasAbertasAsync(CancellationToken cancellationToken)
+    {
+        if (!_workspaceCorrente.HasValue || _workspaceCorrente == Guid.Empty)
+        {
+            return;
+        }
+
+        var vencimentos = new List<DateOnly>();
+        Coletar(ChangeTracker.Entries<ContaPagar>(), x => x.DataVencimento, x => x.StatusContaId, x => x.FamiliaId);
+        Coletar(ChangeTracker.Entries<ContaReceber>(), x => x.DataVencimento, x => x.StatusContaId, x => x.FamiliaId);
+        if (vencimentos.Count == 0)
+        {
+            return;
+        }
+
+        await CompetenciaFechadaGuarda.GarantirAbertasAsync(this, vencimentos, cancellationToken);
+
+        void Coletar<T>(IEnumerable<EntityEntry<T>> entries, Func<T, DateOnly> vencimento, Func<T, Guid> status, Func<T, Guid> familia)
+            where T : class
+        {
+            foreach (var entry in entries)
+            {
+                if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted) ||
+                    (familia(entry.Entity) != Guid.Empty && familia(entry.Entity) != _workspaceCorrente))
+                {
+                    continue;
+                }
+
+                if (entry.State == EntityState.Modified &&
+                    entry.Property<Guid>(nameof(ContaPagar.StatusContaId)).OriginalValue == StatusConta.FuturoId)
+                {
+                    continue;
+                }
+
+                vencimentos.Add(vencimento(entry.Entity));
+                if (entry.State != EntityState.Added)
+                {
+                    vencimentos.Add(entry.Property<DateOnly>(nameof(ContaPagar.DataVencimento)).OriginalValue);
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// PERF-01/INT-15: antes de gravar, recalcula as faturas das competências tocadas por compras de
@@ -297,7 +353,9 @@ public sealed class AppDbContext(
         typeof(ContaPagar),
         typeof(ContaReceber),
         typeof(FaturaCartao),
-        typeof(MovimentacaoFinanceira)
+        typeof(MovimentacaoFinanceira),
+        // INT-34: adiantar parcela em duplo clique não pode gravar a mesma parcela duas vezes.
+        typeof(Plano)
     ];
 
     /// <summary>

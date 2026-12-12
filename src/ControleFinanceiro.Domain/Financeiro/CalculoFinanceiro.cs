@@ -7,7 +7,14 @@ namespace ControleFinanceiro.Domain.Financeiro;
 /// </summary>
 public static class CalculoFinanceiro
 {
-    /// <summary>Valor líquido = original − desconto + juros + multa, arredondado a 2 casas.</summary>
+    /// <summary>Arredondamento monetário único: 2 casas, <see cref="MidpointRounding.AwayFromZero"/>.</summary>
+    public static decimal Arredondar(decimal valor)
+        => decimal.Round(valor, 2, MidpointRounding.AwayFromZero);
+
+    /// <summary>
+    /// Valor líquido = original − desconto + juros + multa, calculado com os componentes já
+    /// arredondados (os mesmos valores que a conta guarda), para que o líquido sempre feche com eles.
+    /// </summary>
     public static decimal ValorLiquido(decimal valorOriginal, decimal valorDesconto, decimal valorJuros, decimal valorMulta)
-        => decimal.Round(valorOriginal - valorDesconto + valorJuros + valorMulta, 2, MidpointRounding.AwayFromZero);
+        => Arredondar(Arredondar(valorOriginal) - Arredondar(valorDesconto) + Arredondar(valorJuros) + Arredondar(valorMulta));
 }

@@ -59,4 +59,19 @@ public sealed class OfxFaturaParserTests
         resultado.Itens.Should().BeEmpty();
         resultado.AvisoFormato.Should().Contain("Nenhuma transação");
     }
+
+    [Theory]
+    [InlineData("-35,90", "35.90")]
+    [InlineData("-1234,56", "1234.56")]
+    [InlineData("-1.234,56", "1234.56")]
+    [InlineData("-1234.56", "1234.56")]
+    public void Parse_ComValorEmPtBrOuEnUs_DevePreservarOsCentavos(string bruto, string esperado)
+    {
+        var ofx = $"<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260601<TRNAMT>{bruto}<MEMO>Mercado</STMTTRN>";
+
+        var resultado = OfxFaturaParser.Parse(ofx);
+
+        resultado.Itens.Should().ContainSingle()
+            .Which.Valor.Should().Be(decimal.Parse(esperado, System.Globalization.CultureInfo.InvariantCulture));
+    }
 }

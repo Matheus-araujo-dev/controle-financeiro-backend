@@ -23,6 +23,51 @@ public static class FaturaCartaoCompetencia
             competenciaBase = competenciaBase.AddMonths(1);
         }
 
+        return MontarResultado(competenciaBase, diaFechamento, diaVencimento);
+    }
+
+    /// <summary>
+    /// Competência da parcela <paramref name="indiceParcela"/> (0 = primeira) de uma compra parcelada.
+    /// A competência é calculada uma única vez, pela data da compra, e os meses são somados a ela:
+    /// somar meses à data da compra trunca o dia em mês curto (30/01 → 28/02) e a data truncada pode
+    /// cair antes do fechamento, repetindo uma fatura e pulando a seguinte.
+    /// </summary>
+    public static Resultado CalcularParcela(DateOnly dataCompra, int diaFechamento, int diaVencimento, int indiceParcela)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(indiceParcela);
+
+        var primeira = Calcular(dataCompra, diaFechamento, diaVencimento);
+        if (indiceParcela == 0)
+        {
+            return primeira;
+        }
+
+        var competenciaBase = new DateOnly(primeira.DataFechamento.Year, primeira.DataFechamento.Month, 1)
+            .AddMonths(indiceParcela);
+        return MontarResultado(competenciaBase, diaFechamento, diaVencimento);
+    }
+
+    /// <summary>
+    /// Vencimento da fatura <paramref name="meses"/> meses depois de <paramref name="vencimentoBase"/>.
+    /// Quando a base está no dia de vencimento do cartão (ou no último dia do mês porque o dia não
+    /// existe nele), o dia do cartão é restaurado nos meses seguintes: 28/02 de um cartão que vence
+    /// dia 31 vira 31/03, não 28/03. Se a base usa outro dia (vencimento informado manualmente ou
+    /// lido do PDF), o dia informado é mantido.
+    /// </summary>
+    public static DateOnly AvancarVencimento(DateOnly vencimentoBase, int meses, int diaVencimento)
+    {
+        var alvo = vencimentoBase.AddMonths(meses);
+        if (diaVencimento < 1 || diaVencimento > 31)
+        {
+            return alvo;
+        }
+
+        var baseNoDiaDoCartao = vencimentoBase == CriarDataSegura(vencimentoBase.Year, vencimentoBase.Month, diaVencimento);
+        return baseNoDiaDoCartao ? CriarDataSegura(alvo.Year, alvo.Month, diaVencimento) : alvo;
+    }
+
+    private static Resultado MontarResultado(DateOnly competenciaBase, int diaFechamento, int diaVencimento)
+    {
         var dataFechamento = CriarDataSegura(competenciaBase.Year, competenciaBase.Month, diaFechamento);
         var dataVencimento = CriarDataSegura(competenciaBase.Year, competenciaBase.Month, diaVencimento);
 

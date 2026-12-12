@@ -3,6 +3,7 @@ using System.Text;
 using System.Xml.Linq;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
+using ControleFinanceiro.Application.Financeiro.Importacao;
 using ControleFinanceiro.Contracts.Conciliacao;
 using ControleFinanceiro.Domain.Conciliacao;
 using ControleFinanceiro.Domain.Financeiro;
@@ -185,7 +186,7 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             if (dtPosted is null || trnAmt is null) continue;
 
             if (DateOnly.TryParseExact(dtPosted[..Math.Min(8, dtPosted.Length)], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var data)
-                && decimal.TryParse(trnAmt, NumberStyles.Any, CultureInfo.InvariantCulture, out var valor))
+                && ValorMonetarioParser.TryParse(trnAmt, out var valor))
             {
                 result.Add(new TransacaoExtrato(data, memo ?? string.Empty, valor, checkNum));
             }
@@ -193,7 +194,7 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
         return result;
     }
 
-    private static IReadOnlyList<TransacaoExtrato> ParseCsv(MemoryStream buffer)
+    internal static IReadOnlyList<TransacaoExtrato> ParseCsv(MemoryStream buffer)
     {
         var text = Encoding.UTF8.GetString(buffer.ToArray());
         var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
@@ -208,7 +209,7 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             if (cols.Length < 3) continue;
 
             if (DateOnly.TryParse(cols[0].Trim().Trim('"'), CultureInfo.GetCultureInfo("pt-BR"), out var data)
-                && decimal.TryParse(cols[2].Trim().Trim('"').Replace(".", "").Replace(",", "."), NumberStyles.Any, CultureInfo.InvariantCulture, out var valor))
+                && ValorMonetarioParser.TryParse(cols[2].Trim().Trim('"'), out var valor))
             {
                 var descricao = cols[1].Trim().Trim('"');
                 var documento = cols.Length > 3 ? cols[3].Trim().Trim('"') : null;
@@ -226,5 +227,5 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             i.StatusItem.ToString(), i.MovimentacaoVinculadaId,
             i.SugestaoMovimentacaoId, i.ScoreSugestao)).ToArray());
 
-    private sealed record TransacaoExtrato(DateOnly Data, string Descricao, decimal Valor, string? Documento);
+    internal sealed record TransacaoExtrato(DateOnly Data, string Descricao, decimal Valor, string? Documento);
 }

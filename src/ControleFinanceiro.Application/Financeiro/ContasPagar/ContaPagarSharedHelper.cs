@@ -162,19 +162,8 @@ public sealed class ContaPagarSharedHelper(
         return await dbContext.RegrasRecorrencia.SingleAsync(x => x.Id == conta.RegraRecorrenciaId.Value, cancellationToken);
     }
 
-    internal void ValidarRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest? recorrencia, int quantidadeParcelas)
-    {
-        if (recorrencia is not null && quantidadeParcelas != 1)
-            throw validationFactory.Create("QuantidadeParcelas", "Recorrência inicial não pode ser combinada com parcelamento.");
-
-        if (recorrencia is null) return;
-
-        var dataInicio = ResolveDataInicioRecorrencia(dataEmissao, recorrencia);
-        var dataFim = ResolveDataFimRecorrencia(recorrencia);
-
-        if (dataFim.HasValue && dataFim.Value < dataInicio)
-            throw validationFactory.Create("Recorrencia.DataFim", "Data fim deve ser maior ou igual à primeira ocorrência da série.");
-    }
+    internal void ValidarRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest? recorrencia, int quantidadeParcelas) =>
+        RecorrenciaContaConfiguracao.Validar(dataEmissao, recorrencia, quantidadeParcelas);
 
     internal RegraRecorrencia CriarRegraRecorrencia(CriarContaPagarRequest request, RecorrenciaConfigRequest recorrencia) =>
         BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
@@ -183,60 +172,25 @@ public sealed class ContaPagarSharedHelper(
         BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
 
     private RegraRecorrencia BuildRegraRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest recorrencia, string templateJson) =>
-        RegraRecorrencia.Criar(
-            TipoLancamentoRecorrencia.ContaPagar,
-            MapearTipoPeriodicidadeDominio(recorrencia.TipoPeriodicidade),
-            MapearTipoDiaDominio(recorrencia.TipoDia),
-            recorrencia.DiaOrdemMensal,
-            ResolveDataInicioRecorrencia(dataEmissao, recorrencia),
-            ResolveDataFimRecorrencia(recorrencia),
-            recorrencia.PermiteEdicaoOcorrenciaIndividual,
-            recorrencia.Observacao,
-            templateJson);
+        RecorrenciaContaConfiguracao.CriarRegra(TipoLancamentoRecorrencia.ContaPagar, dataEmissao, recorrencia, templateJson);
 
-    internal DateOnly ResolveDataInicioRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest recorrencia)
-    {
-        if (recorrencia.DataInicio.HasValue)
-            return RecorrenciaDateHelper.CalculateDateForReferenceMonth(recorrencia.DataInicio.Value, MapearTipoDiaDominio(recorrencia.TipoDia), recorrencia.DiaOrdemMensal);
+    internal DateOnly ResolveDataInicioRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest recorrencia) =>
+        RecorrenciaContaConfiguracao.DataInicio(dataEmissao, recorrencia);
 
-        return RecorrenciaDateHelper.CalculateAutomaticStartDate(dataEmissao, MapearTipoDiaDominio(recorrencia.TipoDia), recorrencia.DiaOrdemMensal);
-    }
-
-    internal DateOnly? ResolveDataFimRecorrencia(RecorrenciaConfigRequest recorrencia)
-    {
-        if (!recorrencia.DataFim.HasValue) return null;
-        return RecorrenciaDateHelper.CalculateDateForReferenceMonth(recorrencia.DataFim.Value, MapearTipoDiaDominio(recorrencia.TipoDia), recorrencia.DiaOrdemMensal);
-    }
+    internal DateOnly? ResolveDataFimRecorrencia(RecorrenciaConfigRequest recorrencia) =>
+        RecorrenciaContaConfiguracao.DataFim(recorrencia);
 
     internal TipoPeriodicidadeRecorrenciaDomain MapearTipoPeriodicidadeDominio(TipoPeriodicidadeRecorrenciaContract tipo) =>
-        tipo switch
-        {
-            TipoPeriodicidadeRecorrenciaContract.Mensal => TipoPeriodicidadeRecorrenciaDomain.Mensal,
-            _ => throw validationFactory.Create("Recorrencia.TipoPeriodicidade", "Tipo de periodicidade de recorrência inválido.")
-        };
+        RecorrenciaContaConfiguracao.TipoPeriodicidadeDominio(tipo);
 
     internal static TipoPeriodicidadeRecorrenciaContract MapearTipoPeriodicidadeContrato(TipoPeriodicidadeRecorrenciaDomain tipo) =>
-        tipo switch
-        {
-            TipoPeriodicidadeRecorrenciaDomain.Mensal => TipoPeriodicidadeRecorrenciaContract.Mensal,
-            _ => throw new ArgumentOutOfRangeException(nameof(tipo))
-        };
+        RecorrenciaContaConfiguracao.TipoPeriodicidadeContrato(tipo);
 
     internal TipoDiaRecorrenciaDomain MapearTipoDiaDominio(TipoDiaRecorrenciaContract tipo) =>
-        tipo switch
-        {
-            TipoDiaRecorrenciaContract.DiaFixo => TipoDiaRecorrenciaDomain.DiaFixo,
-            TipoDiaRecorrenciaContract.DiaUtil => TipoDiaRecorrenciaDomain.DiaUtil,
-            _ => throw validationFactory.Create("Recorrencia.TipoDia", "Tipo de dia de recorrência inválido.")
-        };
+        RecorrenciaContaConfiguracao.TipoDiaDominio(tipo);
 
     internal static TipoDiaRecorrenciaContract MapearTipoDiaContrato(TipoDiaRecorrenciaDomain tipo) =>
-        tipo switch
-        {
-            TipoDiaRecorrenciaDomain.DiaFixo => TipoDiaRecorrenciaContract.DiaFixo,
-            TipoDiaRecorrenciaDomain.DiaUtil => TipoDiaRecorrenciaContract.DiaUtil,
-            _ => throw new ArgumentOutOfRangeException(nameof(tipo))
-        };
+        RecorrenciaContaConfiguracao.TipoDiaContrato(tipo);
 
     internal IReadOnlyCollection<RateioPlano> ConverterRateios(IReadOnlyCollection<RateioRequest> rateios)
     {

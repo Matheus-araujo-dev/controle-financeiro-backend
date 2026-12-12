@@ -24,9 +24,19 @@ public sealed class ContaReceberRecorrenciaService(
     IAppDbContext dbContext,
     IContaReceberQueryService queryService,
     ContaReceberSharedHelper helper,
+    IAtomicOperation atomico,
     IClock clock) : IContaReceberRecorrenciaService
 {
-    public async Task<ContaReceberDetalheResponse?> AtualizarAsync(
+    /// <summary>
+    /// Como em contas a pagar (ARQ-06): a edição que cria uma regra de recorrência grava a conta e
+    /// gera as ocorrências na mesma transação, e a edição da primeira parcela (ou com
+    /// <c>AtualizarParcelasFuturas</c>) vale para as parcelas seguintes ainda abertas.
+    /// </summary>
+    public Task<ContaReceberDetalheResponse?> AtualizarAsync(
+        Guid id, AtualizarContaReceberRequest request, CancellationToken cancellationToken) =>
+        atomico.ExecutarAsync(() => AtualizarNaTransacaoAsync(id, request, cancellationToken), cancellationToken);
+
+    private async Task<ContaReceberDetalheResponse?> AtualizarNaTransacaoAsync(
         Guid id, AtualizarContaReceberRequest request, CancellationToken cancellationToken)
     {
         var conta = await dbContext.ContasReceber.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
@@ -83,7 +93,35 @@ public sealed class ContaReceberRecorrenciaService(
                 ContaReceberSharedHelper.AplicarLiquidacaoAutomatica([conta], request.DataLiquidacao, request.ContaBancariaId!.Value));
         }
 
+        var propagarParcelas = conta.GrupoParcelamentoId.HasValue &&
+            (conta.NumeroParcela == 1 || request.AtualizarParcelasFuturas);
+        if (propagarParcelas)
+        {
+            var grupoId = conta.GrupoParcelamentoId!.Value;
+            var parcelasSeguintes = await dbContext.ContasReceber
+                .Where(x => x.GrupoParcelamentoId == grupoId
+                         && x.Id != conta.Id
+                         && x.DataVencimento >= conta.DataVencimento
+                         && x.StatusContaId != StatusConta.LiquidadaId
+                         && x.StatusContaId != StatusConta.CanceladaId)
+                .ToListAsync(cancellationToken);
+
+            foreach (var parcela in parcelasSeguintes)
+            {
+                ContaReceberSharedHelper.AtualizarContaExistente(parcela, request with { DataVencimento = parcela.DataVencimento });
+                await helper.SincronizarRateiosContaAsync(parcela, cancellationToken);
+            }
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (regraRecorrenciaCriadaId.HasValue)
+        {
+            var regra = await dbContext.RegrasRecorrencia.SingleAsync(x => x.Id == regraRecorrenciaCriadaId.Value, cancellationToken);
+            var horizonte = DataReferencia.Hoje(clock).AddMonths(6);
+            await GerarPorRegraAsync(regra, new DateOnly(horizonte.Year, horizonte.Month,
+                DateTime.DaysInMonth(horizonte.Year, horizonte.Month)), cancellationToken);
+        }
+
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
     }
 
@@ -195,7 +233,7 @@ public sealed class ContaReceberRecorrenciaService(
         var contasFuturas = await dbContext.ContasReceber
             .Where(x => x.RegraRecorrenciaId == regraId &&
                         x.StatusContaId == StatusConta.FuturoId &&
-                        x.StatusContaId != StatusConta.CanceladaId)
+                        x.DataVencimento >= aPartirDe)
             .ToListAsync(cancellationToken);
 
         foreach (var conta in contasFuturas)
@@ -231,7 +269,7 @@ public sealed class ContaReceberRecorrenciaService(
                 x.RegraRecorrenciaId == regra.Id &&
                 x.DataVencimento > request.DataFim &&
                 x.StatusContaId != StatusConta.LiquidadaId &&
-                        x.StatusContaId != StatusConta.ParcialId &&
+                x.StatusContaId != StatusConta.ParcialId &&
                 x.StatusContaId != StatusConta.CanceladaId)
             .ToListAsync(cancellationToken);
 

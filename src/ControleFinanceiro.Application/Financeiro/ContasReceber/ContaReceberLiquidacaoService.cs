@@ -65,7 +65,7 @@ public sealed class ContaReceberLiquidacaoService(
             valorReferenciaConta = request.ValorLiquidacao;
 
             if (conta.RegraRecorrenciaId.HasValue && request.AtualizarRecorrencia)
-                await helper.AtualizarTemplateRecorrenciaAsync(conta.RegraRecorrenciaId.Value, request.ValorLiquidacao, novosRateios, cancellationToken);
+                await AtualizarRecorrenciaAsync(conta, request.ValorLiquidacao, novosRateios, cancellationToken);
         }
 
         var saldoFinal = saldoJaLiquidado + request.ValorLiquidacao;
@@ -76,12 +76,18 @@ public sealed class ContaReceberLiquidacaoService(
             conta.AtualizarValorLiquido(saldoFinal, novosRateiosCancelamento);
             valorDaContaAlterado = true;
             if (conta.RegraRecorrenciaId.HasValue && request.AtualizarRecorrencia)
-                await helper.AtualizarTemplateRecorrenciaAsync(conta.RegraRecorrenciaId.Value, saldoFinal, novosRateiosCancelamento, cancellationToken);
+                await AtualizarRecorrenciaAsync(conta, saldoFinal, novosRateiosCancelamento, cancellationToken);
             statusFinal = StatusConta.LiquidadaId;
         }
         else
         {
             statusFinal = saldoFinal < valorReferenciaConta ? StatusConta.ParcialId : StatusConta.LiquidadaId;
+
+            if (!deveAtualizarValor && conta.RegraRecorrenciaId.HasValue && request.AtualizarRecorrencia)
+            {
+                var novosRateiosRecorrencia = await helper.RecalcularRateiosAsync(conta.Id, request.ValorLiquidacao, cancellationToken);
+                await AtualizarRecorrenciaAsync(conta, request.ValorLiquidacao, novosRateiosRecorrencia, cancellationToken);
+            }
         }
 
         valorMovimentacao = request.ValorLiquidacao;
@@ -108,6 +114,18 @@ public sealed class ContaReceberLiquidacaoService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
+    }
+
+    /// <summary>
+    /// "Atualizar recorrência" na liquidação: novo valor no modelo da regra e nas ocorrências
+    /// abertas seguintes, como em contas a pagar (ARQ-06).
+    /// </summary>
+    private async Task AtualizarRecorrenciaAsync(
+        ContaReceber conta, decimal novoValor, IReadOnlyCollection<RateioPlano> novosRateios, CancellationToken cancellationToken)
+    {
+        var regraId = conta.RegraRecorrenciaId!.Value;
+        await helper.AtualizarTemplateRecorrenciaAsync(regraId, novoValor, novosRateios, cancellationToken);
+        await helper.AtualizarValorFuturasAsync(regraId, conta.DataVencimento.AddDays(1), novoValor, cancellationToken);
     }
 
     public async Task<ContaReceberDetalheResponse?> EstornarAsync(Guid id, CancellationToken cancellationToken)

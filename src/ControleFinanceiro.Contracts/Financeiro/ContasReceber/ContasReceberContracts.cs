@@ -83,7 +83,8 @@ public sealed record AtualizarContaReceberRequest(
     string Descricao,
     string? Observacao,
     IReadOnlyCollection<RateioRequest> Rateios,
-    RecorrenciaConfigRequest? Recorrencia);
+    RecorrenciaConfigRequest? Recorrencia,
+    bool AtualizarParcelasFuturas = false);
 
 public sealed record CancelarContaReceberRequest(
     bool? PausarRecorrenciaRelacionada = null,

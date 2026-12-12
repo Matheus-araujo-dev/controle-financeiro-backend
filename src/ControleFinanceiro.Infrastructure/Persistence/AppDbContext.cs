@@ -18,6 +18,7 @@ using ControleFinanceiro.Domain.PlanejamentoCompras;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using ControleFinanceiro.SharedKernel.Common;
 using ControleFinanceiro.Infrastructure.Persistence.Configurations;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Infrastructure.Persistence;
@@ -26,8 +27,11 @@ public sealed class AppDbContext(
     DbContextOptions<AppDbContext> options,
     IClock? clock = null,
     ICurrentUser? currentUser = null,
-    IDomainEventDispatcher? eventDispatcher = null) : DbContext(options), IAppDbContext
+    IDomainEventDispatcher? eventDispatcher = null) : DbContext(options), IAppDbContext, IDataProtectionKeyContext
 {
+    /// <summary>Chaves do ASP.NET Data Protection (persistidas no banco para sobreviver a deploys).</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+
     private readonly IClock _clock = clock ?? new DefaultClock();
     private readonly ICurrentUser _currentUser = currentUser ?? new AnonymousCurrentUser();
     private Guid? _workspaceCorrente = currentUser?.WorkspaceId ?? currentUser?.FamiliaId;
@@ -275,45 +279,8 @@ public sealed class AppDbContext(
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.ApplyConfiguration(new AuditTrailEntryConfiguration());
-        modelBuilder.ApplyConfiguration(new PessoaConfiguration());
-        modelBuilder.ApplyConfiguration(new PessoaChavePixConfiguration());
-        modelBuilder.ApplyConfiguration(new FormaPagamentoConfiguration());
-        modelBuilder.ApplyConfiguration(new ContaBancariaConfiguration());
-        modelBuilder.ApplyConfiguration(new CartaoConfiguration());
-        modelBuilder.ApplyConfiguration(new ContaGerencialConfiguration());
-        modelBuilder.ApplyConfiguration(new StatusContaConfiguration());
-        modelBuilder.ApplyConfiguration(new StatusMovimentacaoConfiguration());
-        modelBuilder.ApplyConfiguration(new ContaPagarConfiguration());
-        modelBuilder.ApplyConfiguration(new ContaReceberConfiguration());
-        modelBuilder.ApplyConfiguration(new RateioContaGerencialConfiguration());
-        modelBuilder.ApplyConfiguration(new MetaOrcamentoConfiguration());
-        modelBuilder.ApplyConfiguration(new MovimentacaoFinanceiraConfiguration());
-        modelBuilder.ApplyConfiguration(new FaturaCartaoConfiguration());
-        modelBuilder.ApplyConfiguration(new FechamentoMensalConfiguration());
-        modelBuilder.ApplyConfiguration(new RegraRecorrenciaConfiguration());
-        modelBuilder.ApplyConfiguration(new ImportacaoWhatsappConfiguration());
-        modelBuilder.ApplyConfiguration(new ItemImportadoWhatsappConfiguration());
-        modelBuilder.ApplyConfiguration(new PlanejamentoCompraConfiguration());
-        modelBuilder.ApplyConfiguration(new UsuarioConfiguration());
-        modelBuilder.ApplyConfiguration(new FamiliaConfiguration());
-        modelBuilder.ApplyConfiguration(new MembroFamiliaConfiguration());
-        modelBuilder.ApplyConfiguration(new ConviteFamiliaConfiguration());
-        modelBuilder.ApplyConfiguration(new RefreshTokenConfiguration());
-        modelBuilder.ApplyConfiguration(new ApiKeyConfiguration());
-        modelBuilder.ApplyConfiguration(new ConfiguracaoLlmConfiguration());
-        modelBuilder.ApplyConfiguration(new MuseLlmSolicitacaoConfiguration());
-        modelBuilder.ApplyConfiguration(new AiConversaConfiguration());
-        modelBuilder.ApplyConfiguration(new AiMensagemConfiguration());
-        modelBuilder.ApplyConfiguration(new AiToolCallConfiguration());
-        modelBuilder.ApplyConfiguration(new WhatsappUsuarioConfiguration());
-        modelBuilder.ApplyConfiguration(new WhatsappConfigAlertaConfiguration());
-        modelBuilder.ApplyConfiguration(new TransferenciaConfiguration());
-        modelBuilder.ApplyConfiguration(new PlanoConfiguration());
-        modelBuilder.ApplyConfiguration(new InvestimentoConfiguration());
-        modelBuilder.ApplyConfiguration(new ConciliacaoConfiguration());
-        modelBuilder.ApplyConfiguration(new ItemConciliacaoConfiguration());
-        modelBuilder.ApplyConfiguration(new MemoriaEstabelecimentoConfiguration());
+        // Todas as IEntityTypeConfiguration do assembly: a lista manual deixava seis de fora (INT-21).
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
         AplicarConvencoesDeTenant(modelBuilder);
         AplicarConcorrenciaOtimista(modelBuilder);
         base.OnModelCreating(modelBuilder);

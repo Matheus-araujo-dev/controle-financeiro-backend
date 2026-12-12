@@ -82,9 +82,7 @@ public class UpdateContaReceberValidator : DomainValidator<AtualizarContaReceber
 {
     public UpdateContaReceberValidator()
     {
-        RuleFor(x => x.Id)
-            .NotEmpty()
-            .WithMessage("ID é obrigatório.");
+        // O id vem da rota (o corpo do PUT não traz "id"); exigir aqui rejeitaria toda edição.
 
         RuleFor(x => x.NumeroDocumento)
             .MaximumLength(50)

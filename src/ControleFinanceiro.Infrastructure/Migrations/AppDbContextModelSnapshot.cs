@@ -30,7 +30,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<string>("CaminhoArquivo")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<Guid?>("ConversaAiId")
                         .HasColumnType("uuid");
@@ -46,18 +47,21 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<string>("HashSha256")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<Guid?>("ImportacaoWhatsappId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("MimeType")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("NomeArquivoOriginal")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
 
                     b.Property<int>("Origem")
                         .HasColumnType("integer");
@@ -73,9 +77,15 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ConversaAiId");
+
                     b.HasIndex("FamiliaId");
 
-                    b.ToTable("Anexos");
+                    b.HasIndex("HashSha256");
+
+                    b.HasIndex("ImportacaoWhatsappId");
+
+                    b.ToTable("Anexos", (string)null);
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.Anexos.AnexoVinculo", b =>
@@ -110,11 +120,14 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AnexoId");
-
                     b.HasIndex("FamiliaId");
 
-                    b.ToTable("AnexoVinculos");
+                    b.HasIndex("TipoEntidade", "EntidadeId");
+
+                    b.HasIndex("AnexoId", "TipoEntidade", "EntidadeId")
+                        .IsUnique();
+
+                    b.ToTable("AnexoVinculos", (string)null);
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.Cadastros.Cartoes.Cartao", b =>
@@ -863,25 +876,32 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<string>("Canal")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<string>("ChaveReferencia")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<DateOnly>("DataEnvio")
                         .HasColumnType("date");
 
                     b.Property<string>("TipoAlerta")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
 
                     b.Property<Guid>("UsuarioId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
-                    b.ToTable("AlertasDigitaisEnviados");
+                    b.HasIndex("UsuarioId", "Canal", "TipoAlerta", "ChaveReferencia", "DataEnvio")
+                        .IsUnique()
+                        .HasDatabaseName("IX_alertas_digitais_enviados_dedup");
+
+                    b.ToTable("AlertasDigitaisEnviados", (string)null);
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.AlertaWhatsappEnviado", b =>
@@ -892,22 +912,29 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<string>("ChaveReferencia")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<DateOnly>("DataEnvio")
                         .HasColumnType("date");
 
                     b.Property<string>("Telefone")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
 
                     b.Property<string>("TipoAlerta")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
 
                     b.HasKey("Id");
 
-                    b.ToTable("AlertasWhatsappEnviados");
+                    b.HasIndex("Telefone", "TipoAlerta", "ChaveReferencia", "DataEnvio")
+                        .IsUnique()
+                        .HasDatabaseName("IX_whatsapp_alertas_enviados_dedup");
+
+                    b.ToTable("AlertasWhatsappEnviados", (string)null);
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.ConfiguracaoLlm", b =>
@@ -988,7 +1015,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<string>("EmailDestinatario")
-                        .HasColumnType("text");
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<int>("EmailDiasAntecedencia")
                         .HasColumnType("integer");
@@ -1025,9 +1053,14 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("FamiliaId");
+                    b.HasIndex("FamiliaId")
+                        .HasDatabaseName("IX_configuracoes_notificacao_familia");
 
-                    b.ToTable("ConfiguracoesNotificacao");
+                    b.HasIndex("UsuarioId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_configuracoes_notificacao_usuario");
+
+                    b.ToTable("ConfiguracoesNotificacao", (string)null);
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.MuseLlmSolicitacao", b =>
@@ -1094,7 +1127,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<string>("Auth")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -1104,14 +1138,16 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<string>("Endpoint")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
 
                     b.Property<Guid>("FamiliaId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("P256dh")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
 
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -1124,9 +1160,14 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("FamiliaId");
+                    b.HasIndex("FamiliaId")
+                        .HasDatabaseName("IX_push_subscriptions_familia");
 
-                    b.ToTable("PushSubscriptions");
+                    b.HasIndex("UsuarioId", "Endpoint")
+                        .IsUnique()
+                        .HasDatabaseName("IX_push_subscriptions_usuario_endpoint");
+
+                    b.ToTable("PushSubscriptions", (string)null);
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.WhatsappConfigAlerta", b =>
@@ -2904,6 +2945,25 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasIndex("EntityName", "EntityId");
 
                     b.ToTable("audit_trail_entries", (string)null);
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("FriendlyName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Xml")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DataProtectionKeys");
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.Anexos.AnexoVinculo", b =>

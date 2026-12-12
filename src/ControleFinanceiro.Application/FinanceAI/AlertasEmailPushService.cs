@@ -97,9 +97,8 @@ public sealed class AlertasEmailPushService(
 
             // Create a lightweight PushSubscription instance for the service interface
             var sub = CriarPushSubscriptionTemp(u.SubscriptionId, u.UsuarioId, u.FamiliaId, u.Endpoint, u.P256dh, u.Auth);
-            var enviado = await push.EnviarAsync(sub, $"🔔 Vencimento {dataAlvo:dd/MM}", corpo, ct);
-            if (enviado)
-                await RegistrarEnvioAsync(u.UsuarioId, AlertaDigitalEnviado.CanalPush, AlertaDigitalEnviado.TipoVencimento, chave, hoje, ct);
+            var resultado = await push.EnviarAsync(sub, $"🔔 Vencimento {dataAlvo:dd/MM}", corpo, ct);
+            await TratarResultadoPushAsync(resultado, u.SubscriptionId, u.UsuarioId, AlertaDigitalEnviado.TipoVencimento, chave, hoje, ct);
         }
     }
 
@@ -192,9 +191,8 @@ public sealed class AlertasEmailPushService(
 
                     var corpo = $"Realizado: R$ {realizado:N2} de R$ {meta.ValorMeta:N2} ({pct}%)";
                     var sub = CriarPushSubscriptionTemp(u.SubscriptionId, u.UsuarioId, u.FamiliaId, u.Endpoint, u.P256dh, u.Auth);
-                    var enviado = await push.EnviarAsync(sub, $"{emoji} {meta.CategoriaNome}", corpo, ct);
-                    if (enviado)
-                        await RegistrarEnvioAsync(u.UsuarioId, AlertaDigitalEnviado.CanalPush, AlertaDigitalEnviado.TipoLimiteCategoria, chave, hoje, ct);
+                    var resultado = await push.EnviarAsync(sub, $"{emoji} {meta.CategoriaNome}", corpo, ct);
+                    await TratarResultadoPushAsync(resultado, u.SubscriptionId, u.UsuarioId, AlertaDigitalEnviado.TipoLimiteCategoria, chave, hoje, ct);
                 }
             }
         }
@@ -256,9 +254,42 @@ public sealed class AlertasEmailPushService(
     private async Task RegistrarEnvioAsync(
         Guid usuarioId, string canal, string tipo, string chave, DateOnly dataEnvio, CancellationToken ct)
     {
-        db.AlertasDigitaisEnviados.Add(
-            AlertaDigitalEnviado.Registrar(usuarioId, canal, tipo, chave, dataEnvio));
-        await db.SaveChangesAsync(ct);
+        var registro = AlertaDigitalEnviado.Registrar(usuarioId, canal, tipo, chave, dataEnvio);
+        db.AlertasDigitaisEnviados.Add(registro);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex)
+        {
+            // O índice único de deduplicação barrou: outra execução já registrou este alerta.
+            db.AlertasDigitaisEnviados.Entry(registro).State = EntityState.Detached;
+            logger.LogWarning(ex, "Alerta {Canal}/{Tipo} {Chave} já registrado por outra execução.", canal, tipo, chave);
+        }
+    }
+
+    private async Task TratarResultadoPushAsync(
+        ResultadoEnvioPush resultado, Guid subscriptionId, Guid usuarioId, string tipo, string chave, DateOnly hoje, CancellationToken ct)
+    {
+        if (resultado == ResultadoEnvioPush.Enviado)
+        {
+            await RegistrarEnvioAsync(usuarioId, AlertaDigitalEnviado.CanalPush, tipo, chave, hoje, ct);
+            return;
+        }
+
+        if (resultado != ResultadoEnvioPush.InscricaoExpirada)
+        {
+            return;
+        }
+
+        // 404/410 do serviço de push: o navegador cancelou a inscrição. Desativa para não tentar todo dia.
+        var inscricao = await db.PushSubscriptions.IgnoreQueryFilters()
+            .SingleOrDefaultAsync(s => s.Id == subscriptionId, ct);
+        if (inscricao is not null)
+        {
+            inscricao.Desativar();
+            await db.SaveChangesAsync(ct);
+        }
     }
 
     // Cria uma instância temporária de PushSubscription apenas para passar ao serviço

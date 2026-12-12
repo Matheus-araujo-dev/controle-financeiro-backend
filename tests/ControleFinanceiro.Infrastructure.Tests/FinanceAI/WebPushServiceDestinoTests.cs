@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
+using ControleFinanceiro.Application.Common.Alertas;
 using ControleFinanceiro.Domain.FinanceAI;
 using ControleFinanceiro.Infrastructure.Alertas;
 using FluentAssertions;
@@ -25,30 +26,14 @@ public sealed class WebPushServiceDestinoTests
         }
     }
 
-    private static string Base64Url(byte[] bytes) =>
-        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-
     // Chaves reais (no formato que o serviço lê): sem elas a criptografia falharia
     // antes do envio e o teste passaria pelo motivo errado.
     private static (WebPushService Servico, HandlerEspia Handler, PushSubscription Inscricao) Montar(string endpoint)
     {
-        using var vapid = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var navegador = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         var handler = new HandlerEspia();
-        var servico = new WebPushService(
-            new HttpClient(handler),
-            Options.Create(new VapidOptions
-            {
-                Enabled = true,
-                PublicKey = "publica",
-                PrivateKey = Base64Url(vapid.ExportECPrivateKey()),
-                Subject = "mailto:a@b.c"
-            }),
-            NullLogger<WebPushService>.Instance);
-        var inscricao = PushSubscription.Registrar(
-            Guid.NewGuid(), Guid.NewGuid(), endpoint,
-            Base64Url(navegador.PublicKey.ExportSubjectPublicKeyInfo()),
-            Base64Url(RandomNumberGenerator.GetBytes(16)));
+        var (servico, _) = WebPushServiceCriptografiaTests.Montar(handler);
+        var inscricao = WebPushServiceCriptografiaTests.Inscricao(navegador, RandomNumberGenerator.GetBytes(16), endpoint);
         return (servico, handler, inscricao);
     }
 
@@ -64,7 +49,7 @@ public sealed class WebPushServiceDestinoTests
 
         var enviado = await servico.EnviarAsync(inscricao, "título", "corpo", CancellationToken.None);
 
-        enviado.Should().BeFalse();
+        enviado.Should().Be(ResultadoEnvioPush.Falhou);
         handler.Chamadas.Should().Be(0);
     }
 
@@ -75,7 +60,7 @@ public sealed class WebPushServiceDestinoTests
 
         var enviado = await servico.EnviarAsync(inscricao, "título", "corpo", CancellationToken.None);
 
-        enviado.Should().BeTrue();
+        enviado.Should().Be(ResultadoEnvioPush.Enviado);
         handler.Chamadas.Should().Be(1);
     }
 }

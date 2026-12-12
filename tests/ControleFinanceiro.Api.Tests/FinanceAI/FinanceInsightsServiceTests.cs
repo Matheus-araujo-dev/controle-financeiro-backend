@@ -27,9 +27,18 @@ public sealed class FinanceInsightsServiceTests(CustomWebApplicationFactory fact
         public string? Papel => "Administrador";
     }
 
+    // O cliente real exige chave configurada (sem ela lança LlmUnavailableException);
+    // aqui basta uma resposta fixa do provedor.
+    private sealed class LlmRespostaFixa : ILlmClient
+    {
+        public Task<LlmCompletion> CompleteAsync(LlmRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(new LlmCompletion(
+                """{"insights":[{"tipo":"INFO","mensagem":"Mês sem alterações."}]}""", [], new LlmUsage(10, 10), "end_turn"));
+    }
+
     private FinanceInsightsService Criar(IServiceScope scope, Guid? familiaId, IMemoryCache cache) =>
         new(
-            scope.ServiceProvider.GetRequiredService<ILlmClient>(),
+            new LlmRespostaFixa(),
             scope.ServiceProvider.GetRequiredService<IAppDbContext>(),
             new FakeCurrentUser(familiaId),
             cache,

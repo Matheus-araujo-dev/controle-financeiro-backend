@@ -25,9 +25,17 @@ public sealed class ContaPagarRecorrenciaService(
     IContaPagarQueryService queryService,
     ContaPagarSharedHelper helper,
     ILogger<ContaPagarRecorrenciaService> logger,
+    IAtomicOperation atomico,
     IClock clock) : IContaPagarRecorrenciaService
 {
-    public async Task<ContaPagarDetalheResponse?> AtualizarAsync(Guid id, AtualizarContaPagarRequest request, CancellationToken cancellationToken)
+    /// <summary>
+    /// A edição que cria uma regra de recorrência grava a conta e gera as ocorrências na mesma
+    /// transação: se a geração falhar, a regra não fica ativa sem ocorrências (INT-08).
+    /// </summary>
+    public Task<ContaPagarDetalheResponse?> AtualizarAsync(Guid id, AtualizarContaPagarRequest request, CancellationToken cancellationToken) =>
+        atomico.ExecutarAsync(() => AtualizarNaTransacaoAsync(id, request, cancellationToken), cancellationToken);
+
+    private async Task<ContaPagarDetalheResponse?> AtualizarNaTransacaoAsync(Guid id, AtualizarContaPagarRequest request, CancellationToken cancellationToken)
     {
         var conta = await dbContext.ContasPagar.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (conta is null) return null;

@@ -86,6 +86,43 @@ public sealed class ResendEmailServiceTests
         result.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task EnviarAsync_ComHttpClientSemConfiguracao_UsaEnderecoEChaveDoResend()
+    {
+        // LOG-07: o cliente injetado não tinha BaseAddress nem Authorization e nenhum e-mail saía.
+        var opts = Options.Create(new ResendOptions
+        {
+            Enabled = true,
+            ApiKey = "re_chave_atual",
+            FromEmail = "noreply@test.com",
+            FromName = "Testes"
+        });
+        var handler = new CapturingHandler();
+        var servico = new ResendEmailService(new HttpClient(handler), opts, NullLogger<ResendEmailService>.Instance);
+
+        var result = await servico.EnviarAsync("dest@test.com", "Assunto", "<p>Body</p>", CancellationToken.None);
+
+        result.Should().BeTrue();
+        handler.Request!.RequestUri.Should().Be(new Uri("https://api.resend.com/emails"));
+        handler.Request.Headers.Authorization!.Scheme.Should().Be("Bearer");
+        handler.Request.Headers.Authorization.Parameter.Should().Be("re_chave_atual");
+    }
+
+    private sealed class CapturingHandler : HttpMessageHandler
+    {
+        public HttpRequestMessage? Request { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Request = request;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"id\":\"1\"}")
+            });
+        }
+    }
+
     private sealed class FakeHttpMessageHandler : HttpMessageHandler
     {
         private readonly HttpResponseMessage? _response;

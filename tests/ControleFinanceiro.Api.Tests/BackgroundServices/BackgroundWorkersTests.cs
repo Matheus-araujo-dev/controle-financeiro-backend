@@ -43,7 +43,8 @@ public sealed class BackgroundWorkersTests(CustomWebApplicationFactory factory)
 
         var worker = new AtualizacaoStatusContasWorker(
             _factory.Services.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<AtualizacaoStatusContasWorker>.Instance);
+            NullLogger<AtualizacaoStatusContasWorker>.Instance,
+            EstadoMigracoes.JaConcluidas());
 
         await worker.StartAsync(CancellationToken.None);
         try
@@ -69,7 +70,8 @@ public sealed class BackgroundWorkersTests(CustomWebApplicationFactory factory)
         var worker = new RecorrenciaMensalWorker(
             _factory.Services.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<RecorrenciaMensalWorker>.Instance,
-            _factory.Services.GetRequiredService<IClock>());
+            _factory.Services.GetRequiredService<IClock>(),
+            EstadoMigracoes.JaConcluidas());
 
         await worker.StartAsync(CancellationToken.None);
         // Tempo para a primeira iteração (geração idempotente; sem regras ativas é no-op).
@@ -89,13 +91,90 @@ public sealed class BackgroundWorkersTests(CustomWebApplicationFactory factory)
 
         var worker = new TransicaoStatusFuturoWorker(
             _factory.Services.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<TransicaoStatusFuturoWorker>.Instance);
+            NullLogger<TransicaoStatusFuturoWorker>.Instance,
+            EstadoMigracoes.JaConcluidas());
 
         await worker.StartAsync(CancellationToken.None);
         await Task.Delay(1000);
         var parar = async () => await worker.StopAsync(CancellationToken.None);
 
         await parar.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task AtualizacaoStatusContasWorker_NaoRodaAntesDasMigrationsConcluirem()
+    {
+        await _factory.ResetDatabaseAsync();
+        await RegistrarWorkspaceAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+
+        var resposta = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
+        {
+            dataEmissao = "2020-01-01",
+            recebedorId = fixture.RecebedorId,
+            dataVencimento = DatasNegocio.Hoje.AddDays(-3).ToString("yyyy-MM-dd"),
+            formaPagamentoId = fixture.FormaPagamentoManualId,
+            valorOriginal = 70m,
+            valorDesconto = 0m,
+            valorJuros = 0m,
+            valorMulta = 0m,
+            quantidadeParcelas = 1,
+            descricao = "Worker aguardando migrations",
+            rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor = 70m } }
+        });
+        resposta.EnsureSuccessStatusCode();
+        var id = (await resposta.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var estadoMigracoes = new EstadoMigracoes();
+        var worker = new AtualizacaoStatusContasWorker(
+            _factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<AtualizacaoStatusContasWorker>.Instance,
+            estadoMigracoes);
+
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            await Task.Delay(1500);
+            (await ObterStatusAsync(client, id)).Should().NotBe("VENCIDA");
+
+            estadoMigracoes.Liberar();
+            await PollUntilAsync(async () => await ObterStatusAsync(client, id) == "VENCIDA");
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        (await ObterStatusAsync(client, id)).Should().Be("VENCIDA");
+    }
+
+    [Fact]
+    public async Task Worker_ComMigrationsPendentes_ParaSemErroAoSerCancelado()
+    {
+        var worker = new TransicaoStatusFuturoWorker(
+            _factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<TransicaoStatusFuturoWorker>.Instance,
+            new EstadoMigracoes());
+
+        await worker.StartAsync(CancellationToken.None);
+        var parar = async () => await worker.StopAsync(CancellationToken.None);
+
+        await parar.Should().NotThrowAsync();
+        worker.ExecuteTask!.IsCompleted.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task EstadoMigracoes_SoLiberaAposSinal()
+    {
+        var estado = new EstadoMigracoes();
+        var espera = estado.AguardarAsync(CancellationToken.None);
+
+        espera.IsCompleted.Should().BeFalse();
+        estado.Liberar();
+        await espera.WaitAsync(TimeSpan.FromSeconds(5));
+
+        EstadoMigracoes.JaConcluidas().AguardarAsync(CancellationToken.None).IsCompletedSuccessfully.Should().BeTrue();
     }
 
     private async Task RegistrarWorkspaceAsync()

@@ -190,6 +190,37 @@ public sealed class FaturaImportTests(CustomWebApplicationFactory factory)
         resultado.ItensEmFaturaFechada.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("valor-zero")]
+    [InlineData("forma-nao-cartao")]
+    [InlineData("conta-receita")]
+    [InlineData("conta-inexistente")]
+    public async Task Confirmar_ComItemInvalido_DeveRetornar400SemCriarContas(string caso)
+    {
+        // SEG-17: os itens vêm do cliente; ids e valores precisam ser conferidos no servidor.
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+
+        var item = new ImportacaoFaturaItemConfirmar(new DateOnly(2026, 4, 5), "Mercado", 80m, "2026-04-05|mercado|80");
+        var request = new ConfirmarImportacaoFaturaRequest(fixture.CartaoId, fixture.RecebedorId, [item],
+            fixture.FormaPagamentoCartaoId, fixture.ContaGerencialDespesaId);
+        request = caso switch
+        {
+            "valor-zero" => request with { Itens = [item with { Valor = 0m }] },
+            "forma-nao-cartao" => request with { FormaPagamentoId = fixture.FormaPagamentoManualId },
+            "conta-receita" => request with { Itens = [item with { ContaGerencialId = fixture.ContaGerencialReceitaId }] },
+            _ => request with { Itens = [item with { ContaGerencialId = Guid.NewGuid() }] }
+        };
+
+        var resposta = await client.PostAsJsonAsync("/api/v1/faturas/importar/confirmar", request);
+
+        resposta.StatusCode.Should().Be(HttpStatusCode.BadRequest, await resposta.Content.ReadAsStringAsync());
+        await using var scope = _factory.Services.CreateWorkspaceAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        (await db.ContasPagar.CountAsync(c => c.CartaoId == fixture.CartaoId)).Should().Be(0);
+    }
+
     [Fact]
     public async Task Preview_SemArquivo_DeveRetornar400()
     {

@@ -62,6 +62,8 @@ public sealed class MuseLlmControllerTests(CustomWebApplicationFactory factory)
             new LlmRequest(LlmModelTier.Fast, "system teste", [new LlmMessage(LlmRole.User, "olá")]),
             JsonOpts);
         var solicitacao = MuseLlmSolicitacao.Criar(familiaId, requestJson, DateTime.UtcNow, expiraEm);
+        // A gravação precisa sair no workspace da própria solicitação (SEG-30).
+        db.DefinirWorkspaceCorrente(familiaId);
         db.MuseLlmSolicitacoes.Add(solicitacao);
         await db.SaveChangesAsync();
         return solicitacao.Id;

@@ -21,6 +21,7 @@ public sealed class FinanceAgentService(
     IAgentFileService fileService,
     ITranscricaoAudioService transcricaoService,
     IOrcamentoAgenteService orcamento,
+    IPapelAgente papelAgente,
     IClock clock,
     ILogger<FinanceAgentService> logger) : IFinanceAgentService
 {
@@ -66,13 +67,16 @@ public sealed class FinanceAgentService(
             .Where(t => arquivoAnexoPath is not null || !FerramentasDeAnexo.Contains(t.Name))
             .ToList();
         var toolMap = disponiveis.ToDictionary(t => t.Name);
-        var toolDefs = disponiveis
-            .Select(t => new LlmToolDefinition(t.Name, ConfirmacaoEscrita.Descricao(t), ConfirmacaoEscrita.Schema(t)))
-            .ToList();
         var systemPrompt = FinanceAgentSystemPrompt.Build(nomeFamilia, papel.ToString(), DataReferencia.Hoje(clock),
             await MontarResumoCadastroAsync(cancellationToken));
 
         var (conversa, isNewConversa, historico) = await CarregarConversaAsync(request, familiaId, usuarioId, cancellationToken);
+
+        // Só as ferramentas do assunto da mensagem (e as já usadas na conversa) vão ao modelo (SEG-08).
+        var usadasNaConversa = historico.SelectMany(m => m.ToolCalls ?? []).Select(c => c.ToolName);
+        var toolDefs = SelecaoFerramentas.Selecionar(disponiveis, mensagemFinal, usadasNaConversa, arquivoAnexoPath is not null)
+            .Select(t => new LlmToolDefinition(t.Name, ConfirmacaoEscrita.Descricao(t), ConfirmacaoEscrita.Schema(t)))
+            .ToList();
 
         var messages = historico;
         var mensagemUsuario = new LlmMessage(LlmRole.User, mensagemFinal);
@@ -89,7 +93,8 @@ public sealed class FinanceAgentService(
 
         for (var round = 0; round < MaxToolRounds; round++)
         {
-            // Orçamento diário da família (SEG-08): acima do teto, nenhuma chamada nova ao provedor.
+            // Orçamento diário da família (SEG-08): acima do teto, nenhuma chamada nova ao provedor e
+            // a resposta é a mensagem amigável. O consumo de cada chamada é somado pelo LlmComOrcamento.
             if (await orcamento.ExcedidoAsync(familiaId, cancellationToken))
             {
                 logger.LogInformation("Orçamento diário de tokens do agente atingido pela família {FamiliaId}.", familiaId);
@@ -104,7 +109,6 @@ public sealed class FinanceAgentService(
             var llmRequest = new LlmRequest(tier, ultimaRodada ? systemPrompt + InstrucaoUltimaRodada : systemPrompt, messages, toolDefs);
             var completion = await llmClient.CompleteAsync(llmRequest, cancellationToken);
             totalTokens += completion.Usage.InputTokens + completion.Usage.OutputTokens;
-            await orcamento.RegistrarAsync(familiaId, completion.Usage, cancellationToken);
 
             // A imagem vai só na primeira rodada: o modelo já extraiu o que precisava, e
             // reenviá-la em cada rodada (no modelo mais caro) multiplica o custo da mensagem.
@@ -273,7 +277,8 @@ public sealed class FinanceAgentService(
                 .FirstOrDefaultAsync(c => c.Id == conversaId, cancellationToken);
 
             // Uma conversa só continua para o próprio dono (o tenant já é filtrado pelo DbContext).
-            if (existente is not null && (usuarioId == Guid.Empty || existente.UsuarioId == usuarioId))
+            // Credencial sem usuário (Guid.Empty) só continua conversas também sem usuário (SEG-14).
+            if (existente is not null && existente.UsuarioId == usuarioId)
             {
                 var corte = HistoricoConversa.InicioTurnosComFerramentas(existente.Mensagens);
                 var chamadas = corte is { } desde
@@ -361,13 +366,7 @@ public sealed class FinanceAgentService(
         Guid.TryParse(currentUser.UserId, out var usuarioIdHttp);
         var usuarioId = usuarioIdOverride ?? usuarioIdHttp;
 
-        var membro = usuarioId != Guid.Empty
-            ? await db.MembrosFamilia
-                .AsNoTracking()
-                .FirstOrDefaultAsync(m => m.FamiliaId == familiaId && m.UsuarioId == usuarioId, ct)
-            : null;
-
-        var papel = membro?.Papel ?? PapelFamilia.Membro;
+        var papel = await papelAgente.ResolverAsync(familiaId, usuarioId, ct);
 
         var nomeFamilia = await db.Familias
             .AsNoTracking()

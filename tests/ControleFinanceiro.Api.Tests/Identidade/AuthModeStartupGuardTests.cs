@@ -67,8 +67,29 @@ public sealed class AuthModeStartupGuardTests
     private static void Registrar(string mode, string environmentName)
         => Registrar(new Dictionary<string, string?> { ["Auth:Mode"] = mode }, environmentName);
 
-    private static void Registrar(Dictionary<string, string?> settings, string environmentName)
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public void CorsSemOrigens_ForaDeDesenvolvimento_DeveLancar(string environmentName)
     {
+        var config = new Dictionary<string, string?>
+        {
+            ["Auth:Mode"] = "SelfJwt",
+            ["Auth:JwtSigningKey"] = SigningKey,
+            ["Cors:AllowedOrigins:0"] = null,
+        };
+
+        var act = () => Registrar(config, environmentName, comOrigemCors: false);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Cors:AllowedOrigins*");
+    }
+
+    private static void Registrar(Dictionary<string, string?> settings, string environmentName, bool comOrigemCors = true)
+    {
+        // Fora de Development o startup exige Cors:AllowedOrigins (SEG-37).
+        if (comOrigemCors)
+            settings.TryAdd("Cors:AllowedOrigins:0", "https://app.exemplo.com");
+
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(settings)
             .Build();

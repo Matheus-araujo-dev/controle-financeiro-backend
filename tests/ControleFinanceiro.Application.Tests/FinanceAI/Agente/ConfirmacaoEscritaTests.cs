@@ -55,12 +55,12 @@ public sealed class ConfirmacaoEscritaTests
         var b = JsonNode.Parse("""{"itens":[1,2],"ativo":true,"nome":"Pets"}""")!.AsObject();
         var c = JsonNode.Parse("""{"nome":"Viagem","ativo":true,"itens":[1,2]}""")!.AsObject();
 
-        var codigo = ConfirmacaoEscrita.CalcularCodigo("gerenciar_categoria", Contexto, a);
+        var codigo = ConfirmacaoEscrita.CalcularImpressao("gerenciar_categoria", Contexto, a);
 
-        codigo.Should().StartWith("cf-").And.HaveLength(13);
-        ConfirmacaoEscrita.CalcularCodigo("gerenciar_categoria", Contexto, b).Should().Be(codigo);
-        ConfirmacaoEscrita.CalcularCodigo("gerenciar_categoria", Contexto, c).Should().NotBe(codigo);
-        ConfirmacaoEscrita.CalcularCodigo("gerenciar_pessoa", Contexto, a).Should().NotBe(codigo);
+        codigo.Should().HaveLength(64);
+        ConfirmacaoEscrita.CalcularImpressao("gerenciar_categoria", Contexto, b).Should().Be(codigo);
+        ConfirmacaoEscrita.CalcularImpressao("gerenciar_categoria", Contexto, c).Should().NotBe(codigo);
+        ConfirmacaoEscrita.CalcularImpressao("gerenciar_pessoa", Contexto, a).Should().NotBe(codigo);
     }
 
     [Fact]

@@ -127,7 +127,7 @@ public sealed class ContentGenerationService : IContentGenerator
                     var str = valor.ToString() ?? "";
                     if (double.TryParse(str, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var num))
                         cell.Value = num;
-                    else if (DateTime.TryParse(str, out var dt))
+                    else if (TentarLerData(str, out var dt))
                         cell.Value = dt;
                     else
                         cell.Value = str;
@@ -344,4 +344,16 @@ public sealed class ContentGenerationService : IContentGenerator
                         new A.RunProperties { Language = "pt-BR" },
                         new A.Text { Text = notes }))));
     }
+
+    /// <summary>
+    /// Só formatos explícitos (ISO e dd/MM/aaaa): o <c>DateTime.TryParse</c> da cultura do
+    /// servidor convertia textos como "3.5" ou "1-2" em data (SEG-16).
+    /// </summary>
+    internal static bool TentarLerData(string texto, out DateTime data) =>
+        DateTime.TryParseExact(
+            texto.Trim(),
+            ["yyyy-MM-dd", "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-ddTHH:mm:ssZ", "yyyy-MM-ddTHH:mm:ss.fffZ", "dd/MM/yyyy"],
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None,
+            out data);
 }

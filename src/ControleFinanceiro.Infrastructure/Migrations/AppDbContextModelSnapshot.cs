@@ -1063,6 +1063,68 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.ToTable("ConfiguracoesNotificacao", (string)null);
                 });
 
+            modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.ConfirmacaoAgente", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CodigoHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("ConsumidaEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("ExpiraEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FamiliaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Ferramenta")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Impressao")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("TurnoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CodigoHash")
+                        .IsUnique()
+                        .HasDatabaseName("IX_confirmacoes_agente_codigo_hash");
+
+                    b.HasIndex("ExpiraEmUtc")
+                        .HasDatabaseName("IX_confirmacoes_agente_expira_em");
+
+                    b.HasIndex("FamiliaId");
+
+                    b.ToTable("confirmacoes_agente", (string)null);
+                });
+
             modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.ConsumoLlmDiario", b =>
                 {
                     b.Property<Guid>("Id")

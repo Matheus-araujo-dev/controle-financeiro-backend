@@ -34,6 +34,7 @@ public interface IExecutorFerramentas
 public sealed class ExecutorFerramentas(
     IAppDbContext db,
     ResolvedorArgumentos resolvedorArgumentos,
+    IRegistroConfirmacoes confirmacoes,
     ILogger<ExecutorFerramentas> logger) : IExecutorFerramentas
 {
     public async Task<ResultadoFerramenta> ExecutarAsync(
@@ -106,11 +107,22 @@ public sealed class ExecutorFerramentas(
 
         if (exigeConfirmacao)
         {
-            var codigo = ConfirmacaoEscrita.CalcularCodigo(ferramenta.Name, contexto, argumentosOriginais!);
-            if (!string.Equals(codigoInformado, codigo, StringComparison.OrdinalIgnoreCase))
+            var impressao = ConfirmacaoEscrita.CalcularImpressao(ferramenta.Name, contexto, argumentosOriginais!);
+            SituacaoConfirmacao? situacao = codigoInformado is null
+                ? null
+                : await confirmacoes.ConsumirAsync(codigoInformado, ferramenta.Name, contexto, impressao, cancellationToken);
+
+            if (situacao == SituacaoConfirmacao.JaUtilizada)
+                return new ResultadoFerramenta(MensagensConfirmacao.JaExecutada(ferramenta.Name), false);
+
+            if (situacao != SituacaoConfirmacao.Confirmada)
             {
+                // No mesmo turno o código continua o mesmo: só falta o "sim" do usuário.
+                var codigo = situacao == SituacaoConfirmacao.MesmoTurno
+                    ? codigoInformado!
+                    : await confirmacoes.EmitirAsync(ferramenta.Name, contexto, impressao, cancellationToken);
                 return new ResultadoFerramenta(
-                    ConfirmacaoEscrita.AguardandoConfirmacao(ferramenta, argumentosOriginais!, codigo, codigoInformado is not null, resolvidas),
+                    ConfirmacaoEscrita.AguardandoConfirmacao(ferramenta, argumentosOriginais!, codigo, MensagensConfirmacao.Aviso(situacao), resolvidas),
                     true);
             }
         }

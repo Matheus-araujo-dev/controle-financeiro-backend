@@ -99,6 +99,7 @@ public sealed class FamiliaAppService(
     {
         var usuario = await ExigirUsuarioAsync(cancellationToken);
         await ExigirLimiteParticipacoesDisponivelAsync(usuario.Id, cancellationToken);
+        await RevogarSessaoCorrenteAsync(usuario.Id, cancellationToken);
 
         var nomeWorkspace = string.IsNullOrWhiteSpace(nome)
             ? $"Espaco de {usuario.Nome}"
@@ -236,6 +237,61 @@ public sealed class FamiliaAppService(
             return null;
         }
 
+        // O link é do convidado: outra conta que tenha o token não entra no lugar dele (SEG-22).
+        if (!EhDestinatario(convite, usuario))
+        {
+            throw new ApplicationValidationException(
+                "Este convite foi enviado para outro e-mail.",
+                new Dictionary<string, string[]> { ["token"] = ["Entre com a conta Google do e-mail convidado."] });
+        }
+
+        return await AceitarAsync(convite, usuario, cancellationToken);
+    }
+
+    /// <summary>
+    /// Convites pendentes para o e-mail do usuário logado. O login não os aceita sozinho
+    /// (SEG-22): a pessoa vê de quem é cada convite e aceita explicitamente.
+    /// </summary>
+    public async Task<IReadOnlyList<ConviteRecebidoResponse>> ListarConvitesRecebidosAsync(CancellationToken cancellationToken)
+    {
+        var usuario = await ExigirUsuarioAsync(cancellationToken);
+        var email = NormalizarEmail(usuario.Email);
+        var utcNow = clock.UtcNow;
+
+        return await (
+            from c in dbContext.ConvitesFamilia.AsNoTracking()
+            join f in dbContext.Familias.AsNoTracking() on c.FamiliaId equals f.Id
+            where c.EmailConvidado == email
+                && c.Status == StatusConviteFamilia.Pendente
+                && c.ExpiraEmUtc > utcNow
+                && !dbContext.MembrosFamilia.Any(m => m.FamiliaId == c.FamiliaId && m.UsuarioId == usuario.Id)
+            orderby c.CreatedAtUtc
+            select new ConviteRecebidoResponse(c.Id, f.Id, f.Nome, c.Papel.ToString(), c.ExpiraEmUtc))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<FamiliaDetalheResponse?> AceitarConviteRecebidoAsync(Guid conviteId, CancellationToken cancellationToken)
+    {
+        var usuario = await ExigirUsuarioAsync(cancellationToken);
+
+        var convite = await dbContext.ConvitesFamilia
+            .SingleOrDefaultAsync(c => c.Id == conviteId, cancellationToken);
+
+        if (convite is null || !convite.EstaValido(clock.UtcNow) || !EhDestinatario(convite, usuario))
+        {
+            return null;
+        }
+
+        return await AceitarAsync(convite, usuario, cancellationToken);
+    }
+
+    private static string NormalizarEmail(string email) => email.Trim().ToLowerInvariant();
+
+    private static bool EhDestinatario(ConviteFamilia convite, Usuario usuario) =>
+        string.Equals(NormalizarEmail(convite.EmailConvidado), NormalizarEmail(usuario.Email), StringComparison.Ordinal);
+
+    private async Task<FamiliaDetalheResponse> AceitarAsync(ConviteFamilia convite, Usuario usuario, CancellationToken cancellationToken)
+    {
         var jaEhMembro = await dbContext.MembrosFamilia
             .AnyAsync(m => m.FamiliaId == convite.FamiliaId && m.UsuarioId == usuario.Id, cancellationToken);
 
@@ -277,6 +333,9 @@ public sealed class FamiliaAppService(
         {
             return null;
         }
+
+        // A sessão nova substitui a do cookie: a anterior não pode ficar valendo 30 dias (SEG-25).
+        await RevogarSessaoCorrenteAsync(usuario.Id, cancellationToken);
 
         usuario.DefinirFamiliaAtiva(familiaId);
         var familia = await dbContext.Familias
@@ -325,7 +384,28 @@ public sealed class FamiliaAppService(
 
         dbContext.MembrosFamilia.Remove(membro);
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        // Quem saiu não renova a sessão: o refresh devolveria acesso (a outra família dele,
+        // se houver, volta no próximo login). O access token já é recusado na próxima
+        // requisição, porque a participação é conferida a cada chamada (SEG-21).
+        var utcNow = clock.UtcNow;
+        await dbContext.RefreshTokens
+            .Where(t => t.UsuarioId == membro.UsuarioId && t.RevogadoEmUtc == null && t.ExpiraEmUtc > utcNow)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevogadoEmUtc, utcNow), cancellationToken);
         return true;
+    }
+
+    private async Task RevogarSessaoCorrenteAsync(Guid usuarioId, CancellationToken cancellationToken)
+    {
+        if (currentUser.SessaoId is not { } sessaoId)
+        {
+            return;
+        }
+
+        var utcNow = clock.UtcNow;
+        await dbContext.RefreshTokens
+            .Where(t => t.Id == sessaoId && t.UsuarioId == usuarioId && t.RevogadoEmUtc == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevogadoEmUtc, utcNow), cancellationToken);
     }
 
     private async Task GarantirOutroAdministradorAsync(
@@ -424,13 +504,13 @@ public sealed class FamiliaAppService(
         PapelFamilia papel,
         CancellationToken cancellationToken)
     {
-        var accessToken = tokenService.CreateAccessToken(usuario, familia.Id, papel);
         var refreshTokenValue = tokenService.GenerateOpaqueToken();
-
-        dbContext.RefreshTokens.Add(RefreshToken.Criar(
+        var sessao = RefreshToken.Criar(
             usuario.Id,
             tokenService.HashToken(refreshTokenValue),
-            clock.UtcNow.Add(tokenService.RefreshTokenLifetime)));
+            clock.UtcNow.Add(tokenService.RefreshTokenLifetime));
+        dbContext.RefreshTokens.Add(sessao);
+        var accessToken = tokenService.CreateAccessToken(usuario, familia.Id, papel, sessao.Id);
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -449,7 +529,8 @@ public sealed class FamiliaAppService(
 
     private static PapelFamilia ConverterPapel(string papel)
     {
-        if (!Enum.TryParse<PapelFamilia>(papel, ignoreCase: true, out var resultado))
+        // "7" também é aceito por TryParse: só nomes/valores do enum valem (SEG-23).
+        if (!Enum.TryParse<PapelFamilia>(papel, ignoreCase: true, out var resultado) || !Enum.IsDefined(resultado))
         {
             throw new ApplicationValidationException(
                 "Papel inválido.",

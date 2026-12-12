@@ -52,8 +52,23 @@ public static class AuditTrailSerializer
         "Secret",
         "ApiKey",
         "NumeroConta",
-        "Agencia"
+        "Agencia",
+        // SEG-11: hashes e segredos que não podem sobreviver em claro na auditoria.
+        "TokenHash",
+        "KeyHash",
+        "KeyPrefix",
+        "SubstituidoPorTokenHash",
+        "ChaveProtegida",
+        "CodigoHash",
+        "Impressao",
+        "Auth",
+        "P256dh",
+        "Endpoint",
+        "GoogleSubject"
     };
+
+    /// <summary>Textos acima deste tamanho são resumidos: a auditoria não guarda payloads (SEG-11).</summary>
+    public const int TamanhoMaximoTexto = 1000;
 
     private static readonly Dictionary<string, HashSet<string>> SensitivePropertiesByEntity = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -80,8 +95,34 @@ public static class AuditTrailSerializer
         ["Cartao"] = new(StringComparer.OrdinalIgnoreCase)
         {
             "LimiteCredito"
+        },
+        ["Usuario"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Email",
+            "Nome",
+            "AvatarUrl"
+        },
+        ["ConviteFamilia"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "EmailConvidado"
+        },
+        ["WhatsappUsuario"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Telefone"
+        },
+        ["ImportacaoWhatsapp"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Remetente",
+            "TextoBruto"
         }
     };
+
+    /// <summary>Nomes que indicam segredo em qualquer entidade (ex.: um novo "XyzHash").</summary>
+    private static bool EhSensivelPorNome(string propriedade) =>
+        propriedade.EndsWith("Hash", StringComparison.OrdinalIgnoreCase)
+        || propriedade.EndsWith("Secret", StringComparison.OrdinalIgnoreCase)
+        || propriedade.Contains("Senha", StringComparison.OrdinalIgnoreCase)
+        || propriedade.Contains("Password", StringComparison.OrdinalIgnoreCase);
 
     public static string Sanitize(string? entityType, string? json)
     {
@@ -100,9 +141,16 @@ public static class AuditTrailSerializer
         foreach (var property in node.ToList())
         {
             if (AlwaysSensitiveProperties.Contains(property.Key)
+                || EhSensivelPorNome(property.Key)
                 || entityProperties?.Contains(property.Key) == true)
             {
                 node[property.Key] = "[REDACTED]";
+            }
+            else if (property.Value is JsonValue valor
+                && valor.TryGetValue<string>(out var texto)
+                && texto.Length > TamanhoMaximoTexto)
+            {
+                node[property.Key] = $"[OMITIDO: {texto.Length} caracteres]";
             }
         }
 

@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
-using ControleFinanceiro.Domain.Identidade;
 using ControleFinanceiro.Domain.PlanejamentoCompras;
 using Microsoft.EntityFrameworkCore;
 
@@ -35,9 +34,6 @@ public sealed class GerenciarCompraPlaneiadaTool(IAppDbContext db) : IFinanceToo
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        if (context.Papel == PapelFamilia.Visualizador)
-            return JsonSerializer.Serialize(new { erro = "Visualizadores não podem gerenciar compras planejadas." });
-
         var input = JsonNode.Parse(inputJson);
         var acao = input?["acao"]?.GetValue<string>();
 

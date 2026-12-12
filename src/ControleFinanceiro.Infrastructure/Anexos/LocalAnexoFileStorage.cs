@@ -79,18 +79,9 @@ public sealed class LocalAnexoFileStorage(IWebHostEnvironment environment) : IAn
         return Task.CompletedTask;
     }
 
-    private string ResolveSafePath(string relativePath)
-    {
-        var root = Path.GetFullPath(environment.ContentRootPath).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        var absolute = Path.GetFullPath(Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar)));
-        if (!absolute.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Caminho de anexo invalido.");
-        return absolute;
-    }
+    private string ResolveSafePath(string relativePath) =>
+        CaminhoArmazenamento.ResolverDentroDaRaiz(environment.ContentRootPath, relativePath, "Caminho de anexo invalido.");
 
-    private static string SanitizeFileName(string fileName)
-    {
-        var name = Path.GetFileName(fileName.Trim());
-        var sanitized = new string(name.Select(character => UnsafeFileNameChars.Contains(character) ? '_' : character).ToArray());
-        return string.IsNullOrWhiteSpace(sanitized) ? "anexo" : sanitized;
-    }
+    private static string SanitizeFileName(string fileName) =>
+        CaminhoArmazenamento.NomeSeguro(Path.GetFileName(fileName.Trim()), UnsafeFileNameChars, "anexo");
 }

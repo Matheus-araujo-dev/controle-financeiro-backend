@@ -13,9 +13,12 @@ namespace ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
 /// 1) sem "confirmacao" → devolve "incompleto" (o que falta + opções) ou
 ///    "aguardando_confirmacao" (resumo + código);
 /// 2) com o código correto → executa. Se os dados mudarem, o código muda e um
-///    novo resumo é exigido.
+///    novo resumo é exigido. O código é aleatório, guardado no servidor, de uso único
+///    e não vale no turno em que foi emitido (SEG-12; ver <see cref="IRegistroConfirmacoes"/>).
+/// O papel é conferido uma vez, no <see cref="ExecutorFerramentas"/> (SEG-13).
 /// </summary>
-public sealed class OperacaoTool(IOperacaoAgente operacao, IClock clock) : IFinanceTool, IFerramentaComResolucaoPropria, IFerramentaComConfirmacaoPropria
+public sealed class OperacaoTool(IOperacaoAgente operacao, IClock clock, IRegistroConfirmacoes confirmacoes)
+    : IFinanceTool, IFerramentaComResolucaoPropria, IFerramentaComConfirmacaoPropria
 {
     public const string CampoConfirmacao = "confirmacao";
 
@@ -37,14 +40,6 @@ public sealed class OperacaoTool(IOperacaoAgente operacao, IClock clock) : IFina
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        if (context.Papel == PapelFamilia.Visualizador)
-        {
-            return ErroFerramenta.Criar(
-                CodigoErroFerramenta.Permissao,
-                "Visualizadores não podem alterar dados financeiros.",
-                proximoPasso: "Informe ao usuário que o papel dele permite apenas consultas.");
-        }
-
         var entrada = AgenteJson.TentarObjeto(inputJson) ?? new JsonObject();
         var dados = new DadosOperacao(entrada, DataReferencia.Hoje(clock));
         var plano = await operacao.PlanejarAsync(dados, context, cancellationToken);
@@ -68,14 +63,23 @@ public sealed class OperacaoTool(IOperacaoAgente operacao, IClock clock) : IFina
             });
         }
 
-        var codigo = CalcularCodigo(operacao.Nome, context, plano);
+        var impressao = CalcularImpressao(operacao.Nome, context, plano);
         var confirmacaoInformada = entrada[CampoConfirmacao]?.ToString()?.Trim();
+        SituacaoConfirmacao? situacao = string.IsNullOrEmpty(confirmacaoInformada)
+            ? null
+            : await confirmacoes.ConsumirAsync(confirmacaoInformada, operacao.Nome, context, impressao, cancellationToken);
 
-        if (!string.Equals(confirmacaoInformada, codigo, StringComparison.OrdinalIgnoreCase))
+        if (situacao == SituacaoConfirmacao.JaUtilizada)
+            return MensagensConfirmacao.JaExecutada(operacao.Nome);
+
+        if (situacao != SituacaoConfirmacao.Confirmada)
         {
+            var codigo = situacao == SituacaoConfirmacao.MesmoTurno
+                ? confirmacaoInformada!
+                : await confirmacoes.EmitirAsync(operacao.Nome, context, impressao, cancellationToken);
             var avisos = plano.Avisos.ToList();
-            if (!string.IsNullOrEmpty(confirmacaoInformada))
-                avisos.Insert(0, "Os dados mudaram desde o último resumo (ou o código não confere): confirme este novo resumo com o usuário.");
+            if (MensagensConfirmacao.Aviso(situacao) is { } aviso)
+                avisos.Insert(0, aviso);
 
             return AgenteJson.Serializar(new
             {
@@ -102,11 +106,11 @@ public sealed class OperacaoTool(IOperacaoAgente operacao, IClock clock) : IFina
         });
     }
 
-    public static string CalcularCodigo(string nomeOperacao, ToolContext contexto, PlanoOperacao plano)
+    /// <summary>Impressão da intenção: operação, família, usuário e dados resolvidos.</summary>
+    public static string CalcularImpressao(string nomeOperacao, ToolContext contexto, PlanoOperacao plano)
     {
         var material = $"{nomeOperacao}|{contexto.FamiliaId}|{contexto.UsuarioId}|{plano.ImpressaoDigital()}";
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(material));
-        return "cf-" + Convert.ToHexString(hash, 0, 5).ToLowerInvariant();
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material))).ToLowerInvariant();
     }
 
     public static string GerarSchema(IReadOnlyList<CampoOperacao> campos)

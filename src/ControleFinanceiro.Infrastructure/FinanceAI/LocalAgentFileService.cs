@@ -50,6 +50,35 @@ public sealed class LocalAgentFileService(string basePath) : IAgentFileService
         throw new FileNotFoundException("Arquivo não encontrado.");
     }
 
+    public Task<int> RemoverAnterioresAsync(DateTime limiteUtc, CancellationToken cancellationToken)
+    {
+        if (!Directory.Exists(basePath))
+            return Task.FromResult(0);
+
+        var removidos = 0;
+        foreach (var dirFamilia in Directory.EnumerateDirectories(basePath))
+        {
+            foreach (var dirArquivo in Directory.EnumerateDirectories(dirFamilia))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (Directory.GetLastWriteTimeUtc(dirArquivo) >= limiteUtc)
+                    continue;
+
+                try
+                {
+                    Directory.Delete(dirArquivo, recursive: true);
+                    removidos++;
+                }
+                catch (IOException)
+                {
+                    // Arquivo em uso por um download: fica para a próxima limpeza.
+                }
+            }
+        }
+
+        return Task.FromResult(removidos);
+    }
+
     /// <summary>Nomes vêm de títulos escolhidos pela LLM: troca o que não é seguro em vez de falhar.</summary>
     internal static string Higienizar(string? nomeArquivo)
     {

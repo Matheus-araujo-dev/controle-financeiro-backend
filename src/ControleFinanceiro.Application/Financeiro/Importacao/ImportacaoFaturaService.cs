@@ -126,6 +126,19 @@ public sealed class ImportacaoFaturaService(
         if (cartao is null)
             throw ValidationExceptionFactory.Create("CartaoId", "Cartao nao encontrado.");
 
+        // SEG-17: os itens vêm do cliente, não do preview. Valor negativo é estorno (crédito na fatura,
+        // gravado com sinal pelo RateioPlano.CreateSigned); zero não é lançamento. A forma informada
+        // precisa ser de cartão desta família.
+        if (request.Itens.Any(i => i.Valor == 0))
+            throw ValidationExceptionFactory.Create("Itens", "Os itens não podem ter valor zero.");
+
+        if (request.FormaPagamentoId is { } formaInformada
+            && !await db.FormasPagamento.AsNoTracking().AnyAsync(
+                f => f.Id == formaInformada && f.FamiliaId == familiaId && f.EhCartao, cancellationToken))
+        {
+            throw ValidationExceptionFactory.Create("FormaPagamentoId", "Forma de pagamento de cartão não encontrada.");
+        }
+
         // Infere a forma de pagamento: usa a informada, depois a mais recente do cartão, depois qualquer EhCartao
         Guid? formaPagamentoId = request.FormaPagamentoId;
         if (formaPagamentoId is null)
@@ -151,7 +164,7 @@ public sealed class ImportacaoFaturaService(
         var recebedorValido = await db.Pessoas
             .AsNoTracking()
             .AnyAsync(
-                p => p.Id == request.RecebedorPadraoId && p.FamiliaId == familiaId && p.Ativo,
+                p => p.Id == request.RecebedorPadraoId && p.FamiliaId == familiaId && p.Ativo && p.EhRecebedor,
                 cancellationToken);
 
         if (!recebedorValido)
@@ -170,6 +183,21 @@ public sealed class ImportacaoFaturaService(
 
         if (contaGerencialPadraoId is null)
             throw ValidationExceptionFactory.Create("ContaGerencialPadraoId", "Nenhuma conta gerencial de despesa encontrada para esta familia.");
+
+        // Compras no cartão só podem ir para contas gerenciais de despesa, analíticas e deste workspace.
+        var contasGerenciaisDosItens = request.Itens
+            .Select(i => i.ContaGerencialId ?? contaGerencialPadraoId.Value)
+            .Append(contaGerencialPadraoId.Value)
+            .ToArray();
+        await ContaGerencialLancamentoValidator.ValidarContasLancaveisPorTipoAsync(
+            db,
+            contasGerenciaisDosItens,
+            TipoContaGerencial.Despesa,
+            "ContaGerencialId",
+            "Conta gerencial não encontrada.",
+            "Selecione uma conta gerencial analítica (sem subcontas).",
+            "As compras do cartão só podem ser lançadas em contas gerenciais de despesa.",
+            cancellationToken);
 
         var chavesCompletas = request.Itens
             .Select(i => $"{request.CartaoId}|{i.ChaveImportacao}")

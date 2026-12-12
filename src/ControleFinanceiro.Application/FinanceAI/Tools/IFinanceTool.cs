@@ -13,6 +13,12 @@ public sealed record ToolContext(
     IAgentFileService? FileService = null)
 {
     public List<AgentFileOutput> ArquivosGerados { get; } = [];
+
+    /// <summary>
+    /// Turno em que a ferramenta roda (uma mensagem do usuário no chat/WhatsApp, uma
+    /// chamada no MCP). Código de confirmação emitido neste turno não confirma (SEG-12).
+    /// </summary>
+    public Guid TurnoId { get; init; } = Guid.NewGuid();
 }
 
 public interface IFinanceTool

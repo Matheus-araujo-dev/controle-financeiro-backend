@@ -20,6 +20,8 @@ public static class AgenteServiceCollectionExtensions
         services.AddScoped<ResolucaoCampos>();
         services.AddScoped<PlanejadorLancamento>();
         services.AddScoped<IExecutorFerramentas, ExecutorFerramentas>();
+        services.AddScoped<IPapelAgente, PapelAgente>();
+        services.AddScoped<IRegistroConfirmacoes, RegistroConfirmacoes>();
         services.AddScoped<IResumoCadastroPrompt, ResumoCadastroPrompt>();
 
         services.AddScoped<IFinanceTool, CarregarContextoTool>();
@@ -40,6 +42,6 @@ public static class AgenteServiceCollectionExtensions
     {
         services.AddScoped<TOperacao>();
         services.AddScoped<IOperacaoAgente>(sp => sp.GetRequiredService<TOperacao>());
-        services.AddScoped<IFinanceTool>(sp => new OperacaoTool(sp.GetRequiredService<TOperacao>(), sp.GetRequiredService<IClock>()));
+        services.AddScoped<IFinanceTool>(sp => new OperacaoTool(sp.GetRequiredService<TOperacao>(), sp.GetRequiredService<IClock>(), sp.GetRequiredService<IRegistroConfirmacoes>()));
     }
 }

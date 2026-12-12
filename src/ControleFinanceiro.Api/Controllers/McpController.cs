@@ -23,7 +23,7 @@ public sealed class McpController(McpServidor servidor, IConfiguration configura
     private const int TamanhoMaximoCorpo = 1_048_576;
 
     [HttpPost]
-    [EnableRateLimiting(RateLimitPolicies.StandardPolicy)]
+    [EnableRateLimiting(RateLimitPolicies.McpPolicy)]
     [RequestSizeLimit(TamanhoMaximoCorpo)]
     public async Task<IActionResult> Post(CancellationToken cancellationToken)
     {

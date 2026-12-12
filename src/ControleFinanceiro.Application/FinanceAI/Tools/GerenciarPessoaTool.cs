@@ -3,7 +3,6 @@ using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Cadastros.Pessoas;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Cadastros.Pessoas;
-using ControleFinanceiro.Domain.Identidade;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
@@ -36,9 +35,6 @@ public sealed class GerenciarPessoaTool(IAppDbContext db) : IFinanceTool
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        if (context.Papel == PapelFamilia.Visualizador)
-            return JsonSerializer.Serialize(new { erro = "Visualizadores não podem gerenciar pessoas." });
-
         var input = JsonNode.Parse(inputJson);
         var acao = input?["acao"]?.GetValue<string>();
 

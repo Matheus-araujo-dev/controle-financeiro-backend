@@ -21,8 +21,13 @@ public sealed class WebhookSignatureTests : IDisposable
 
     public WebhookSignatureTests()
     {
+        // O remetente dos testes não tem WhatsApp vinculado: como em desenvolvimento, cai na
+        // família padrão (em produção é recusado; ver Webhook_RemetenteDesconhecido_DeveSerRecusado).
         _signedFactory = _factory.WithWebHostBuilder(builder =>
-            builder.UseSetting("Whatsapp:WebhookSecret", Secret));
+        {
+            builder.UseSetting("Whatsapp:WebhookSecret", Secret);
+            builder.UseSetting("Identidade:AceitarRemetenteDesconhecidoNaFamiliaPadrao", "true");
+        });
     }
 
     public void Dispose()
@@ -71,6 +76,26 @@ public sealed class WebhookSignatureTests : IDisposable
         var response = await client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task Webhook_RemetenteDesconhecido_DeveSerRecusado()
+    {
+        // SEG-18: número sem vínculo de WhatsApp não entra na fila de revisão da família padrão.
+        using var semFallback = _factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("Whatsapp:WebhookSecret", Secret));
+        using var client = semFallback.CreateClient();
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, WebhookUrl)
+        {
+            Content = JsonContent(PayloadJson)
+        };
+        request.Headers.Add("X-Webhook-Signature", $"sha256={ComputeSignature(PayloadJson)}");
+
+        var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("Remetente");
     }
 
     [Fact]

@@ -1,8 +1,8 @@
+using ControleFinanceiro.Api.Authentication;
 using ControleFinanceiro.Application.Identidade;
 using ControleFinanceiro.Contracts.Auth;
 using ControleFinanceiro.Contracts.Errors;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -12,10 +12,11 @@ namespace ControleFinanceiro.Api.Controllers;
 [ControleFinanceiro.Api.Filters.PermiteVisualizador]
 [EnableRateLimiting("Strict")]
 [Route("api/v1/auth")]
-public sealed class AuthController(AuthAppService authAppService, IWebHostEnvironment env) : ControllerBase
+public sealed class AuthController(
+    AuthAppService authAppService,
+    RefreshTokenCookie refreshTokenCookie,
+    IConfiguration configuration) : ControllerBase
 {
-    private const string RefreshTokenCookieName = "refreshToken";
-
     [AllowAnonymous]
     [HttpPost("google")]
     [ProducesResponseType(typeof(AuthTokenResponse), StatusCodes.Status200OK)]
@@ -24,8 +25,8 @@ public sealed class AuthController(AuthAppService authAppService, IWebHostEnviro
         [FromBody] GoogleLoginRequest request,
         CancellationToken cancellationToken)
     {
-        var response = await authAppService.LoginComGoogleAsync(request.IdToken, cancellationToken);
-        SetRefreshTokenCookie(response.RefreshToken);
+        var response = await authAppService.LoginComGoogleAsync(request.IdToken, request.Nonce, cancellationToken);
+        refreshTokenCookie.Definir(Response, response.RefreshToken);
         return Ok(response with { RefreshToken = string.Empty });
     }
 
@@ -35,43 +36,27 @@ public sealed class AuthController(AuthAppService authAppService, IWebHostEnviro
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<AuthTokenResponse>> Refresh(CancellationToken cancellationToken)
     {
-        var token = Request.Cookies[RefreshTokenCookieName] ?? string.Empty;
+        var token = RefreshTokenCookie.Ler(Request) ?? string.Empty;
         var response = await authAppService.RefreshAsync(token, cancellationToken);
-        SetRefreshTokenCookie(response.RefreshToken);
+        refreshTokenCookie.Definir(Response, response.RefreshToken);
         return Ok(response with { RefreshToken = string.Empty });
     }
 
     [AllowAnonymous]
     [HttpPost("logout")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {
-        var token = Request.Cookies[RefreshTokenCookieName];
-        await authAppService.LogoutAsync(token, cancellationToken);
-        ClearRefreshTokenCookie();
+        // Logout é anônimo e o cookie é SameSite=None em produção: um formulário de outro
+        // site derrubaria a sessão do usuário (SEG-37).
+        if (RefreshTokenCookie.OrigemCruzadaNaoPermitida(Request, configuration))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        await authAppService.LogoutAsync(RefreshTokenCookie.Ler(Request), cancellationToken);
+        refreshTokenCookie.Limpar(Response);
         return NoContent();
-    }
-
-    private void SetRefreshTokenCookie(string token)
-    {
-        Response.Cookies.Append(RefreshTokenCookieName, token, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = env.IsProduction(),
-            SameSite = env.IsProduction() ? SameSiteMode.None : SameSiteMode.Strict,
-            Expires = DateTimeOffset.UtcNow.AddDays(30),
-            Path = "/api/v1/auth"
-        });
-    }
-
-    private void ClearRefreshTokenCookie()
-    {
-        Response.Cookies.Delete(RefreshTokenCookieName, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = env.IsProduction(),
-            SameSite = env.IsProduction() ? SameSiteMode.None : SameSiteMode.Strict,
-            Path = "/api/v1/auth"
-        });
     }
 }

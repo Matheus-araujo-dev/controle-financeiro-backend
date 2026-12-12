@@ -38,9 +38,12 @@ public sealed class ValidateWebhookSignatureFilter(
 
         if (string.IsNullOrWhiteSpace(secret))
         {
-            if (environment.IsProduction())
+            // Sem segredo, o webhook só é aceito em desenvolvimento e testes; qualquer outro
+            // ambiente (Production, Staging...) recusa (SEG-28).
+            if (!environment.IsDevelopment() && !environment.IsEnvironment("Testing"))
             {
-                logger.LogError("Webhook rejeitado: Whatsapp:WebhookSecret não está configurado em produção.");
+                logger.LogError("Webhook rejeitado: Whatsapp:WebhookSecret não está configurado no ambiente {Ambiente}.",
+                    environment.EnvironmentName);
                 context.Result = Unauthorized(context, "Webhook não está habilitado.");
                 return;
             }

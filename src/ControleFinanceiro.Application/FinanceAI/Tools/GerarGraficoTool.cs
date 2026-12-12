@@ -26,8 +26,8 @@ public sealed class GerarGraficoTool(IContentGenerator contentGenerator) : IFina
               },
               "description": "Pontos de dados do gráfico"
             },
-            "largura": { "type": "integer", "description": "Largura em pixels (padrão 800)" },
-            "altura": { "type": "integer", "description": "Altura em pixels (padrão 600)" }
+            "largura": { "type": "integer", "description": "Largura em pixels (padrão 800, de 100 a 4000)" },
+            "altura": { "type": "integer", "description": "Altura em pixels (padrão 600, de 100 a 4000)" }
           },
           "required": ["tipo", "titulo", "dados"]
         }
@@ -38,12 +38,14 @@ public sealed class GerarGraficoTool(IContentGenerator contentGenerator) : IFina
         var input = JsonNode.Parse(inputJson);
         var tipo = input?["tipo"]?.GetValue<string>() ?? "barra";
         var titulo = input?["titulo"]?.GetValue<string>() ?? "Gráfico";
-        var largura = input?["largura"]?.GetValue<int>() ?? 800;
-        var altura = input?["altura"]?.GetValue<int>() ?? 600;
+        var largura = LimitesGeracaoConteudo.DimensaoGrafico(input?["largura"]?.GetValue<int>(), 800);
+        var altura = LimitesGeracaoConteudo.DimensaoGrafico(input?["altura"]?.GetValue<int>(), 600);
 
         var dadosArray = input?["dados"]?.AsArray();
         if (dadosArray is null || dadosArray.Count == 0)
             return JsonSerializer.Serialize(new { erro = "Dados obrigatórios para gerar o gráfico." });
+        if (dadosArray.Count > LimitesGeracaoConteudo.MaximoPontosGrafico)
+            return JsonSerializer.Serialize(new { erro = $"O gráfico aceita até {LimitesGeracaoConteudo.MaximoPontosGrafico} pontos; agrupe os dados." });
 
         var dados = dadosArray.Select(d => new ChartDataPoint(
             d?["label"]?.GetValue<string>() ?? "",

@@ -33,7 +33,9 @@ public sealed class AuthRefreshConcurrencyTests
         await db.SaveChangesAsync();
         interceptor.Fail = true;
         var service = new AuthAppService(db, new UnusedGoogleValidator(), new FakeTokens(), new Clock(),
-            Options.Create(new IdentidadeOptions()), new ContasGerenciaisPadraoSeedService(db));
+            Options.Create(new IdentidadeOptions()), new ContasGerenciaisPadraoSeedService(db),
+            new ControleFinanceiro.Infrastructure.Identity.RegistroUsoUnicoMemoria(
+                new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())));
         var refresh = () => service.RefreshAsync("original", CancellationToken.None);
         await refresh.Should().ThrowAsync<AuthenticationFailedException>();
         db.ChangeTracker.Entries().Should().BeEmpty();

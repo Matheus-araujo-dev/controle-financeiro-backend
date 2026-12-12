@@ -7,7 +7,6 @@ using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Financeiro.Importacao;
 using ControleFinanceiro.Contracts.Cadastros.Pessoas;
 using ControleFinanceiro.Contracts.Financeiro.ImportacaoFatura;
-using ControleFinanceiro.Domain.Identidade;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
@@ -58,9 +57,6 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        if (context.Papel != PapelFamilia.Administrador)
-            return JsonSerializer.Serialize(new { erro = "Apenas administradores podem confirmar importações." });
-
         var input = JsonNode.Parse(inputJson);
         var cartaoNome = input?["cartaoNome"]?.GetValue<string>();
         var vencimentoStr = input?["dataVencimentoFatura"]?.GetValue<string>();

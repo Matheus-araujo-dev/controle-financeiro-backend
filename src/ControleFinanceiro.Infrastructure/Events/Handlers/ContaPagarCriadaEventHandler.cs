@@ -9,11 +9,10 @@ public sealed class ContaPagarCriadaEventHandler(ILogger<ContaPagarCriadaEventHa
 {
     public Task HandleAsync(ContaPagarCriadaEvent domainEvent, CancellationToken cancellationToken = default)
     {
+        // Descrição e valor ficam fora do log: são dados financeiros do usuário (SEG-38).
         logger.LogInformation(
-            "ContaPagar criada: {ContaPagarId} — {Descricao} — Valor: {ValorLiquido:N2} — Vencimento: {DataVencimento} — Recebedor: {RecebedorId} — Parcela: {NumeroParcela}/{QuantidadeParcelas}",
+            "ContaPagar criada: {ContaPagarId} — Vencimento: {DataVencimento} — Recebedor: {RecebedorId} — Parcela: {NumeroParcela}/{QuantidadeParcelas}",
             domainEvent.ContaPagarId,
-            domainEvent.Descricao,
-            domainEvent.ValorLiquido,
             domainEvent.DataVencimento,
             domainEvent.RecebedorId,
             domainEvent.NumeroParcela,

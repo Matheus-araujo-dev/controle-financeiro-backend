@@ -131,6 +131,7 @@ public sealed class AppDbContext(
 
     public DbSet<ConfiguracaoLlm> ConfiguracoesLlm => Set<ConfiguracaoLlm>();
     public DbSet<ConsumoLlmDiario> ConsumosLlmDiarios => Set<ConsumoLlmDiario>();
+    public DbSet<ConfirmacaoAgente> ConfirmacoesAgente => Set<ConfirmacaoAgente>();
 
     public DbSet<MuseLlmSolicitacao> MuseLlmSolicitacoes => Set<MuseLlmSolicitacao>();
 
@@ -377,6 +378,8 @@ public sealed class AppDbContext(
             .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
             .ToList();
 
+        ValidarWorkspaceDasNovasEntidades(auditableEntries);
+
         if (auditableEntries.Count == 0)
         {
             return;
@@ -387,29 +390,63 @@ public sealed class AppDbContext(
             if (entry.State == EntityState.Added)
             {
                 entry.Entity.StampCreation(utcNow, userId);
-
-                if (entry.Entity is ITenantEntity tenantEntity
-                    && tenantEntity.FamiliaId == Guid.Empty
-                    && _workspaceCorrente.HasValue)
-                {
-                    tenantEntity.AtribuirFamilia(_workspaceCorrente.Value);
-                }
-            }
-
-            if (entry.State == EntityState.Added)
-            {
-                AuditTrailEntries.Add(CriarAuditTrail(entry, utcNow, userId));
             }
 
             if (entry.State == EntityState.Modified)
             {
                 entry.Entity.StampUpdate(utcNow, userId);
-                AuditTrailEntries.Add(CriarAuditTrail(entry, utcNow, userId));
             }
 
-            if (entry.State == EntityState.Deleted)
+            if (!EntidadesSemAuditoria.Contains(entry.Entity.GetType().Name))
             {
                 AuditTrailEntries.Add(CriarAuditTrail(entry, utcNow, userId));
+            }
+        }
+    }
+
+    /// <summary>
+    /// SEG-11: entidades de volume ou de credencial não vão para a auditoria — mensagens e chamadas
+    /// do agente, sessões, solicitações ao LLM com payload, confirmações e contadores de consumo.
+    /// </summary>
+    internal static readonly HashSet<string> EntidadesSemAuditoria = new(StringComparer.Ordinal)
+    {
+        nameof(AiMensagem),
+        nameof(AiToolCall),
+        nameof(RefreshToken),
+        nameof(MuseLlmSolicitacao),
+        nameof(ConfirmacaoAgente),
+        nameof(ConsumoLlmDiario)
+    };
+
+    /// <summary>
+    /// SEG-30: entidade de tenant incluída precisa sair com o workspace corrente. Gravar com
+    /// FamiliaId vazio deixa a linha invisível para todos; gravar em outro workspace vaza dados.
+    /// </summary>
+    private void ValidarWorkspaceDasNovasEntidades(
+        IEnumerable<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<AuditableEntity>> entradas)
+    {
+        foreach (var entry in entradas)
+        {
+            if (entry.State != EntityState.Added || entry.Entity is not ITenantEntity tenant)
+            {
+                continue;
+            }
+
+            if (tenant.FamiliaId == Guid.Empty && _workspaceCorrente is { } workspace && workspace != Guid.Empty)
+            {
+                tenant.AtribuirFamilia(workspace);
+            }
+
+            if (tenant.FamiliaId == Guid.Empty)
+            {
+                throw new InvalidOperationException(
+                    $"{entry.Entity.GetType().Name} incluída sem workspace: defina o workspace corrente antes de gravar.");
+            }
+
+            if (_workspaceCorrente is { } corrente && corrente != Guid.Empty && tenant.FamiliaId != corrente)
+            {
+                throw new InvalidOperationException(
+                    $"{entry.Entity.GetType().Name} incluída em um workspace diferente do corrente.");
             }
         }
     }
@@ -421,16 +458,21 @@ public sealed class AppDbContext(
     {
         var entityName = entry.Entity.GetType().Name;
 
+        // Em Modified, só as propriedades alteradas entram (SEG-11); Added e Deleted levam o registro.
+        var propriedades = entry.State == EntityState.Modified
+            ? entry.Properties.Where(p => p.IsModified).Select(p => p.Metadata).ToList()
+            : entry.Metadata.GetProperties().ToList();
+
         // Estado anterior: existe para Modified e Deleted (valores originais no banco).
         var beforeJson = entry.State is EntityState.Modified or EntityState.Deleted
-            ? JsonSerializer.Serialize(entry.OriginalValues.Properties.ToDictionary(
+            ? JsonSerializer.Serialize(propriedades.ToDictionary(
                 property => property.Name,
                 property => entry.OriginalValues[property]))
             : null;
 
         // Estado posterior: existe para Added e Modified; nulo para Deleted (registro removido).
         var afterJson = entry.State is EntityState.Added or EntityState.Modified
-            ? JsonSerializer.Serialize(entry.CurrentValues.Properties.ToDictionary(
+            ? JsonSerializer.Serialize(propriedades.ToDictionary(
                 property => property.Name,
                 property => entry.CurrentValues[property]))
             : null;

@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using ControleFinanceiro.Application.Common.Alertas;
@@ -11,6 +12,9 @@ public sealed class ResendEmailService(
     IOptions<ResendOptions> options,
     ILogger<ResendEmailService> logger) : IEmailAlertaService
 {
+    /// <summary>Endpoint de envio do Resend.</summary>
+    public static readonly Uri EnderecoEnvio = new("https://api.resend.com/emails");
+
     public async Task<bool> EnviarAsync(
         string destinatario,
         string assunto,
@@ -32,7 +36,16 @@ public sealed class ResendEmailService(
 
         try
         {
-            var response = await http.PostAsJsonAsync("emails", payload, cancellationToken);
+            // Endereço absoluto e chave por requisição: não dependem de como o HttpClient foi
+            // registrado (o cliente injetado vinha sem BaseAddress nem Authorization) e a chave
+            // vigente nas opções é sempre a usada.
+            using var request = new HttpRequestMessage(HttpMethod.Post, EnderecoEnvio)
+            {
+                Content = JsonContent.Create(payload)
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opts.ApiKey);
+
+            using var response = await http.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 var body = await response.Content.ReadAsStringAsync(cancellationToken);

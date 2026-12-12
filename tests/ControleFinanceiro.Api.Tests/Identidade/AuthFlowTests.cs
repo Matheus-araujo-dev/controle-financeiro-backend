@@ -104,6 +104,25 @@ public sealed class AuthFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task AccessToken_AposEsquecimentoLgpd_DeixaDeAutenticar()
+    {
+        // SEG-09 (e): o access token continuava valendo até expirar depois do esquecimento.
+        using var client = _selfJwtFactory.CreateClient();
+        var login = await LoginAsync(client, "token-carla");
+
+        using var esquecer = new HttpRequestMessage(HttpMethod.Delete, "/api/v1/privacidade/dados");
+        esquecer.Headers.Authorization = new AuthenticationHeaderValue("Bearer", login.AccessToken);
+        var respostaEsquecer = await client.SendAsync(esquecer);
+        respostaEsquecer.IsSuccessStatusCode.Should().BeTrue();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/familias/minha");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", login.AccessToken);
+        var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
     public async Task FamiliaMinha_SemToken_DeveRetornar401()
     {
         using var client = _selfJwtFactory.CreateClient();

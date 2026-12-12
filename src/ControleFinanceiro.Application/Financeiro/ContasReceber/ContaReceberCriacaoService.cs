@@ -19,6 +19,7 @@ public sealed class ContaReceberCriacaoService(
     IContaReceberQueryService queryService,
     ContaReceberSharedHelper helper,
     IContaReceberRecorrenciaService recorrenciaService,
+    IAtomicOperation atomico,
     IClock clock) : IContaReceberCriacaoService
 {
     private DateOnly HorizonteSeisMeses()
@@ -31,15 +32,20 @@ public sealed class ContaReceberCriacaoService(
         CriarContaReceberRequest request, CancellationToken cancellationToken) =>
         CriarAsync(request, OrigemLancamento.Manual, cancellationToken);
 
-    public async Task<ContaReceberDetalheResponse> CriarAsync(
-        CriarContaReceberRequest request, OrigemLancamento origem, CancellationToken cancellationToken)
-    {
-        var pagadoresIds = request.PagadoresAdicionaisIds?.Where(id => id != Guid.Empty).Distinct().ToArray();
-        if (pagadoresIds is { Length: >= 2 })
-            return await CriarComMultiplosPagadoresAsync(request, pagadoresIds, origem, cancellationToken);
+    /// <summary>
+    /// Conta, regra de recorrência, ocorrências geradas e vínculo de origem são gravados numa
+    /// única transação: qualquer erro desfaz tudo e o reenvio não duplica a conta nem a regra.
+    /// </summary>
+    public Task<ContaReceberDetalheResponse> CriarAsync(
+        CriarContaReceberRequest request, OrigemLancamento origem, CancellationToken cancellationToken) =>
+        atomico.ExecutarAsync(async () =>
+        {
+            var pagadoresIds = request.PagadoresAdicionaisIds?.Where(id => id != Guid.Empty).Distinct().ToArray();
+            if (pagadoresIds is { Length: >= 2 })
+                return await CriarComMultiplosPagadoresAsync(request, pagadoresIds, origem, cancellationToken);
 
-        return await CriarSimplexAsync(request, request.PagadorId, origem, cancellationToken);
-    }
+            return await CriarSimplexAsync(request, request.PagadorId, origem, cancellationToken);
+        }, cancellationToken);
 
     private async Task<ContaReceberDetalheResponse> CriarSimplexAsync(
         CriarContaReceberRequest request, Guid pagadorId, OrigemLancamento origem, CancellationToken cancellationToken)
@@ -50,6 +56,7 @@ public sealed class ContaReceberCriacaoService(
             pagadorId, request.RecebedorId, request.FormaPagamentoId,
             request.CartaoId, request.ContaBancariaId, request.DataLiquidacao,
             request.QuantidadeParcelas, request.Rateios, cancellationToken);
+        var contaPagarOrigem = await ObterContaPagarOrigemAsync(request.ContaVinculadaOrigemId, cancellationToken);
 
         RegraRecorrencia? regra = null;
         if (request.Recorrencia is not null)
@@ -83,8 +90,8 @@ public sealed class ContaReceberCriacaoService(
 
         var primeiraConta = contas.First();
 
-        if (request.ContaVinculadaOrigemId.HasValue)
-            await VincularContaPagarOrigemAsync(primeiraConta, request.ContaVinculadaOrigemId.Value, cancellationToken);
+        if (contaPagarOrigem is not null)
+            await VincularContaPagarOrigemAsync(primeiraConta, contaPagarOrigem, cancellationToken);
 
         return await queryService.ObterPorIdAsync(primeiraConta.Id, cancellationToken)
             ?? throw new InvalidOperationException("Falha ao mapear conta criada.");
@@ -99,6 +106,7 @@ public sealed class ContaReceberCriacaoService(
             pagadoresIds[0], request.RecebedorId, request.FormaPagamentoId,
             request.CartaoId, request.ContaBancariaId, request.DataLiquidacao,
             request.QuantidadeParcelas, request.Rateios, cancellationToken);
+        var contaPagarOrigem = await ObterContaPagarOrigemAsync(request.ContaVinculadaOrigemId, cancellationToken);
 
         // Validate remaining pagadores
         for (var i = 1; i < pagadoresIds.Length; i++)
@@ -146,24 +154,31 @@ public sealed class ContaReceberCriacaoService(
 
         var primeiraConta = todasContas.First();
 
-        if (request.ContaVinculadaOrigemId.HasValue)
-            await VincularContaPagarOrigemAsync(primeiraConta, request.ContaVinculadaOrigemId.Value, cancellationToken);
+        if (contaPagarOrigem is not null)
+            await VincularContaPagarOrigemAsync(primeiraConta, contaPagarOrigem, cancellationToken);
 
         return await queryService.ObterPorIdAsync(primeiraConta.Id, cancellationToken)
             ?? throw new InvalidOperationException("Falha ao mapear conta criada.");
     }
 
-    private async Task VincularContaPagarOrigemAsync(
-        ContaReceber novaConta,
-        Guid contaPagarOrigemId,
-        CancellationToken cancellationToken)
+    /// <summary>Valida o vínculo de origem antes de gravar qualquer coisa.</summary>
+    private async Task<ContaPagar?> ObterContaPagarOrigemAsync(Guid? contaPagarOrigemId, CancellationToken cancellationToken)
     {
-        var contaPagar = await dbContext.ContasPagar
-            .SingleOrDefaultAsync(x => x.Id == contaPagarOrigemId, cancellationToken)
+        if (!contaPagarOrigemId.HasValue)
+            return null;
+
+        return await dbContext.ContasPagar
+            .SingleOrDefaultAsync(x => x.Id == contaPagarOrigemId.Value, cancellationToken)
             ?? throw ValidationExceptionFactory.Create(
                 "ContaVinculadaOrigemId",
                 "Conta a pagar de origem não encontrada.");
+    }
 
+    private async Task VincularContaPagarOrigemAsync(
+        ContaReceber novaConta,
+        ContaPagar contaPagar,
+        CancellationToken cancellationToken)
+    {
         novaConta.VincularContaContraria(contaPagar.Id, TipoContaVinculada.Pagar);
         contaPagar.VincularContaContraria(novaConta.Id, TipoContaVinculada.Receber);
         await dbContext.SaveChangesAsync(cancellationToken);

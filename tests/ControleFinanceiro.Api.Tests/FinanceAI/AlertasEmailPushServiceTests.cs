@@ -40,10 +40,10 @@ public sealed class AlertasEmailPushServiceTests(CustomWebApplicationFactory fac
 
         public string GetVapidPublicKey() => "fake-vapid-key";
 
-        public Task<bool> EnviarAsync(PushSubscription subscription, string titulo, string corpo, CancellationToken ct)
+        public Task<ResultadoEnvioPush> EnviarAsync(PushSubscription subscription, string titulo, string corpo, CancellationToken ct)
         {
             Enviados.Add((titulo, corpo));
-            return Task.FromResult(true);
+            return Task.FromResult(ResultadoEnvioPush.Enviado);
         }
     }
 

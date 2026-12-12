@@ -8,7 +8,8 @@ public sealed class AlertaWhatsappEnviadoConfiguration : IEntityTypeConfiguratio
 {
     public void Configure(EntityTypeBuilder<AlertaWhatsappEnviado> builder)
     {
-        builder.ToTable("whatsapp_alertas_enviados");
+        // Nome atual da tabela no banco: a configuração não era aplicada (INT-21) e a tabela foi criada pela convenção.
+        builder.ToTable("AlertasWhatsappEnviados");
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Telefone).HasMaxLength(30).IsRequired();

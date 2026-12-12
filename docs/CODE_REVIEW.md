@@ -68,7 +68,7 @@ O backend tem base sólida (ver seção 12): filtro global de tenant em todas as
 
 Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo problema. Além dos 186 itens acima, a seção 10 lista 67 itens de código morto e 43 de documentação desatualizada, que os relatórios trouxeram sem severidade (aqui tratados como BAIXO).
 
-**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais no PR #256 (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial no PR #258 (liquidar/estornar a conta da fatura passa a usar a competência por vencimento; falta persistir a competência/`FaturaCartaoId` no item). Na limpeza da branch `claude/limpeza-backend`: **LIM-01** corrigido, **LIM-06** e **LIM-C67** parciais, **LIM-C62** a **LIM-C65** removidos. Os demais estão **Aberto**.
+**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais no PR #256 (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial no PR #258 (liquidar/estornar a conta da fatura passa a usar a competência por vencimento; falta persistir a competência/`FaturaCartaoId` no item). No PR #PRX (plataforma): **SEG-09**, **SEG-10**, **INT-21**, **LOG-03**, **LOG-04** e **LOG-06** corrigidos, **LOG-05** e **LOG-07** concluídos (iniciados no #251) e **INT-08** parcial. Na limpeza da branch `claude/limpeza-backend`: **LIM-01** corrigido, **LIM-06** e **LIM-C67** parciais, **LIM-C62** a **LIM-C65** removidos. Os demais estão **Aberto**.
 
 **Contrato de liquidação (achado API-02 da revisão do frontend):** a tela de liquidação permite dividir o pagamento em mais de um meio/conta, mas o contrato não tinha campo para isso e a divisão era descartada. No PR #258, `LiquidarContaPagarRequest` e `LiquidarContaReceberRequest` ganharam o campo opcional `meiosPagamento` (`[{ contaBancariaId, valor, formaPagamentoId? }]`): cada item gera uma movimentação realizada na sua conta bancária, a soma precisa ser igual a `valorLiquidacao` (e ao valor efetivamente movimentado, no caso da conta gerada pela fatura) e `contaBancariaId` do request precisa ser uma das contas da lista. Sem o campo (ou com lista vazia) o comportamento é o anterior. Não houve migration: o domínio já aceitava várias movimentações realizadas por conta (liquidação parcial). Limite conhecido: a forma de pagamento por meio é só validada, não persistida — `MovimentacaoFinanceira` não tem `FormaPagamentoId`, como já acontecia com `formaPagamentoId` do request.
 
@@ -133,14 +133,14 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** limitar anexo no controller (ex.: 10 MB imagem/áudio, 20 MB documento); ativar cache de prompt em system+tools; enviar a imagem só na primeira rodada; somar tokens por família/dia e recusar acima de um teto; enviar só o subconjunto relevante de ferramentas.
 
 ### SEG-09 — Esquecimento LGPD incompleto: participação, API keys, família órfã e sessão ativa permanecem
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #PRX (numa única gravação: anonimiza, revoga refresh tokens, remove participações em famílias, WhatsApp, config de alerta WhatsApp, push, preferências de notificação e conversas de IA; família que fica sem membros é desativada e tem as API keys revogadas; único administrador com outros membros recebe 422 pedindo a transferência; access token deixa de valer na hora porque o `OnTokenValidated` do SelfJwt confere `Usuario.Ativo`. Fica de fora: exclusão física dos dados financeiros da família desativada e a `Pessoa` com nome/CPF do usuário, que exigem uma rotina de expurgo própria)
 - **Onde:** `App/Privacidade/PrivacidadeAppService.cs:13-48`
 - **Problema:** o método anonimiza `Usuario`, revoga refresh tokens e remove `WhatsappUsuarios`, mas (a) não remove `MembroFamilia`; (b) não revoga `ApiKeys` da família quando ele é o único membro; (c) não trata único administrador (`FamiliaAppService.cs:331` só protege remover/alterar papel); (d) não toca em push subscriptions, configuração de notificação, conversas de IA nem em `Pessoa` com nome/CPF do usuário; (e) o access token continua válido até expirar (30 min), pois nada revalida `Usuario.Ativo`.
 - **Impacto:** dono solo pede exclusão → família e dados financeiros ficam para sempre no banco, sem ninguém com acesso, e as API keys continuam autenticando. Em família compartilhada, "Usuário Removido" continua listado; se era o único admin, a família fica sem administrador. O comentário "obrigação legal de guarda" (linha 9) não se aplica a finanças pessoais.
 - **Correção recomendada:** no mesmo `SaveChanges`, remover participações; se único membro, excluir (ou agendar exclusão) o workspace e revogar API keys; se único admin com outros membros, bloquear pedindo transferência; remover push/config de notificação. Ver também LOG-04 e SEG-26.
 
 ### SEG-10 — Validators FluentValidation registrados mas nunca executados
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #PRX (`ValidacaoRequestFilter` global resolve `IValidator<T>` de cada argumento da action e responde 400 `VALIDATION_ERROR` com os erros por campo; a regra de `Id` obrigatório no corpo do PUT foi retirada porque o id vem da rota e o frontend não o envia)
 - **Onde:** `App/DependencyInjection.cs:15`; `App/Common/Validation/ContaPagarValidator.cs` e `ContaReceberValidator.cs` (337 linhas)
 - **Problema:** `AddValidatorsFromAssemblyContaining` registra os validators, mas não há `IValidator<>` injetado, auto-validação nem `IPipelineBehavior` em `src`. Só os testes instanciam essas classes.
 - **Impacto:** regras que só existem ali (máx. 360 parcelas, `PrecisionScale(18,2)`, desconto/juros/multa ≥ 0, tamanhos de texto, soma dos rateios) não protegem a API. Os testes dão falsa sensação de cobertura.
@@ -408,7 +408,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** no preview, marcar como "possível duplicata" o item que casa com ContaPagar existente do mesmo cartão por (valor, data de compra ±1 dia) e não importar por padrão; bloquear itens de fatura Fechada/Paga; unificar a chave entre formatos. Se o fluxo de `App/Conciliacao` for o oficial, considerar aposentar este endpoint.
 
 ### INT-08 — Criação de conta não é atômica e valida vínculo depois do commit
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Parcial no PR #PRX (criação de conta a pagar/receber — conta, regra, ocorrências geradas e vínculo — e a edição que cria recorrência rodam em `IAtomicOperation`; o vínculo de origem é validado antes de qualquer gravação. Falta `Idempotency-Key` nos POSTs: o duplo clique ainda cria duas contas)
 - **Onde:** `App/Financeiro/ContasPagar/ContaPagarCriacaoService.cs:90-96,164-168,174-188`; `App/Financeiro/ContasReceber/ContaReceberCriacaoService.cs:77-85,143-148,154-168`; `App/Financeiro/ContasPagar/ContaPagarRecorrenciaService.cs:121-128`
 - **Problema:** sequência `SaveChanges` (conta + regra) → `GerarPorRegraAsync` (outro `SaveChanges`) → vínculo de origem (terceiro `SaveChanges`, onde se valida se `ContaVinculadaOrigemId` existe). Sem transação e sem chave de idempotência no POST.
 - **Impacto:** `ContaVinculadaOrigemId` inválido → 400, mas a conta já foi gravada; o reenvio cria a segunda. Falha em `GerarPorRegraAsync` → no reenvio existem duas regras ativas gerando ocorrências duplicadas todo mês. Duplo clique também duplica.
@@ -499,7 +499,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** migration trocando o índice por `(FamiliaId, CpfCnpj)` único filtrado.
 
 ### INT-21 — Seis configurações EF nunca são aplicadas (índices únicos de dedup de alertas não existem)
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #PRX (`ApplyConfigurationsFromAssembly` e teste que falha se alguma `IEntityTypeConfiguration` não estiver refletida no modelo; as 6 configurações passaram a usar o nome atual das tabelas e `Anexo.Origem`/`AnexoVinculo.TipoEntidade` continuam inteiros, para não converter dados; `(UsuarioId, Endpoint)` de push virou único. Migration `AplicaConfiguracoesOrfasEDedupAlertas` remove duplicatas técnicas antes de criar os índices únicos)
 - **Onde:** `Infra/Persistence/AppDbContext.cs:188-226` (lista manual de `ApplyConfiguration`); órfãs em `Infra/Persistence/Configurations/`: `AlertaDigitalEnviadoConfiguration`, `AlertaWhatsappEnviadoConfiguration`, `AnexoConfiguration`, `AnexoVinculoConfiguration`, `ConfiguracaoNotificacaoConfiguration`, `PushSubscriptionConfiguration`
 - **Problema:** confirmado pelo snapshot: tabelas com nome por convenção, colunas `text` sem limite e nenhum dos índices declarados (dedup de alertas digitais e de WhatsApp, único `UsuarioId` em notificação, único `(AnexoId, TipoEntidade, EntidadeId)`, único `(UsuarioId, Endpoint)` em push, índice de `HashSha256`), além de conversões e cascade de `AnexoVinculo`. `Anexo.Origem` é persistido como inteiro, não string.
 - **Impacto:** a idempotência dos alertas depende só do `AnyAsync` antes do `Add` (`AlertasEmailPushService.cs:246-257`, `AlertasVencimentoService.cs:188-198`): duas execuções concorrentes enviam alerta duplicado. Dois PUT simultâneos criam duas `ConfiguracaoNotificacao` e o `Single` seguinte quebra. Nenhum teste percebe (`AppDbContextModelTests` só verifica `MemoriaEstabelecimento` e `AuditTrailEntry`).
@@ -706,35 +706,35 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** comparar `Math.Abs(item.Valor)` com `mov.Valor` e exigir `Tipo` compatível com o sinal; atribuição gulosa por score removendo a movimentação já usada.
 
 ### LOG-03 — Chave de LLM da família some a cada redeploy e o usuário recebe resposta do dublê de teste
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #PRX (chaves do Data Protection no PostgreSQL via `PersistKeysToDbContext`, tabela `DataProtectionKeys`, nome de aplicação fixo; sem chave utilizável o `ResolvingLlmClient` lança `LlmUnavailableException` com orientação para recadastrar, e o `FakeLlmClient` saiu do assembly de produção. Chaves gravadas antes do deploy continuam ilegíveis e precisam ser recadastradas uma vez. `FakeTranscricaoService` segue como fallback de transcrição, ver LIM-C30)
 - **Onde:** `Infra/DependencyInjection.cs:210` (`AddDataProtection()` sem persistência); `Infra/FinanceAI/LlmApiKeyProtector.cs:11-16,37-43`; `App/FinanceAI/LlmEffectiveOptionsResolver.cs:43-64`; `Infra/FinanceAI/ResolvingLlmClient.cs:24-25,43-47`
 - **Problema:** as chaves do Data Protection ficam no disco do container. Após um deploy, `Unprotect` falha, a chave vira `""` e `ResolvingLlmClient` cai no `FakeLlmClient`, que é um dublê de teste compilado em produção.
 - **Impacto:** família com provedor e chave próprios: após qualquer deploy, toda pergunta no chat/WhatsApp devolve literalmente "Resposta padrão do FakeLlmClient." e a leitura de imagem devolve `{"sucesso": false}`, sem erro visível. O mesmo acontece com `Enabled=false` ou chave vazia. (Um relatório condiciona a perda das chaves à ausência de volume no Railway, não verificada; ver ARQ-02.)
 - **Correção recomendada:** persistir as chaves do Data Protection no PostgreSQL (`PersistKeysToDbContext`) ou em volume; trocar o fallback por `LlmUnavailableException` com mensagem orientando a recadastrar; mover `FakeLlmClient` para o projeto de testes.
 
 ### LOG-04 — Esquecimento LGPD falha a partir do segundo usuário (índice único em `GoogleSubject`)
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #PRX (`GoogleSubject` anonimizado recebe `removido-{Id}`, único por usuário)
 - **Onde:** `App/Privacidade/PrivacidadeAppService.cs:27`; `Domain/Identidade/Usuario.cs:78`; `Infra/Persistence/Configurations/IdentidadeConfigurations.cs:19-20` (snapshot linha 2579)
 - **Problema:** todo usuário anonimizado recebe `GoogleSubject = ""`, e a coluna tem índice único sem filtro.
 - **Impacto:** o segundo pedido de exclusão viola o índice → 500 e nada é anonimizado. Não há tratamento de `DbUpdateException` na API.
 - **Correção recomendada:** gravar valor único (`$"removido-{Id:N}"`) ou tornar a coluna anulável com índice filtrado.
 
 ### LOG-05 — Regras de negócio e "não encontrado" viram 500 genérico
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido nos PRs #251 (domínio/aplicação: `InvalidOperationException`/`ArgumentException` → 422 `BUSINESS_RULE`, `KeyNotFoundException` → 404) e #PRX (`UnauthorizedAccessException` da aplicação → 401 e violação de índice único do PostgreSQL → 409 `CONFLICT`). O corpo segue o `ApiErrorResponse` do contrato, não `ProblemDetails`
 - **Onde:** `Api/Middleware/ExceptionHandlingMiddleware.cs:29-103`; origens: `App/Financeiro/Fechamentos/FechamentoMensalAppService.cs:25,44,54,104`, `App/Financeiro/Recorrencias/RecorrenciaAppService.cs:196,213,242`, `App/Privacidade/PrivacidadeAppService.cs:16,19`; domínio com 58 `throw new InvalidOperationException` (ex.: `Domain/Financeiro/Investimento.cs:120,128`, `FechamentoMensal.cs:38,61,85`)
 - **Problema:** o middleware só traduz `AuthenticationFailedException`, `FaturaIndisponivelException`, `ApplicationValidationException`, `DbUpdateConcurrencyException` e `LlmUnavailableException`. Domínio e Application lançam `ArgumentException` (161), `InvalidOperationException` (106), `KeyNotFoundException` (4) e `UnauthorizedAccessException` (3); `FechamentoMensalAppService`, `RecorrenciaAppService`, `InvestimentoAppService` e `PlanoAppService` não têm `catch`.
 - **Impacto:** fechar mês com pendências → 500 em vez de 422 com o motivo; pausar recorrência inexistente → 500 em vez de 404; encerrar investimento já encerrado → 500. O log enche de `LogError` para fluxo normal.
 - **Correção recomendada:** `DomainException`/`BusinessRuleException` no SharedKernel mapeada para 422; `KeyNotFoundException` → 404; `UnauthorizedAccessException` → 401/403. Passo imediato: tratar os serviços citados.
 
 ### LOG-06 — Web Push nunca entrega: criptografia não segue a RFC 8291
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #PRX (envio pela biblioteca `Lib.Net.Http.WebPush` 3.3.1: `aes128gcm` da RFC 8291 e VAPID; teste decifra o corpo como o navegador. 404/410 devolvem `InscricaoExpirada` e o job desativa a inscrição. Chaves VAPID no formato usual: ponto público de 65 bytes e escalar privado de 32 bytes, em base64url)
 - **Onde:** `Infra/Alertas/WebPushService.cs:73-123`, `:137-150`, `:168-171`
 - **Problema:** (1) `ImportSubjectPublicKeyInfo(p256dhBytes)` (`:84`) espera DER/SPKI, mas o `p256dh` do navegador é o ponto bruto de 65 bytes; (2) `DeriveKeyMaterial` (`:87`) devolve SHA-256 do segredo, não o segredo ECDH bruto; (3) o `salt` (`:90`) não entra em nenhum HKDF e o info é do esquema antigo `aesgcm` enquanto o cabeçalho declara `aes128gcm` (`:45`); (4) `ImportECPrivateKey` (`:171`) espera SEC1 DER, e chave VAPID usual é o escalar bruto.
 - **Impacto:** qualquer assinatura real cai no `catch` (`:66`); o alerta por push nunca chega. Sem teste. Conclusão por leitura; não executado contra navegador.
 - **Correção recomendada:** trocar pela biblioteca `WebPush` (web-push-csharp) ou `Lib.Net.Http.WebPush`; devolver resultado que distinga 404/410 (`:51-55`) para desativar assinatura expirada.
 
 ### LOG-07 — E-mail via Resend usa HttpClient sem BaseAddress nem Authorization
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido nos PRs #251 (interface resolvida pelo cliente tipado) e #PRX (endereço absoluto e `Authorization` montados a cada requisição a partir das opções vigentes; timeout de 20 s)
 - **Onde:** `Infra/DependencyInjection.cs:180-185` (e `:187-188` para o push); `Infra/Alertas/ResendEmailService.cs:35`
 - **Problema:** `AddHttpClient<ResendEmailService>(…)` registra o cliente tipado, mas `AddScoped<IEmailAlertaService, ResendEmailService>()` faz o container construir a classe com o `HttpClient` padrão. O padrão correto já está no mesmo arquivo para o WhatsApp (`:253`).
 - **Impacto:** `PostAsJsonAsync("emails", …)` lança (URI relativa sem BaseAddress), engolido pelo `catch` (`:46`) → nenhum e-mail de alerta sai. Leitura de código; não executado.
@@ -1406,7 +1406,7 @@ Itens listados nas seções de limpeza dos relatórios, verificados por grep em 
 | LIM-C27 | `AgentStreamEventType.Erro` (`App/FinanceAI/AgentStreamEvent.cs`) | Nenhum uso | Remover ou usar |
 | LIM-C28 | `LlmRequest.ResponseFormatSchema` (`App/FinanceAI/ILlmClient.cs`) | Só a declaração | Remover |
 | LIM-C29 | `IWhatsappOutboundService.EnviarMidiaAsync`; `Infra/FinanceAI/WhatsappOutboundService.cs:31-49` | Sem chamadas em produção; arquivos gerados nunca são enviados como mídia | Remover ou usar |
-| LIM-C30 | `FakeLlmClient` e `FakeTranscricaoService` em `Infra/FinanceAI/` | Dublês de teste no assembly de produção, usados como fallback (`ResolvingLlmClient.cs:25,45`; `Infra/DependencyInjection.cs:239`) | Mover para testes (ver LOG-03) |
+| LIM-C30 | `FakeLlmClient` e `FakeTranscricaoService` em `Infra/FinanceAI/` | Dublês de teste no assembly de produção, usados como fallback (`ResolvingLlmClient.cs:25,45`; `Infra/DependencyInjection.cs:239`) | `FakeLlmClient` removido no PR #PRX (LOG-03); `FakeTranscricaoService` continua |
 | LIM-C31 | `App/FinanceAI/Tools/GerenciarCompraPlaneiadaTool.cs` | Erro de digitação no nome do arquivo | Renomear |
 | LIM-C32 | `InativiadeConversa` em `App/FinanceAI/WhatsappMensagemService.cs` | Erro de digitação no identificador | Renomear |
 | LIM-C33 | Listagens cobertas por `carregar_contexto` | Ver CC-04 | Remover após ajustar o prompt |
@@ -1435,7 +1435,7 @@ Itens listados nas seções de limpeza dos relatórios, verificados por grep em 
 | LIM-C56 | `Api/Program.cs:28-31` | `AddCommandLine(args)` redundante | Remover |
 | LIM-C57 | `src/ControleFinanceiro.Api/App_Data/importacoes-whatsapp/` | 6 arquivos locais não versionados (faturas de teste) na árvore do projeto | Apagar da máquina |
 | LIM-C58 | `Infra/Events/Handlers/ContaPagarCriadaEventHandler.cs`, `ContaPagarLiquidadaEventHandler.cs`, `ContaReceberRecebidaEventHandler.cs` | Só logam | Decisão de arquitetura (ver ARQ-15) |
-| LIM-C59 | As 6 `*Configuration` órfãs | Hoje são código morto | **Aplicar, não apagar** (ver INT-21) |
+| LIM-C59 | As 6 `*Configuration` órfãs | Hoje são código morto | **Aplicadas** no PR #PRX (INT-21) |
 | LIM-C60 | `Infra/Migrations/20260914191448_AddConciliacaoConcurrency.cs` | `Up` sem operações; inofensiva | Nenhuma ação necessária |
 | LIM-C61 | `Infra/ImportacoesWhatsapp/PdfTextTokenizer.cs` (377 linhas) | Parser manual redundante com o PdfPig | Remover se os testes de fatura passarem só com PdfPig (ver LOG-22) |
 | LIM-C62 | Arquivo de teste de extração por visão em `tests/ControleFinanceiro.Application.Tests/FinanceAI/` (`…VisionExtracaoServiceTests.cs`) | Só 2 linhas de comentário ("foi movido") | **Removido** (branch `claude/limpeza-backend`) |
@@ -1469,7 +1469,7 @@ Todos tratados como **BAIXO**, status **Aberto**. Documentos do repositório de 
 | LIM-D16 | Conciliação bancária (mensagem de erro e docs) | Formato de CSV aceito (`data;descricao;valor;documento`, com cabeçalho) não está descrito | Documentar (LOG-09) |
 | LIM-D17 | `controle-financeiro-infra/docs/evaluation/RELATORIO_DESENVOLVIMENTO_2026-07-04.md:159` | Descreve o esquecimento como implementado; falha no segundo uso e é incompleto | Corrigir (SEG-09, LOG-04) |
 | LIM-D18 | `controle-financeiro-infra/docs/34_SEGURANCA_COMPLETA.md:88`, `:235` | Diz que o refresh token é persistido no estado do frontend (é cookie HttpOnly); cita `AuthAppService.cs:70` para a rotação (hoje linhas 78-79) | Corrigir |
-| LIM-D19 | `App/Privacidade/PrivacidadeAppService.cs:8-10` e XML-doc do controller | Justificam manter dados financeiros por "obrigação legal de guarda", sem base para finanças pessoais | Corrigir (SEG-09) |
+| LIM-D19 | `App/Privacidade/PrivacidadeAppService.cs:8-10` e XML-doc do controller | Justificam manter dados financeiros por "obrigação legal de guarda", sem base para finanças pessoais | **Corrigido** no PR #PRX (SEG-09) |
 | LIM-D20 | `Api/BackgroundServices/AtualizacaoStatusContasWorker.cs:7`; `TransicaoStatusFuturoWorker.cs:7` | Comentário diz "a cada 12h"; o código usa 4h (linhas 15 e 13) | Corrigir |
 | LIM-D21 | `Api/Program.cs:145`, `:155` | Descrição do Swagger "Bootstrap inicial…"; descrição do Bearer cita modo que produção não usa | Corrigir |
 | LIM-D22 | `Api/Program.cs:246` | Comentário diz que a CSP permite comunicação com o provedor de LLM; a política (linhas 230-236) não tem essa origem | Corrigir |
@@ -1478,7 +1478,7 @@ Todos tratados como **BAIXO**, status **Aberto**. Documentos do repositório de 
 | LIM-D25 | `Api/Controllers/WhatsappController.cs:14` | "não expor publicamente" — a rota está no host público; a proteção é só a API key interna | Corrigir |
 | LIM-D26 | `controle-financeiro-infra/docs/RUNBOOKS/api-down.md` | Cita `bootstrap/status`; o healthcheck real é `/health/live` (`railway.toml:5`) | Corrigir |
 | LIM-D27 | `Infra/Persistence/AppDbContext.cs:244-250` | Diz que a concorrência otimista é pelo `ConcurrencyStamp`; `ContaPagar` e `FaturaCartao` também usam `UpdatedAtUtc` | Corrigir com CC-11 |
-| LIM-D28 | `Infra/Alertas/WebPushService.cs:38`, `:89,109` | Comentários afirmam RFC 8291 e `aes128gcm`; o código implementa (incompleto) o esquema antigo | Corrigir com LOG-06 |
+| LIM-D28 | `Infra/Alertas/WebPushService.cs:38`, `:89,109` | Comentários afirmam RFC 8291 e `aes128gcm`; o código implementa (incompleto) o esquema antigo | **Corrigido** no PR #PRX (LOG-06: serviço reescrito com biblioteca) |
 | LIM-D29 | `Infra/Migrations/20261109120000…:13-14` | Comentário diz "smallest Id"; a ordenação é por `CreatedAtUtc`, depois `Id` | Corrigir |
 | LIM-D30 | `docs/00_BOOTSTRAP_BACKEND.md` | Checklist inicial; cita SQL Server | Remover |
 | LIM-D31 | `docs/99_PROGRESS_TEMPLATE.md` | Template vazio | Remover |

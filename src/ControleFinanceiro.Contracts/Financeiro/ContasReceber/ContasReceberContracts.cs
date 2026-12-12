@@ -96,7 +96,8 @@ public sealed record LiquidarContaReceberRequest(
     Guid? FormaPagamentoId = null,
     bool AtualizarValorConta = false,
     bool AtualizarRecorrencia = false,
-    bool CancelarValorRestante = false);
+    bool CancelarValorRestante = false,
+    IReadOnlyCollection<MeioPagamentoLiquidacaoRequest>? MeiosPagamento = null);
 
 public sealed record ContaReceberResumoResponse(
     Guid Id,

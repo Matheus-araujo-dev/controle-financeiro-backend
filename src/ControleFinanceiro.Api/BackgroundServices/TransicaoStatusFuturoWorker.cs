@@ -8,13 +8,23 @@ namespace ControleFinanceiro.Api.BackgroundServices;
 /// </summary>
 public sealed class TransicaoStatusFuturoWorker(
     IServiceScopeFactory scopeFactory,
-    ILogger<TransicaoStatusFuturoWorker> logger) : BackgroundService
+    ILogger<TransicaoStatusFuturoWorker> logger,
+    EstadoMigracoes estadoMigracoes) : BackgroundService
 {
     private static readonly TimeSpan IntervaloVerificacao = TimeSpan.FromHours(4);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("Trabalhador de Transição de Status Futuro iniciado.");
+
+        try
+        {
+            await estadoMigracoes.AguardarAsync(stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
 
         while (!stoppingToken.IsCancellationRequested)
         {

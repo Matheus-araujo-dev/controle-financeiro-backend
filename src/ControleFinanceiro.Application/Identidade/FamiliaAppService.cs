@@ -15,7 +15,8 @@ public sealed class FamiliaAppService(
     ITokenService tokenService,
     IClock clock,
     IOptions<IdentidadeOptions> identidadeOptions,
-    Cadastros.ContasGerenciais.ContasGerenciaisPadraoSeedService contasPadraoSeedService)
+    Cadastros.ContasGerenciais.ContasGerenciaisPadraoSeedService contasPadraoSeedService,
+    SessaoEmissor sessaoEmissor)
 {
     private const int MaxParticipacoesPorUsuario = 3;
 
@@ -114,7 +115,7 @@ public sealed class FamiliaAppService(
         dbContext.DefinirWorkspaceCorrente(familia.Id);
         await contasPadraoSeedService.SeedAsync(familia.Id, cancellationToken);
 
-        return await EmitirSessaoAsync(usuario, familia, PapelFamilia.Administrador, cancellationToken);
+        return await sessaoEmissor.EmitirAsync(usuario, familia, PapelFamilia.Administrador, cancellationToken);
     }
 
     public async Task<int> SeedContasGerenciaisPadraoAsync(CancellationToken cancellationToken)
@@ -283,7 +284,7 @@ public sealed class FamiliaAppService(
             .AsNoTracking()
             .SingleAsync(f => f.Id == familiaId, cancellationToken);
 
-        return await EmitirSessaoAsync(usuario, familia, membro.Papel, cancellationToken);
+        return await sessaoEmissor.EmitirAsync(usuario, familia, membro.Papel, cancellationToken);
     }
 
     public async Task<bool> AlterarPapelMembroAsync(
@@ -400,34 +401,6 @@ public sealed class FamiliaAppService(
         }
     }
 
-    private async Task<AuthTokenResponse> EmitirSessaoAsync(
-        Usuario usuario,
-        Familia familia,
-        PapelFamilia papel,
-        CancellationToken cancellationToken)
-    {
-        var accessToken = tokenService.CreateAccessToken(usuario, familia.Id, papel);
-        var refreshTokenValue = tokenService.GenerateOpaqueToken();
-
-        dbContext.RefreshTokens.Add(RefreshToken.Criar(
-            usuario.Id,
-            tokenService.HashToken(refreshTokenValue),
-            clock.UtcNow.Add(tokenService.RefreshTokenLifetime)));
-
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        return new AuthTokenResponse(
-            accessToken.AccessToken,
-            accessToken.ExpiresAtUtc,
-            refreshTokenValue,
-            new UsuarioAutenticadoResponse(
-                usuario.Id,
-                usuario.Email,
-                usuario.Nome,
-                usuario.AvatarUrl,
-                new WorkspaceResumoResponse(familia.Id, familia.Nome, papel.ToString()),
-                new FamiliaResumoResponse(familia.Id, familia.Nome, papel.ToString())));
-    }
 
     private static PapelFamilia ConverterPapel(string papel)
     {

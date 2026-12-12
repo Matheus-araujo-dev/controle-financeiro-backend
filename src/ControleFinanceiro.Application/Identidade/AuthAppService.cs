@@ -14,7 +14,8 @@ public sealed class AuthAppService(
     ITokenService tokenService,
     IClock clock,
     IOptions<IdentidadeOptions> identidadeOptions,
-    Cadastros.ContasGerenciais.ContasGerenciaisPadraoSeedService contasPadraoSeedService)
+    Cadastros.ContasGerenciais.ContasGerenciaisPadraoSeedService contasPadraoSeedService,
+    SessaoEmissor sessaoEmissor)
 {
     public async Task<AuthTokenResponse> LoginComGoogleAsync(string idToken, CancellationToken cancellationToken)
     {
@@ -41,7 +42,7 @@ public sealed class AuthAppService(
         var (membro, familia, familiaRecemCriada) = await GarantirMembroFamiliaAsync(usuario, cancellationToken);
         usuario.DefinirFamiliaAtiva(membro.FamiliaId);
 
-        var tokenResponse = await EmitirTokensAsync(usuario, familia, membro.Papel, cancellationToken);
+        var tokenResponse = await sessaoEmissor.EmitirAsync(usuario, familia, membro.Papel, cancellationToken);
 
         if (familiaRecemCriada)
         {
@@ -75,7 +76,7 @@ public sealed class AuthAppService(
         var familia = await dbContext.Familias
             .SingleAsync(f => f.Id == membro.FamiliaId, cancellationToken);
 
-        var response = await EmitirTokensAsync(usuario, familia, membro.Papel, cancellationToken, persistir: false);
+        var response = await sessaoEmissor.EmitirAsync(usuario, familia, membro.Papel, cancellationToken, persistir: false);
         tokenAtual.Revogar(utcNow, tokenService.HashToken(response.RefreshToken));
         try
         {
@@ -179,38 +180,6 @@ public sealed class AuthAppService(
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    private async Task<AuthTokenResponse> EmitirTokensAsync(
-        Usuario usuario,
-        Familia familia,
-        PapelFamilia papel,
-        CancellationToken cancellationToken,
-        bool persistir = true)
-    {
-        var accessToken = tokenService.CreateAccessToken(usuario, familia.Id, papel);
-        var refreshTokenValue = tokenService.GenerateOpaqueToken();
-
-        dbContext.RefreshTokens.Add(RefreshToken.Criar(
-            usuario.Id,
-            tokenService.HashToken(refreshTokenValue),
-            clock.UtcNow.Add(tokenService.RefreshTokenLifetime)));
-
-        if (persistir)
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-
-        return new AuthTokenResponse(
-            accessToken.AccessToken,
-            accessToken.ExpiresAtUtc,
-            refreshTokenValue,
-            new UsuarioAutenticadoResponse(
-                usuario.Id,
-                usuario.Email,
-                usuario.Nome,
-                usuario.AvatarUrl,
-                new WorkspaceResumoResponse(familia.Id, familia.Nome, papel.ToString()),
-                new FamiliaResumoResponse(familia.Id, familia.Nome, papel.ToString())));
-    }
 }
 
 

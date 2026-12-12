@@ -19,11 +19,69 @@ public static class DependencyInjection
         services.AddScoped<ILookupCacheService, LookupCacheService>();
         services.AddScoped<Financeiro.Reembolsos.IReembolsoAppService, Financeiro.Reembolsos.ReembolsoAppService>();
         services.AddScopedApplicationServices(typeof(DependencyInjection).Assembly);
+        services.AddServicosDeApoio();
+        return services;
+    }
+
+    /// <summary>
+    /// Serviços internos fora da convenção de nomes, registrados um a um (ARQ-16): o tempo de vida
+    /// fica explícito e nada entra no contêiner só por terminar em "Service".
+    /// </summary>
+    private static IServiceCollection AddServicosDeApoio(this IServiceCollection services)
+    {
         services.AddScoped<Dashboard.DashboardDbHelpers>();
         services.AddScoped<Financeiro.ContasPagar.ContaPagarSharedHelper>();
         services.AddScoped<Financeiro.ContasReceber.ContaReceberSharedHelper>();
         services.AddScoped<ImportacoesWhatsapp.ImportacaoWhatsappSharedHelper>();
+        services.AddScoped<Identidade.SessaoEmissor>();
+
+        services.AddScopedComInterfaces<FinanceAI.AlertasEmailPushService>();
+        services.AddScopedComInterfaces<FinanceAI.AlertasVencimentoService>();
+        services.AddScopedComInterfaces<FinanceAI.FinanceAgentService>();
+        services.AddScopedComInterfaces<FinanceAI.FinanceCategorizacaoService>();
+        services.AddScopedComInterfaces<FinanceAI.FinanceInsightsService>();
+        services.AddScopedComInterfaces<FinanceAI.OrcamentoAgenteService>();
+        services.AddScopedComInterfaces<FinanceAI.WhatsappMensagemService>();
+        services.AddScopedComInterfaces<FinanceAI.WhatsappVinculoService>();
+        services.AddScopedComInterfaces<FinanceAI.Agente.Operacoes.SugestaoLancamentoService>();
+        services.AddScopedComInterfaces<Financeiro.Status.AtualizacaoStatusContasService>();
+        services.AddScopedComInterfaces<Financeiro.Status.TransicaoStatusFuturoService>();
+        services.AddScopedComInterfaces<Conciliacao.ConciliacaoBancariaSugestaoService>();
+        services.AddScopedComInterfaces<Conciliacao.ConciliacaoSugestaoService>();
+        services.AddScopedComInterfaces<Financeiro.ContasPagar.ContaPagarCriacaoService>();
+        services.AddScopedComInterfaces<Financeiro.ContasPagar.ContaPagarLiquidacaoService>();
+        services.AddScopedComInterfaces<Financeiro.ContasPagar.ContaPagarRecorrenciaService>();
+        services.AddScopedComInterfaces<Financeiro.ContasReceber.ContaReceberCriacaoService>();
+        services.AddScopedComInterfaces<Financeiro.ContasReceber.ContaReceberLiquidacaoService>();
+        services.AddScopedComInterfaces<Financeiro.ContasReceber.ContaReceberRecorrenciaService>();
+        services.AddScopedComInterfaces<Financeiro.Importacao.ImportacaoFaturaService>();
+        services.AddScopedComInterfaces<Cadastros.ContasGerenciais.ContasGerenciaisPadraoSeedService>();
+        services.AddScopedComInterfaces<Cadastros.Pessoas.PessoaResumoFinanceiroService>();
+        services.AddScopedComInterfaces<Dashboard.DashboardAnomaliasService>();
+        services.AddScopedComInterfaces<Dashboard.DashboardCentralPrevisaoService>();
+        services.AddScopedComInterfaces<Dashboard.DashboardComparativoMensalService>();
+        services.AddScopedComInterfaces<Dashboard.DashboardContasGerenciaisService>();
+        services.AddScopedComInterfaces<Dashboard.DashboardFluxoCaixaService>();
+        services.AddScopedComInterfaces<Dashboard.DashboardResponsavelService>();
+        services.AddScopedComInterfaces<Dashboard.DashboardResumoService>();
+        services.AddScopedComInterfaces<ImportacoesWhatsapp.HeuristicMatchingService>();
+        services.AddScopedComInterfaces<ImportacoesWhatsapp.HeuristicPredictionService>();
+        services.AddScopedComInterfaces<ImportacoesWhatsapp.ImportacaoWhatsappAprovacaoService>();
+        services.AddScopedComInterfaces<ImportacoesWhatsapp.ImportacaoWhatsappProcessamentoService>();
+        services.AddScopedComInterfaces<ImportacoesWhatsapp.ImportacaoWhatsappRevisaoService>();
+        // BootstrapCatalogService e LookupCacheService já são registrados acima;
+        // InMemoryFeatureFlagService é Singleton (AddFeatureFlags).
         return services;
+    }
+
+    private static void AddScopedComInterfaces<TServico>(this IServiceCollection services)
+        where TServico : class
+    {
+        services.AddScoped<TServico>();
+        foreach (var @interface in typeof(TServico).GetInterfaces().Where(i => i.IsPublic && i.Name.StartsWith('I')))
+        {
+            services.AddScoped(@interface, typeof(TServico));
+        }
     }
 
     private static IServiceCollection AddScopedApplicationServices(
@@ -35,9 +93,7 @@ public static class DependencyInjection
             .Where(type =>
                 type is { IsClass: true, IsAbstract: false, IsPublic: true } &&
                 (type.Name.EndsWith("AppService", StringComparison.Ordinal) ||
-                 type.Name.EndsWith("Service", StringComparison.Ordinal) ||
                  type.Name.EndsWith("CommandService", StringComparison.Ordinal) ||
-                 type.Name.EndsWith("EventHandler", StringComparison.Ordinal) ||
                  type.Name.EndsWith("QueryService", StringComparison.Ordinal)))
             .OrderBy(type => type.FullName, StringComparer.Ordinal);
 

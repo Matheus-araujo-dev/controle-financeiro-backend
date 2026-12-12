@@ -17,7 +17,7 @@ namespace ControleFinanceiro.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.12")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -453,15 +453,15 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("ContaGerencialReceitaId");
 
-                    b.HasIndex("CpfCnpj")
-                        .IsUnique()
-                        .HasFilter("\"CpfCnpj\" IS NOT NULL");
-
                     b.HasIndex("FamiliaId");
 
                     b.HasIndex("Nome");
 
                     b.HasIndex("Ativo", "Nome");
+
+                    b.HasIndex("FamiliaId", "CpfCnpj")
+                        .IsUnique()
+                        .HasFilter("\"CpfCnpj\" IS NOT NULL");
 
                     b.ToTable("pessoas", (string)null);
                 });
@@ -965,8 +965,6 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("FamiliaId");
-
                     b.HasIndex("FamiliaId")
                         .IsUnique()
                         .HasDatabaseName("IX_configuracoes_llm_familia_unique");
@@ -1283,13 +1281,13 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<Guid>("FormaPagamentoId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("GrupoPagadoresId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("GrupoParcelamentoId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("GrupoReembolsoId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("GrupoPagadoresId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("NumeroDocumento")
@@ -1378,13 +1376,13 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("FormaPagamentoId");
 
+                    b.HasIndex("GrupoPagadoresId")
+                        .HasFilter("\"GrupoPagadoresId\" IS NOT NULL");
+
                     b.HasIndex("GrupoParcelamentoId");
 
                     b.HasIndex("GrupoReembolsoId")
                         .HasFilter("\"GrupoReembolsoId\" IS NOT NULL");
-
-                    b.HasIndex("GrupoPagadoresId")
-                        .HasFilter("\"GrupoPagadoresId\" IS NOT NULL");
 
                     b.HasIndex("NumeroDocumento");
 
@@ -1464,10 +1462,10 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<Guid?>("GrupoParcelamentoId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("GrupoReembolsoId")
+                    b.Property<Guid?>("GrupoRecebedoresId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("GrupoRecebedoresId")
+                    b.Property<Guid?>("GrupoReembolsoId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("NumeroDocumento")
@@ -1547,11 +1545,11 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("FormaPagamentoId");
 
-                    b.HasIndex("GrupoReembolsoId")
-                        .HasFilter("\"GrupoReembolsoId\" IS NOT NULL");
-
                     b.HasIndex("GrupoRecebedoresId")
                         .HasFilter("\"GrupoRecebedoresId\" IS NOT NULL");
+
+                    b.HasIndex("GrupoReembolsoId")
+                        .HasFilter("\"GrupoReembolsoId\" IS NOT NULL");
 
                     b.HasIndex("RecebedorId");
 
@@ -2704,15 +2702,15 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<Guid?>("PagadorId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("PayloadSugeridoJson")
                         .IsRequired()
                         .HasColumnType("text");
 
                     b.Property<DateTime?>("RejeitadoEmUtc")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("PagadorId")
-                        .HasColumnType("uuid");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -2786,6 +2784,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<Guid>("PagadorId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("Parcelavel")
                         .HasColumnType("boolean");
 
@@ -2796,9 +2797,6 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<int?>("QuantidadeParcelasDesejada")
                         .HasColumnType("integer");
-
-                    b.Property<Guid>("PagadorId")
-                        .HasColumnType("uuid");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -3041,6 +3039,11 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasOne("ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa", null)
                         .WithMany()
+                        .HasForeignKey("PagadorId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa", null)
+                        .WithMany()
                         .HasForeignKey("RecebedorId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
@@ -3048,11 +3051,6 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasOne("ControleFinanceiro.Domain.Financeiro.RegraRecorrencia", null)
                         .WithMany()
                         .HasForeignKey("RegraRecorrenciaId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa", null)
-                        .WithMany()
-                        .HasForeignKey("PagadorId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("ControleFinanceiro.Domain.Financeiro.StatusConta", null)
@@ -3086,14 +3084,14 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("ControleFinanceiro.Domain.Financeiro.RegraRecorrencia", null)
-                        .WithMany()
-                        .HasForeignKey("RegraRecorrenciaId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.HasOne("ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa", null)
                         .WithMany()
                         .HasForeignKey("RecebedorId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ControleFinanceiro.Domain.Financeiro.RegraRecorrencia", null)
+                        .WithMany()
+                        .HasForeignKey("RegraRecorrenciaId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("ControleFinanceiro.Domain.Financeiro.StatusConta", null)
@@ -3341,4 +3339,3 @@ namespace ControleFinanceiro.Infrastructure.Migrations
         }
     }
 }
-

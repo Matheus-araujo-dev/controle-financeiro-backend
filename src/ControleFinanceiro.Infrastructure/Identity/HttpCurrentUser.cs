@@ -41,6 +41,9 @@ public sealed class HttpCurrentUser(IHttpContextAccessor httpContextAccessor) : 
 
     public string? Papel => AuthenticatedUser()?.FindFirstValue(JwtTokenService.PapelClaim);
 
+    public Guid? SessaoId =>
+        Guid.TryParse(AuthenticatedUser()?.FindFirstValue(JwtTokenService.SessaoClaim), out var sessaoId) ? sessaoId : null;
+
     private ClaimsPrincipal? AuthenticatedUser()
     {
         var user = httpContextAccessor.HttpContext?.User;

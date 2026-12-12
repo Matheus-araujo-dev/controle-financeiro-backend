@@ -7,8 +7,8 @@ using FluentAssertions;
 
 namespace ControleFinanceiro.Api.Tests.Dashboard;
 
-// Cobre caminhos do DashboardAppService que agregam/ordenam por decimal — só testáveis em SQL Server
-// real (LocalDB), não no SQLite: ranking por responsável e central de previsão.
+// Cobre caminhos do DashboardAppService que agregam/ordenam por decimal — só testáveis em PostgreSQL
+// real, não no SQLite: ranking por responsável e central de previsão.
 public sealed class DashboardResponsaveisEPrevisaoTests(CustomWebApplicationFactory factory)
     : IClassFixture<CustomWebApplicationFactory>
 {

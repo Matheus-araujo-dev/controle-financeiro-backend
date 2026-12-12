@@ -3,7 +3,8 @@ using System.ComponentModel.DataAnnotations;
 namespace ControleFinanceiro.Contracts.Auth;
 
 public sealed record CriarApiKeyRequest(
-    [Required] string Nome,
+    [Required, StringLength(200)] string Nome,
+    // Entre agora e 1 ano (validado no ApiKeyAppService; omitida = 90 dias).
     DateTime? ExpiraEmUtc = null);
 
 public sealed record ApiKeyResponse(

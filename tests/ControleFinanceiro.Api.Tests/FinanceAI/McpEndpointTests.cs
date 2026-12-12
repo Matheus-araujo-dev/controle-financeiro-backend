@@ -178,6 +178,29 @@ public sealed class McpEndpointTests(CustomWebApplicationFactory factory) : ICla
     }
 
     [Fact]
+    public async Task Lote_AcimaDoLimite_DeveSerRecusado()
+    {
+        // SEG-15: um lote com dezenas de chamadas contava como uma requisição no rate limit.
+        using var client = factory.CreateClient();
+        var itens = Enumerable.Range(1, McpServidor.MaximoItensLote + 1)
+            .Select(i => $$"""{"jsonrpc":"2.0","id":{{i}},"method":"ping"}""");
+
+        var resposta = await LerAsync(await client.PostAsync(Rota, Json("[" + string.Join(",", itens) + "]")));
+
+        resposta["error"]!["code"]!.GetValue<int>().Should().Be(McpCodigosErro.RequisicaoInvalida);
+    }
+
+    [Fact]
+    public void LimiteDeChamadas_ContaCadaChamadaPorCredencial()
+    {
+        using var limite = new McpLimiteChamadas(chamadasPorMinuto: 3);
+
+        Enumerable.Range(0, 3).Select(_ => limite.TentarConsumir("familia:chave-a")).ToList().Should().AllBeEquivalentTo(true);
+        limite.TentarConsumir("familia:chave-a").Should().BeFalse();
+        limite.TentarConsumir("familia:chave-b").Should().BeTrue("o limite é por credencial");
+    }
+
+    [Fact]
     public async Task Notificacao_DeveRetornar202()
     {
         using var client = factory.CreateClient();

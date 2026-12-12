@@ -12,13 +12,18 @@ public sealed class OperacaoToolTests
 {
     private static readonly ToolContext Contexto = new(Guid.NewGuid(), Guid.NewGuid(), PapelFamilia.Membro, "Família");
 
+    private static OperacaoTool Nova(IOperacaoAgente operacao) => new(operacao, new Relogio(), new RegistroConfirmacoesFalso());
+
+    // Cada chamada simula um novo turno: a confirmação só vale depois da resposta do usuário.
+    private static ToolContext NovoTurno() => Contexto with { TurnoId = Guid.NewGuid() };
+
     private static JsonObject Executar(OperacaoTool tool, string json, ToolContext? contexto = null) =>
-        JsonNode.Parse(tool.ExecuteAsync(json, contexto ?? Contexto, CancellationToken.None).GetAwaiter().GetResult())!.AsObject();
+        JsonNode.Parse(tool.ExecuteAsync(json, contexto ?? NovoTurno(), CancellationToken.None).GetAwaiter().GetResult())!.AsObject();
 
     [Fact]
     public void Metadados_DevemVirDaOperacaoComSchemaGerado()
     {
-        var tool = new OperacaoTool(new OperacaoFalsa(), new Relogio());
+        var tool = Nova(new OperacaoFalsa());
 
         tool.Name.Should().Be("operacao_teste");
         tool.Operacao.Should().BeOfType<OperacaoFalsa>();
@@ -37,19 +42,10 @@ public sealed class OperacaoToolTests
     }
 
     [Fact]
-    public void Execute_ComoVisualizador_DeveNegarPermissao()
-    {
-        var resposta = Executar(new OperacaoTool(new OperacaoFalsa(), new Relogio()), """{"descricao":"x"}""",
-            Contexto with { Papel = PapelFamilia.Visualizador });
-
-        resposta["codigo"]!.GetValue<string>().Should().Be(CodigoErroFerramenta.Permissao);
-    }
-
-    [Fact]
     public void Execute_ComPendencias_DeveRetornarIncompletoSemExecutar()
     {
         var operacao = new OperacaoFalsa();
-        var resposta = Executar(new OperacaoTool(operacao, new Relogio()), """{"valor":"abc"}""");
+        var resposta = Executar(Nova(operacao), """{"valor":"abc"}""");
 
         resposta["status"]!.GetValue<string>().Should().Be("incompleto");
         resposta["faltando"]!.AsArray().Select(p => p!["campo"]!.GetValue<string>()).Should().BeEquivalentTo("descricao", "valor");
@@ -61,7 +57,7 @@ public sealed class OperacaoToolTests
     public void Execute_DuasEtapas_SoExecutaComCodigoCorreto()
     {
         var operacao = new OperacaoFalsa();
-        var tool = new OperacaoTool(operacao, new Relogio());
+        var tool = Nova(operacao);
 
         var resumo = Executar(tool, """{"descricao":"Mercado","valor":10}""");
         resumo["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao");
@@ -81,12 +77,41 @@ public sealed class OperacaoToolTests
         concluido["sucesso"]!.GetValue<bool>().Should().BeTrue();
         concluido["resultado"]!["gravado"]!.GetValue<string>().Should().Be("Mercado");
         operacao.Execucoes.Should().Be(1);
+
+        var repetido = Executar(tool, $$"""{"descricao":"Mercado","valor":10,"confirmacao":"{{codigo}}"}""");
+        repetido["status"]!.GetValue<string>().Should().Be("ja_executado");
+        operacao.Execucoes.Should().Be(1);
+    }
+
+    [Fact]
+    public void Execute_ConfirmacaoNoMesmoTurno_NaoExecuta()
+    {
+        var operacao = new OperacaoFalsa();
+        var tool = Nova(operacao);
+        var turno = NovoTurno();
+        var codigo = Executar(tool, """{"descricao":"Mercado","valor":10}""", turno)["confirmacao"]!.GetValue<string>();
+
+        var resposta = Executar(tool, $$"""{"descricao":"Mercado","valor":10,"confirmacao":"{{codigo}}"}""", turno);
+
+        resposta["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao");
+        resposta["confirmacao"]!.GetValue<string>().Should().Be(codigo);
+        resposta["avisos"]![0]!.GetValue<string>().Should().Contain("nova mensagem");
+        operacao.Execucoes.Should().Be(0);
+    }
+
+    [Fact]
+    public void Execute_ComoVisualizador_NaoConfereOPapel_EssaRegraFicaNoExecutor()
+    {
+        var resposta = Executar(Nova(new OperacaoFalsa()), """{"descricao":"x"}""",
+            NovoTurno() with { Papel = PapelFamilia.Visualizador });
+
+        resposta["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao");
     }
 
     [Fact]
     public void Execute_DadosAlterados_InvalidaCodigoAnterior()
     {
-        var tool = new OperacaoTool(new OperacaoFalsa(), new Relogio());
+        var tool = Nova(new OperacaoFalsa());
         var codigo = Executar(tool, """{"descricao":"Mercado","valor":10}""")["confirmacao"]!.GetValue<string>();
 
         var resposta = Executar(tool, $$"""{"descricao":"Mercado","valor":11,"confirmacao":"{{codigo}}"}""");
@@ -96,16 +121,17 @@ public sealed class OperacaoToolTests
     }
 
     [Fact]
-    public void CalcularCodigo_DependeDaFamiliaUsuarioEDados()
+    public void CalcularImpressao_DependeDaFamiliaUsuarioEDados()
     {
         var plano = new PlanoOperacao();
         plano.Definir("a", "A", "1", 1m, OrigemValor.Informado);
 
-        var codigo = OperacaoTool.CalcularCodigo("op", Contexto, plano);
+        var impressao = OperacaoTool.CalcularImpressao("op", Contexto, plano);
 
-        OperacaoTool.CalcularCodigo("op", Contexto, plano).Should().Be(codigo);
-        OperacaoTool.CalcularCodigo("op", Contexto with { UsuarioId = Guid.NewGuid() }, plano).Should().NotBe(codigo);
-        OperacaoTool.CalcularCodigo("outra", Contexto, plano).Should().NotBe(codigo);
+        impressao.Should().HaveLength(64);
+        OperacaoTool.CalcularImpressao("op", NovoTurno(), plano).Should().Be(impressao);
+        OperacaoTool.CalcularImpressao("op", Contexto with { UsuarioId = Guid.NewGuid() }, plano).Should().NotBe(impressao);
+        OperacaoTool.CalcularImpressao("outra", Contexto, plano).Should().NotBe(impressao);
     }
 
     [Fact]

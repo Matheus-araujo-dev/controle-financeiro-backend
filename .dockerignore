@@ -7,3 +7,9 @@
 **/*.user
 **/docker
 **/tests
+**/TestResults
+**/coverage-results
+docs
+contracts
+.github
+*.md

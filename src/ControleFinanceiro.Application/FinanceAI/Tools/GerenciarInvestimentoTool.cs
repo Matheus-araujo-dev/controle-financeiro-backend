@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
-using ControleFinanceiro.Domain.Identidade;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
@@ -36,9 +35,6 @@ public sealed class GerenciarInvestimentoTool(IAppDbContext db, IClock clock) : 
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        if (context.Papel == PapelFamilia.Visualizador)
-            return JsonSerializer.Serialize(new { erro = "Visualizadores não podem gerenciar investimentos." });
-
         var input = JsonNode.Parse(inputJson);
         var acao = input?["acao"]?.GetValue<string>();
 

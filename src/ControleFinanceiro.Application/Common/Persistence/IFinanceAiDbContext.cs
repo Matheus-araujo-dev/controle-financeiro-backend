@@ -12,4 +12,5 @@ public interface IFinanceAiDbContext : IUnitOfWork
     DbSet<ConfiguracaoLlm> ConfiguracoesLlm { get; }
     DbSet<MuseLlmSolicitacao> MuseLlmSolicitacoes { get; }
     DbSet<ConsumoLlmDiario> ConsumosLlmDiarios { get; }
+    DbSet<ConfirmacaoAgente> ConfirmacoesAgente { get; }
 }

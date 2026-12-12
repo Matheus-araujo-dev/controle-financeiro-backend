@@ -29,9 +29,19 @@ public sealed class LegacyImportedWorkspaceMigrationTests
         existente.AtribuirFamilia(familiaExistente);
         var semProprietario = ImportacaoWhatsapp.CriarRecebida(TipoOrigemImportacaoWhatsapp.Pdf, "5511888888888", null, "fatura.pdf", null, "application/pdf");
         var desconhecido = ItemImportadoWhatsapp.Criar(semProprietario.Id, TipoSugestaoImportacaoWhatsapp.CompraCartao, "{}", null);
+        // O SaveChanges recusa FamiliaId vazio (SEG-30): as linhas legadas entram com uma família
+        // provisória e são zeradas por SQL, como estavam no banco antes da migration.
+        var provisoria = Guid.NewGuid();
+        semProprietario.AtribuirFamilia(provisoria);
+        recuperavel.AtribuirFamilia(provisoria);
+        desconhecido.AtribuirFamilia(provisoria);
         db.ImportacoesWhatsapp.AddRange(importacao, semProprietario);
         db.ItensImportadosWhatsapp.AddRange(recuperavel, existente, desconhecido);
         await db.SaveChangesAsync();
+        await db.ImportacoesWhatsapp.IgnoreQueryFilters().Where(i => i.FamiliaId == provisoria)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.FamiliaId, Guid.Empty));
+        await db.ItensImportadosWhatsapp.IgnoreQueryFilters().Where(i => i.FamiliaId == provisoria)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.FamiliaId, Guid.Empty));
         var migration = new RepairLegacyImportedItemWorkspace();
         foreach (var sql in migration.UpOperations.OfType<SqlOperation>())
             await db.Database.ExecuteSqlRawAsync(sql.Sql);

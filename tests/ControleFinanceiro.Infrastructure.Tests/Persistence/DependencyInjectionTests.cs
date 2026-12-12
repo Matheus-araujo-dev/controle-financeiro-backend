@@ -50,4 +50,24 @@ public sealed class DependencyInjectionTests
 
         result.Should().Contain("Password=Str@ng!Pass");
     }
+
+    [Fact]
+    public void ResolveConnectionString_SemPortaEComUsuarioCodificado_UsaPortaPadraoEDecodifica()
+    {
+        var result = DependencyInjection.ResolveConnectionString("postgresql://us%40er:p%3Bss@db.host/banco");
+
+        result.Should().Contain("Port=5432").And.Contain("Username=us@er").And.NotContain("Port=-1");
+        new Npgsql.NpgsqlConnectionStringBuilder(result).Password.Should().Be("p;ss");
+    }
+
+    [Fact]
+    public void ResolveConnectionString_ComSslModeNaUrl_RespeitaOModo()
+    {
+        var result = DependencyInjection.ResolveConnectionString("postgres://u:p@db.host:6543/banco?sslmode=verify-full");
+
+        var builder = new Npgsql.NpgsqlConnectionStringBuilder(result);
+        builder.SslMode.Should().Be(Npgsql.SslMode.VerifyFull);
+        builder.Port.Should().Be(6543);
+        result.Should().NotContain("Trust Server Certificate");
+    }
 }

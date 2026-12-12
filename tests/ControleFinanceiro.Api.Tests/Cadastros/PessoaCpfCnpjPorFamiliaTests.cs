@@ -131,7 +131,8 @@ public sealed class PessoaCpfCnpjPorFamiliaTests(CustomWebApplicationFactory fac
         var confirmada = JsonNode.Parse(entrada)!.AsObject();
         confirmada["confirmacao"] = resumo["confirmacao"]!.GetValue<string>();
 
-        var resultado = await executor.ExecutarAsync(ferramenta, confirmada.ToJsonString(), contexto, CancellationToken.None);
+        // A confirmação vem em um novo turno (depois do "sim" do usuário).
+        var resultado = await executor.ExecutarAsync(ferramenta, confirmada.ToJsonString(), contexto with { TurnoId = Guid.NewGuid() }, CancellationToken.None);
         return JsonNode.Parse(resultado.Saida)!.AsObject();
     }
 }

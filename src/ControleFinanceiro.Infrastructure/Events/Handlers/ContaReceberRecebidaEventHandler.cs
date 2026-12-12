@@ -9,11 +9,10 @@ public sealed class ContaReceberRecebidaEventHandler(ILogger<ContaReceberRecebid
 {
     public Task HandleAsync(ContaReceberRecebidaEvent domainEvent, CancellationToken cancellationToken = default)
     {
+        // Descrição e valor ficam fora do log: são dados financeiros do usuário (SEG-38).
         logger.LogInformation(
-            "ContaReceber recebida: {ContaReceberId} — {Descricao} — Valor: {ValorLiquido:N2} — Data: {DataLiquidacao} — Pagador: {PagadorId} — ContaBancaria: {ContaBancariaId}",
+            "ContaReceber recebida: {ContaReceberId} — Data: {DataLiquidacao} — Pagador: {PagadorId} — ContaBancaria: {ContaBancariaId}",
             domainEvent.ContaReceberId,
-            domainEvent.Descricao,
-            domainEvent.ValorLiquido,
             domainEvent.DataLiquidacao,
             domainEvent.PagadorId,
             domainEvent.ContaBancariaId);

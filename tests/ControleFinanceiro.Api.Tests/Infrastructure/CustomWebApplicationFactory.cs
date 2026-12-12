@@ -179,19 +179,6 @@ public sealed class CustomWebApplicationFactory : WebApplicationFactory<Program>
         }
     }
 
-    private static async Task EnsureCreatedWithRetryAsync(AppDbContext dbContext)
-    {
-        await DbGate.WaitAsync();
-        try
-        {
-            await dbContext.Database.EnsureCreatedAsync();
-        }
-        finally
-        {
-            DbGate.Release();
-        }
-    }
-
     public new HttpClient CreateClient()
     {
         return CreateAuthenticatedClient("test-user");

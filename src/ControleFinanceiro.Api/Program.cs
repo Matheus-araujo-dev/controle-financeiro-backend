@@ -127,7 +127,6 @@ healthChecks.AddCheck<DistributedCacheHealthCheck>("cache", tags: ["cache", "inf
 if (!builder.Environment.IsEnvironment("Testing"))
 {
     builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.MigrationStartupService>();
-    builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.DiagnosticoDedupService>();
 }
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.RecorrenciaMensalWorker>();
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.AtualizacaoStatusContasWorker>();

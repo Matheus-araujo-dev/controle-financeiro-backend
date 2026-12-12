@@ -30,9 +30,9 @@ public sealed class ImportacaoFaturaService(
         }
         else if (ext == ".ofx")
         {
-            using var reader = new StreamReader(arquivoStream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            var conteudo = await reader.ReadToEndAsync(cancellationToken);
-            parseResult = OfxFaturaParser.Parse(conteudo);
+            using var buffer = new MemoryStream();
+            await arquivoStream.CopyToAsync(buffer, cancellationToken);
+            parseResult = OfxFaturaParser.Parse(OfxTransacoesReader.Decodificar(buffer.ToArray()));
         }
         else
         {

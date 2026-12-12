@@ -37,7 +37,8 @@ public sealed class PessoaConfiguration : IEntityTypeConfiguration<Pessoa>
         builder.Property(x => x.EhPagador).IsRequired().HasDefaultValue(true);
         builder.Property(x => x.EhRecebedor).IsRequired().HasDefaultValue(true);
 
-        builder.HasIndex(x => x.CpfCnpj)
+        // Único por família: o mesmo CNPJ (concessionária, escola) existe em várias famílias.
+        builder.HasIndex(x => new { x.FamiliaId, x.CpfCnpj })
             .IsUnique()
             .HasFilter("\"CpfCnpj\" IS NOT NULL");
 

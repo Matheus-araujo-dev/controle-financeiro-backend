@@ -11,6 +11,9 @@ namespace ControleFinanceiro.Application.Cadastros.Pessoas;
 
 public sealed class PessoaAppService(IAppDbContext dbContext)
 {
+    /// <summary>O CPF/CNPJ é único dentro da família (a consulta já roda com o filtro do tenant).</summary>
+    public const string MensagemCpfCnpjDuplicado = "Já existe uma pessoa com este CPF/CNPJ nesta família.";
+
     public async Task<PessoaListResponse> ListarAsync(PessoaListQueryRequest query, CancellationToken cancellationToken)
     {
         var consulta = dbContext.Pessoas.AsNoTracking();
@@ -171,7 +174,7 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
         if (documentoNormalizado is not null &&
             await dbContext.Pessoas.AnyAsync(x => x.CpfCnpj == documentoNormalizado, cancellationToken))
         {
-            throw ValidationExceptionFactory.Create("CpfCnpj", "CpfCnpj ja cadastrado.");
+            throw ValidationExceptionFactory.Create("CpfCnpj", MensagemCpfCnpjDuplicado);
         }
 
         var pessoa = CriarPessoa(request);
@@ -201,7 +204,7 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
         if (documentoNormalizado is not null &&
             await dbContext.Pessoas.AnyAsync(x => x.CpfCnpj == documentoNormalizado && x.Id != id, cancellationToken))
         {
-            throw ValidationExceptionFactory.Create("CpfCnpj", "CpfCnpj ja cadastrado.");
+            throw ValidationExceptionFactory.Create("CpfCnpj", MensagemCpfCnpjDuplicado);
         }
 
         try

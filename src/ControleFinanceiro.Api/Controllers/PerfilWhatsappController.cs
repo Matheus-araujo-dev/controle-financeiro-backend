@@ -1,13 +1,17 @@
+using ControleFinanceiro.Api.Configuration;
 using ControleFinanceiro.Api.Filters;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI;
 using ControleFinanceiro.Contracts.Agente;
 using ControleFinanceiro.Contracts.Errors;
 using ControleFinanceiro.Domain.FinanceAI;
+using ControleFinanceiro.Infrastructure.FinanceAI;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace ControleFinanceiro.Api.Controllers;
 
@@ -18,7 +22,9 @@ namespace ControleFinanceiro.Api.Controllers;
 public sealed class PerfilWhatsappController(
     IAppDbContext db,
     ICurrentUser currentUser,
-    IWhatsappOutboundService whatsappOutbound) : ApiControllerBase
+    IWhatsappOutboundService whatsappOutbound,
+    IWhatsappVinculoService vinculo,
+    IOptions<WhatsappBridgeOptions> bridgeOptions) : ApiControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(WhatsappPerfilResponse), StatusCodes.Status200OK)]
@@ -34,8 +40,11 @@ public sealed class PerfilWhatsappController(
         if (wup is null)
             return Ok(new WhatsappPerfilResponse(null, false, null));
 
-        return Ok(new WhatsappPerfilResponse(wup.Telefone, wup.Ativo, wup.VerificadoEm));
+        return Ok(Projetar(wup));
     }
+
+    private static WhatsappPerfilResponse Projetar(WhatsappUsuario wup) =>
+        new(wup.Telefone, wup.Ativo, wup.VerificadoEm, wup.VerificacaoPendente);
 
     [HttpPut]
     [RequireFamiliaId]
@@ -52,23 +61,12 @@ public sealed class PerfilWhatsappController(
         if (string.IsNullOrEmpty(telefone) || telefone.Length < 10)
             return BadRequestResponse("Número de telefone inválido.", "telefone");
 
-        var wup = await db.WhatsappUsuarios
-            .FirstOrDefaultAsync(w => w.UsuarioId == usuarioId.Value, cancellationToken);
+        // O número só fica ativo depois que o dono devolve, pelo próprio WhatsApp, o
+        // código enviado a ele (SEG-04).
+        var wup = await vinculo.SolicitarAsync(
+            currentUser.FamiliaId!.Value, usuarioId.Value, telefone, currentUser.UserEmail, cancellationToken);
 
-        var agora = DateTimeOffset.UtcNow;
-        if (wup is null)
-        {
-            wup = WhatsappUsuario.Criar(currentUser.FamiliaId!.Value, usuarioId.Value, telefone);
-            wup.Verificar(agora);
-            db.WhatsappUsuarios.Add(wup);
-        }
-        else
-        {
-            wup.AtualizarTelefone(telefone, agora);
-        }
-        await db.SaveChangesAsync(cancellationToken);
-
-        return Ok(new WhatsappPerfilResponse(wup.Telefone, wup.Ativo, wup.VerificadoEm));
+        return Ok(Projetar(wup));
     }
 
     [HttpDelete]
@@ -92,13 +90,36 @@ public sealed class PerfilWhatsappController(
 
     // ── QR Code do WhatsApp Bridge ──────────────────────────────────────────
 
+    // A bridge é uma só para a instalação: quem lê o QR pode parear o próprio
+    // WhatsApp como "número do bot" e receber as mensagens de todos (SEG-27).
     [HttpGet("qr")]
+    [ApenasAdministrador]
+    [EnableRateLimiting(RateLimitPolicies.StandardPolicy)]
     [ProducesResponseType(typeof(WhatsappBridgeQrResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<WhatsappBridgeQrResponse>> ObterQr(CancellationToken cancellationToken)
     {
+        // API key é credencial de integração, não de quem administra a instalação.
+        if (string.Equals(User.FindFirst("auth_method")?.Value, "api_key", StringComparison.OrdinalIgnoreCase))
+            return ForbiddenQr("O QR de pareamento não está disponível para API key.");
+
+        // Com a lista configurada, só esses e-mails pareiam a bridge. Sem ela, vale o
+        // papel Administrador da família (todo cadastro novo é administrador da própria).
+        var permitidos = bridgeOptions.Value.EmailsAdministradores;
+        if (permitidos.Count > 0
+            && !permitidos.Contains(currentUser.UserEmail ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+        {
+            return ForbiddenQr("Apenas os administradores da instalação podem parear o WhatsApp.");
+        }
+
         var result = await whatsappOutbound.ObterQrAsync(cancellationToken);
         return Ok(result);
     }
+
+    private ObjectResult ForbiddenQr(string mensagem) =>
+        StatusCode(StatusCodes.Status403Forbidden, new ApiErrorResponse(
+            "PERMISSAO_INSUFICIENTE", mensagem, new Dictionary<string, string[]>(), HttpContext.TraceIdentifier));
 
     // ── Configuração de alertas ──────────────────────────────────────────────
 

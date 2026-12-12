@@ -51,8 +51,8 @@ public sealed class AnthropicLlmClient(
         if (!response.IsSuccessStatusCode)
         {
             var error = await response.Content.ReadAsStringAsync(cancellationToken);
-            logger.LogError("Anthropic API erro {Status}: {Body}", (int)response.StatusCode, error);
-            throw new LlmUnavailableException((int)response.StatusCode, error);
+            logger.LogError("Anthropic API erro {Status}: {Body}", (int)response.StatusCode, CorpoErroProvedor.Resumir(error));
+            throw new LlmUnavailableException((int)response.StatusCode, CorpoErroProvedor.Resumir(error));
         }
 
         var node = await response.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: cancellationToken)
@@ -130,7 +130,7 @@ public sealed class AnthropicLlmClient(
         if (!response.IsSuccessStatusCode)
         {
             var error = await response.Content.ReadAsStringAsync(cancellationToken);
-            logger.LogError("Anthropic Vision erro {Status}: {Body}", (int)response.StatusCode, error);
+            logger.LogError("Anthropic Vision erro {Status}: {Body}", (int)response.StatusCode, CorpoErroProvedor.Resumir(error));
             return null;
         }
 

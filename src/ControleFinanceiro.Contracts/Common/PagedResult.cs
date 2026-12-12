@@ -9,8 +9,7 @@ public sealed record PagedResult<T>(
 {
     public static PagedResult<T> Create(IEnumerable<T> items, int page, int pageSize, int totalItems)
     {
-        var normalizedPage = page < 1 ? 1 : page;
-        var normalizedPageSize = pageSize < 1 ? 20 : pageSize;
+        var (normalizedPage, normalizedPageSize) = PageRequest.Normalizar(page, pageSize);
         var normalizedTotalItems = totalItems < 0 ? 0 : totalItems;
         var normalizedItems = items.ToArray();
         var totalPages = normalizedTotalItems == 0

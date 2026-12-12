@@ -1,5 +1,7 @@
 using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Common.Validation;
+using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.Domain.ImportacoesWhatsapp;
 using Microsoft.EntityFrameworkCore;
 
@@ -47,6 +49,8 @@ public sealed class ImportacaoWhatsappSharedHelper(IAppDbContext dbContext)
             .Where(x => x.ContaPagarId.HasValue)
             .WhereIn(x => x.ContaPagarId!.Value, contaIds)
             .ToListAsync(cancellationToken);
+
+        await GarantirGeracaoSemPagamentosAsync(contasGeradas, movimentos, cancellationToken);
         var rateios = await dbContext.RateiosContaGerencial
             .Where(x => x.ContaPagarId.HasValue)
             .WhereIn(x => x.ContaPagarId!.Value, contaIds)
@@ -55,5 +59,40 @@ public sealed class ImportacaoWhatsappSharedHelper(IAppDbContext dbContext)
         dbContext.MovimentacoesFinanceiras.RemoveRange(movimentos);
         dbContext.RateiosContaGerencial.RemoveRange(rateios);
         dbContext.ContasPagar.RemoveRange(contasGeradas);
+    }
+
+    /// <summary>
+    /// INT-14: refazer a geração apaga fisicamente as contas da importação. Se alguma já foi paga
+    /// (liquidada/parcial, com movimentação bancária ativa ou em fatura paga), apagar faria sumir o
+    /// pagamento e mudaria o saldo realizado retroativamente — então a operação é recusada.
+    /// </summary>
+    private async Task GarantirGeracaoSemPagamentosAsync(
+        IReadOnlyCollection<Domain.Financeiro.ContaPagar> contasGeradas,
+        IReadOnlyCollection<MovimentacaoFinanceira> movimentos,
+        CancellationToken cancellationToken)
+    {
+        var possuiContaPaga = contasGeradas.Any(x =>
+                x.StatusContaId == StatusConta.LiquidadaId || x.StatusContaId == StatusConta.ParcialId)
+            || movimentos.Any(x => x.StatusMovimentacaoId != StatusMovimentacao.CanceladaId);
+
+        if (!possuiContaPaga)
+        {
+            var faturaIds = contasGeradas
+                .Where(x => x.FaturaCartaoId.HasValue)
+                .Select(x => x.FaturaCartaoId!.Value)
+                .Distinct()
+                .ToArray();
+            possuiContaPaga = faturaIds.Length > 0 && await dbContext.FaturasCartao
+                .Where(x => x.Status == StatusFaturaCartao.Paga)
+                .WhereIn(x => x.Id, faturaIds)
+                .AnyAsync(cancellationToken);
+        }
+
+        if (possuiContaPaga)
+        {
+            throw ValidationExceptionFactory.Create(
+                "Status",
+                "Esta importação possui contas já liquidadas (fatura paga). Estorne o pagamento antes de reabrir ou refazer o fechamento da fatura.");
+        }
     }
 }

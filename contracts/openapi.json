@@ -18003,6 +18003,14 @@
           "contasDuplicadas": {
             "type": "integer",
             "format": "int32"
+          },
+          "contasPossivelmenteDuplicadas": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "itensEmFaturaFechada": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -21492,6 +21500,9 @@
           "quantidadeParcelas": {
             "type": "integer",
             "format": "int32"
+          },
+          "importarMesmoSeDuplicata": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -21530,6 +21541,12 @@
           "quantidadeParcelas": {
             "type": "integer",
             "format": "int32"
+          },
+          "possivelDuplicata": {
+            "type": "boolean"
+          },
+          "faturaFechada": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

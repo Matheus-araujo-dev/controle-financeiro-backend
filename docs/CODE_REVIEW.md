@@ -98,7 +98,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** paliativo imediato: nos dois `ObterHistoricoAsync`, `AnyAsync(c => c.Id == id)` no DbSet filtrado e 404. Definitivo: `FamiliaId` em `AuditTrailEntry`, preenchido em `CriarAuditTrail`, filtro em `GetAuditEntriesAsync` e migration com backfill.
 
 ### SEG-04 — Vínculo de telefone WhatsApp marcado como verificado sem verificação e sem unicidade
-- **Severidade:** ALTO (um relatório classificou como MÉDIO, sem ter verificado o cadastro) · **Status:** Aberto
+- **Severidade:** ALTO (um relatório classificou como MÉDIO, sem ter verificado o cadastro) · **Status:** Corrigido no PR #261 (o número só fica ativo quando o código enviado a ele volta pelo próprio WhatsApp; índice único em `Telefone` onde `Ativo`; a migration desativa os números ativos em mais de uma conta. Vínculos ativos com número único foram mantidos sem reverificação)
 - **Onde:** `Api/Controllers/PerfilWhatsappController.cs:50-68`; `Domain/FinanceAI/WhatsappUsuario.cs:31-42`; `App/FinanceAI/WhatsappMensagemService.cs:23-26`; `App/ImportacoesWhatsapp/ImportacaoWhatsappProcessamentoService.cs:125-130`; `Infra/Persistence/Configurations/WhatsappUsuarioConfiguration.cs:13-15`
 - **Problema:** `PUT /api/v1/perfil/whatsapp` aceita qualquer número e chama `Verificar(agora)` na hora (ou `AtualizarTelefone`, que também ativa). O índice em `Telefone` não é único. A mensagem recebida é roteada por `IgnoreQueryFilters().FirstOrDefault(Telefone && Ativo)` sem ordenação. O login é aberto a qualquer conta Google.
 - **Impacto:** (a) atacante cadastra o número da vítima; passam a existir duas linhas ativas e o banco decide qual vem primeiro — mensagens, comprovantes e faturas da vítima podem ser gravados no workspace do atacante (garantido se a vítima ainda não tinha cadastro). (b) Usuário com dois workspaces que cadastra o número em cada um tem roteamento não determinístico. (c) Alertas de vencimento vão para número de terceiro.
@@ -161,7 +161,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** gravar a confirmação pendente (código aleatório, hash dos dados, conversa, expiração ~15 min, uso único), aceitar só código emitido em turno anterior e marcar como consumido ao concluir.
 
 ### SEG-13 — Papéis inconsistentes entre ferramentas do agente; escopo de Membro prometido no prompt não existe
-- **Severidade:** MÉDIO · **Status:** Parcial no PR #253 (o `ExecutorFerramentas` nega ao Visualizador toda ferramenta fora de `FerramentasSomenteLeitura`, cobrindo as 8 sem checagem). Abertos: diferença Membro × Administrador entre ferramentas, escopo de Membro do prompt e `saldoInicial` em `GerenciarContaBancariaTool`
+- **Severidade:** MÉDIO · **Status:** Parcial nos PRs #253 e #261 (#253: o `ExecutorFerramentas` nega ao Visualizador toda ferramenta fora de `FerramentasSomenteLeitura`, cobrindo as 8 sem checagem; #261: o mesmo despacho nega ao Membro as ferramentas de `FerramentasApenasAdministrador` e a frase do prompt sobre o escopo de Membro foi corrigida). Abertos: `saldoInicial` em `GerenciarContaBancariaTool` e as checagens de papel ainda repetidas dentro de cada ferramenta
 - **Onde:** sem checagem de papel: `App/FinanceAI/Tools/CriarItemConciliacaoTool.cs`, `GerenciarImportacaoWhatsappTool.cs`, `GerenciarItemConciliacaoBancariaTool.cs`, `GerenciarItemImportacaoWhatsappTool.cs`, `IgnorarItemConciliacaoTool.cs`, `VincularItemConciliacaoTool.cs`, `IniciarConciliacaoBancariaTool.cs`, `IniciarConciliacaoFaturaTool.cs`; `App/FinanceAI/FinanceAgentSystemPrompt.cs:17`; `App/FinanceAI/Tools/BuscarGastosPorMembroTool.cs:35`; `App/FinanceAI/Agente/Operacoes/OperacaoTool.cs:40`
 - **Problema:** três padrões convivem (sem checagem, só bloqueia Visualizador, só Administrador). Um Visualizador cria lançamentos por `criar_item_conciliacao` e confirma importações de WhatsApp. O prompt diz "Membro consulta os próprios dados", mas `ToolContext` nem carrega a pessoa do usuário. `GerenciarContaBancariaTool` permite a Membro alterar `saldoInicial`.
 - **Impacto:** o papel Visualizador não protege nada nessas 8 ferramentas; como o REST também não valida papel (SEG-02), o agente é hoje o único lugar com alguma regra, e ela é inconsistente.
@@ -259,7 +259,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** condicionar a um e-mail configurado (`Identidade:FamiliaPadraoEmailDono`) ou remover a configuração de produção.
 
 ### SEG-27 — QR de pareamento da bridge WhatsApp disponível para qualquer usuário autenticado
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #261 (papel Administrador, recusa de API key e limite de requisições; a lista `WhatsappBridge:EmailsAdministradores` restringe aos administradores da instalação — sem ela configurada, qualquer administrador de família ainda lê o QR)
 - **Onde:** `Api/Controllers/PerfilWhatsappController.cs:94-100`; `Infra/FinanceAI/WhatsappOutboundService.cs:51-70`
 - **Problema:** a bridge é única para a instalação; `GET /api/v1/perfil/whatsapp/qr` repassa o QR sem checar papel nem workspace, sem rate limit, e aceita API key.
 - **Impacto:** enquanto a bridge estiver despareada, qualquer conta Google recém-criada pode parear o próprio WhatsApp como "número do bot" e receber as mensagens dos usuários.
@@ -287,7 +287,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** em `PrepareAuditableEntities`, lançar se um `ITenantEntity` Added ficar com `FamiliaId` vazio ou diferente do workspace corrente. Pode revelar fluxos de job/webhook que hoje gravam sem workspace; rodar a suíte.
 
 ### SEG-31 — SSRF cego pelo endpoint de push
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #261 (só `https` e destino público, validado no cadastro, no envio e na conexão sobre o IP resolvido; sem lista de hosts de push conhecidos)
 - **Onde:** `Infra/Alertas/WebPushService.cs:42,49`; `Domain/FinanceAI/PushSubscription.cs:22-23`
 - **Problema:** o servidor faz POST na URL que o cliente cadastrou, sem exigir https nem restringir host.
 - **Impacto:** usuário autenticado cadastra uma URL interna e o job diário dispara requisições para a rede interna. A resposta não volta ao atacante.
@@ -301,7 +301,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** no estágio final, criar `/app/App_Data` com dono `$APP_UID` e `USER $APP_UID`; se houver volume montado, ajustar permissão e testar antes. Completar o `.dockerignore`. Definir `ENV TZ` (ver INT-22). Opcional: cache de pacotes no restore e `--no-restore` no publish.
 
 ### SEG-33 — Mensagens de erro internas devolvidas ao cliente e corpo de erro do provedor em log
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #261 (o evento de erro do SSE envia texto fixo com referência; o corpo de erro do provedor entra cortado no log)
 - **Onde:** `Api/Controllers/AgenteController.cs:301-306`; `Infra/FinanceAI/AnthropicLlmClient.cs:54`; `Infra/FinanceAI/OpenAiCompatibleLlmClient.cs:56-58`
 - **Problema:** o SSE de erro envia `ex.Message` cru; o corpo de erro do provedor é logado inteiro e colocado na exceção.
 - **Impacto:** mensagens de EF/HTTP chegam ao navegador; com `BaseUrl` customizada, reforça SEG-07.
@@ -492,7 +492,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** delegar ao serviço de atualização da tela passando só os campos alterados; preservar rateios quando a categoria não vier e o valor não mudar; devolver erro para data não interpretável.
 
 ### INT-20 — Índice único global de CPF/CNPJ em tabela multi-tenant
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #261 (índice único `(FamiliaId, CpfCnpj)` filtrado; a ferramenta `gerenciar_pessoa` valida o duplicado)
 - **Onde:** `Infra/Persistence/Configurations/PessoaConfiguration.cs:40-42` (snapshot linhas 456-458); `App/Cadastros/Pessoas/PessoaAppService.cs:171-175` e `201-205`; `Infra/Repositories/PessoaRepository.cs:24`
 - **Problema:** `HasIndex(CpfCnpj).IsUnique()` sem `FamiliaId`. A checagem de duplicidade roda com o filtro do tenant, mas o índice é global. O mesmo erro já foi corrigido para `ContaGerencial.Codigo` (migration `20260702180430`).
 - **Impacto:** família B cadastra CNPJ que a família A já tem (concessionária, operadora, escola) → violação no `SaveChanges` → 500. Impede o uso normal e revela que outro tenant tem aquele documento.

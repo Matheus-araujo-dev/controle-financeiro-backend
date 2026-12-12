@@ -1,6 +1,7 @@
 using ControleFinanceiro.Api.Filters;
 using ControleFinanceiro.Application.Common.Alertas;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Alertas;
 using ControleFinanceiro.Contracts.Errors;
 using ControleFinanceiro.Domain.FinanceAI;
@@ -112,6 +113,10 @@ public sealed class AlertasController(
     {
         var usuarioId = ResolverUsuarioId();
         if (usuarioId is null) return Unauthorized();
+
+        // O servidor faz POST nesta URL: só https e destino público (SSRF).
+        if (!DestinoExternoSeguro.UrlPermitida(request.Endpoint))
+            return BadRequestResponse("Endpoint de push inválido: informe um endereço https público.", "endpoint");
 
         // Idempotência: mesmo endpoint já registrado e ativo
         var existing = await db.PushSubscriptions

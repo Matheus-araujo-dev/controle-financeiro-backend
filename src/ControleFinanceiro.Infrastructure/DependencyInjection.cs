@@ -185,7 +185,9 @@ public static class DependencyInjection
         // Resolve pelo cliente tipado: registrar a classe direto injetava um HttpClient sem BaseAddress.
         services.AddScoped<IEmailAlertaService>(sp => sp.GetRequiredService<ResendEmailService>());
 
-        services.AddHttpClient<WebPushService>();
+        // O endpoint de push é informado pelo usuário: só conecta em endereço público.
+        services.AddHttpClient<WebPushService>()
+            .ConfigurePrimaryHttpMessageHandler(ConexaoDestinoPublico.CriarHandler);
         // Resolve pelo cliente tipado: registrar a classe direto injetava um HttpClient sem BaseAddress.
         services.AddScoped<IPushAlertaService>(sp => sp.GetRequiredService<WebPushService>());
 

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ControleFinanceiro.Application.Common.Alertas;
+using ControleFinanceiro.Application.Common.Validation;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using DomainPushSubscription = ControleFinanceiro.Domain.FinanceAI.PushSubscription;
@@ -27,6 +28,14 @@ public sealed class WebPushService(
         if (!opts.Enabled || string.IsNullOrWhiteSpace(opts.PublicKey) || string.IsNullOrWhiteSpace(opts.PrivateKey))
         {
             logger.LogDebug("VAPID desativado. Push para endpoint {Ep} não enviado.", subscription.Endpoint);
+            return false;
+        }
+
+        // Inscrição gravada antes da validação no cadastro (ou direto no banco): a URL
+        // é dado do usuário e não pode apontar o servidor para a rede interna.
+        if (!DestinoExternoSeguro.UrlPermitida(subscription.Endpoint))
+        {
+            logger.LogWarning("Push do usuário {UsuarioId} ignorado: o endpoint não é um endereço https público.", subscription.UsuarioId);
             return false;
         }
 

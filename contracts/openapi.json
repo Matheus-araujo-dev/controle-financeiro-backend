@@ -14661,6 +14661,26 @@
               }
             }
           },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal Server Error",
             "content": {
@@ -18001,6 +18021,14 @@
             "format": "int32"
           },
           "contasDuplicadas": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "contasPossivelmenteDuplicadas": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "itensEmFaturaFechada": {
             "type": "integer",
             "format": "int32"
           }
@@ -21492,6 +21520,9 @@
           "quantidadeParcelas": {
             "type": "integer",
             "format": "int32"
+          },
+          "importarMesmoSeDuplicata": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -21530,6 +21561,12 @@
           "quantidadeParcelas": {
             "type": "integer",
             "format": "int32"
+          },
+          "possivelDuplicata": {
+            "type": "boolean"
+          },
+          "faturaFechada": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

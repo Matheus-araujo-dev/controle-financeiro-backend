@@ -36,6 +36,17 @@ public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory fa
         return (resultado, JsonNode.Parse(resultado.Saida)!.AsObject());
     }
 
+    /// <summary>Escrita: a primeira chamada só resume (SEG-06); a segunda, com o código, executa.</summary>
+    private async Task<(ResultadoFerramenta Resultado, JsonObject Saida)> ExecutarConfirmandoAsync(
+        IServiceProvider services, IFinanceTool ferramenta, PapelFamilia papel)
+    {
+        var executor = services.GetRequiredService<IExecutorFerramentas>();
+        var resumo = await executor.ExecutarAsync(ferramenta, "{}", Contexto(papel), CancellationToken.None);
+        var codigo = JsonNode.Parse(resumo.Saida)!["confirmacao"]!.GetValue<string>();
+        var resultado = await executor.ExecutarAsync(ferramenta, $$"""{"confirmacao":"{{codigo}}"}""", Contexto(papel), CancellationToken.None);
+        return (resultado, JsonNode.Parse(resultado.Saida)!.AsObject());
+    }
+
     [Theory]
     [InlineData("criar_item_conciliacao")]
     [InlineData("gerenciar_importacao_whatsapp")]
@@ -65,7 +76,7 @@ public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory fa
         {
             var espia = new FerramentaEspia("criar_item_conciliacao");
 
-            var (resultado, _) = await ExecutarAsync(scope.ServiceProvider, espia, papel);
+            var (resultado, _) = await ExecutarConfirmandoAsync(scope.ServiceProvider, espia, papel);
 
             resultado.Sucesso.Should().BeTrue();
             espia.Executou.Should().BeTrue();
@@ -159,7 +170,7 @@ public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory fa
         {
             var espia = new FerramentaEspia("gerenciar_fechamento");
 
-            var (resultado, _) = await ExecutarAsync(scope.ServiceProvider, espia, PapelFamilia.Administrador);
+            var (resultado, _) = await ExecutarConfirmandoAsync(scope.ServiceProvider, espia, PapelFamilia.Administrador);
 
             resultado.Sucesso.Should().BeTrue();
             espia.Executou.Should().BeTrue();

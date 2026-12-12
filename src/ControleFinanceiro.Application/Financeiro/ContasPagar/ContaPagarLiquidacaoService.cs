@@ -52,6 +52,7 @@ public sealed class ContaPagarLiquidacaoService(
         var saldoJaLiquidado = await helper.CalcularSaldoLiquidadoAsync(conta.Id, cancellationToken);
         var statusFinal = StatusConta.LiquidadaId;
         var valorMovimentacao = conta.ValorLiquido;
+        var valorDaContaAlterado = false;
 
         if (!formaPagamento.EhCartao && !conta.CartaoId.HasValue)
         {
@@ -65,6 +66,7 @@ public sealed class ContaPagarLiquidacaoService(
 
                 var novosRateios = await helper.RecalcularRateiosAsync(conta.Id, request.ValorLiquidacao, cancellationToken);
                 conta.AtualizarValorLiquido(request.ValorLiquidacao, novosRateios);
+                valorDaContaAlterado = true;
                 valorReferenciaConta = request.ValorLiquidacao;
 
                 if (conta.RegraRecorrenciaId.HasValue && request.AtualizarRecorrencia)
@@ -81,6 +83,7 @@ public sealed class ContaPagarLiquidacaoService(
             {
                 var novosRateios = await helper.RecalcularRateiosAsync(conta.Id, saldoFinal, cancellationToken);
                 conta.AtualizarValorLiquido(saldoFinal, novosRateios);
+                valorDaContaAlterado = true;
                 if (conta.RegraRecorrenciaId.HasValue && request.AtualizarRecorrencia)
                 {
                     await helper.AtualizarTemplateRecorrenciaAsync(conta.RegraRecorrenciaId.Value, saldoFinal, novosRateios, cancellationToken);
@@ -103,6 +106,11 @@ public sealed class ContaPagarLiquidacaoService(
             }
 
             valorMovimentacao = request.ValorLiquidacao;
+
+            // INT-11: Rateios não é mapeado pelo EF; a troca feita por AtualizarValorLiquido só chega
+            // ao banco pela sincronização explícita.
+            if (valorDaContaAlterado)
+                await helper.SincronizarRateiosContaAsync(conta, cancellationToken);
         }
 
         var partes = LiquidacaoMeiosPagamento.Dividir(
@@ -182,6 +190,7 @@ public sealed class ContaPagarLiquidacaoService(
             var saldoPago = await helper.CalcularSaldoLiquidadoAsync(conta.Id, cancellationToken);
             var novosRateios = await helper.RecalcularRateiosAsync(conta.Id, saldoPago, cancellationToken);
             conta.AtualizarValorLiquido(saldoPago, novosRateios);
+            await helper.SincronizarRateiosContaAsync(conta, cancellationToken);
             conta.Liquidar(conta.DataLiquidacao!.Value, conta.ContaBancariaId!.Value, StatusConta.LiquidadaId);
             await dbContext.SaveChangesAsync(cancellationToken);
             return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
@@ -307,14 +316,30 @@ public sealed class ContaPagarLiquidacaoService(
             dbContext.ContasReceber.RemoveRange(contasReceberParaExcluir);
         }
 
-        // Excluir movimentos de todas as ContasPagar
+        // INT-10: conta ligada a uma regra de recorrência é cancelada, não excluída. Excluída, a
+        // geração da regra veria o mês como pendente e recriaria a compra (e a conta de origem
+        // sumiria da lista de recorrências com a regra ainda ativa).
+        var recorrentes = todasContasPagar.Where(x => x.RegraRecorrenciaId.HasValue).ToList();
+        var excluir = todasContasPagar.Where(x => !x.RegraRecorrenciaId.HasValue).ToList();
+
         var idsContasPagar = todasContasPagar.Select(x => x.Id).ToList();
         var movimentosCp = await dbContext.MovimentacoesFinanceiras
             .Where(x => x.ContaPagarId.HasValue && idsContasPagar.Contains(x.ContaPagarId.Value))
             .ToListAsync(cancellationToken);
-        dbContext.MovimentacoesFinanceiras.RemoveRange(movimentosCp);
 
-        dbContext.ContasPagar.RemoveRange(todasContasPagar);
+        foreach (var recorrente in recorrentes)
+        {
+            try { recorrente.RemoverDaFatura(); }
+            catch (InvalidOperationException ex) { throw helper.ConverterParaValidacao(ex); }
+        }
+
+        foreach (var movimento in movimentosCp.Where(x => recorrentes.Any(r => r.Id == x.ContaPagarId)))
+            movimento.Cancelar(StatusMovimentacao.CanceladaId);
+
+        // Excluir movimentos das demais ContasPagar
+        dbContext.MovimentacoesFinanceiras.RemoveRange(movimentosCp.Where(x => excluir.Any(e => e.Id == x.ContaPagarId)));
+
+        dbContext.ContasPagar.RemoveRange(excluir);
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;
     }

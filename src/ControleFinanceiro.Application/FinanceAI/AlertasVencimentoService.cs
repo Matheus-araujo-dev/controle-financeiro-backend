@@ -197,8 +197,16 @@ public sealed class AlertasVencimentoService(
     private async Task RegistrarEnvioAsync(
         string telefone, string tipo, string chave, DateOnly dataEnvio, CancellationToken cancellationToken)
     {
-        db.AlertasWhatsappEnviados.Add(
-            AlertaWhatsappEnviado.Registrar(telefone, tipo, chave, dataEnvio));
-        await db.SaveChangesAsync(cancellationToken);
+        var registro = AlertaWhatsappEnviado.Registrar(telefone, tipo, chave, dataEnvio);
+        db.AlertasWhatsappEnviados.Add(registro);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // O índice único de deduplicação barrou: outra execução já registrou este alerta.
+            db.AlertasWhatsappEnviados.Entry(registro).State = EntityState.Detached;
+        }
     }
 }

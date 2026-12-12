@@ -17,17 +17,22 @@ namespace ControleFinanceiro.Application.Financeiro.Faturas;
 
 public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock)
 {
-    public Task SincronizarAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Sincronização completa de todas as faturas do workspace. As gravações de compras já
+    /// sincronizam as competências afetadas (ver <see cref="FaturaCartaoSincronizador"/>); este
+    /// método fica para rotinas que reprocessam lotes inteiros, como a aprovação de importação.
+    /// </summary>
+    public async Task SincronizarAsync(CancellationToken cancellationToken)
     {
-        return SincronizarFaturasAsync(cancellationToken);
+        await FaturaCartaoSincronizador.SincronizarAsync(
+            dbContext, EscopoSincronizacaoFaturas.Completo, DataReferencia.Hoje(clock), cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<FaturaListResponse> ListarAsync(
         FaturaListQueryRequest query,
         CancellationToken cancellationToken)
     {
-        await SincronizarFaturasAsync(cancellationToken);
-
         var consulta =
             from fatura in dbContext.FaturasCartao.AsNoTracking()
             join cartao in dbContext.Cartoes.AsNoTracking() on fatura.CartaoId equals cartao.Id
@@ -236,8 +241,6 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
     public async Task<FaturaDetalheResponse?> ObterPorIdAsync(Guid id, CancellationToken cancellationToken)
     {
-        await SincronizarFaturasAsync(cancellationToken);
-
         var item = await (
             from fatura in dbContext.FaturasCartao.AsNoTracking()
             join cartao in dbContext.Cartoes.AsNoTracking() on fatura.CartaoId equals cartao.Id
@@ -295,8 +298,6 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
         PagarFaturaRequest request,
         CancellationToken cancellationToken)
     {
-        await SincronizarFaturasAsync(cancellationToken);
-
         var fatura = await dbContext.FaturasCartao.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (fatura is null)
         {
@@ -325,25 +326,21 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             .AsNoTracking()
             .SingleAsync(x => x.Id == fatura.CartaoId, cancellationToken);
 
-        var comprasCartao = await dbContext.ContasPagar
-            .Where(x => x.CartaoId == fatura.CartaoId && x.StatusContaId != StatusConta.CanceladaId)
-            .ToListAsync(cancellationToken);
-
-        var itensDaFatura = comprasCartao
-            .Where(x => FaturaCartaoCompetencia.CalcularPorDataVencimento(
-                    x.DataVencimento,
-                    cartao.DiaFechamentoFatura,
-                    cartao.DiaVencimentoFatura).Competencia == fatura.Competencia)
-            .ToArray();
+        var itensDaFatura = await CarregarItensDaFaturaAsync(fatura, cartao, cancellationToken);
 
         var contaPagarFatura = await dbContext.ContasPagar
             .SingleOrDefaultAsync(
                 x => x.FaturaCartaoId == fatura.Id && !x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId,
                 cancellationToken);
 
-        if (itensDaFatura.Length == 0)
+        if (itensDaFatura.Count == 0)
         {
             throw ValidationExceptionFactory.Create("Fatura", "Não há itens para pagamento nesta fatura.");
+        }
+
+        if (fatura.ValorTotal <= 0)
+        {
+            throw ValidationExceptionFactory.Create("Fatura", "A fatura não tem saldo a pagar (créditos cobrem as compras).");
         }
 
         try
@@ -391,8 +388,6 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
     public async Task<FaturaDetalheResponse?> FecharAsync(Guid id, CancellationToken cancellationToken)
     {
-        await SincronizarFaturasAsync(cancellationToken);
-
         var fatura = await dbContext.FaturasCartao.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (fatura is null)
         {
@@ -412,7 +407,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             .AsNoTracking()
             .SingleAsync(x => x.Id == fatura.CartaoId, cancellationToken);
 
-        if (cartao.RecebedorPadraoFaturaId.HasValue && cartao.FormaPagamentoPadraoFaturaId.HasValue)
+        if (cartao.RecebedorPadraoFaturaId.HasValue && cartao.FormaPagamentoPadraoFaturaId.HasValue && fatura.ValorTotal > 0)
         {
             var contaPagarExistente = await dbContext.ContasPagar
                 .AnyAsync(x => x.FaturaCartaoId == fatura.Id && !x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId, cancellationToken);
@@ -437,8 +432,6 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
     public async Task<FaturaDetalheResponse?> ReabrirAsync(Guid id, CancellationToken cancellationToken)
     {
-        await SincronizarFaturasAsync(cancellationToken);
-
         var fatura = await dbContext.FaturasCartao.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (fatura is null)
         {
@@ -477,8 +470,6 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
     public async Task<FaturaDetalheResponse?> EstornarAsync(Guid id, CancellationToken cancellationToken)
     {
-        await SincronizarFaturasAsync(cancellationToken);
-
         var fatura = await dbContext.FaturasCartao.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (fatura is null)
         {
@@ -517,15 +508,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             .AsNoTracking()
             .SingleAsync(x => x.Id == fatura.CartaoId, cancellationToken);
 
-        var comprasCartao = await dbContext.ContasPagar
-            .Where(x => x.CartaoId == fatura.CartaoId && x.StatusContaId != StatusConta.CanceladaId)
-            .ToListAsync(cancellationToken);
-
-        var itensDaFatura = comprasCartao
-            .Where(x => FaturaCartaoCompetencia.CalcularPorDataVencimento(
-                    x.DataVencimento,
-                    cartao.DiaFechamentoFatura,
-                    cartao.DiaVencimentoFatura).Competencia == fatura.Competencia)
+        var itensDaFatura = (await CarregarItensDaFaturaAsync(fatura, cartao, cancellationToken))
             .Where(x => x.StatusContaId == StatusConta.LiquidadaId)
             .ToArray();
 
@@ -539,119 +522,11 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
         return await ObterPorIdAsync(id, cancellationToken);
     }
 
-    private async Task SincronizarFaturasAsync(CancellationToken cancellationToken)
-    {
-        var cartoes = await dbContext.Cartoes
-            .AsNoTracking()
-            .Select(x => new CartaoProjection(x.Id, x.DiaFechamentoFatura, x.DiaVencimentoFatura))
-            .ToDictionaryAsync(x => x.Id, cancellationToken);
-
-        var comprasCartao = await dbContext.ContasPagar
-            .Where(x => x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId)
-            .ToListAsync(cancellationToken);
-
-        var grupos = comprasCartao
-            .Select(conta =>
-            {
-                var cartao = cartoes[conta.CartaoId!.Value];
-                var competencia = FaturaCartaoCompetencia.CalcularPorDataVencimento(
-                    conta.DataVencimento,
-                    cartao.DiaFechamentoFatura,
-                    cartao.DiaVencimentoFatura);
-
-                return new CompraCartaoProjection(
-                    conta.Id,
-                    conta.CartaoId.Value,
-                    competencia.Competencia,
-                    competencia.DataFechamento,
-                    competencia.DataVencimento,
-                    conta.ValorLiquido);
-            })
-            .GroupBy(x => new FaturaLookupKey(x.CartaoId, x.Competencia))
-            .Select(group => new FaturaSyncProjection(
-                group.Key.CartaoId,
-                group.Key.Competencia,
-                group.First().DataFechamento,
-                group.First().DataVencimento,
-                group.Sum(x => x.ValorLiquido)))
-            .ToArray();
-
-        var faturasExistentes = await dbContext.FaturasCartao
-            .ToDictionaryAsync(x => new FaturaLookupKey(x.CartaoId, x.Competencia), cancellationToken);
-
-        var houveMudanca = false;
-        var hoje = DataReferencia.Hoje(clock);
-
-        var gruposPorChave = grupos.ToDictionary(x => new FaturaLookupKey(x.CartaoId, x.Competencia));
-
-        foreach (var grupo in grupos)
-        {
-            if (faturasExistentes.TryGetValue(new FaturaLookupKey(grupo.CartaoId, grupo.Competencia), out var existente))
-            {
-                if (existente.Status != StatusFaturaCartao.Paga &&
-                    (existente.DataFechamento != grupo.DataFechamento ||
-                     existente.DataVencimento != grupo.DataVencimento ||
-                     existente.ValorTotal != grupo.ValorTotal))
-                {
-                    houveMudanca = true;
-                }
-
-                // Fatura já fechada: alteração nos dias do cartão não pode re-datar
-                // competências passadas — apenas o valor continua sincronizado.
-                if (existente.EstaFechada(hoje))
-                {
-                    existente.AtualizarValorTotal(grupo.ValorTotal);
-                }
-                else
-                {
-                    existente.AtualizarDadosGerados(grupo.DataFechamento, grupo.DataVencimento, grupo.ValorTotal);
-                }
-            }
-            else
-            {
-                dbContext.FaturasCartao.Add(FaturaCartao.Criar(
-                    grupo.CartaoId,
-                    grupo.Competencia,
-                    grupo.DataFechamento,
-                    grupo.DataVencimento,
-                    grupo.ValorTotal,
-                    null));
-                houveMudanca = true;
-            }
-        }
-
-        foreach (var faturaExistente in faturasExistentes)
-        {
-            if (gruposPorChave.ContainsKey(faturaExistente.Key))
-            {
-                continue;
-            }
-
-            if (faturaExistente.Value.Status == StatusFaturaCartao.Paga ||
-                faturaExistente.Value.Status == StatusFaturaCartao.Fechada)
-            {
-                continue;
-            }
-
-            // Fatura sem nenhuma compra restante (ex.: importação re-materializada)
-            // é removida mesmo se ainda aberta — órfã não representa obrigação real.
-            dbContext.FaturasCartao.Remove(faturaExistente.Value);
-            houveMudanca = true;
-        }
-
-        if (houveMudanca)
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-    }
-
     public async Task<FaturaItensResponse?> ListarItensPaginadoAsync(
         Guid faturaId,
         FaturaItensQueryRequest query,
         CancellationToken cancellationToken)
     {
-        await SincronizarFaturasAsync(cancellationToken);
-
         var fatura = await dbContext.FaturasCartao
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == faturaId, cancellationToken);
@@ -712,13 +587,19 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             .AsNoTracking()
             .SingleAsync(x => x.Id == cartaoId, cancellationToken);
 
+        var (vencimentoInicial, vencimentoFinal) = FaturaCartaoCompetencia.IntervaloDeVencimentos(
+            competencia, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura);
+
         var contas = await (
             from conta in dbContext.ContasPagar.AsNoTracking()
             join recebedor in dbContext.Pessoas.AsNoTracking() on conta.RecebedorId equals recebedor.Id
             join status in dbContext.StatusContas.AsNoTracking() on conta.StatusContaId equals status.Id
             join pagador in dbContext.Pessoas.AsNoTracking() on conta.PagadorId equals pagador.Id into pagJoin
             from pagador in pagJoin.DefaultIfEmpty()
-            where conta.CartaoId == cartaoId
+            where conta.CartaoId == cartaoId &&
+                  conta.DataVencimento >= vencimentoInicial &&
+                  conta.DataVencimento <= vencimentoFinal &&
+                  !conta.RemovidaDaFatura
             select new
             {
                 conta.Id,
@@ -799,9 +680,25 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             .Select(x => new CartaoProjection(x.Id, x.DiaFechamentoFatura, x.DiaVencimentoFatura))
             .ToDictionaryAsync(x => x.Id, cancellationToken);
 
+        var intervalos = chaves
+            .Where(chave => cartoes.ContainsKey(chave.CartaoId))
+            .Select(chave => FaturaCartaoCompetencia.IntervaloDeVencimentos(
+                chave.Competencia,
+                cartoes[chave.CartaoId].DiaFechamentoFatura,
+                cartoes[chave.CartaoId].DiaVencimentoFatura))
+            .ToArray();
+        if (intervalos.Length == 0)
+        {
+            return [];
+        }
+
+        var vencimentoInicial = intervalos.Min(x => x.Inicio);
+        var vencimentoFinal = intervalos.Max(x => x.Fim);
+
         var contas = await dbContext.ContasPagar
             .AsNoTracking()
-            .Where(x => x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId)
+            .Where(x => x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId &&
+                        x.DataVencimento >= vencimentoInicial && x.DataVencimento <= vencimentoFinal)
             .WhereIn(x => x.CartaoId!.Value, cartaoIds)
             .Select(x => new { x.CartaoId, x.DataVencimento })
             .ToArrayAsync(cancellationToken);
@@ -819,6 +716,33 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             .Where(chaves.Contains)
             .GroupBy(x => x)
             .ToDictionary(x => x.Key, x => x.Count());
+    }
+
+    /// <summary>
+    /// Compras (rastreadas) que compõem a fatura: as do cartão, não canceladas, cuja competência pelo
+    /// vencimento é a da fatura — a mesma regra da sincronização (<see cref="FaturaCartaoSincronizador"/>).
+    /// </summary>
+    private async Task<List<ContaPagar>> CarregarItensDaFaturaAsync(
+        FaturaCartao fatura,
+        Cartao cartao,
+        CancellationToken cancellationToken)
+    {
+        var (vencimentoInicial, vencimentoFinal) = FaturaCartaoCompetencia.IntervaloDeVencimentos(
+            fatura.Competencia, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura);
+
+        var compras = await dbContext.ContasPagar
+            .Where(x => x.CartaoId == fatura.CartaoId &&
+                        x.StatusContaId != StatusConta.CanceladaId &&
+                        x.DataVencimento >= vencimentoInicial &&
+                        x.DataVencimento <= vencimentoFinal)
+            .ToListAsync(cancellationToken);
+
+        return compras
+            .Where(x => FaturaCartaoCompetencia.CalcularPorDataVencimento(
+                    x.DataVencimento,
+                    cartao.DiaFechamentoFatura,
+                    cartao.DiaVencimentoFatura).Competencia == fatura.Competencia)
+            .ToList();
     }
 
     private static StatusFaturaCartao NormalizarStatus(string statusCodigo)
@@ -844,21 +768,6 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
     }
 
     private sealed record CartaoProjection(Guid Id, int DiaFechamentoFatura, int DiaVencimentoFatura);
-
-    private sealed record CompraCartaoProjection(
-        Guid ContaPagarId,
-        Guid CartaoId,
-        string Competencia,
-        DateOnly DataFechamento,
-        DateOnly DataVencimento,
-        decimal ValorLiquido);
-
-    private sealed record FaturaSyncProjection(
-        Guid CartaoId,
-        string Competencia,
-        DateOnly DataFechamento,
-        DateOnly DataVencimento,
-        decimal ValorTotal);
 
     private sealed record FaturaLookupKey(Guid CartaoId, string Competencia);
 }

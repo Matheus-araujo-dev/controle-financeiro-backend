@@ -134,7 +134,7 @@ public sealed class ContaPagarValidatorTests
     }
 
     [Fact]
-    public void Update_SemId_DeveFalhar_EComIdValidoPassar()
+    public void Update_SemIdNoCorpo_NaoFalha_PoisOIdVemDaRota()
     {
         var validator = new UpdateContaPagarValidator();
         var valido = new AtualizarContaPagarRequest(
@@ -159,7 +159,8 @@ public sealed class ContaPagarValidatorTests
             Recorrencia: null);
 
         validator.Validate(valido).IsValid.Should().BeTrue();
-        validator.Validate(valido with { Id = Guid.Empty }).IsValid.Should().BeFalse();
+        // O PUT recebe o id pela rota e o frontend não o repete no corpo.
+        validator.Validate(valido with { Id = Guid.Empty }).IsValid.Should().BeTrue();
     }
 
     [Theory]

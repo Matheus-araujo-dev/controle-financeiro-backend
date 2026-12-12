@@ -23,6 +23,7 @@ using ControleFinanceiro.Infrastructure.Persistence;
 using ControleFinanceiro.Infrastructure.Persistence.Repositories;
 using ControleFinanceiro.Infrastructure.Identity;
 using ControleFinanceiro.SharedKernel.Abstractions;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +33,9 @@ namespace ControleFinanceiro.Infrastructure;
 
 public static class DependencyInjection
 {
+    /// <summary>Nome de aplicação do Data Protection, igual em todas as instâncias e deploys.</summary>
+    public const string NomeAplicacaoDataProtection = "ControleFinanceiro";
+
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration)
@@ -112,8 +116,6 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, BuscarContasAReceberTool>();
         services.AddScoped<IFinanceTool, BuscarFaturasCartaoTool>();
         services.AddScoped<IFinanceTool, BuscarMovimentacoesTool>();
-        services.AddScoped<IFinanceTool, AlterarLancamentoTool>();
-        services.AddScoped<IFinanceTool, CancelarLancamentoTool>();
         services.AddScoped<IFinanceTool, ListarRecorrenciasTool>();
         services.AddScoped<IFinanceTool, CompararMesesTool>();
         services.AddScoped<IFinanceTool, GerarRelatorioTool>();
@@ -136,7 +138,6 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, GerenciarPessoaTool>();
         services.AddScoped<IFinanceTool, GerenciarCategoriaTool>();
         services.AddScoped<IFinanceTool, GerenciarFormaPagamentoTool>();
-        services.AddScoped<IFinanceTool, GerenciarFaturaTool>();
         services.AddScoped<IFinanceTool, GerenciarFechamentoTool>();
         services.AddScoped<IFinanceTool, GerenciarCompraPlaneiadaTool>();
         services.AddScoped<IFinanceTool, BuscarDashboardTool>();
@@ -162,6 +163,7 @@ public static class DependencyInjection
         services.AddScoped<IContentGenerator, ContentGenerationService>();
         services.AddScoped<IDocumentReaderService, DocumentReaderService>();
         services.AddScoped<IFinanceAgentService, FinanceAgentService>();
+        services.Configure<OrcamentoAgenteOptions>(configuration.GetSection(OrcamentoAgenteOptions.SectionName));
         services.AddScoped<FinanceInsightsService>();
         services.AddScoped<FinanceCategorizacaoService>();
         services.AddScoped<IWhatsappMensagemService, WhatsappMensagemService>();
@@ -177,12 +179,8 @@ public static class DependencyInjection
         services.Configure<VapidOptions>(configuration.GetSection(VapidOptions.SectionName));
         services.AddScoped<AlertasEmailPushService>();
 
-        var resendOpts = configuration.GetSection(ResendOptions.SectionName).Get<ResendOptions>() ?? new ResendOptions();
-        services.AddHttpClient<ResendEmailService>(client =>
-        {
-            client.BaseAddress = new Uri("https://api.resend.com/");
-            client.DefaultRequestHeaders.Add("Authorization", $"Bearer {resendOpts.ApiKey}");
-        });
+        // Endereço e chave do Resend vão em cada requisição (ResendEmailService).
+        services.AddHttpClient<ResendEmailService>(client => client.Timeout = TimeSpan.FromSeconds(20));
         // Resolve pelo cliente tipado: registrar a classe direto injetava um HttpClient sem BaseAddress.
         services.AddScoped<IEmailAlertaService>(sp => sp.GetRequiredService<ResendEmailService>());
 
@@ -212,7 +210,11 @@ public static class DependencyInjection
         // LLM — resolução por requisição (não em startup): a configuração do
         // banco (por família) prevalece sobre o appsettings, então trocar o
         // provedor na UI não exige restart. Ver ResolvingLlmClient.
-        services.AddDataProtection();
+        // Chaves no banco: no disco do container elas sumiam a cada deploy e a chave de LLM
+        // gravada pela família ficava ilegível (LOG-03). Nome fixo para todas as instâncias.
+        services.AddDataProtection()
+            .SetApplicationName(NomeAplicacaoDataProtection)
+            .PersistKeysToDbContext<AppDbContext>();
         services.AddHttpClient("Anthropic")
             .AddPolicyHandlerFromRegistry("Anthropic.retry")
             .AddPolicyHandlerFromRegistry("Anthropic.cb");

@@ -80,6 +80,16 @@ public sealed class ContaPagar : TenantEntity
 
     public Guid? GrupoPagadoresId { get; private set; }
 
+    /// <summary>
+    /// Mês (primeiro dia) que identifica a ocorrência gerada por uma regra de recorrência. Preenchido
+    /// só em ocorrências geradas (<see cref="OrigemLancamento.Recorrencia"/>) e nunca alterado depois:
+    /// o índice único (regra, competência) impede que duas gerações simultâneas criem o mesmo mês.
+    /// </summary>
+    public DateOnly? CompetenciaRecorrencia { get; private set; }
+
+    /// <summary>Compra recorrente retirada da fatura: fica cancelada (e não é recriada pela regra).</summary>
+    public bool RemovidaDaFatura { get; private set; }
+
     public IReadOnlyCollection<RateioContaGerencial> Rateios => _rateios;
 
     public static ContaPagar Criar(
@@ -134,6 +144,7 @@ public sealed class ContaPagar : TenantEntity
             origem,
             dataCompra);
         conta.SubstituirRateios(rateios);
+        conta.CompetenciaRecorrencia = CalcularCompetenciaRecorrencia(origem, regraRecorrenciaId, dataVencimento);
         conta.AddDomainEvent(new ContaPagarCriadaEvent(
             conta.Id,
             conta.NumeroDocumento,
@@ -618,6 +629,21 @@ public sealed class ContaPagar : TenantEntity
         StatusContaId = CartaoId.HasValue ? StatusConta.EmFaturaId : StatusConta.FuturoId;
         CanceladaPorPausaRecorrencia = false;
     }
+
+    /// <summary>
+    /// Retira da fatura uma compra ligada a uma regra de recorrência. A conta é cancelada e mantida
+    /// (não excluída) para que a geração da regra continue reconhecendo o mês como já tratado.
+    /// </summary>
+    public void RemoverDaFatura()
+    {
+        Cancelar(StatusConta.CanceladaId);
+        RemovidaDaFatura = true;
+    }
+
+    internal static DateOnly? CalcularCompetenciaRecorrencia(OrigemLancamento origem, Guid? regraRecorrenciaId, DateOnly dataVencimento) =>
+        origem == OrigemLancamento.Recorrencia && regraRecorrenciaId.HasValue
+            ? new DateOnly(dataVencimento.Year, dataVencimento.Month, 1)
+            : null;
 
     public void Cancelar(Guid statusContaCanceladaId)
     {

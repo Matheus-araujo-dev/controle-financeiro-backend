@@ -17,6 +17,16 @@ public sealed class LlmUnavailableException : Exception
         ProviderError = Truncar(providerError);
     }
 
+    /// <summary>
+    /// Indisponibilidade sem chamada ao provedor (ex.: assistente desligado ou sem chave
+    /// utilizável), com mensagem que diz ao usuário o que fazer.
+    /// </summary>
+    public LlmUnavailableException(string mensagem)
+        : base(mensagem)
+    {
+        ProviderStatusCode = 0;
+    }
+
     /// <summary>Status HTTP retornado pelo provedor de LLM.</summary>
     public int ProviderStatusCode { get; }
 

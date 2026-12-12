@@ -68,14 +68,16 @@ public sealed class Usuario : AuditableEntity
 
     /// <summary>
     /// Anonimiza dados pessoais identificáveis conforme Art. 18 da LGPD (direito ao esquecimento).
-    /// Preserva o registro para obrigações legais de auditoria mas remove PII.
+    /// O registro fica (autoria de lançamentos e trilha de auditoria apontam para ele), sem PII.
+    /// O GoogleSubject recebe um valor próprio do usuário: a coluna tem índice único e um valor
+    /// comum a todos os anonimizados fazia o segundo pedido de exclusão falhar.
     /// </summary>
     public void AnonimizarDados(string emailAnonimizado)
     {
         Email = emailAnonimizado;
         Nome = "Usuário Removido";
         AvatarUrl = null;
-        GoogleSubject = string.Empty;
+        GoogleSubject = $"removido-{Id:N}";
         Ativo = false;
     }
 }

@@ -26,8 +26,7 @@ public sealed class ResolvingLlmClient(
     {
         var opts = await optionsResolver.ResolverAsync(cancellationToken);
 
-        if (!opts.Enabled || (string.IsNullOrWhiteSpace(opts.ApiKey) && !opts.IsMuse))
-            return await new FakeLlmClient().CompleteAsync(request, cancellationToken);
+        GarantirConfigurado(opts);
 
         if (opts.IsMuse)
             return await museClient.CompleteAsync(request, cancellationToken);
@@ -45,11 +44,7 @@ public sealed class ResolvingLlmClient(
     {
         var opts = await optionsResolver.ResolverAsync(cancellationToken);
 
-        if (!opts.Enabled || (string.IsNullOrWhiteSpace(opts.ApiKey) && !opts.IsMuse))
-        {
-            return await new FakeLlmClient().AnalisarImagemAsync(
-                systemPrompt, userText, imagemBase64, mimeType, cancellationToken);
-        }
+        GarantirConfigurado(opts);
 
         if (opts.IsMuse)
         {
@@ -64,6 +59,22 @@ public sealed class ResolvingLlmClient(
 
         var client = (ILlmVisionClient)CriarClienteHttp(opts);
         return await client.AnalisarImagemAsync(systemPrompt, userText, imagemBase64, mimeType, cancellationToken);
+    }
+
+    /// <summary>
+    /// Sem chave utilizável não há para onde mandar a pergunta. Antes caía num dublê de teste
+    /// que respondia texto fixo; agora o usuário recebe 503 com a orientação. A chave gravada
+    /// pela família vem vazia também quando não pôde ser descriptografada.
+    /// </summary>
+    private static void GarantirConfigurado(LlmOptions opts)
+    {
+        if (!opts.Enabled)
+            throw new LlmUnavailableException(
+                "O assistente de IA está desativado. Ative-o e informe a chave do provedor nas configurações de IA.");
+
+        if (string.IsNullOrWhiteSpace(opts.ApiKey) && !opts.IsMuse)
+            throw new LlmUnavailableException(
+                "A chave do provedor de IA não está configurada ou não pôde ser lida. Cadastre a chave novamente nas configurações de IA.");
     }
 
     /// <summary>

@@ -22,7 +22,7 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
         {
             return await CriarCoreAsync(faturaId, sessionId, itemId, request, ct);
         }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        catch (DbUpdateException ex) when (ViolacaoDeUnicidade.Eh(ex))
         {
             return true;
         }
@@ -104,16 +104,18 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
                 todasContas.AddRange(contas);
             }
 
-            conta!.VincularFaturaCartao(faturaId);
+            // Todas as contas desta parcela (uma por pagador) pertencem à fatura conciliada.
+            foreach (var parcelaDaFatura in todasContas.Where(x => x.NumeroParcela == item.NumeroParcela))
+                parcelaDaFatura.VincularFaturaCartao(faturaId);
             foreach (var parcela in todasContas)
             {
-                var pagadorSuffix = parcela.PagadorId == conta.PagadorId ? "" : $"|pagador:{parcela.PagadorId}";
+                var pagadorSuffix = parcela.PagadorId == conta!.PagadorId ? "" : $"|pagador:{parcela.PagadorId}";
                 parcela.DefinirChaveSerieImportacaoCartao(parcela.NumeroParcela == item.NumeroParcela
                     ? $"{chave}{pagadorSuffix}"
                     : $"{chave}|parcela:{parcela.NumeroParcela}{pagadorSuffix}");
             }
             db.ContasPagar.AddRange(todasContas); db.RateiosContaGerencial.AddRange(todasContas.SelectMany(x => x.Rateios));
-            session.ConciliarContaPagar(itemId, conta.Id, null);
+            session.ConciliarContaPagar(itemId, conta!.Id, null);
             await db.SaveChangesAsync(ct);
             if (regra is not null)
             {
@@ -127,16 +129,10 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
                     refund.Observacao, refund.Rateios), ct);
             }
             await memoria.AprenderAsync(item, conta, request.Aprender, request.CamposParaAprender, ct, request.Descricao);
-            var valores = await db.ContasPagar.Where(x => x.FaturaCartaoId == faturaId && x.StatusContaId != StatusConta.CanceladaId)
-                .Select(x => x.ValorLiquido).ToListAsync(ct);
-            fatura.AtualizarValorTotal(valores.Sum());
+            // INT-15: o total da fatura já foi recalculado a partir de todos os itens na gravação das contas.
             await db.SaveChangesAsync(ct);
             return true;
         }, ct);
-
-    private static bool IsUniqueViolation(DbUpdateException ex) =>
-        ex.InnerException is { } inner &&
-        inner.GetType().GetProperty("SqlState")?.GetValue(inner)?.ToString() == "23505";
 
     private static Exception Erro(string message) => ValidationExceptionFactory.Create("Conciliacao", message);
 }

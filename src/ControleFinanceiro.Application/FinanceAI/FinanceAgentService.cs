@@ -20,6 +20,7 @@ public sealed class FinanceAgentService(
     IResumoCadastroPrompt resumoCadastro,
     IAgentFileService fileService,
     ITranscricaoAudioService transcricaoService,
+    IOrcamentoAgenteService orcamento,
     IClock clock,
     ILogger<FinanceAgentService> logger) : IFinanceAgentService
 {
@@ -29,8 +30,14 @@ public sealed class FinanceAgentService(
         "\n\nLIMITE DE FERRAMENTAS ATINGIDO NESTA MENSAGEM: responda agora ao usuário, sem chamar ferramentas, " +
         "com o que já foi obtido e o que ficou pendente.";
 
-    private static readonly HashSet<string> ExtensoesAudio = [".ogg", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".wma", ".opus", ".webm"];
-    private static readonly HashSet<string> ExtensoesImagem = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"];
+    /// <summary>Ferramentas que só fazem sentido com um arquivo anexado à mensagem atual.</summary>
+    internal static readonly IReadOnlySet<string> FerramentasDeAnexo = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "ler_documento_anexo",
+        "iniciar_conciliacao_fatura",
+        "iniciar_conciliacao_bancaria"
+    };
+
 
     // Alguns modelos incluem blocos de raciocínio (<think>…</think>) na resposta;
     // eles são removidos antes de devolver o texto ao usuário.
@@ -54,8 +61,14 @@ public sealed class FinanceAgentService(
         var (mensagemFinal, arquivoAnexoPath) = await TranscreverAudioAsync(request, onEvent, cancellationToken);
 
         var toolContext = new ToolContext(familiaId, usuarioId, papel, nomeFamilia, arquivoAnexoPath, request.ArquivoAnexoNome, fileService);
-        var toolMap = tools.ToDictionary(t => t.Name);
-        var toolDefs = tools.Select(t => new LlmToolDefinition(t.Name, t.Description, t.InputSchema)).ToList();
+        // Sem anexo, as ferramentas que leem o anexo não vão ao modelo (menos tokens por rodada).
+        var disponiveis = tools
+            .Where(t => arquivoAnexoPath is not null || !FerramentasDeAnexo.Contains(t.Name))
+            .ToList();
+        var toolMap = disponiveis.ToDictionary(t => t.Name);
+        var toolDefs = disponiveis
+            .Select(t => new LlmToolDefinition(t.Name, ConfirmacaoEscrita.Descricao(t), ConfirmacaoEscrita.Schema(t)))
+            .ToList();
         var systemPrompt = FinanceAgentSystemPrompt.Build(nomeFamilia, papel.ToString(), DataReferencia.Hoje(clock),
             await MontarResumoCadastroAsync(cancellationToken));
 
@@ -76,11 +89,27 @@ public sealed class FinanceAgentService(
 
         for (var round = 0; round < MaxToolRounds; round++)
         {
+            // Orçamento diário da família (SEG-08): acima do teto, nenhuma chamada nova ao provedor.
+            if (await orcamento.ExcedidoAsync(familiaId, cancellationToken))
+            {
+                logger.LogInformation("Orçamento diário de tokens do agente atingido pela família {FamiliaId}.", familiaId);
+                resposta = OrcamentoAgenteService.MensagemExcedido;
+                await onEvent(new AgentStreamEvent(AgentStreamEventType.Texto, resposta));
+                break;
+            }
+
             var ultimaRodada = round == MaxToolRounds - 1;
-            var tier = mensagemUsuario.ImageBase64 is not null ? LlmModelTier.Reasoning : LlmModelTier.Fast;
+            var comImagem = messages.Any(m => m.ImageBase64 is not null);
+            var tier = comImagem ? LlmModelTier.Reasoning : LlmModelTier.Fast;
             var llmRequest = new LlmRequest(tier, ultimaRodada ? systemPrompt + InstrucaoUltimaRodada : systemPrompt, messages, toolDefs);
             var completion = await llmClient.CompleteAsync(llmRequest, cancellationToken);
             totalTokens += completion.Usage.InputTokens + completion.Usage.OutputTokens;
+            await orcamento.RegistrarAsync(familiaId, completion.Usage, cancellationToken);
+
+            // A imagem vai só na primeira rodada: o modelo já extraiu o que precisava, e
+            // reenviá-la em cada rodada (no modelo mais caro) multiplica o custo da mensagem.
+            if (comImagem)
+                RemoverImagens(messages);
 
             if (completion.ToolCalls.Count == 0 || completion.StopReason == "end_turn" || ultimaRodada)
             {
@@ -141,6 +170,22 @@ public sealed class FinanceAgentService(
         return result;
     }
 
+    private static void RemoverImagens(List<LlmMessage> messages)
+    {
+        for (var i = 0; i < messages.Count; i++)
+        {
+            if (messages[i].ImageBase64 is null)
+                continue;
+
+            messages[i] = messages[i] with
+            {
+                ImageBase64 = null,
+                ImageMimeType = null,
+                Content = messages[i].Content + "\n\n[A imagem anexada foi analisada na primeira rodada e não é reenviada.]"
+            };
+        }
+    }
+
     private async Task<string?> MontarResumoCadastroAsync(CancellationToken cancellationToken)
     {
         try
@@ -163,8 +208,12 @@ public sealed class FinanceAgentService(
             return (request.Mensagem, null);
 
         var ext = Path.GetExtension(arquivo).ToLowerInvariant();
-        if (!ExtensoesAudio.Contains(ext))
+        if (!LimitesAnexoAgente.ExtensoesAudio.Contains(ext))
             return (request.Mensagem, arquivo);
+
+        // Defesa em profundidade: a API já recusa anexos acima do limite.
+        if (!File.Exists(arquivo) || new FileInfo(arquivo).Length > LimitesAnexoAgente.MaximoImagemOuAudioBytes)
+            return (request.Mensagem, null);
 
         await onEvent(new AgentStreamEvent(AgentStreamEventType.Processando, "Transcrevendo áudio..."));
         var audioBytes = await File.ReadAllBytesAsync(arquivo, cancellationToken);
@@ -194,7 +243,11 @@ public sealed class FinanceAgentService(
             return null;
 
         var ext = Path.GetExtension(caminho).ToLowerInvariant();
-        if (!ExtensoesImagem.Contains(ext) || !File.Exists(caminho))
+        if (!LimitesAnexoAgente.ExtensoesImagem.Contains(ext) || !File.Exists(caminho))
+            return null;
+
+        // Defesa em profundidade: a API já recusa anexos acima do limite.
+        if (new FileInfo(caminho).Length > LimitesAnexoAgente.MaximoImagemOuAudioBytes)
             return null;
 
         var bytes = await File.ReadAllBytesAsync(caminho, cancellationToken);

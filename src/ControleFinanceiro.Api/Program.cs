@@ -131,7 +131,11 @@ if (!builder.Environment.IsEnvironment("Testing"))
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.RecorrenciaMensalWorker>();
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.AtualizacaoStatusContasWorker>();
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.TransicaoStatusFuturoWorker>();
-builder.Services.AddControllers(options => options.Filters.Add<ControleFinanceiro.Api.Filters.PapelEscritaFilter>())
+builder.Services.AddControllers(options =>
+    {
+        options.Filters.Add<ControleFinanceiro.Api.Filters.PapelEscritaFilter>();
+        options.Filters.Add<ControleFinanceiro.Api.Filters.ValidacaoRequestFilter>();
+    })
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());

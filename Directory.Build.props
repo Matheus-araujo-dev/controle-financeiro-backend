@@ -21,6 +21,6 @@
   </ItemGroup>
 
   <!-- Cobertura é coletada via coverlet.collector (data collector "XPlat Code Coverage").
-       Escopo e exclusões (migrations, código gerado) ficam em backend/coverlet.runsettings;
+       Escopo e exclusões (migrations, código gerado) ficam em coverlet.runsettings;
        o gate merged é aplicado por scripts/coverage-gate.ps1 com o ReportGenerator. -->
 </Project>

@@ -45,7 +45,7 @@ public sealed class FinanceInsightsServiceTests(CustomWebApplicationFactory fact
             NullLogger<FinanceInsightsService>.Instance,
             scope.ServiceProvider.GetRequiredService<IClock>());
 
-    [SqlServerFact]
+    [PostgresFact]
     public async Task GerarInsightsAsync_ComFamiliaEDados_DeveRetornarResposta()
     {
         await _factory.ResetDatabaseAsync();
@@ -63,7 +63,7 @@ public sealed class FinanceInsightsServiceTests(CustomWebApplicationFactory fact
         resposta.Insights.Should().NotBeNull();
     }
 
-    [SqlServerFact]
+    [PostgresFact]
     public async Task GerarInsightsAsync_SegundaChamada_DeveUsarCache()
     {
         await _factory.ResetDatabaseAsync();

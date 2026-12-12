@@ -68,9 +68,9 @@ O backend tem base sólida (ver seção 12): filtro global de tenant em todas as
 
 Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo problema. Além dos 186 itens acima, a seção 10 lista 67 itens de código morto e 43 de documentação desatualizada, que os relatórios trouxeram sem severidade (aqui tratados como BAIXO).
 
-**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais na branch `claude/regras-financeiras` (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial na branch `claude/liquidacao-competencia` (liquidar/estornar a conta da fatura passa a usar a competência por vencimento). Os demais estão **Aberto**.
+**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais no PR #256 (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial no PR #258 (liquidar/estornar a conta da fatura passa a usar a competência por vencimento; falta persistir a competência/`FaturaCartaoId` no item). Na limpeza da branch `claude/limpeza-backend`: **LIM-01** corrigido, **LIM-06** e **LIM-C67** parciais, **LIM-C62** a **LIM-C65** removidos. Os demais estão **Aberto**.
 
-**Contrato de liquidação (achado API-02 da revisão do frontend):** a tela de liquidação permite dividir o pagamento em mais de um meio/conta, mas o contrato não tinha campo para isso e a divisão era descartada. Na branch `claude/liquidacao-competencia`, `LiquidarContaPagarRequest` e `LiquidarContaReceberRequest` ganharam o campo opcional `meiosPagamento` (`[{ contaBancariaId, valor, formaPagamentoId? }]`): cada item gera uma movimentação realizada na sua conta bancária, a soma precisa ser igual a `valorLiquidacao` (e ao valor efetivamente movimentado, no caso da conta gerada pela fatura) e `contaBancariaId` do request precisa ser uma das contas da lista. Sem o campo (ou com lista vazia) o comportamento é o anterior. Não houve migration: o domínio já aceitava várias movimentações realizadas por conta (liquidação parcial). Limite conhecido: a forma de pagamento por meio é só validada, não persistida — `MovimentacaoFinanceira` não tem `FormaPagamentoId`, como já acontecia com `formaPagamentoId` do request.
+**Contrato de liquidação (achado API-02 da revisão do frontend):** a tela de liquidação permite dividir o pagamento em mais de um meio/conta, mas o contrato não tinha campo para isso e a divisão era descartada. No PR #258, `LiquidarContaPagarRequest` e `LiquidarContaReceberRequest` ganharam o campo opcional `meiosPagamento` (`[{ contaBancariaId, valor, formaPagamentoId? }]`): cada item gera uma movimentação realizada na sua conta bancária, a soma precisa ser igual a `valorLiquidacao` (e ao valor efetivamente movimentado, no caso da conta gerada pela fatura) e `contaBancariaId` do request precisa ser uma das contas da lista. Sem o campo (ou com lista vazia) o comportamento é o anterior. Não houve migration: o domínio já aceitava várias movimentações realizadas por conta (liquidação parcial). Limite conhecido: a forma de pagamento por meio é só validada, não persistida — `MovimentacaoFinanceira` não tem `FormaPagamentoId`, como já acontecia com `formaPagamentoId` do request.
 
 ---
 
@@ -366,35 +366,35 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** (a) conferir o dano comparando um backup anterior a 2026-11-09 com o estado atual e reconciliar as faturas afetadas com os PDFs; (b) esvaziar o `Up` dessas três migrations (mantendo id/Designer) ou restringi-las a duplicatas provadas pela chave de importação; (c) limpeza de dados passa a ser script manual revisado, não migration de boot.
 
 ### INT-02 — Parser CSV de fatura multiplica por 100 valores com ponto decimal (reproduzido)
-- **Severidade:** CRÍTICO · **Status:** Aberto
+- **Severidade:** CRÍTICO · **Status:** Corrigido (PR #250; consolidado no PR #256) — o formato é decidido pelo último separador; a regra ficou em `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação, com asserts de valor em `CsvFaturaParserTests` e `ValorMonetarioParserTests`. A consulta em produção por itens importados com valor fora do padrão não foi feita por código
 - **Onde:** `App/Financeiro/Importacao/CsvFaturaParser.cs:140-151`; teste que mascara: `tests/ControleFinanceiro.Application.Tests/Financeiro/Importacao/CsvFaturaParserTests.cs:38-50`
 - **Problema:** `TryParseValor` tenta primeiro `pt-BR` com `NumberStyles.Any`. Em pt-BR o ponto é separador de milhar e o .NET não valida o tamanho dos grupos; o fallback `InvariantCulture` nunca é alcançado.
 - **Impacto:** reproduzido com script isolado: `35.90 → 3590`, `1234.56 → 123456`, `12,50 → 12.50` (ok). CSV com `2026-06-01,Compra,100.00` gera despesa de R$ 10.000,00 na fatura. O teste `Parse_DeveIgnorarCreditosEValoresInvalidos` usa `100.00` mas só verifica a descrição.
 - **Correção recomendada:** decidir o formato pelo último separador (seguido de exatamente 2 dígitos = decimal) e parsear com a cultura correspondente; asserts de valor nos testes. Rodar consulta em produção por itens `Origem = Importacao` com valor fora do padrão. O mesmo tipo de erro aparece em LOG-09 e INT-42.
 
 ### INT-03 — Recorrência identifica ocorrência por data exata e gera duplicatas a cada ciclo do worker
-- **Severidade:** CRÍTICO (um relatório classificou como ALTO) · **Status:** Aberto
+- **Severidade:** CRÍTICO (um relatório classificou como ALTO) · **Status:** Corrigido (PR #250) — `RegraRecorrencia.CalcularDatasPendentes` passou a identificar a ocorrência por (ano, mês), o que vale para o ramo não-cartão de Contas a Pagar e para Contas a Receber (as consultas de existentes não filtram status, então canceladas/liquidadas contam). O reforço por coluna `CompetenciaRecorrencia` + índice único parcial não foi feito: a corrida entre gerações simultâneas continua aberta em INT-09
 - **Onde:** `Domain/Financeiro/RegraRecorrencia.cs:126-140`; `App/Financeiro/ContasPagar/ContaPagarRecorrenciaService.cs:249` (gatilhos em `:55-66,83,153-175`); `App/Financeiro/ContasReceber/ContaReceberRecorrenciaService.cs:150-155,171-176`; `Api/BackgroundServices/RecorrenciaMensalWorker.cs:9,22-23`
 - **Problema:** `CalcularDatasPendentes` só considera existente a ocorrência cuja `DataVencimento` é exatamente a data calculada pela regra. O ramo de cartão já usa identidade por mês (`ContaPagarRecorrenciaService.cs:237-245`); o ramo não-cartão e todo o Contas a Receber não.
 - **Impacto:** (a) usuário edita o vencimento de uma ocorrência (dia 10 → 15): no próximo ciclo (startup e a cada 4h) nasce outra conta no mesmo mês; (b) `AtualizarAsync`/`AlterarFuturasAsync` com novo `DiaOrdemMensal`/`TipoDia`: o worker gera uma segunda série de até 6 meses; (c) `Recorrencia.DataInicio` no mesmo mês da conta de origem com dia diferente: duplicata já no primeiro mês; (d) corrigir o calendário de feriados (INT-25) muda as datas de "dia útil" e duplica ocorrências já geradas. Não foi verificado se a UI impede editar o vencimento de uma ocorrência.
 - **Correção recomendada:** identidade por (ano, mês) também no ramo não-cartão e em ContaReceber (incluindo canceladas/liquidadas); reforçar com coluna `CompetenciaRecorrencia` + índice único parcial `(RegraRecorrenciaId, CompetenciaRecorrencia)`. Migration + limpeza de duplicatas existentes; ajustar `RegraRecorrenciaTests`.
 
 ### INT-04 — Parcelamento com desconto, juros ou multa lança exceção em muitas combinações de valor
-- **Severidade:** ALTO · **Status:** Corrigido (branch `claude/regras-financeiras`) — o líquido de cada parcela passa a ser derivado dos componentes distribuídos; a soma fecha no total. O espalhamento do resto (INT-26) continua aberto
+- **Severidade:** ALTO · **Status:** Corrigido (PR #256) — o líquido de cada parcela passa a ser derivado dos componentes distribuídos; a soma fecha no total. O espalhamento do resto (INT-26) continua aberto
 - **Onde:** `Domain/Financeiro/ContaPagar.cs:240-244, 258-259, 355-359, 370-371, 736, 770`; `Domain/Financeiro/ContaReceber.cs:182-186, 200-201, 431, 467`; `Domain/Financeiro/ParcelamentoHelper.cs:12-20`
 - **Problema:** `CriarParcelas`/`CriarParcelasCartao` distribuem original, desconto, juros, multa e líquido separadamente, com o resto na última parcela. Os rateios são calculados sobre o líquido distribuído, mas `DefinirCampos` recalcula o líquido da parcela pelos componentes; os dois divergem em centavos e `ValidarRateios` lança.
 - **Impacto:** R$ 1.200,00 em 12x com desconto de R$ 50,00 → 95,84 vs 95,83 → exceção. Em simulação aritmética com 15 mil combinações aleatórias com desconto ou juros, cerca de 37% falharam (simulação da lógica, não execução do código). Os testes só cobrem desconto/juros = 0 (`ContaPagarTests.cs:21-22, 57-58`).
 - **Correção recomendada:** distribuir só os componentes e derivar o líquido da parcela deles (`liq[i] = o[i] − d[i] + j[i] + m[i]`), usando esse valor para os rateios.
 
 ### INT-05 — Compra parcelada no cartão no fim do mês coloca duas parcelas na mesma fatura e pula a seguinte
-- **Severidade:** ALTO · **Status:** Corrigido (branch `claude/regras-financeiras`) — competência calculada uma vez e somada em meses (`FaturaCartaoCompetencia.CalcularParcela`); vencimento truncado em mês curto volta ao dia do cartão nos meses seguintes (`AvancarVencimento`). A liquidação por `DataEmissao` foi tratada em INT-06
+- **Severidade:** ALTO · **Status:** Corrigido (PR #256) — competência calculada uma vez e somada em meses (`FaturaCartaoCompetencia.CalcularParcela`); vencimento truncado em mês curto volta ao dia do cartão nos meses seguintes (`AvancarVencimento`). A liquidação por `DataEmissao` foi tratada em INT-06
 - **Onde:** `Domain/Financeiro/ContaPagar.cs:367-369`; `Domain/Financeiro/FaturaCartaoCompetencia.cs:20-24`
 - **Problema:** a competência de cada parcela é recalculada a partir da data da compra + N meses; `AddMonths` trunca o dia em meses curtos e a data truncada pode cair antes do fechamento.
 - **Impacto:** cartão fecha dia 29 (ou 30/31), compra em 30/01/2026 em 3x: parcela 1 → fevereiro; parcela 2 (28/02) → fevereiro de novo; parcela 3 → abril. Fevereiro com duas parcelas, março sem nenhuma.
 - **Correção recomendada:** calcular a competência só da primeira parcela e somar meses à competência, derivando fechamento e vencimento com `CriarDataSegura`.
 
 ### INT-06 — Competência da compra de cartão é derivada por fórmulas diferentes em cada caso de uso
-- **Severidade:** ALTO · **Status:** Parcial (branch `claude/liquidacao-competencia`) — aplicado o paliativo: liquidar e estornar pela conta gerada no fechamento (`ContaPagarLiquidacaoService.ListarItensDaFaturaAsync`) usam `CalcularPorDataVencimento`, a mesma regra da sincronização, listagem, pagamento e estorno pela tela da fatura. Reproduzido em teste: compra de 30/01 em 3x com fechamento dia 29 tinha a 2ª parcela (emissão truncada para 28/02) liquidada junto com a fatura de fevereiro; compra com `DataCompra` diferente de `DataEmissao` ficava `EM_FATURA` em fatura Paga. O definitivo (persistir a competência/`FaturaCartaoId` no item, com migration e backfill) continua aberto, assim como a seleção de itens repetida em `FaturaCartaoAppService`
+- **Severidade:** ALTO · **Status:** Parcial (PR #258) — aplicado o paliativo: liquidar e estornar pela conta gerada no fechamento (`ContaPagarLiquidacaoService.ListarItensDaFaturaAsync`) usam `CalcularPorDataVencimento`, a mesma regra da sincronização, listagem, pagamento e estorno pela tela da fatura. Reproduzido em teste: compra de 30/01 em 3x com fechamento dia 29 tinha a 2ª parcela (emissão truncada para 28/02) liquidada junto com a fatura de fevereiro; compra com `DataCompra` diferente de `DataEmissao` ficava `EM_FATURA` em fatura Paga. O definitivo (persistir a competência/`FaturaCartaoId` no item, com migration e backfill) continua aberto, assim como a seleção de itens repetida em `FaturaCartaoAppService`
 - **Onde:** `Domain/Financeiro/ContaPagar.cs:319, 366-369, 59, 637-650`; `App/Financeiro/ContasPagar/ContaPagarLiquidacaoService.cs:112-114,156-158` (por `DataEmissao`) versus `App/Financeiro/Faturas/FaturaCartaoAppService.cs:331-336,522-527,555-558,739-742` e `ContaPagarLiquidacaoService.cs:327-328` (por `DataVencimento`)
 - **Problema:** a qual fatura a compra pertence é reinferido em cada caso de uso, com entradas diferentes. Sincronização, listagem, pagar e estornar pela tela da fatura usam `CalcularPorDataVencimento`; liquidar/estornar pela conta gerada no fechamento usa `Calcular(DataEmissao)`. `FaturaCartaoId` existe mas não é preenchido na criação da compra.
 - **Impacto:** compra com `ForcarProximaFatura`, com `DataCompra` diferente de `DataEmissao`, importada com vencimento explícito, ou parcela cuja emissão foi sobrescrita pela edição em grupo (INT-31): ao liquidar a conta "Fatura X — 2026-06", o item fica `EM_FATURA` dentro de uma fatura Paga, ou um item de outra competência é marcado Liquidado. O estorno tem o mesmo desvio.
@@ -443,7 +443,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** importar apenas débitos e descartar `PAYMENT`/`XFER`/`CREDIT`; cobrir com teste.
 
 ### INT-13 — Aprovação de importação WhatsApp não é atômica nem idempotente (duplica compras)
-- **Severidade:** ALTO · **Status:** Parcial (branch `claude/regras-financeiras`) — `AprovarImportacaoAsync` valida antes de gravar, é idempotente para importação já confirmada e roda em `atomic.ExecutarAsync`. Completar/reabrir continuam sem transação (ver INT-14)
+- **Severidade:** ALTO · **Status:** Parcial (PR #256) — `AprovarImportacaoAsync` valida antes de gravar, é idempotente para importação já confirmada e roda em `atomic.ExecutarAsync`. Completar/reabrir continuam sem transação (ver INT-14)
 - **Onde:** `App/ImportacoesWhatsapp/ImportacaoWhatsappAprovacaoService.cs:38-61, 129-158` (`SaveChanges` em 152, 631, 673); `Domain/ImportacoesWhatsapp/ImportacaoWhatsapp.cs:139-154`
 - **Problema:** (a) as contas são gravadas antes de `importacao.AprovarRevisao()`, sem transação; (b) `AprovarRevisao()` não rejeita importação já `Confirmado` e `AprovarImportacaoAsync` não verifica `ImportacaoJaPossuiGeracaoFinanceiraAsync`.
 - **Impacto:** (1) importação com um item ainda `Sugerido`: as contas dos confirmados são gravadas, depois vem 400 "Revise todos os itens"; ao aprovar de novo, as compras avulsas são criadas pela segunda vez. (2) Duplo clique/retry duplica compras avulsas (só há dedupe contra `Origem == Manual`, linhas 428-436). (3) Falha no meio deixa estado parcial.
@@ -506,7 +506,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** `modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly)` e gerar migration, revisando o SQL: renomeia tabelas, converte `Origem` int→string e cria índices únicos que falham com duplicatas (ou ajustar `ToTable` das 6 classes para o nome atual). Adicionar teste de modelo que falha se existir `IEntityTypeConfiguration<>` não refletida no modelo.
 
 ### INT-22 — Datas de negócio tiradas do relógio do servidor (UTC): "hoje" vira amanhã entre 21h e 0h de Brasília
-- **Severidade:** ALTO (classificado entre BAIXO e ALTO conforme a área) · **Status:** Aberto — reavaliado em branch `claude/regras-financeiras`: são ~100 usos de `DateTime.Today/UtcNow/Now` em ~70 arquivos; o ponto central (`DataReferencia.Hoje(IClock)`) já usa Brasília e só é chamado pelas operações novas do agente. Sem correção nesta onda para não misturar relógios
+- **Severidade:** ALTO (classificado entre BAIXO e ALTO conforme a área) · **Status:** Aberto — reavaliado no PR #256: são ~100 usos de `DateTime.Today/UtcNow/Now` em ~70 arquivos; o ponto central (`DataReferencia.Hoje(IClock)`) já usa Brasília e só é chamado pelas operações novas do agente. Sem correção nesta onda para não misturar relógios
 - **Onde:**
   - Infra de execução: `Dockerfile:1-36` (sem `TZ`), `railway.toml` (sem variável).
   - Domínio: `Domain/Financeiro/RegraRecorrencia.cs:94` (`DateTime.Today`); `Domain/Financeiro/ContaPagar.cs:162` (`DateTime.UtcNow` em `CriarParaFatura`).
@@ -653,7 +653,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** persistir a mensagem do usuário no início e cada chamada logo após a execução (ou salvar em `finally`). Depende de LOG-28.
 
 ### INT-42 — Valores no formato `123.45` são lidos como 12345 nas sugestões de importação
-- **Severidade:** MÉDIO · **Status:** Corrigido (branch `claude/regras-financeiras`) — os dois pontos usam `ValorMonetarioParser`
+- **Severidade:** MÉDIO · **Status:** Corrigido (PR #256) — os dois pontos usam `ValorMonetarioParser`
 - **Onde:** `Infra/ImportacoesWhatsapp/HeuristicImportSuggestionService.cs:157` (regex `:169`); `Infra/ImportacoesWhatsapp/CardInvoiceTextNormalizer.cs:736` (regex `:769`)
 - **Problema:** as regex aceitam `\d+\.\d{2}`, mas a normalização remove todos os pontos antes de trocar vírgula por ponto.
 - **Impacto:** "pix recebido 150.00" → sugestão de 15.000,00; valor original em USD "12.34" numa fatura → 1234. Passa por revisão humana, mas nasce 100× maior.
@@ -748,7 +748,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** carregar a movimentação (tenant + conta bancária), checar unicidade dentro da conciliação e status `Pendente`.
 
 ### LOG-09 — CSV de extrato: formato rígido e conversão de valor que corrompe decimais com ponto
-- **Severidade:** MÉDIO · **Status:** Parcial (branch `claude/regras-financeiras`) — o valor usa `ValorMonetarioParser` (ponto ou vírgula decimal); formato rígido de colunas e linhas ignoradas em silêncio continuam abertos
+- **Severidade:** MÉDIO · **Status:** Parcial (PR #256) — o valor usa `ValorMonetarioParser` (ponto ou vírgula decimal); formato rígido de colunas e linhas ignoradas em silêncio continuam abertos
 - **Onde:** `App/Conciliacao/ConciliacaoAppService.cs:196-219`
 - **Problema:** assume colunas fixas `data;descricao;valor;documento`, split ingênuo e `Replace(".", "")` no valor.
 - **Impacto:** `1234.56` vira `123456`. CSV separado por vírgula com `1.234,56` é partido em colunas erradas. Linhas não reconhecidas são descartadas em silêncio. O formato aceito não está descrito na mensagem de erro nem em docs.
@@ -1323,7 +1323,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 ## 10. Limpeza de arquivos
 
 ### LIM-01 — Artefatos de cobertura commitados (24 MB) com caminhos da máquina do dev
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido (branch `claude/limpeza-backend`) — `coverage-results/` removido do índice (4 arquivos, ~24 MB) e adicionado ao `.gitignore`; conferido que `ci.yml`, `scripts/*.ps1`, `Dockerfile` e os `.csproj` não leem a pasta. O histórico do git continua com os arquivos
 - **Onde:** `coverage-results/*/coverage.cobertura.xml` (4 arquivos versionados); `.gitignore:5-6`
 - **Problema:** nada referencia a pasta (scripts, CI, docs: zero ocorrências). Os números ali são de outra época. `.gitignore` ignora `TestResults/` e `coverage/`, mas não `coverage-results/`.
 - **Impacto:** incham o clone e o contexto de build do Docker.
@@ -1358,7 +1358,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** renomear para `PostgresFactAttribute`, corrigir comentários, mover os dois testes para `Domain.Tests`. Demais itens na tabela 10.1.
 
 ### LIM-06 — `.gitignore` inconsistente com o que está versionado
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Parcial (branch `claude/limpeza-backend`) — `coverage-results/` entrou no ignore; os demais pontos (`appsettings.Development.json`, `gitleaks.toml`, nomes de log duplicados, `contracts/*.tmp`) continuam abertos
 - **Onde:** `.gitignore:17`, `:18`, `:22`, `:23-30`
 - **Problema:** ignora `src/ControleFinanceiro.Api/appsettings.Development.json`, mas o arquivo está versionado (com `Password=postgres` local); ignora `gitleaks.toml`; lista 8 nomes de log já cobertos por `*.log`; falta `coverage-results/` e `contracts/*.tmp`.
 - **Impacto:** o ignore não vale para o arquivo já rastreado.
@@ -1373,7 +1373,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 
 ### 10.1 Código morto, duplicado ou sem uso
 
-Itens listados nas seções de limpeza dos relatórios, verificados por grep em `src/` e `tests/` salvo indicação. Os relatórios não atribuíram severidade; todos são tratados como **BAIXO** e estão com status **Aberto**.
+Itens listados nas seções de limpeza dos relatórios, verificados por grep em `src/` e `tests/` salvo indicação. Os relatórios não atribuíram severidade; todos são tratados como **BAIXO** e estão com status **Aberto**, salvo os marcados como **Removido**/**Parcial** na coluna de ação.
 
 | ID | Onde | Situação | Ação recomendada |
 |---|---|---|---|
@@ -1438,12 +1438,12 @@ Itens listados nas seções de limpeza dos relatórios, verificados por grep em 
 | LIM-C59 | As 6 `*Configuration` órfãs | Hoje são código morto | **Aplicar, não apagar** (ver INT-21) |
 | LIM-C60 | `Infra/Migrations/20260914191448_AddConciliacaoConcurrency.cs` | `Up` sem operações; inofensiva | Nenhuma ação necessária |
 | LIM-C61 | `Infra/ImportacoesWhatsapp/PdfTextTokenizer.cs` (377 linhas) | Parser manual redundante com o PdfPig | Remover se os testes de fatura passarem só com PdfPig (ver LOG-22) |
-| LIM-C62 | Arquivo de teste de extração por visão em `tests/ControleFinanceiro.Application.Tests/FinanceAI/` (`…VisionExtracaoServiceTests.cs`) | Só 2 linhas de comentário ("foi movido") | Remover |
-| LIM-C63 | `tests/ControleFinanceiro.Application.Tests/Builders/ContaPagarBuilder.cs` (256 linhas) | Nenhuma referência | Remover |
-| LIM-C64 | `tests/ControleFinanceiro.Domain.Tests/Builders/PessoaBuilder.cs` (81) e `ContaGerencialBuilder.cs` (85) | Nenhuma referência | Remover |
-| LIM-C65 | `tests/ControleFinanceiro.Domain.Tests/Abstractions/InMemoryLogHandler.cs` (75) | Nenhuma referência | Remover (junto com LIM-C04) |
+| LIM-C62 | Arquivo de teste de extração por visão em `tests/ControleFinanceiro.Application.Tests/FinanceAI/` (`…VisionExtracaoServiceTests.cs`) | Só 2 linhas de comentário ("foi movido") | **Removido** (branch `claude/limpeza-backend`) |
+| LIM-C63 | `tests/ControleFinanceiro.Application.Tests/Builders/ContaPagarBuilder.cs` (256 linhas) | Nenhuma referência | **Removido** (branch `claude/limpeza-backend`) |
+| LIM-C64 | `tests/ControleFinanceiro.Domain.Tests/Builders/PessoaBuilder.cs` (81) e `ContaGerencialBuilder.cs` (85) | Nenhuma referência | **Removido** (branch `claude/limpeza-backend`) |
+| LIM-C65 | `tests/ControleFinanceiro.Domain.Tests/Abstractions/InMemoryLogHandler.cs` (75) | Nenhuma referência | **Removido** (branch `claude/limpeza-backend`) — `ILogHandler`/`LogHandler` (LIM-C04) continuam |
 | LIM-C66 | `tests/ControleFinanceiro.Domain.Tests/Builders/ContaPagarBuilder.cs` (225) | Usado só em `SpecificationTests.cs:15,139` | Manter ou enxugar (sai com LIM-C03) |
-| LIM-C67 | `CustomWebApplicationFactory.EnsureCreatedWithRetryAsync` (`:182-193`); `DbGate` | Não chamado; redundante com paralelismo desligado | Remover (ver TST-04) |
+| LIM-C67 | `CustomWebApplicationFactory.EnsureCreatedWithRetryAsync` (`:182-193`); `DbGate` | Não chamado; redundante com paralelismo desligado | **Parcial** (branch `claude/limpeza-backend`): `EnsureCreatedWithRetryAsync` removido; `DbGate` continua, pois é usado por `ResetDatabaseAsync`, `DisposeAsync` e `EnsureCreatedWithRetry` (ver TST-04) |
 
 ### 10.2 Documentação e comentários desatualizados
 

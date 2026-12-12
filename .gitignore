@@ -4,6 +4,7 @@ obj/
 .idea/
 TestResults/
 coverage/
+coverage-results/
 .sonarqube/
 build.log
 *.user

@@ -35,6 +35,13 @@ public sealed class ContaReceberLiquidacaoService(
             await helper.LookupCache.GetFormaPagamentoByIdAsync(request.FormaPagamentoId.Value, cancellationToken) is null)
             throw ValidationExceptionFactory.Create("FormaPagamentoId", "Forma de pagamento não encontrada.");
 
+        await LiquidacaoMeiosPagamento.ValidarReferenciasAsync(
+            dbContext,
+            request.MeiosPagamento,
+            async (formaPagamentoId, ct) => await helper.LookupCache.GetFormaPagamentoByIdAsync(formaPagamentoId, ct) is not null,
+            ValidationExceptionFactory.Create,
+            cancellationToken);
+
         var saldoJaLiquidado = await helper.CalcularSaldoLiquidadoAsync(conta.Id, cancellationToken);
         var statusFinal = StatusConta.LiquidadaId;
         var valorMovimentacao = conta.ValorLiquido;
@@ -74,11 +81,17 @@ public sealed class ContaReceberLiquidacaoService(
 
         valorMovimentacao = request.ValorLiquidacao;
 
+        var partes = LiquidacaoMeiosPagamento.Dividir(
+            request.MeiosPagamento, request.ContaBancariaId, valorMovimentacao, ValidationExceptionFactory.Create);
+
         conta.Liquidar(request.DataLiquidacao, request.ContaBancariaId, statusFinal);
-        dbContext.MovimentacoesFinanceiras.Add(
-            MovimentacaoFinanceira.CriarLiquidacaoContaReceber(
-                conta.Id, request.ContaBancariaId, request.DataLiquidacao,
-                valorMovimentacao, StatusMovimentacao.EfetivadaId, conta.Descricao));
+        foreach (var parte in partes)
+        {
+            dbContext.MovimentacoesFinanceiras.Add(
+                MovimentacaoFinanceira.CriarLiquidacaoContaReceber(
+                    conta.Id, parte.ContaBancariaId, request.DataLiquidacao,
+                    parte.Valor, StatusMovimentacao.EfetivadaId, conta.Descricao));
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);

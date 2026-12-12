@@ -653,7 +653,6 @@ public sealed class ImportacaoWhatsappAprovacaoService(
                     valorMulta: 0m,
                     descricao: descricaoFatura,
                     observacao: contaPagarFatura.Observacao,
-                    statusContaId: contaPagarFatura.StatusContaId,
                     rateios: rateiosAgrupados);
 
                 contaPagarFatura.VincularFaturaCartao(fatura.Id);

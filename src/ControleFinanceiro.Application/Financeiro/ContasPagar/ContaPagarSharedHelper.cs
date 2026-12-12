@@ -275,15 +275,12 @@ public sealed class ContaPagarSharedHelper(
     {
         try
         {
-            var statusId = request.CartaoId.HasValue ? StatusConta.EmFaturaId
-                : conta.StatusContaId == StatusConta.FuturoId ? StatusConta.FuturoId : StatusConta.PendenteId;
-
             conta.Atualizar(
                 request.NumeroDocumento, request.DataEmissao, request.PagadorId,
                 request.RecebedorId, request.DataVencimento, request.FormaPagamentoId,
                 request.CartaoId, request.ContaBancariaId, request.ValorOriginal,
                 request.ValorDesconto, request.ValorJuros, request.ValorMulta,
-                request.Descricao, request.Observacao, statusId,
+                request.Descricao, request.Observacao,
                 ConverterRateios(request.Rateios),
                 request.DataCompra);
 
@@ -328,7 +325,7 @@ public sealed class ContaPagarSharedHelper(
         foreach (var conta in contas)
         {
             var dataMovimentacao = (dataLiquidacao ?? conta.DataEmissao).AddMonths(conta.NumeroParcela - 1);
-            conta.Liquidar(dataMovimentacao, contaBancariaId, StatusConta.LiquidadaId);
+            conta.Liquidar(dataMovimentacao, contaBancariaId);
             movimentos.Add(MovimentacaoFinanceira.CriarLiquidacaoContaPagar(
                 conta.Id, contaBancariaId, dataMovimentacao, conta.ValorLiquido,
                 StatusMovimentacao.EfetivadaId, conta.Descricao));

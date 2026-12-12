@@ -177,7 +177,7 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
         foreach (var conta in contas)
         {
             var data = (dataLiquidacao ?? conta.DataEmissao).AddMonths(conta.NumeroParcela - 1);
-            conta.Liquidar(data, contaBancariaId, StatusConta.LiquidadaId);
+            conta.Liquidar(data, contaBancariaId);
             movimentos.Add(MovimentacaoFinanceira.CriarLiquidacaoContaReceber(
                 conta.Id, contaBancariaId, data, conta.ValorLiquido,
                 StatusMovimentacao.EfetivadaId, conta.Descricao));
@@ -349,7 +349,7 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
                 request.PagadorId, request.DataVencimento, request.FormaPagamentoId,
                 request.CartaoId, request.ContaBancariaId, request.ValorOriginal,
                 request.ValorDesconto, request.ValorJuros, request.ValorMulta,
-                request.Descricao, request.Observacao, StatusConta.PendenteId,
+                request.Descricao, request.Observacao,
                 ConverterRateios(request.Rateios));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)

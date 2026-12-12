@@ -12,11 +12,7 @@ using ControleFinanceiro.Application.ImportacoesWhatsapp;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Anexos;
 using ControleFinanceiro.Application.Conciliacao;
-using ControleFinanceiro.Domain.Events;
-using ControleFinanceiro.Domain.Financeiro.Events;
 using ControleFinanceiro.Infrastructure.Alertas;
-using ControleFinanceiro.Infrastructure.Events;
-using ControleFinanceiro.Infrastructure.Events.Handlers;
 using ControleFinanceiro.Infrastructure.FinanceAI;
 using ControleFinanceiro.Infrastructure.ImportacoesWhatsapp;
 using ControleFinanceiro.Infrastructure.Persistence;
@@ -98,10 +94,6 @@ public static class DependencyInjection
         services.AddScoped<IInvoiceImageOcr, TesseractImageOcr>();
         services.AddScoped<IInvoicePdfTextReader, PythonPdfTextReader>();
         services.AddScoped<IImportSuggestionService, HeuristicImportSuggestionService>();
-        services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
-        services.AddScoped<IDomainEventHandler<ContaPagarCriadaEvent>, ContaPagarCriadaEventHandler>();
-        services.AddScoped<IDomainEventHandler<ContaPagarLiquidadaEvent>, ContaPagarLiquidadaEventHandler>();
-        services.AddScoped<IDomainEventHandler<ContaReceberRecebidaEvent>, ContaReceberRecebidaEventHandler>();
 
         // Agente IA — ferramentas (cada IFinanceTool é resolvida por IEnumerable<IFinanceTool>)
         services.AddAgenteFinanceiro();

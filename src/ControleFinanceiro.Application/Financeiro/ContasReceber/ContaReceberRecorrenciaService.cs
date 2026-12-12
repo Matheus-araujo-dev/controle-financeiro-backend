@@ -231,11 +231,12 @@ public sealed class ContaReceberRecorrenciaService(
                 x.RegraRecorrenciaId == regra.Id &&
                 x.DataVencimento > request.DataFim &&
                 x.StatusContaId != StatusConta.LiquidadaId &&
+                        x.StatusContaId != StatusConta.ParcialId &&
                 x.StatusContaId != StatusConta.CanceladaId)
             .ToListAsync(cancellationToken);
 
         foreach (var contaPosterior in contasPosteriores)
-            contaPosterior.Cancelar(StatusConta.CanceladaId);
+            contaPosterior.Cancelar();
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);

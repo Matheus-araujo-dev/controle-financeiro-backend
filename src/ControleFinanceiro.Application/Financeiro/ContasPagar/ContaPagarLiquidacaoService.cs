@@ -116,7 +116,10 @@ public sealed class ContaPagarLiquidacaoService(
         var partes = LiquidacaoMeiosPagamento.Dividir(
             request.MeiosPagamento, request.ContaBancariaId, valorMovimentacao, helper.CriarErroValidacao);
 
-        conta.Liquidar(request.DataLiquidacao, request.ContaBancariaId, statusFinal);
+        if (statusFinal == StatusConta.ParcialId)
+            conta.RegistrarPagamentoParcial(request.DataLiquidacao, request.ContaBancariaId);
+        else
+            conta.Liquidar(request.DataLiquidacao, request.ContaBancariaId);
 
         if (conta.FaturaCartaoId.HasValue)
         {
@@ -127,7 +130,7 @@ public sealed class ContaPagarLiquidacaoService(
             foreach (var itemFatura in (await ListarItensDaFaturaAsync(fatura, cancellationToken))
                 .Where(x => x.StatusContaId != StatusConta.LiquidadaId))
             {
-                itemFatura.Liquidar(request.DataLiquidacao, request.ContaBancariaId, StatusConta.LiquidadaId);
+                itemFatura.Liquidar(request.DataLiquidacao, request.ContaBancariaId);
             }
         }
 
@@ -150,7 +153,7 @@ public sealed class ContaPagarLiquidacaoService(
 
         await BloquearSeFaturaFechadaOuPagaAsync(conta, cancellationToken);
 
-        try { conta.Estornar(StatusConta.PendenteId); }
+        try { conta.Estornar(); }
         catch (InvalidOperationException ex) { throw helper.ConverterParaValidacao(ex); }
 
         var movimentos = await dbContext.MovimentacoesFinanceiras
@@ -169,7 +172,7 @@ public sealed class ContaPagarLiquidacaoService(
                 .Where(x => x.StatusContaId == StatusConta.LiquidadaId))
             {
                 // Compras de cartão voltam para "Em fatura": continuam pertencendo à fatura reaberta.
-                itemFatura.Estornar(itemFatura.CartaoId.HasValue ? StatusConta.EmFaturaId : StatusConta.PendenteId);
+                itemFatura.Estornar();
             }
         }
 
@@ -191,12 +194,12 @@ public sealed class ContaPagarLiquidacaoService(
             var novosRateios = await helper.RecalcularRateiosAsync(conta.Id, saldoPago, cancellationToken);
             conta.AtualizarValorLiquido(saldoPago, novosRateios);
             await helper.SincronizarRateiosContaAsync(conta, cancellationToken);
-            conta.Liquidar(conta.DataLiquidacao!.Value, conta.ContaBancariaId!.Value, StatusConta.LiquidadaId);
+            conta.Liquidar(conta.DataLiquidacao!.Value, conta.ContaBancariaId!.Value);
             await dbContext.SaveChangesAsync(cancellationToken);
             return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
         }
 
-        try { conta.Cancelar(StatusConta.CanceladaId); }
+        try { conta.Cancelar(); }
         catch (InvalidOperationException ex) { throw helper.ConverterParaValidacao(ex); }
 
         var movimentoEconomico = await dbContext.MovimentacoesFinanceiras
@@ -249,7 +252,7 @@ public sealed class ContaPagarLiquidacaoService(
 
                 foreach (var parcela in parcelas)
                 {
-                    try { parcela.Cancelar(StatusConta.CanceladaId); }
+                    try { parcela.Cancelar(); }
                     catch (InvalidOperationException) { /* ignorar parcelas que não podem ser canceladas */ }
                 }
             }

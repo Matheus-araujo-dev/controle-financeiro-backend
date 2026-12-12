@@ -67,9 +67,9 @@ public sealed class ContaReceberTests
     public void Cancelar_QuandoContaEstiverLiquidada_DeveFalhar()
     {
         var conta = CriarConta();
-        conta.Liquidar(new DateOnly(2026, 4, 5), Guid.NewGuid(), StatusConta.LiquidadaId);
+        conta.Liquidar(new DateOnly(2026, 4, 5), Guid.NewGuid());
 
-        var action = () => conta.Cancelar(StatusConta.CanceladaId);
+        var action = () => conta.Cancelar();
 
         action.Should().Throw<InvalidOperationException>();
     }
@@ -78,7 +78,7 @@ public sealed class ContaReceberTests
     public void Cancelar_ContaPendente_DeveDefinirStatusCancelada()
     {
         var conta = CriarConta();
-        conta.Cancelar(StatusConta.CanceladaId);
+        conta.Cancelar();
         conta.StatusContaId.Should().Be(StatusConta.CanceladaId);
     }
 
@@ -86,7 +86,7 @@ public sealed class ContaReceberTests
     public void Atualizar_QuandoContaEstiverLiquidada_DeveFalhar()
     {
         var conta = CriarConta();
-        conta.Liquidar(new DateOnly(2026, 4, 5), Guid.NewGuid(), StatusConta.LiquidadaId);
+        conta.Liquidar(new DateOnly(2026, 4, 5), Guid.NewGuid());
 
         var action = () => conta.Atualizar(
             numeroDocumento: "REC-1",
@@ -103,7 +103,6 @@ public sealed class ContaReceberTests
             valorMulta: 0m,
             descricao: "Recebimento",
             observacao: null,
-            statusContaId: StatusConta.PendenteId,
             rateios: new[] { RateioPlano.Create(conta.Rateios.Single().ContaGerencialId, 80m) });
 
         action.Should().Throw<InvalidOperationException>()
@@ -114,9 +113,9 @@ public sealed class ContaReceberTests
     public void Liquidar_ContaCancelada_DeveLancarExcecao()
     {
         var conta = CriarConta();
-        conta.Cancelar(StatusConta.CanceladaId);
+        conta.Cancelar();
 
-        var act = () => conta.Liquidar(new DateOnly(2026, 4, 5), Guid.NewGuid(), StatusConta.LiquidadaId);
+        var act = () => conta.Liquidar(new DateOnly(2026, 4, 5), Guid.NewGuid());
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*cancelada*");
     }
@@ -128,7 +127,7 @@ public sealed class ContaReceberTests
         var dataLiq = new DateOnly(2026, 4, 5);
         var contaBancariaId = Guid.NewGuid();
 
-        conta.Liquidar(dataLiq, contaBancariaId, StatusConta.LiquidadaId);
+        conta.Liquidar(dataLiq, contaBancariaId);
 
         conta.DataLiquidacao.Should().Be(dataLiq);
         conta.StatusContaId.Should().Be(StatusConta.LiquidadaId);
@@ -139,13 +138,13 @@ public sealed class ContaReceberTests
     public void Estornar_ContaLiquidada_DeveVoltarParaPendente()
     {
         var conta = CriarConta();
-        conta.Liquidar(new DateOnly(2026, 4, 5), Guid.NewGuid(), StatusConta.LiquidadaId);
+        conta.Liquidar(new DateOnly(2026, 4, 5), Guid.NewGuid());
 
-        conta.Estornar(StatusConta.PendenteId);
+        conta.Estornar();
 
         conta.StatusContaId.Should().Be(StatusConta.PendenteId);
         conta.DataLiquidacao.Should().BeNull();
-        conta.ContaBancariaId.Should().BeNull();
+        conta.ContaBancariaId.Should().NotBeNull("a conta bancária continua prevista para o próximo pagamento");
     }
 
     [Fact]
@@ -153,7 +152,7 @@ public sealed class ContaReceberTests
     {
         var conta = CriarConta();
 
-        var act = () => conta.Estornar(StatusConta.PendenteId);
+        var act = () => conta.Estornar();
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*liquidadas*");
     }
@@ -174,7 +173,7 @@ public sealed class ContaReceberTests
     public void VincularRecorrencia_ContaLiquidada_DeveLancarExcecao()
     {
         var conta = CriarConta();
-        conta.Liquidar(new DateOnly(2026, 4, 5), Guid.NewGuid(), StatusConta.LiquidadaId);
+        conta.Liquidar(new DateOnly(2026, 4, 5), Guid.NewGuid());
 
         var act = () => conta.VincularRecorrencia(Guid.NewGuid());
 
@@ -206,7 +205,7 @@ public sealed class ContaReceberTests
     public void AtualizarValorLiquido_ContaLiquidada_DeveLancarExcecao()
     {
         var conta = CriarConta();
-        conta.Liquidar(new DateOnly(2026, 4, 5), Guid.NewGuid(), StatusConta.LiquidadaId);
+        conta.Liquidar(new DateOnly(2026, 4, 5), Guid.NewGuid());
 
         var act = () => conta.AtualizarValorLiquido(90m, new[] { RateioPlano.Create(Guid.NewGuid(), 90m) });
 
@@ -329,7 +328,7 @@ public sealed class ContaReceberTests
         var parcelas = ContaReceber.CriarParcelas(
             null, new DateOnly(2026, 1, 1), null, Guid.NewGuid(),
             new DateOnly(2026, 1, 10), Guid.NewGuid(), null, null,
-            300m, 0, 0, 0, 3, "Reembolso 1/2", null, StatusConta.PendenteId,
+            300m, 0, 0, 0, 3, "Reembolso 1/3", null, StatusConta.PendenteId,
             false, null, OrigemLancamento.Manual, rateios).ToList();
 
         parcelas[0].Descricao.Should().Be("Reembolso 1/3");

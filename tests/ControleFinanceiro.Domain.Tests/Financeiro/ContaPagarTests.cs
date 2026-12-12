@@ -221,7 +221,7 @@ public sealed class ContaPagarTests
 
         var contaBancariaId = Guid.NewGuid();
 
-        conta.Liquidar(new DateOnly(2026, 4, 6), contaBancariaId, StatusConta.LiquidadaId);
+        conta.Liquidar(new DateOnly(2026, 4, 6), contaBancariaId);
 
         conta.StatusContaId.Should().Be(StatusConta.LiquidadaId);
         conta.DataLiquidacao.Should().Be(new DateOnly(2026, 4, 6));
@@ -259,7 +259,7 @@ public sealed class ContaPagarTests
                 RateioPlano.Create(Guid.NewGuid(), 100m)
             });
 
-        conta.Liquidar(new DateOnly(2026, 4, 6), Guid.NewGuid(), StatusConta.LiquidadaId);
+        conta.Liquidar(new DateOnly(2026, 4, 6), Guid.NewGuid());
 
         var action = () => conta.Atualizar(
             numeroDocumento: null,
@@ -276,7 +276,6 @@ public sealed class ContaPagarTests
             valorMulta: 0m,
             descricao: "Atualizacao bloqueada",
             observacao: null,
-            statusContaId: StatusConta.PendenteId,
             rateios: new[]
             {
                 RateioPlano.Create(conta.Rateios.Single().ContaGerencialId, 100m)
@@ -316,13 +315,13 @@ public sealed class ContaPagarTests
     public void Estornar_QuandoParcial_DeveVoltarParaPendente()
     {
         var conta = CriarContaSimples();
-        conta.Liquidar(new DateOnly(2026, 4, 6), Guid.NewGuid(), StatusConta.ParcialId);
+        conta.RegistrarPagamentoParcial(new DateOnly(2026, 4, 6), Guid.NewGuid());
 
-        conta.Estornar(StatusConta.PendenteId);
+        conta.Estornar();
 
         conta.StatusContaId.Should().Be(StatusConta.PendenteId);
         conta.DataLiquidacao.Should().BeNull();
-        conta.ContaBancariaId.Should().BeNull();
+        conta.ContaBancariaId.Should().NotBeNull("a conta bancária continua prevista para o próximo pagamento");
     }
 
     [Fact]
@@ -330,7 +329,7 @@ public sealed class ContaPagarTests
     {
         var conta = CriarContaSimples();
 
-        var action = () => conta.Estornar(StatusConta.PendenteId);
+        var action = () => conta.Estornar();
 
         action.Should().Throw<InvalidOperationException>()
             .WithMessage("*Apenas contas liquidadas ou com pagamento parcial podem ser estornadas.*");

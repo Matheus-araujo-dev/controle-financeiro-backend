@@ -7,7 +7,7 @@ using ControleFinanceiro.Application;
 using ControleFinanceiro.Application.Common.FeatureFlags;
 using ControleFinanceiro.Infrastructure;
 using ControleFinanceiro.Infrastructure.Persistence;
-using ControleFinanceiro.SharedKernel.Logging;
+using ControleFinanceiro.Api.Logging;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
@@ -15,8 +15,6 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi.Models;
 using Serilog;
-using Serilog.Events;
-using Serilog.Formatting.Compact;
 using System.Security.Claims;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
@@ -39,22 +37,8 @@ if (connectionString?.Contains("${DB_PASSWORD}") == true)
     builder.Configuration["ConnectionStrings:DefaultConnection"] = connectionString.Replace("${DB_PASSWORD}", dbPassword);
 }
 
-Log.Logger = new LoggerConfiguration()
-    .MinimumLevel.Debug()
-    .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
-    .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
-    .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
-    .Enrich.FromLogContext()
-    .Enrich.WithProperty("Application", "ControleFinanceiro.Api")
-    .Enrich.With<SensitiveDataEnricher>()
-    .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}")
-    .WriteTo.File(
-        new CompactJsonFormatter(),
-        path: "logs/app-.log",
-        rollingInterval: RollingInterval.Day,
-        retainedFileCountLimit: 30,
-        fileSizeLimitBytes: 10 * 1024 * 1024,
-        rollOnFileSizeLimit: true)
+Log.Logger = SerilogConfiguracao
+    .Configurar(new LoggerConfiguration(), builder.Configuration, builder.Environment)
     .CreateLogger();
 
 builder.Host.UseSerilog();
@@ -121,7 +105,7 @@ static string GetPartitionKey(HttpContext httpContext)
 var healthChecks = builder.Services.AddHealthChecks()
     .AddDbContextCheck<AppDbContext>("database", tags: ["db", "postgres"])
     .AddCheck("self", () => HealthCheckResult.Healthy("API is running"), tags: ["self", "live"])
-    .AddCheck("logging", () => HealthCheckResult.Healthy("Logging is available"), tags: ["logging", "infra"]);
+    .AddCheck<ControleFinanceiro.Api.BackgroundServices.MigracoesHealthCheck>("migrations", tags: ["db", "ready"]);
 
 healthChecks.AddCheck<DistributedCacheHealthCheck>("cache", tags: ["cache", "infra"]);
 if (!builder.Environment.IsEnvironment("Testing"))

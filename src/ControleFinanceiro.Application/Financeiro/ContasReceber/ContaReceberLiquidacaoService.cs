@@ -94,7 +94,10 @@ public sealed class ContaReceberLiquidacaoService(
         var partes = LiquidacaoMeiosPagamento.Dividir(
             request.MeiosPagamento, request.ContaBancariaId, valorMovimentacao, ValidationExceptionFactory.Create);
 
-        conta.Liquidar(request.DataLiquidacao, request.ContaBancariaId, statusFinal);
+        if (statusFinal == StatusConta.ParcialId)
+            conta.RegistrarPagamentoParcial(request.DataLiquidacao, request.ContaBancariaId);
+        else
+            conta.Liquidar(request.DataLiquidacao, request.ContaBancariaId);
         foreach (var parte in partes)
         {
             dbContext.MovimentacoesFinanceiras.Add(
@@ -114,7 +117,7 @@ public sealed class ContaReceberLiquidacaoService(
 
         try
         {
-            conta.Estornar(StatusConta.PendenteId);
+            conta.Estornar();
         }
         catch (InvalidOperationException exception)
         {
@@ -147,14 +150,14 @@ public sealed class ContaReceberLiquidacaoService(
             var novosRateios = await helper.RecalcularRateiosAsync(conta.Id, saldoPago, cancellationToken);
             conta.AtualizarValorLiquido(saldoPago, novosRateios);
             await helper.SincronizarRateiosContaAsync(conta, cancellationToken);
-            conta.Liquidar(conta.DataLiquidacao!.Value, conta.ContaBancariaId!.Value, StatusConta.LiquidadaId);
+            conta.Liquidar(conta.DataLiquidacao!.Value, conta.ContaBancariaId!.Value);
             await dbContext.SaveChangesAsync(cancellationToken);
             return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
         }
 
         try
         {
-            conta.Cancelar(StatusConta.CanceladaId);
+            conta.Cancelar();
         }
         catch (InvalidOperationException exception)
         {
@@ -189,7 +192,7 @@ public sealed class ContaReceberLiquidacaoService(
 
                 foreach (var parcela in parcelas)
                 {
-                    try { parcela.Cancelar(StatusConta.CanceladaId); }
+                    try { parcela.Cancelar(); }
                     catch (InvalidOperationException) { /* ignorar parcelas que não podem ser canceladas */ }
                 }
             }

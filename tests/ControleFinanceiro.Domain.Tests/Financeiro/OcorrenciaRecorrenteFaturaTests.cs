@@ -91,7 +91,7 @@ public sealed class OcorrenciaRecorrenteFaturaTests
     public void RemoverDaFatura_ContaLiquidada_Falha()
     {
         var conta = CriarContaPagar(OrigemLancamento.Recorrencia, Guid.NewGuid(), Guid.NewGuid(), StatusConta.EmFaturaId);
-        conta.Liquidar(new DateOnly(2026, 4, 20), Guid.NewGuid(), StatusConta.LiquidadaId);
+        conta.Liquidar(new DateOnly(2026, 4, 20), Guid.NewGuid());
 
         var acao = () => conta.RemoverDaFatura();
 

@@ -18,11 +18,15 @@ public sealed class MigrationStartupService(
                 try
                 {
                     await RunMigrationsAsync(cancellationToken);
-                }
-                finally
-                {
-                    // Mesmo se a migration falhar, os workers seguem como antes (e registram o erro).
                     estadoMigracoes.Liberar();
+                }
+                catch (Exception ex)
+                {
+                    // Sem schema atualizado a versão nova não pode atender: a prontidão fica
+                    // indisponível e o processo é encerrado para a hospedagem manter a versão anterior.
+                    estadoMigracoes.RegistrarFalha();
+                    logger.LogCritical(ex, "Migrations não aplicadas; encerrando a aplicação.");
+                    lifetime.StopApplication();
                 }
             }, cancellationToken);
         });

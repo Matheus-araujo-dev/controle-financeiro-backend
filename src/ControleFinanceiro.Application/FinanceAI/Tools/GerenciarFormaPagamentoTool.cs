@@ -10,7 +10,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class GerenciarFormaPagamentoTool(FormaPagamentoAppService formas, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_forma_pagamento";
-    public string Description => "Gerencia formas de pagamento: criar nova ou atualizar existente. Apenas administradores. Para listar, use listar_meios_pagamento.";
+    public string Description => "Gerencia formas de pagamento: criar nova ou atualizar existente. Apenas administradores. As formas cadastradas vêm em carregar_contexto.";
     public string InputSchema => """
         {
           "type": "object",

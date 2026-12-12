@@ -12,7 +12,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_pessoa";
-    public string Description => "Gerencia pessoas (fornecedores, clientes, responsáveis): criar, atualizar, ativar ou inativar. Para listar, use listar_pessoas.";
+    public string Description => "Gerencia pessoas (fornecedores, clientes, responsáveis): criar, atualizar, ativar ou inativar. Para buscar pessoas, use listar_pessoas.";
     public string InputSchema => """
         {
           "type": "object",

@@ -9,7 +9,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_conta_bancaria";
-    public string Description => "Gerencia contas bancárias: criar nova ou atualizar existente. Para listar, use listar_contas_bancarias.";
+    public string Description => "Gerencia contas bancárias: criar nova ou atualizar existente. As contas cadastradas vêm em carregar_contexto.";
     public string InputSchema => """
         {
           "type": "object",

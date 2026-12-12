@@ -9,7 +9,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class GerenciarCartaoTool(CartaoAppService cartoes, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_cartao";
-    public string Description => "Gerencia cartões de crédito: criar novo ou atualizar existente. Para listar, use listar_cartoes.";
+    public string Description => "Gerencia cartões de crédito: criar novo ou atualizar existente. Os cartões cadastrados vêm em carregar_contexto.";
     public string InputSchema => """
         {
           "type": "object",

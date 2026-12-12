@@ -103,7 +103,6 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, BuscarGastosPorCategoriaTool>();
         services.AddScoped<IFinanceTool, BuscarGastosPorMembroTool>();
         services.AddScoped<IFinanceTool, ListarPessoasTool>();
-        services.AddScoped<IFinanceTool, ListarMeiosPagamentoTool>();
         services.AddScoped<IFinanceTool, BuscarContasAPagarTool>();
         services.AddScoped<IFinanceTool, BuscarContasAReceberTool>();
         services.AddScoped<IFinanceTool, BuscarFaturasCartaoTool>();

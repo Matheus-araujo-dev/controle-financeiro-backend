@@ -29,7 +29,6 @@ public sealed class FinanceToolsQueryTests(CustomWebApplicationFactory factory)
             ["listar_categorias"] = "{}",
             ["buscar_saldo_atual"] = "{}",
             ["listar_pessoas"] = "{}",
-            ["listar_meios_pagamento"] = "{}",
             ["buscar_resumo_mensal"] = """{"mes":4,"ano":2026}""",
             ["buscar_gastos_por_categoria"] = """{"mes":4,"ano":2026}""",
             ["buscar_gastos_por_membro"] = """{"mes":4,"ano":2026}"""

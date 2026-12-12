@@ -36,8 +36,6 @@ public sealed class McpServidor(
         "iniciar_conciliacao_bancaria"
     };
 
-    private static readonly string[] PrefixosSomenteLeitura = ["buscar_", "listar_", "comparar_", "projetar_", "carregar_", "descrever_"];
-    private static readonly string[] PrefixosDestrutivos = ["cancelar_", "alterar_", "gerenciar_", "ignorar_"];
 
     internal const string Instrucoes =
         "Servidor do Controle Financeiro da família. Comece por carregar_contexto (cadastro: contas, cartões, categorias, membros). " +
@@ -129,7 +127,9 @@ public sealed class McpServidor(
         var lista = new JsonArray();
         foreach (var ferramenta in Disponiveis().OrderBy(f => f.Name, StringComparer.Ordinal))
         {
-            var somenteLeitura = PrefixosSomenteLeitura.Any(p => ferramenta.Name.StartsWith(p, StringComparison.Ordinal));
+            // CC-04: a mesma lista de permissão do executor decide leitura/escrita (não o prefixo
+            // do nome). Toda escrita pode alterar dados existentes, então é marcada destrutiva.
+            var somenteLeitura = FerramentasSomenteLeitura.Contem(ferramenta.Name);
             lista.Add(new JsonObject
             {
                 ["name"] = ferramenta.Name,
@@ -138,7 +138,7 @@ public sealed class McpServidor(
                 ["annotations"] = new JsonObject
                 {
                     ["readOnlyHint"] = somenteLeitura,
-                    ["destructiveHint"] = !somenteLeitura && PrefixosDestrutivos.Any(p => ferramenta.Name.StartsWith(p, StringComparison.Ordinal)),
+                    ["destructiveHint"] = !somenteLeitura,
                     ["openWorldHint"] = false
                 }
             });

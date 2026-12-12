@@ -270,10 +270,11 @@ public sealed class ContaPagarRecorrenciaService(
         {
             await dbContext.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException ex) when (ViolacaoDeUnicidade.Eh(ex))
+        catch (Exception ex) when (ConflitoDeGravacaoConcorrente.Eh(ex))
         {
             // INT-09: outra geração simultânea (worker, "Retomar", "Gerar ocorrências") gravou os
-            // mesmos meses primeiro. A gravação falhou inteira; descarta o pendente e trata como já gerado.
+            // mesmos meses primeiro (índice único ou deadlock no mesmo índice). A gravação falhou
+            // inteira; descarta o pendente e trata como já gerado.
             dbContext.LimparChangeTracker();
             logger.LogInformation("Recorrência {RegraId}: ocorrências já geradas por outra execução.", regra.Id);
             return 0;

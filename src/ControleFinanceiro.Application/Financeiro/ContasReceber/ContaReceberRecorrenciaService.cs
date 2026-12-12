@@ -180,9 +180,10 @@ public sealed class ContaReceberRecorrenciaService(
         {
             await dbContext.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException ex) when (ViolacaoDeUnicidade.Eh(ex))
+        catch (Exception ex) when (ConflitoDeGravacaoConcorrente.Eh(ex))
         {
-            // INT-09: outra geração simultânea gravou os mesmos meses primeiro; trata como já gerado.
+            // INT-09: outra geração simultânea gravou os mesmos meses primeiro (índice único ou
+            // deadlock no mesmo índice); a gravação falhou inteira e é tratada como já gerada.
             dbContext.LimparChangeTracker();
             return 0;
         }

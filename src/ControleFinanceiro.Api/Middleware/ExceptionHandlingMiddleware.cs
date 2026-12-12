@@ -1,6 +1,7 @@
 using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Contracts.Errors;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using System.Text.RegularExpressions;
 
 namespace ControleFinanceiro.Api.Middleware;
@@ -70,6 +71,22 @@ public sealed class ExceptionHandlingMiddleware(
                 "O registro foi modificado por outra operação. Recarregue os dados e tente novamente.",
                 new Dictionary<string, string[]>());
         }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // Índice único do banco barrou a gravação (ex.: duplo clique criando o mesmo registro,
+            // alerta já registrado por outra execução). É conflito de estado, não falha do servidor.
+            logger.LogWarning(
+                "Violação de unicidade em {Path}: {Constraint}",
+                SanitizeLog(context.Request.Path.ToString()),
+                ((PostgresException)exception.InnerException).ConstraintName);
+
+            await WriteErrorAsync(
+                context,
+                StatusCodes.Status409Conflict,
+                "CONFLICT",
+                "Já existe um registro com esses dados. Recarregue e tente novamente.",
+                new Dictionary<string, string[]>());
+        }
         catch (LlmUnavailableException exception)
         {
             // Provedor de LLM fora do ar (ex.: saldo insuficiente — HTTP 402 —,
@@ -95,6 +112,15 @@ public sealed class ExceptionHandlingMiddleware(
                 context,
                 StatusCodes.Status404NotFound,
                 "NOT_FOUND",
+                exception.Message,
+                new Dictionary<string, string[]>());
+        }
+        catch (UnauthorizedAccessException exception) when (VemDoNegocio(exception))
+        {
+            await WriteErrorAsync(
+                context,
+                StatusCodes.Status401Unauthorized,
+                "UNAUTHORIZED",
                 exception.Message,
                 new Dictionary<string, string[]>());
         }

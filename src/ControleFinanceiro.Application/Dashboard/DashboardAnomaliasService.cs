@@ -1,4 +1,5 @@
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Contracts.Dashboard;
 using ControleFinanceiro.Domain.Financeiro;
 using Microsoft.EntityFrameworkCore;
@@ -15,10 +16,10 @@ public sealed class DashboardAnomaliasService(IAppDbContext db)
         // Query filters preservam isolamento por workspace. Itens de cartão são a compra;
         // a obrigação consolidada, parcelas e créditos não entram nesta heurística.
         var contas = await db.ContasPagar.AsNoTracking()
+            .SemContaConsolidadaDeFatura()
             .Where(c => c.DataEmissao >= inicio && c.DataEmissao < fim
                 && c.StatusContaId != StatusConta.CanceladaId && c.ValorLiquido > 0
-                && c.QuantidadeParcelas == 1 && c.GrupoParcelamentoId == null
-                && (c.FaturaCartaoId == null || c.CartaoId != null))
+                && c.QuantidadeParcelas == 1 && c.GrupoParcelamentoId == null)
             .OrderBy(c => c.DataEmissao).ThenBy(c => c.Id)
             .Select(c => new AnomaliaConta(c.Id, c.DataEmissao, c.Descricao, c.RecebedorId,
                 c.PagadorId, c.CartaoId, c.ContaBancariaId, c.ValorLiquido, c.RegraRecorrenciaId))

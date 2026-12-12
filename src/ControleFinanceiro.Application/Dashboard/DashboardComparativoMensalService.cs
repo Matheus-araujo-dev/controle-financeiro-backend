@@ -1,5 +1,6 @@
 using System.Globalization;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Contracts.Dashboard;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
@@ -34,6 +35,7 @@ public sealed class DashboardComparativoMensalService(IAppDbContext dbContext, I
 
         var despesasPorMes = await dbContext.ContasPagar
             .AsNoTracking()
+            .SemContaConsolidadaDeFatura()
             .Where(c => c.StatusContaId != StatusConta.CanceladaId &&
                         c.DataEmissao >= inicioRange &&
                         c.DataEmissao <= fimRange)

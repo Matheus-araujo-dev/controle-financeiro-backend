@@ -10,16 +10,36 @@ Chat / WhatsApp ─┐
                  ├─> FinanceAgentService ─┐
 Agente externo ──┴─> McpServidor ─────────┴─> IExecutorFerramentas ─> IFinanceTool
                                                   │                      ├─ consultas (buscar_*, listar_*...)
-                                                  │                      └─ OperacaoTool (escrita guiada)
-                                                  └─ ResolvedorArgumentos (nome → ID)
+                                                  │                      ├─ OperacaoTool (escrita guiada)
+                                                  │                      └─ demais escritas (Tools/*)
+                                                  ├─ ResolvedorArgumentos (nome → ID)
+                                                  └─ ConfirmacaoEscrita (2 etapas p/ toda escrita)
 ```
 
 * **Um único pipeline** (`ExecutorFerramentas`): valida o JSON, troca nomes por
   IDs (`ResolvedorArgumentos`), executa e converte exceções em erros
   estruturados (`codigo`, `opcoes`, `proximoPasso`). Chat e MCP se comportam igual.
 * **Regras de negócio não são duplicadas**: as operações delegam para os mesmos
-  serviços das telas (`ContaPagarCriacaoService`, liquidação, transferências),
-  gravando `Origem = AgenteIA`.
+  serviços das telas (`ContaPagarCriacaoService`, liquidação, transferências,
+  edição/cancelamento de contas, `FaturaCartaoAppService`), gravando
+  `Origem = AgenteIA` nas criações. As ferramentas antigas `gerenciar_*` ainda
+  gravam direto no domínio (migração pendente, ARQ-01), mas passam pelo mesmo
+  protocolo de confirmação. `confirmar_importacao_fatura` só resolve nomes
+  (cartão, recebedor, conta gerencial) e delega ao `ImportacaoFaturaService`
+  da tela: mesma chave de importação, deduplicação contra compras já lançadas
+  no cartão (INT-07, item volta como `possivelmenteDuplicadas` e só entra com
+  `importarMesmoSeDuplicata`) e recusa de itens em fatura fechada.
+* **Nenhuma escrita sem confirmação** (SEG-06): toda ferramenta fora de
+  `FerramentasSomenteLeitura` que não tem protocolo próprio passa pelo
+  `ConfirmacaoEscrita` no `ExecutorFerramentas`: a primeira chamada devolve
+  `aguardando_confirmacao` (resumo dos argumentos + código) e nada grava; só a
+  chamada repetida com os mesmos argumentos e o código executa. O schema e a
+  descrição enviados ao modelo/cliente MCP ganham o campo `confirmacao`.
+* **Conteúdo de terceiros marcado**: saídas de `ler_documento_anexo`,
+  `buscar_importacoes_whatsapp` e `importar_fatura_cartao` levam
+  `avisoConteudoExterno` (dados, não instruções); o texto do documento vai entre
+  delimitadores, e no WhatsApp os campos extraídos da foto chegam como dado
+  delimitado, não como fala do usuário.
 
 ## Operações guiadas (escrita)
 
@@ -29,6 +49,9 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
 | `criar_recebimento`    | Receita (à vista, parcelada, já recebida)     |
 | `liquidar_lancamento`  | Baixa total/parcial de conta a pagar/receber  |
 | `criar_transferencia`  | Transferência entre contas bancárias          |
+| `alterar_lancamento`   | Edição pela regra da tela (preserva rateio múltiplo, bloqueia fatura fechada) |
+| `cancelar_lancamento`  | Cancelamento pela regra da tela (parcial, parcelas, compra planejada) |
+| `gerenciar_fatura`     | Pagar/fechar/estornar/reabrir fatura (movimentação bancária e itens) |
 
 Protocolo (o mesmo para todas):
 
@@ -57,6 +80,16 @@ Proteções:
   diferentes geram lista de opções; pagamento acima do saldo com baixas
   parciais é bloqueado; compras no cartão são quitadas pela fatura.
 * Visualizadores não executam operações de escrita (`PERMISSAO`).
+
+## Limites de custo (SEG-08)
+
+* Anexos: até 10 MB para imagem/áudio e 20 MB para documentos (API e WhatsApp).
+* A imagem vai ao modelo só na primeira rodada; as seguintes usam o modelo rápido.
+* Sem anexo, as ferramentas que leem o anexo não são enviadas ao modelo.
+* Anthropic: `system` com `cache_control` (cache de prompt de ferramentas + system).
+* Orçamento diário por família: `FinanceAI:Orcamento:TokensDiariosPorFamilia`
+  (padrão 2.000.000; 0 desativa). O consumo fica em `consumos_llm_diarios`;
+  acima do teto o agente responde com aviso amigável sem chamar o provedor.
 
 ## Servidor MCP
 

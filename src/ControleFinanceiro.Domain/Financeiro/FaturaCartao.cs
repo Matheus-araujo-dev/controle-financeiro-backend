@@ -40,10 +40,23 @@ public sealed class FaturaCartao : TenantEntity
         return fatura;
     }
 
+    /// <summary>
+    /// Regra única do total da fatura (INT-15): soma do <c>ValorLiquido</c> dos itens — compras do
+    /// cartão na competência, inclusive créditos de estorno com valor negativo —, arredondada em
+    /// centavos. Quais contas são itens é decidido por <see cref="FaturaCartaoCompetencia"/> (cartão +
+    /// mês do vencimento, contas não canceladas); a conta consolidada de pagamento nunca é item.
+    /// O total lido do PDF do banco fica na conciliação (<c>TotalDocumento</c>), não aqui.
+    /// </summary>
+    public static decimal CalcularTotal(IEnumerable<decimal> valoresDosItens)
+    {
+        ArgumentNullException.ThrowIfNull(valoresDosItens);
+        return decimal.Round(valoresDosItens.Sum(), 2, MidpointRounding.AwayFromZero);
+    }
+
     public void AtualizarDadosGerados(
         DateOnly dataFechamento,
         DateOnly dataVencimento,
-        decimal valorTotal)
+        IEnumerable<decimal> valoresDosItens)
     {
         if (Status == StatusFaturaCartao.Paga || Status == StatusFaturaCartao.Fechada)
         {
@@ -52,26 +65,23 @@ public sealed class FaturaCartao : TenantEntity
 
         DataFechamento = dataFechamento;
         DataVencimento = dataVencimento;
-        AtualizarValorTotal(valorTotal);
+        RecalcularTotal(valoresDosItens);
     }
 
     /// <summary>
-    /// Atualiza apenas o valor (estornos/ajustes) sem re-datar a fatura. Usado para
-    /// faturas já fechadas: alterações nos dias do cartão não mexem em competências passadas.
+    /// Recalcula o total a partir dos itens sem re-datar a fatura (faturas já fechadas: alterações
+    /// nos dias do cartão não mexem em competências passadas). Fatura paga preserva o valor pago.
+    /// O total pode ser zero ou negativo quando os créditos superam as compras (saldo credor).
     /// </summary>
-    public void AtualizarValorTotal(decimal valorTotal)
+    public void RecalcularTotal(IEnumerable<decimal> valoresDosItens)
     {
+        var total = CalcularTotal(valoresDosItens);
         if (Status == StatusFaturaCartao.Paga)
         {
             return;
         }
 
-        if (valorTotal <= 0)
-        {
-            throw new ArgumentException("Valor total da fatura deve ser maior que zero.", nameof(valorTotal));
-        }
-
-        ValorTotal = decimal.Round(valorTotal, 2, MidpointRounding.AwayFromZero);
+        ValorTotal = total;
     }
 
     /// <summary>Fatura cujo dia de fechamento já passou: imutável quanto a datas.</summary>
@@ -148,11 +158,6 @@ public sealed class FaturaCartao : TenantEntity
         if (string.IsNullOrWhiteSpace(competencia))
         {
             throw new ArgumentException("Competencia e obrigatoria.", nameof(competencia));
-        }
-
-        if (valorTotal <= 0)
-        {
-            throw new ArgumentException("Valor total da fatura deve ser maior que zero.", nameof(valorTotal));
         }
 
         CartaoId = cartaoId;

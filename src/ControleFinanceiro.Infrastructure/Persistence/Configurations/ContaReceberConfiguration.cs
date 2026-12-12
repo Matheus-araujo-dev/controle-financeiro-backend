@@ -44,6 +44,10 @@ public sealed class ContaReceberConfiguration : IEntityTypeConfiguration<ContaRe
         builder.HasIndex("StatusContaId", "DataVencimento");
         builder.HasIndex("PagadorId", "StatusContaId");
         builder.HasIndex(x => x.RegraRecorrenciaId);
+        // INT-09: uma ocorrência gerada por regra e mês; gerações simultâneas não duplicam.
+        builder.HasIndex(x => new { x.RegraRecorrenciaId, x.CompetenciaRecorrencia })
+            .IsUnique()
+            .HasFilter("\"CompetenciaRecorrencia\" IS NOT NULL");
 
         builder.HasOne<Pessoa>()
             .WithMany()

@@ -255,6 +255,12 @@ public sealed class ContaPagarSharedHelper(
         var rateiosExistentes = await dbContext.RateiosContaGerencial
             .Where(x => x.ContaPagarId == conta.Id).ToListAsync(cancellationToken);
         dbContext.RateiosContaGerencial.RemoveRange(rateiosExistentes);
+        // Rateios incluídos por uma sincronização anterior na mesma unidade de trabalho ainda não
+        // estão no banco: descarta os que não fazem mais parte da conta para não gravar em dobro.
+        var pendentes = dbContext.RateiosContaGerencial.Local
+            .Where(x => x.ContaPagarId == conta.Id && !conta.Rateios.Contains(x) && !rateiosExistentes.Contains(x))
+            .ToList();
+        dbContext.RateiosContaGerencial.RemoveRange(pendentes);
         dbContext.RateiosContaGerencial.AddRange(conta.Rateios);
     }
 

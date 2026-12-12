@@ -33,6 +33,11 @@ public sealed class Familia : AuditableEntity
         Nome = nome.Trim();
     }
 
+    /// <summary>
+    /// Desativa a família que ficou sem membros (ex.: o único membro pediu o esquecimento).
+    /// </summary>
+    public void Desativar() => Ativa = false;
+
     public MembroFamilia AdicionarMembro(Guid usuarioId, PapelFamilia papel)
     {
         if (_membros.Any(membro => membro.UsuarioId == usuarioId))

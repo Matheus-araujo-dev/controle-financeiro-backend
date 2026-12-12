@@ -116,7 +116,10 @@ public sealed class DashboardCentralPrevisaoService(DashboardDbHelpers db, ICloc
                 lookup.TryGetValue(rec.ContaTemplateId, out var cgId) ? cgId : null));
         }
 
-        var comprasImportadas = await db.CarregarComprasImportadasAsync(cancellationToken);
+        // Itens importados já materializados em contas a pagar estão nas contas acima (INT-16).
+        var comprasImportadas = (await db.CarregarComprasImportadasAsync(cancellationToken))
+            .Where(compra => !compra.Materializada)
+            .ToList();
 
         foreach (var compra in comprasImportadas)
         {

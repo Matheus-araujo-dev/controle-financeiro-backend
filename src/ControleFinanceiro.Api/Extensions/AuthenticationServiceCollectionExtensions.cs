@@ -1,7 +1,10 @@
 using ControleFinanceiro.Api.Authentication;
 using ControleFinanceiro.Api.Configuration;
+using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Contracts.Errors;
+using System.Security.Claims;
 using System.Text;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
@@ -136,6 +139,9 @@ public static class AuthenticationServiceCollectionExtensions
                     ValidateLifetime = true,
                     ClockSkew = TimeSpan.FromMinutes(1)
                 };
+                // Usuário desativado (ex.: pediu o esquecimento LGPD) perde o acesso na hora,
+                // não só quando o access token expira.
+                options.Events = new JwtBearerEvents { OnTokenValidated = RecusarUsuarioInativoAsync };
             });
         }
         else if (useJwtBearer)
@@ -159,6 +165,31 @@ public static class AuthenticationServiceCollectionExtensions
             _ => { });
 
         return services;
+    }
+
+    private static async Task RecusarUsuarioInativoAsync(TokenValidatedContext context)
+    {
+        var sub = context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? context.Principal?.FindFirst("sub")?.Value;
+
+        if (!Guid.TryParse(sub, out var usuarioId))
+        {
+            context.Fail("Token sem usuário válido.");
+            return;
+        }
+
+        // Escopo próprio: o AppDbContext fixa o tenant ao ser criado, e aqui o usuário da
+        // requisição ainda não está autenticado. Resolver o do request o deixaria sem família.
+        await using var scope = context.HttpContext.RequestServices
+            .GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        var ativo = await db.Usuarios.AsNoTracking()
+            .AnyAsync(u => u.Id == usuarioId && u.Ativo, context.HttpContext.RequestAborted);
+
+        if (!ativo)
+        {
+            context.Fail("Usuário desativado.");
+        }
     }
 
     private static IServiceCollection ConfigureApiBehavior(this IServiceCollection services)

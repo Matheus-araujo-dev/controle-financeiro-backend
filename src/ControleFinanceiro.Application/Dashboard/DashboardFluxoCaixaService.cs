@@ -92,7 +92,9 @@ public sealed class DashboardFluxoCaixaService(IAppDbContext dbContext, Dashboar
             var recorrencias = await db.ProjetarRecorrenciasAsync(dataInicial, dataFinal, cancellationToken);
             eventos.AddRange(recorrencias.Select(r => new FluxoCaixaEvento(r.Data, r.Tipo, r.Valor)));
 
-            eventos.AddRange(DashboardHelpers.ProjetarComprasImportadas(comprasImportadas, dataInicial, dataFinal, usarDataVencimento)
+            // A aprovação materializa parcelas e recorrências: projeta só o que ainda não virou conta.
+            eventos.AddRange(DashboardHelpers.ProjetarComprasImportadas(
+                    comprasImportadas.Where(compra => !compra.Materializada).ToList(), dataInicial, dataFinal, usarDataVencimento)
                 .Select(p => new FluxoCaixaEvento(p.Data, p.Compra.Tipo, p.Compra.Valor)));
         }
 

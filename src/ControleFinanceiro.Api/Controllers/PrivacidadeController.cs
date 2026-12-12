@@ -15,11 +15,15 @@ public sealed class PrivacidadeController(PrivacidadeAppService service) : ApiCo
 {
     /// <summary>
     /// Solicita o esquecimento dos dados pessoais do usuário autenticado (Art. 18, LGPD).
-    /// Anonimiza PII e revoga sessões ativas. Dados financeiros são preservados por obrigação legal.
+    /// Anonimiza o usuário, encerra as sessões (inclusive o access token em uso), remove a
+    /// participação nas famílias e os dados pessoais ligados a ele. Família que fica sem membros é
+    /// desativada e tem as API keys revogadas. Único administrador de família com outros membros
+    /// recebe 422 e precisa transferir a administração antes.
     /// </summary>
     [HttpDelete("dados")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> SolicitarEsquecimento(CancellationToken cancellationToken)
     {

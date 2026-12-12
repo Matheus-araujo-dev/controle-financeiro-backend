@@ -54,6 +54,8 @@ public class ConciliacaoFaturaUploadTests
         using var verification = factory.Services.CreateScope();
         var context = verification.ServiceProvider.GetRequiredService<IAppDbContext>();
         (await context.ContasPagar.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+        (await context.FaturasCartao.IgnoreQueryFilters().SingleAsync(x => x.Id == invoiceId)).ValorTotal
+            .Should().Be(100m, "o total do PDF fica em TotalDocumento; o da fatura é a soma dos itens (INT-15)");
     }
 
     private sealed class Reader : IPdfFaturaReader

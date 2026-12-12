@@ -121,6 +121,41 @@ public sealed class AnthropicLlmClientTests
     }
 
     [Fact]
+    public async Task CompleteAsync_DeveMarcarSystemPromptParaCacheDePrompt()
+    {
+        const string resposta = """{"content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":0,"output_tokens":0}}""";
+        var (client, handler) = CriarClient(HttpStatusCode.OK, resposta);
+        var request = new LlmRequest(
+            LlmModelTier.Fast,
+            "prompt do sistema",
+            [new LlmMessage(LlmRole.User, "oi")],
+            [new LlmToolDefinition("minha_tool", "faz algo", "{\"type\":\"object\"}")]);
+
+        await client.CompleteAsync(request, CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(handler.CapturedBody!);
+        var system = doc.RootElement.GetProperty("system");
+        system.GetArrayLength().Should().Be(1);
+        system[0].GetProperty("text").GetString().Should().Be("prompt do sistema");
+        system[0].GetProperty("cache_control").GetProperty("type").GetString().Should().Be("ephemeral");
+    }
+
+    [Fact]
+    public async Task CompleteAsync_DeveSomarTokensDeCacheNaEntrada()
+    {
+        const string resposta = """
+            {"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn",
+             "usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":5}}
+            """;
+        var (client, _) = CriarClient(HttpStatusCode.OK, resposta);
+
+        var completion = await client.CompleteAsync(PerguntaSimples(), CancellationToken.None);
+
+        completion.Usage.InputTokens.Should().Be(1110);
+        completion.Usage.OutputTokens.Should().Be(5);
+    }
+
+    [Fact]
     public async Task CompleteAsync_ComErroHttp_DeveLancarLlmUnavailable()
     {
         var (client, _) = CriarClient(HttpStatusCode.InternalServerError, "boom");

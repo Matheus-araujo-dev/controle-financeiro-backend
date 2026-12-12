@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Application.ImportacoesWhatsapp;
 using ControleFinanceiro.Domain.Cadastros.ContasGerenciais;
 using ControleFinanceiro.Domain.Financeiro;
@@ -16,22 +17,12 @@ public sealed class DashboardDbHelpers(
     ICurrentUser currentUser,
     ILogger<DashboardDbHelpers> logger)
 {
+    /// <summary>
+    /// Contas a pagar que entram em somas, séries e projeções de dashboard: a compra de cartão é
+    /// contada pelos itens e a conta consolidada da fatura fica de fora (<see cref="DespesaCartao"/>).
+    /// </summary>
     internal IQueryable<ContaPagar> ContasPagarSemDuplicarFatura() =>
-        dbContext.ContasPagar.AsNoTracking()
-            // Antes de consolidar, os itens representam a obrigação. Depois, contamos
-            // somente a conta consolidada, inclusive quando o pagamento é estornado.
-            // Itens manuais não têm FaturaCartaoId: sincronização usa cartão e mês
-            // de vencimento, mesmo quando a competência pertence ao mês anterior.
-            .Where(c => c.StatusContaId != StatusConta.EmFaturaId ||
-                !dbContext.FaturasCartao.Any(f =>
-                    (c.FaturaCartaoId == f.Id ||
-                     (c.CartaoId == f.CartaoId &&
-                      c.DataVencimento.Year == f.DataVencimento.Year &&
-                      c.DataVencimento.Month == f.DataVencimento.Month)) &&
-                    dbContext.ContasPagar.Any(consolidada =>
-                        consolidada.FaturaCartaoId == f.Id &&
-                        consolidada.CartaoId == null &&
-                        consolidada.StatusContaId != StatusConta.CanceladaId)));
+        dbContext.ContasPagar.AsNoTracking().SemContaConsolidadaDeFatura();
 
     internal Task<decimal> CalcularSaldoRealizadoAteAsync(DateOnly dataLimite, CancellationToken cancellationToken)
         => CalcularSaldoRealizadoAteAsync(dataLimite, null, cancellationToken);
@@ -121,7 +112,7 @@ public sealed class DashboardDbHelpers(
     {
         var rateiosPagar = await (
             from rateio in dbContext.RateiosContaGerencial.AsNoTracking()
-            join conta in dbContext.ContasPagar.AsNoTracking() on rateio.ContaPagarId equals (Guid?)conta.Id
+            join conta in ContasPagarSemDuplicarFatura() on rateio.ContaPagarId equals (Guid?)conta.Id
             where conta.DataEmissao >= dataInicial &&
                   conta.DataEmissao <= dataFinal &&
                   conta.StatusContaId != StatusConta.CanceladaId
@@ -209,8 +200,7 @@ public sealed class DashboardDbHelpers(
     {
         if (tipo == "ContaPagar")
         {
-            return await dbContext.ContasPagar
-                .AsNoTracking()
+            return await ContasPagarSemDuplicarFatura()
                 .Where(c => c.StatusContaId != StatusConta.CanceladaId &&
                             c.DataVencimento >= dataInicial && c.DataVencimento <= dataFinal)
                 .Select(c => new ContaJanelaInfo(c.Id, "ContaPagar", c.Descricao, c.DataVencimento,

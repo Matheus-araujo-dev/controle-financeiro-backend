@@ -41,10 +41,10 @@ public sealed class McpServidor(
 
     internal const string Instrucoes =
         "Servidor do Controle Financeiro da família. Comece por carregar_contexto (cadastro: contas, cartões, categorias, membros). " +
-        "Nomes são aceitos no lugar de IDs em todas as ferramentas. Operações de escrita guiadas (criar_lancamento, criar_recebimento, " +
-        "liquidar_lancamento, criar_transferencia) funcionam em duas etapas: chame só com o que o usuário informou; se o status for " +
-        "'incompleto', pergunte o que está em 'faltando'; se for 'aguardando_confirmacao', mostre o resumo ao usuário e, após o 'sim', " +
-        "chame de novo com os mesmos dados e o código em 'confirmacao'. Erros trazem 'codigo', 'opcoes' e 'proximoPasso'.";
+        "Nomes são aceitos no lugar de IDs em todas as ferramentas. TODA ferramenta que grava funciona em duas etapas: chame só com o " +
+        "que o usuário informou; se o status for 'incompleto', pergunte o que está em 'faltando'; se for 'aguardando_confirmacao' " +
+        "(nada foi gravado), mostre o resumo ao usuário e, após o 'sim', chame de novo com os mesmos dados e o código em 'confirmacao'. " +
+        "Erros trazem 'codigo', 'opcoes' e 'proximoPasso'.";
 
     /// <summary>Processa o corpo de um POST. Retorna null quando não há resposta (só notificações).</summary>
     public async Task<JsonNode?> ProcessarAsync(JsonNode? corpo, McpContextoRequisicao requisicao, CancellationToken cancellationToken)
@@ -133,8 +133,8 @@ public sealed class McpServidor(
             lista.Add(new JsonObject
             {
                 ["name"] = ferramenta.Name,
-                ["description"] = ferramenta.Description,
-                ["inputSchema"] = Esquema(ferramenta.InputSchema),
+                ["description"] = ConfirmacaoEscrita.Descricao(ferramenta),
+                ["inputSchema"] = Esquema(ConfirmacaoEscrita.Schema(ferramenta)),
                 ["annotations"] = new JsonObject
                 {
                     ["readOnlyHint"] = somenteLeitura,

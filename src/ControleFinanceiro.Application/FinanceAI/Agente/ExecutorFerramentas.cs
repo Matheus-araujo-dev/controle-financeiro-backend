@@ -71,6 +71,7 @@ public sealed class ExecutorFerramentas(
                     proximoPasso: "Chame a ferramenta novamente com um objeto JSON conforme o schema."));
             entrada = obj;
         }
+
         catch (JsonException)
         {
             return Falha(ErroFerramenta.Criar(
@@ -78,6 +79,12 @@ public sealed class ExecutorFerramentas(
                 "Os argumentos da ferramenta não são um JSON válido.",
                 proximoPasso: "Chame a ferramenta novamente com um objeto JSON válido conforme o schema."));
         }
+
+        // Escritas sem protocolo próprio passam pelo protocolo de confirmação (SEG-06):
+        // o código nunca chega à ferramenta e é calculado sobre os argumentos como vieram.
+        var exigeConfirmacao = ConfirmacaoEscrita.Exige(ferramenta);
+        var codigoInformado = exigeConfirmacao ? ConfirmacaoEscrita.ExtrairCodigo(entrada) : null;
+        var argumentosOriginais = exigeConfirmacao ? (JsonObject)entrada.DeepClone() : null;
 
         IReadOnlyList<ReferenciaResolvidaInfo> resolvidas = [];
         if (ferramenta is not IFerramentaComResolucaoPropria)
@@ -97,10 +104,23 @@ public sealed class ExecutorFerramentas(
             resolvidas = resolucao.Resolvidas;
         }
 
+        if (exigeConfirmacao)
+        {
+            var codigo = ConfirmacaoEscrita.CalcularCodigo(ferramenta.Name, contexto, argumentosOriginais!);
+            if (!string.Equals(codigoInformado, codigo, StringComparison.OrdinalIgnoreCase))
+            {
+                return new ResultadoFerramenta(
+                    ConfirmacaoEscrita.AguardandoConfirmacao(ferramenta, argumentosOriginais!, codigo, codigoInformado is not null, resolvidas),
+                    true);
+            }
+        }
+
         try
         {
             var saida = await ferramenta.ExecuteAsync(entrada.ToJsonString(), contexto, cancellationToken);
             saida = AnexarResolucoes(saida, resolvidas);
+            if (FerramentasConteudoExterno.Contem(ferramenta.Name))
+                saida = FerramentasConteudoExterno.Marcar(saida);
             return new ResultadoFerramenta(saida, !AgenteJson.IndicaFalha(saida));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

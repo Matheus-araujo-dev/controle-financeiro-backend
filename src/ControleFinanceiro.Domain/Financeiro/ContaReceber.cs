@@ -72,6 +72,9 @@ public sealed class ContaReceber : TenantEntity
 
     public IReadOnlyCollection<RateioContaGerencial> Rateios => _rateios;
 
+    /// <summary>Mês que identifica a ocorrência gerada pela regra de recorrência (ver <see cref="ContaPagar.CompetenciaRecorrencia"/>).</summary>
+    public DateOnly? CompetenciaRecorrencia { get; private set; }
+
     public static ContaReceber Criar(
         string? numeroDocumento,
         DateOnly dataEmissao,
@@ -120,6 +123,7 @@ public sealed class ContaReceber : TenantEntity
             regraRecorrenciaId,
             origem);
         conta.SubstituirRateios(rateios);
+        conta.CompetenciaRecorrencia = ContaPagar.CalcularCompetenciaRecorrencia(origem, regraRecorrenciaId, dataVencimento);
         return conta;
     }
 

@@ -109,6 +109,23 @@ public static class FaturaCartaoCompetencia
             dataVencimento);
     }
 
+    /// <summary>
+    /// Intervalo de vencimentos cujos itens pertencem à <paramref name="competencia"/> pela regra de
+    /// <see cref="CalcularPorDataVencimento"/>: a competência depende só do mês do vencimento, então os
+    /// itens de uma fatura são as compras do cartão com vencimento dentro de um único mês.
+    /// </summary>
+    public static (DateOnly Inicio, DateOnly Fim) IntervaloDeVencimentos(string competencia, int diaFechamento, int diaVencimento)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(competencia);
+        var mes = DateOnly.ParseExact(competencia.Trim() + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        if (diaVencimento <= diaFechamento)
+        {
+            mes = mes.AddMonths(1);
+        }
+
+        return (mes, mes.AddMonths(1).AddDays(-1));
+    }
+
     private static DateOnly CriarDataSegura(int ano, int mes, int dia)
     {
         return new DateOnly(ano, mes, Math.Min(dia, DateTime.DaysInMonth(ano, mes)));

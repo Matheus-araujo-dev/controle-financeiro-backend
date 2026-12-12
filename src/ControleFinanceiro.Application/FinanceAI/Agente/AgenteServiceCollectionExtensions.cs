@@ -28,6 +28,9 @@ public static class AgenteServiceCollectionExtensions
         AdicionarOperacaoComoFerramenta<CriarReceitaOperacao>(services);
         AdicionarOperacaoComoFerramenta<LiquidarLancamentoOperacao>(services);
         AdicionarOperacaoComoFerramenta<CriarTransferenciaOperacao>(services);
+        AdicionarOperacaoComoFerramenta<AlterarLancamentoOperacao>(services);
+        AdicionarOperacaoComoFerramenta<CancelarLancamentoOperacao>(services);
+        AdicionarOperacaoComoFerramenta<GerenciarFaturaOperacao>(services);
 
         return services;
     }

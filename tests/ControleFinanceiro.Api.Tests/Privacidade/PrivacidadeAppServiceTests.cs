@@ -182,6 +182,113 @@ public sealed class PrivacidadeAppServiceTests(CustomWebApplicationFactory facto
         wppRestante.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task SolicitarEsquecimentoAsync_DoisUsuarios_AmbosAnonimizadosSemViolarIndiceUnico()
+    {
+        // LOG-04: todo anonimizado recebia GoogleSubject vazio e o segundo violava o índice único.
+        await _factory.ResetDatabaseAsync();
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+
+        var primeiro = Usuario.Criar("sub-um", "um@example.com", "Um", null);
+        var segundo = Usuario.Criar("sub-dois", "dois@example.com", "Dois", null);
+        db.Usuarios.AddRange(primeiro, segundo);
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        await CriarServico(db, primeiro.Id.ToString()).SolicitarEsquecimentoAsync(CancellationToken.None);
+        await CriarServico(db, segundo.Id.ToString()).SolicitarEsquecimentoAsync(CancellationToken.None);
+
+        var anonimizados = await db.Usuarios.AsNoTracking()
+            .Where(u => u.Id == primeiro.Id || u.Id == segundo.Id)
+            .ToListAsync(CancellationToken.None);
+
+        anonimizados.Should().HaveCount(2).And.OnlyContain(u => !u.Ativo);
+        anonimizados.Select(u => u.GoogleSubject).Should().OnlyHaveUniqueItems()
+            .And.NotContain(["sub-um", "sub-dois"]);
+    }
+
+    [Fact]
+    public async Task SolicitarEsquecimentoAsync_UnicoMembro_RemoveParticipacaoDesativaFamiliaERevogaApiKeys()
+    {
+        await _factory.ResetDatabaseAsync();
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+
+        var usuario = Usuario.Criar("sub-solo", "solo@example.com", "Solo", null);
+        var familia = Domain.Identidade.Familia.Criar("Família Solo");
+        familia.AdicionarMembro(usuario.Id, PapelFamilia.Administrador);
+        usuario.DefinirFamiliaAtiva(familia.Id);
+        db.Usuarios.Add(usuario);
+        db.Familias.Add(familia);
+        db.ApiKeys.Add(ApiKey.Criar("Integração", "hash-solo", "cf_solo", familia.Id));
+        db.PushSubscriptions.Add(PushSubscription.Registrar(familia.Id, usuario.Id, "https://push.example.com/x", "p256dh", "auth"));
+        db.ConfiguracoesNotificacao.Add(ConfiguracaoNotificacao.CriarPadrao(familia.Id, usuario.Id));
+        db.AiConversas.Add(AiConversa.Criar(familia.Id, usuario.Id, CanalAi.Web));
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        await CriarServico(db, usuario.Id.ToString()).SolicitarEsquecimentoAsync(CancellationToken.None);
+
+        (await db.MembrosFamilia.AsNoTracking().AnyAsync(m => m.UsuarioId == usuario.Id)).Should().BeFalse();
+        (await db.Familias.AsNoTracking().SingleAsync(f => f.Id == familia.Id)).Ativa.Should().BeFalse();
+        (await db.ApiKeys.AsNoTracking().Where(k => k.FamiliaId == familia.Id).ToListAsync())
+            .Should().OnlyContain(k => !k.Ativo);
+        (await db.PushSubscriptions.IgnoreQueryFilters().AsNoTracking().AnyAsync(p => p.UsuarioId == usuario.Id)).Should().BeFalse();
+        (await db.ConfiguracoesNotificacao.IgnoreQueryFilters().AsNoTracking().AnyAsync(c => c.UsuarioId == usuario.Id)).Should().BeFalse();
+        (await db.AiConversas.IgnoreQueryFilters().AsNoTracking().AnyAsync(c => c.UsuarioId == usuario.Id)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SolicitarEsquecimentoAsync_FamiliaCompartilhada_RemoveSoAParticipacao()
+    {
+        await _factory.ResetDatabaseAsync();
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+
+        var admin = Usuario.Criar("sub-admin", "admin@example.com", "Admin", null);
+        var membro = Usuario.Criar("sub-membro", "membro@example.com", "Membro", null);
+        var familia = Domain.Identidade.Familia.Criar("Família Compartilhada");
+        familia.AdicionarMembro(admin.Id, PapelFamilia.Administrador);
+        familia.AdicionarMembro(membro.Id, PapelFamilia.Membro);
+        db.Usuarios.AddRange(admin, membro);
+        db.Familias.Add(familia);
+        db.ApiKeys.Add(ApiKey.Criar("Integração", "hash-comp", "cf_comp", familia.Id));
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        await CriarServico(db, membro.Id.ToString()).SolicitarEsquecimentoAsync(CancellationToken.None);
+
+        var membros = await db.MembrosFamilia.AsNoTracking().Where(m => m.FamiliaId == familia.Id).ToListAsync();
+        membros.Should().ContainSingle(m => m.UsuarioId == admin.Id);
+        (await db.Familias.AsNoTracking().SingleAsync(f => f.Id == familia.Id)).Ativa.Should().BeTrue();
+        (await db.ApiKeys.AsNoTracking().SingleAsync(k => k.FamiliaId == familia.Id)).Ativo.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SolicitarEsquecimentoAsync_UnicoAdministradorComOutrosMembros_BloqueiaSemAlterarNada()
+    {
+        await _factory.ResetDatabaseAsync();
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+
+        var admin = Usuario.Criar("sub-admin-unico", "admin-unico@example.com", "Admin", null);
+        var membro = Usuario.Criar("sub-membro-2", "membro2@example.com", "Membro", null);
+        var familia = Domain.Identidade.Familia.Criar("Família Sem Outro Admin");
+        familia.AdicionarMembro(admin.Id, PapelFamilia.Administrador);
+        familia.AdicionarMembro(membro.Id, PapelFamilia.Membro);
+        db.Usuarios.AddRange(admin, membro);
+        db.Familias.Add(familia);
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        var act = async () => await CriarServico(db, admin.Id.ToString()).SolicitarEsquecimentoAsync(CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*administra*");
+        (await db.Usuarios.AsNoTracking().SingleAsync(u => u.Id == admin.Id)).Ativo.Should().BeTrue();
+        (await db.MembrosFamilia.AsNoTracking().CountAsync(m => m.FamiliaId == familia.Id)).Should().Be(2);
+    }
+
     // ─── Helper de seed mínimo ────────────────────────────────────────────────
 
     private static async Task<Guid> CriarFamiliaMinimAsync(IAppDbContext db)

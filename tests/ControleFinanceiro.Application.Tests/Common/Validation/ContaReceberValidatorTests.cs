@@ -86,7 +86,7 @@ public sealed class ContaReceberValidatorTests
     }
 
     [Fact]
-    public void Update_SemId_DeveFalhar_EComIdValidoPassar()
+    public void Update_SemIdNoCorpo_NaoFalha_PoisOIdVemDaRota()
     {
         var validator = new UpdateContaReceberValidator();
         var valido = new AtualizarContaReceberRequest(
@@ -111,7 +111,8 @@ public sealed class ContaReceberValidatorTests
             Recorrencia: null);
 
         validator.Validate(valido).IsValid.Should().BeTrue();
-        validator.Validate(valido with { Id = Guid.Empty }).IsValid.Should().BeFalse();
+        // O PUT recebe o id pela rota e o frontend não o repete no corpo.
+        validator.Validate(valido with { Id = Guid.Empty }).IsValid.Should().BeTrue();
     }
 
     [Theory]

@@ -68,7 +68,9 @@ public sealed class DashboardResumoService(IAppDbContext dbContext, DashboardDbH
     private async Task<IReadOnlyList<DashboardContaResumoResponse>> CarregarContasVencidasAsync(
         DateOnly dataReferencia, CancellationToken cancellationToken)
     {
-        var contasPagar = await db.ContasPagarSemDuplicarFatura()
+        // Listagem de obrigações (não é soma): a fatura aparece pela conta consolidada quando
+        // existe; as compras "Em fatura" ficam de fora, então nada é listado duas vezes.
+        var contasPagar = await dbContext.ContasPagar.AsNoTracking()
             .Where(c => c.StatusContaId != StatusConta.LiquidadaId &&
                         c.StatusContaId != StatusConta.CanceladaId &&
                         c.StatusContaId != StatusConta.EmFaturaId &&
@@ -98,7 +100,9 @@ public sealed class DashboardResumoService(IAppDbContext dbContext, DashboardDbH
     private async Task<IReadOnlyList<DashboardContaResumoResponse>> CarregarContasAVencerAsync(
         DateOnly dataInicial, DateOnly dataFinal, CancellationToken cancellationToken)
     {
-        var contasPagar = await db.ContasPagarSemDuplicarFatura()
+        // Listagem de obrigações (não é soma): a fatura aparece pela conta consolidada quando
+        // existe; as compras "Em fatura" ficam de fora, então nada é listado duas vezes.
+        var contasPagar = await dbContext.ContasPagar.AsNoTracking()
             .Where(c => c.StatusContaId != StatusConta.LiquidadaId &&
                         c.StatusContaId != StatusConta.CanceladaId &&
                         c.StatusContaId != StatusConta.EmFaturaId &&

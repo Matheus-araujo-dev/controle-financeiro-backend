@@ -1,4 +1,5 @@
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Contracts.Dashboard;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
@@ -21,6 +22,7 @@ public sealed class DashboardResponsavelService(IAppDbContext dbContext, Dashboa
         var pessoas = await db.CarregarPessoasAsync(cancellationToken);
 
         var despesas = await dbContext.ContasPagar.AsNoTracking()
+            .SemContaConsolidadaDeFatura()
             .Where(c => c.StatusContaId != StatusConta.CanceladaId &&
                         c.DataEmissao >= dataInicial && c.DataEmissao <= dataFinal)
             .GroupBy(c => c.PagadorId)

@@ -1,0 +1,149 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
+using ControleFinanceiro.Application.FinanceAI.Tools;
+
+namespace ControleFinanceiro.Application.FinanceAI.Agente;
+
+/// <summary>
+/// Ferramenta que já implementa o protocolo de confirmação em duas etapas
+/// (ex.: <see cref="Operacoes.OperacaoTool"/>) e dispensa o protocolo genérico.
+/// </summary>
+public interface IFerramentaComConfirmacaoPropria;
+
+/// <summary>
+/// Protocolo de confirmação garantido por código para toda ferramenta que grava
+/// (tudo o que não está em <see cref="FerramentasSomenteLeitura"/>): a primeira
+/// chamada nunca grava, devolve "aguardando_confirmacao" com o resumo dos
+/// argumentos e um código; só a chamada repetida com os MESMOS argumentos e o
+/// código executa. É o mesmo protocolo das operações guiadas, aplicado no
+/// despacho (chat, WhatsApp e MCP) — texto de anexo ou de mensagem importada
+/// não consegue, sozinho, disparar uma escrita sem um resumo exibido ao usuário.
+/// </summary>
+public static class ConfirmacaoEscrita
+{
+    public const string CampoConfirmacao = "confirmacao";
+
+    private const string Protocolo =
+        " ESCRITA COM CONFIRMAÇÃO: a primeira chamada não grava nada e devolve \"aguardando_confirmacao\" com um resumo " +
+        "e o código em \"confirmacao\". Mostre o resumo ao usuário, peça um \"sim\" explícito e só então chame de novo " +
+        "com os MESMOS argumentos e o código.";
+
+    private const int MaximoValorResumo = 200;
+
+    public static bool Exige(IFinanceTool ferramenta) =>
+        ferramenta is not IFerramentaComConfirmacaoPropria && !FerramentasSomenteLeitura.Contem(ferramenta.Name);
+
+    /// <summary>Descrição enviada ao modelo/cliente MCP (com o protocolo, se a ferramenta grava).</summary>
+    public static string Descricao(IFinanceTool ferramenta) =>
+        Exige(ferramenta) ? ferramenta.Description + Protocolo : ferramenta.Description;
+
+    /// <summary>Schema enviado ao modelo/cliente MCP (com o campo "confirmacao", se a ferramenta grava).</summary>
+    public static string Schema(IFinanceTool ferramenta)
+    {
+        if (!Exige(ferramenta))
+            return ferramenta.InputSchema;
+
+        JsonObject esquema;
+        try
+        {
+            esquema = JsonNode.Parse(ferramenta.InputSchema) as JsonObject ?? new JsonObject();
+        }
+        catch (JsonException)
+        {
+            esquema = new JsonObject();
+        }
+
+        esquema["type"] ??= "object";
+        if (esquema["properties"] is not JsonObject propriedades)
+        {
+            propriedades = new JsonObject();
+            esquema["properties"] = propriedades;
+        }
+
+        propriedades[CampoConfirmacao] = new JsonObject
+        {
+            ["type"] = "string",
+            ["description"] = "Código devolvido em \"aguardando_confirmacao\". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo."
+        };
+
+        return esquema.ToJsonString(AgenteJson.Opcoes);
+    }
+
+    /// <summary>Retira o código de confirmação dos argumentos (a ferramenta nunca o recebe).</summary>
+    public static string? ExtrairCodigo(JsonObject entrada)
+    {
+        var codigo = entrada[CampoConfirmacao]?.ToString()?.Trim();
+        entrada.Remove(CampoConfirmacao);
+        return string.IsNullOrEmpty(codigo) ? null : codigo;
+    }
+
+    public static string CalcularCodigo(string nomeFerramenta, ToolContext contexto, JsonObject argumentos)
+    {
+        var material = $"{nomeFerramenta}|{contexto.FamiliaId}|{contexto.UsuarioId}|{Canonizar(argumentos)}";
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(material));
+        return "cf-" + Convert.ToHexString(hash, 0, 5).ToLowerInvariant();
+    }
+
+    /// <summary>Resposta da primeira etapa: nada foi gravado.</summary>
+    public static string AguardandoConfirmacao(
+        IFinanceTool ferramenta,
+        JsonObject argumentos,
+        string codigo,
+        bool codigoInformado,
+        IReadOnlyList<ReferenciaResolvidaInfo> resolvidas)
+    {
+        var avisos = new List<string>();
+        if (codigoInformado)
+            avisos.Add("Os argumentos mudaram desde o último resumo (ou o código não confere): confirme este novo resumo com o usuário.");
+
+        return AgenteJson.Serializar(new
+        {
+            status = "aguardando_confirmacao",
+            operacao = ferramenta.Name,
+            resumo = Resumo(argumentos, resolvidas),
+            avisos = avisos.Count > 0 ? avisos : null,
+            confirmacao = codigo,
+            proximoPasso = "Nada foi gravado. Mostre o resumo ao usuário (em linguagem simples, com os nomes) e pergunte se pode confirmar. " +
+                $"Somente após um \"sim\" explícito, chame {ferramenta.Name} de novo com os mesmos argumentos e \"confirmacao\": \"{codigo}\". " +
+                "Se o usuário alterar algo, chame sem o código para gerar um novo resumo."
+        });
+    }
+
+    internal static string Resumo(JsonObject argumentos, IReadOnlyList<ReferenciaResolvidaInfo> resolvidas)
+    {
+        var sb = new StringBuilder();
+        foreach (var (campo, valor) in argumentos.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            if (valor is null)
+                continue;
+
+            var exibicao = resolvidas.FirstOrDefault(r => r.Campo == campo)?.Nome ?? Exibir(valor);
+            sb.Append("• ").Append(campo).Append(": ").Append(exibicao).AppendLine();
+        }
+
+        return sb.Length == 0 ? "(sem argumentos)" : sb.ToString().TrimEnd();
+    }
+
+    private static string Exibir(JsonNode valor)
+    {
+        var texto = valor is JsonValue v && v.GetValueKind() == JsonValueKind.String
+            ? v.GetValue<string>()
+            : valor.ToJsonString(AgenteJson.Opcoes);
+        return texto.Length > MaximoValorResumo ? texto[..MaximoValorResumo] + "…" : texto;
+    }
+
+    /// <summary>JSON com as chaves em ordem: a mesma intenção gera o mesmo código.</summary>
+    internal static string Canonizar(JsonNode? no) => no switch
+    {
+        null => "null",
+        JsonObject obj => "{" + string.Join(",", obj
+            .Where(p => p.Value is not null)
+            .OrderBy(p => p.Key, StringComparer.Ordinal)
+            .Select(p => JsonSerializer.Serialize(p.Key) + ":" + Canonizar(p.Value))) + "}",
+        JsonArray arr => "[" + string.Join(",", arr.Select(Canonizar)) + "]",
+        _ => no.ToJsonString()
+    };
+}

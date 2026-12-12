@@ -34,6 +34,13 @@ public sealed class ContaPagarLiquidacaoService(
             await helper.LookupCache.GetFormaPagamentoByIdAsync(request.FormaPagamentoId.Value, cancellationToken) is null)
             throw helper.CriarErroValidacao("FormaPagamentoId", "Forma de pagamento não encontrada.");
 
+        await LiquidacaoMeiosPagamento.ValidarReferenciasAsync(
+            dbContext,
+            request.MeiosPagamento,
+            async (formaPagamentoId, ct) => await helper.LookupCache.GetFormaPagamentoByIdAsync(formaPagamentoId, ct) is not null,
+            helper.CriarErroValidacao,
+            cancellationToken);
+
         var formaPagamento = await helper.LookupCache.GetFormaPagamentoByIdAsync(conta.FormaPagamentoId, cancellationToken)
             ?? throw new InvalidOperationException("FormaPagamento not found");
 
@@ -96,6 +103,9 @@ public sealed class ContaPagarLiquidacaoService(
             valorMovimentacao = request.ValorLiquidacao;
         }
 
+        var partes = LiquidacaoMeiosPagamento.Dividir(
+            request.MeiosPagamento, request.ContaBancariaId, valorMovimentacao, helper.CriarErroValidacao);
+
         conta.Liquidar(request.DataLiquidacao, request.ContaBancariaId, statusFinal);
 
         if (conta.FaturaCartaoId.HasValue)
@@ -104,23 +114,20 @@ public sealed class ContaPagarLiquidacaoService(
             if (fatura.Status != StatusFaturaCartao.Paga)
                 fatura.Pagar(request.DataLiquidacao, request.ContaBancariaId, conta.Observacao);
 
-            var cartao = await dbContext.Cartoes.AsNoTracking().SingleAsync(x => x.Id == fatura.CartaoId, cancellationToken);
-            var itensDaFatura = await dbContext.ContasPagar
-                .Where(x => x.CartaoId == fatura.CartaoId && x.StatusContaId != StatusConta.CanceladaId)
-                .ToListAsync(cancellationToken);
-
-            foreach (var itemFatura in itensDaFatura
-                .Where(x => FaturaCartaoCompetencia.Calcular(x.DataEmissao, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura).Competencia == fatura.Competencia)
+            foreach (var itemFatura in (await ListarItensDaFaturaAsync(fatura, cancellationToken))
                 .Where(x => x.StatusContaId != StatusConta.LiquidadaId))
             {
                 itemFatura.Liquidar(request.DataLiquidacao, request.ContaBancariaId, StatusConta.LiquidadaId);
             }
         }
 
-        dbContext.MovimentacoesFinanceiras.Add(
-            MovimentacaoFinanceira.CriarLiquidacaoContaPagar(
-                conta.Id, request.ContaBancariaId, request.DataLiquidacao, valorMovimentacao,
-                StatusMovimentacao.EfetivadaId, conta.Descricao, conta.FaturaCartaoId));
+        foreach (var parte in partes)
+        {
+            dbContext.MovimentacoesFinanceiras.Add(
+                MovimentacaoFinanceira.CriarLiquidacaoContaPagar(
+                    conta.Id, parte.ContaBancariaId, request.DataLiquidacao, parte.Valor,
+                    StatusMovimentacao.EfetivadaId, conta.Descricao, conta.FaturaCartaoId));
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
@@ -148,13 +155,7 @@ public sealed class ContaPagarLiquidacaoService(
             var fatura = await dbContext.FaturasCartao.SingleAsync(x => x.Id == conta.FaturaCartaoId.Value, cancellationToken);
             if (fatura.Status == StatusFaturaCartao.Paga) fatura.ReabrirPagamento();
 
-            var cartao = await dbContext.Cartoes.AsNoTracking().SingleAsync(x => x.Id == fatura.CartaoId, cancellationToken);
-            var itensDaFatura = await dbContext.ContasPagar
-                .Where(x => x.CartaoId == fatura.CartaoId && x.StatusContaId != StatusConta.CanceladaId)
-                .ToListAsync(cancellationToken);
-
-            foreach (var itemFatura in itensDaFatura
-                .Where(x => FaturaCartaoCompetencia.Calcular(x.DataEmissao, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura).Competencia == fatura.Competencia)
+            foreach (var itemFatura in (await ListarItensDaFaturaAsync(fatura, cancellationToken))
                 .Where(x => x.StatusContaId == StatusConta.LiquidadaId))
             {
                 // Compras de cartão voltam para "Em fatura": continuam pertencendo à fatura reaberta.
@@ -314,6 +315,26 @@ public sealed class ContaPagarLiquidacaoService(
         dbContext.ContasPagar.RemoveRange(todasContasPagar);
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;
+    }
+
+    /// <summary>
+    /// Compras do cartão que pertencem à fatura. A competência vem do vencimento do item — a mesma
+    /// regra da sincronização, da listagem e do pagamento pela tela da fatura — porque é o vencimento
+    /// que a criação da compra grava a partir de <see cref="FaturaCartaoCompetencia"/>. A
+    /// <c>DataEmissao</c> não serve: parcelas têm a emissão somada em meses (30/01 → 28/02) e a compra
+    /// pode ter <c>DataCompra</c> ou vencimento de fatura próprios.
+    /// </summary>
+    private async Task<List<ContaPagar>> ListarItensDaFaturaAsync(FaturaCartao fatura, CancellationToken cancellationToken)
+    {
+        var cartao = await dbContext.Cartoes.AsNoTracking().SingleAsync(x => x.Id == fatura.CartaoId, cancellationToken);
+        var comprasDoCartao = await dbContext.ContasPagar
+            .Where(x => x.CartaoId == fatura.CartaoId && x.StatusContaId != StatusConta.CanceladaId)
+            .ToListAsync(cancellationToken);
+
+        return comprasDoCartao
+            .Where(x => FaturaCartaoCompetencia.CalcularPorDataVencimento(
+                x.DataVencimento, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura).Competencia == fatura.Competencia)
+            .ToList();
     }
 
     private async Task BloquearSeFaturaFechadaOuPagaAsync(ContaPagar conta, CancellationToken cancellationToken)

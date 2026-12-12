@@ -157,5 +157,7 @@ public class LiquidarContaReceberValidator : DomainValidator<LiquidarContaRecebe
         RuleFor(x => x.ContaBancariaId)
             .NotEmpty()
             .WithMessage("Conta bancária é obrigatória.");
+
+        MeiosPagamentoLiquidacaoRules.Aplicar(this, x => x.MeiosPagamento, x => x.ValorLiquidacao, x => x.ContaBancariaId);
     }
 }

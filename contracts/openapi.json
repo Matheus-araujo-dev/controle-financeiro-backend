@@ -22061,6 +22061,13 @@
           },
           "cancelarValorRestante": {
             "type": "boolean"
+          },
+          "meiosPagamento": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeioPagamentoLiquidacaoRequest"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -22093,6 +22100,32 @@
           },
           "cancelarValorRestante": {
             "type": "boolean"
+          },
+          "meiosPagamento": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeioPagamentoLiquidacaoRequest"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "MeioPagamentoLiquidacaoRequest": {
+        "type": "object",
+        "properties": {
+          "contaBancariaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "valor": {
+            "type": "number",
+            "format": "double"
+          },
+          "formaPagamentoId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         },
         "additionalProperties": false

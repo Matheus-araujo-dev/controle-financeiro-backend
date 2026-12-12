@@ -119,7 +119,8 @@ public sealed record LiquidarContaPagarRequest(
     Guid? FormaPagamentoId = null,
     bool AtualizarValorConta = false,
     bool AtualizarRecorrencia = false,
-    bool CancelarValorRestante = false);
+    bool CancelarValorRestante = false,
+    IReadOnlyCollection<MeioPagamentoLiquidacaoRequest>? MeiosPagamento = null);
 
 public sealed record CancelarContaPagarRequest(
     bool? CancelarPlanejamentoRelacionado = null,

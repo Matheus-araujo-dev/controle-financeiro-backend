@@ -241,7 +241,6 @@ public sealed class ContaPagar : TenantEntity
         var valorDescontoParcelado = ParcelamentoHelper.Distribuir(valorDesconto, quantidadeParcelas).ToArray();
         var valorJurosParcelado = ParcelamentoHelper.Distribuir(valorJuros, quantidadeParcelas).ToArray();
         var valorMultaParcelado = ParcelamentoHelper.Distribuir(valorMulta, quantidadeParcelas).ToArray();
-        var valorLiquidoParcelado = ParcelamentoHelper.Distribuir(valorLiquidoTotal, quantidadeParcelas).ToArray();
 
         var grupoParcelamentoId = Guid.NewGuid();
         var parcelas = new List<ContaPagar>(quantidadeParcelas);
@@ -255,7 +254,13 @@ public sealed class ContaPagar : TenantEntity
                 ? StatusConta.FuturoId
                 : statusContaId;
 
-            var valorParcela = valorLiquidoParcelado[index];
+            // O líquido da parcela é derivado dos componentes já distribuídos (e não de uma
+            // distribuição própria): assim ele bate com o que a parcela recalcula e a soma fecha no total.
+            var valorParcela = CalcularValorLiquido(
+                valorOriginalParcelado[index],
+                valorDescontoParcelado[index],
+                valorJurosParcelado[index],
+                valorMultaParcelado[index]);
             var rateiosParcela = ParcelamentoHelper.DistribuirRateios(rateios, valorParcela, valorLiquidoTotal);
             var descricaoParcela = AjustarDescricaoParcela(descricao, index + 1, quantidadeParcelas);
 
@@ -356,7 +361,6 @@ public sealed class ContaPagar : TenantEntity
         var valorDescontoParcelado = ParcelamentoHelper.Distribuir(valorDesconto, quantidadeParcelas).ToArray();
         var valorJurosParcelado = ParcelamentoHelper.Distribuir(valorJuros, quantidadeParcelas).ToArray();
         var valorMultaParcelado = ParcelamentoHelper.Distribuir(valorMulta, quantidadeParcelas).ToArray();
-        var valorLiquidoParcelado = ParcelamentoHelper.Distribuir(valorLiquidoTotal, quantidadeParcelas).ToArray();
 
         var grupoParcelamentoId = Guid.NewGuid();
         var parcelas = new List<ContaPagar>(quantidadeParcelas);
@@ -365,9 +369,15 @@ public sealed class ContaPagar : TenantEntity
         {
             var dataEmissaoParcela = dataEmissao.AddMonths(index);
             var dataVencimentoParcela = dataVencimentoFaturaOverride.HasValue
-                ? dataVencimentoFaturaOverride.Value.AddMonths(index)
-                : FaturaCartaoCompetencia.Calcular(dataReferenciaCompetencia.AddMonths(index), diaFechamentoFatura, diaVencimentoFatura).DataVencimento;
-            var valorParcela = valorLiquidoParcelado[index];
+                ? FaturaCartaoCompetencia.AvancarVencimento(dataVencimentoFaturaOverride.Value, index, diaVencimentoFatura)
+                : FaturaCartaoCompetencia.CalcularParcela(dataReferenciaCompetencia, diaFechamentoFatura, diaVencimentoFatura, index).DataVencimento;
+            // O líquido da parcela é derivado dos componentes já distribuídos (e não de uma
+            // distribuição própria): assim ele bate com o que a parcela recalcula e a soma fecha no total.
+            var valorParcela = CalcularValorLiquido(
+                valorOriginalParcelado[index],
+                valorDescontoParcelado[index],
+                valorJurosParcelado[index],
+                valorMultaParcelado[index]);
             var rateiosParcela = ParcelamentoHelper.DistribuirRateios(rateios, valorParcela, valorLiquidoTotal);
             var descricaoParcela = AjustarDescricaoParcela(descricao, index + 1, quantidadeParcelas);
 
@@ -416,7 +426,8 @@ public sealed class ContaPagar : TenantEntity
         Guid? regraRecorrenciaId,
         IReadOnlyCollection<RateioPlano> rateiosParcela,
         DateOnly dataVencimentoParcelaAtual,
-        DateOnly? dataCompra = null)
+        DateOnly? dataCompra = null,
+        int? diaVencimentoFatura = null)
     {
         if (numeroParcelaAtual < 1 || quantidadeParcelas < numeroParcelaAtual)
             throw new ArgumentException("Parcela atual inválida.", nameof(numeroParcelaAtual));
@@ -433,7 +444,10 @@ public sealed class ContaPagar : TenantEntity
                 .ToArray();
             parcelas.Add(Criar(
                 null, dataEmissaoParcelaAtual.AddMonths(deslocamento), pagadorId, recebedorId,
-                dataVencimentoParcelaAtual.AddMonths(deslocamento), formaPagamentoId, cartaoId, null,
+                diaVencimentoFatura.HasValue
+                    ? FaturaCartaoCompetencia.AvancarVencimento(dataVencimentoParcelaAtual, deslocamento, diaVencimentoFatura.Value)
+                    : dataVencimentoParcelaAtual.AddMonths(deslocamento),
+                formaPagamentoId, cartaoId, null,
                 valorParcela, 0, 0, 0, quantidadeParcelas, numero, grupoParcelamentoId, null,
                 quantidadeParcelas > 1 ? AjustarDescricaoParcela(descricao, numero, quantidadeParcelas) : descricao,
                 observacao, StatusConta.EmFaturaId, ehRecorrente, regraRecorrenciaId,

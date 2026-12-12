@@ -13,7 +13,7 @@ public static partial class OfxFaturaParser
     [GeneratedRegex(@"<DTPOSTED>(\d{8})")]
     private static partial Regex DtPostedRegex();
 
-    [GeneratedRegex(@"<TRNAMT>([-\d.]+)")]
+    [GeneratedRegex(@"<TRNAMT>\s*([-+\d.,]+)")]
     private static partial Regex TrnAmtRegex();
 
     [GeneratedRegex(@"<MEMO>([^\r\n<]+)")]
@@ -72,7 +72,7 @@ public static partial class OfxFaturaParser
 
         var amtMatch = TrnAmtRegex().Match(block);
         if (!amtMatch.Success) return null;
-        if (!decimal.TryParse(amtMatch.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out var valor))
+        if (!ValorMonetarioParser.TryParse(amtMatch.Groups[1].Value, out var valor))
             return null;
         // OFX: débitos são negativos; tomamos o absoluto
         valor = Math.Abs(valor);

@@ -31,7 +31,8 @@ public sealed class ImportacaoWhatsappAprovacaoService(
     IAppDbContext dbContext,
     FaturaCartaoAppService faturaCartaoAppService,
     IImportacaoWhatsappQueryService queryService,
-    ImportacaoWhatsappSharedHelper helper) : IImportacaoWhatsappAprovacaoService
+    ImportacaoWhatsappSharedHelper helper,
+    IAtomicOperation atomic) : IImportacaoWhatsappAprovacaoService
 {
     private const int CompetenciasProjetadasParaCompraRecorrenteImportada = 12;
 
@@ -40,24 +41,41 @@ public sealed class ImportacaoWhatsappAprovacaoService(
         AprovarImportacaoWhatsappRequest? request,
         CancellationToken cancellationToken)
     {
-        var importacao = await helper.CarregarImportacaoAsync(id, cancellationToken);
-        if (importacao is null)
+        // Tudo dentro de uma única transação: a importação é recarregada a cada tentativa para que
+        // um retry (ou um segundo clique concorrente) enxergue o estado já confirmado.
+        var encontrada = await atomic.ExecutarAsync(async () =>
         {
-            return null;
-        }
+            var importacao = await helper.CarregarImportacaoAsync(id, cancellationToken);
+            if (importacao is null)
+            {
+                return false;
+            }
 
-        try
-        {
-            await MaterializarFaturaCartaoAprovadaAsync(importacao, request, cancellationToken);
-            importacao.AprovarRevisao();
-        }
-        catch (InvalidOperationException exception)
-        {
-            throw ValidationExceptionFactory.Create("Status", exception.Message);
-        }
+            // Idempotência: aprovar de novo uma importação já aprovada não gera lançamentos outra vez.
+            // Para refazer a geração existem "reabrir" e "completar fechamento da fatura".
+            if (importacao.Status == StatusImportacaoWhatsapp.Confirmado)
+            {
+                return true;
+            }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return await queryService.ObterPorIdAsync(id, cancellationToken);
+            try
+            {
+                // Valida antes de gravar: sem isso, as contas dos itens já confirmados eram
+                // persistidas e só então a aprovação era recusada por haver item pendente.
+                importacao.GarantirRevisaoConcluida();
+                await MaterializarFaturaCartaoAprovadaAsync(importacao, request, cancellationToken);
+                importacao.AprovarRevisao();
+            }
+            catch (InvalidOperationException exception)
+            {
+                throw ValidationExceptionFactory.Create("Status", exception.Message);
+            }
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }, cancellationToken);
+
+        return encontrada ? await queryService.ObterPorIdAsync(id, cancellationToken) : null;
     }
 
     public async Task<ImportacaoWhatsappDetalheResponse?> CompletarFechamentoFaturaAsync(
@@ -304,7 +322,10 @@ public sealed class ImportacaoWhatsappAprovacaoService(
 
                 for (var monthOffset = 0; monthOffset < CompetenciasProjetadasParaCompraRecorrenteImportada; monthOffset++)
                 {
-                    var dataVencimentoCompetencia = competenciaImportacaoAtual.DataVencimento.AddMonths(monthOffset);
+                    var dataVencimentoCompetencia = FaturaCartaoCompetencia.AvancarVencimento(
+                        competenciaImportacaoAtual.DataVencimento,
+                        monthOffset,
+                        cartao.DiaVencimentoFatura);
                     var competencia = FaturaCartaoCompetencia.CalcularPorDataVencimento(
                         dataVencimentoCompetencia,
                         cartao.DiaFechamentoFatura,

@@ -138,40 +138,7 @@ public static class CsvFaturaParser
     }
 
     private static bool TryParseValor(string s, out decimal result)
-    {
-        result = 0;
-        s = s.Trim().Replace("R$", "").Replace(" ", "");
-        if (s.Length == 0)
-            return false;
-
-        // O formato é decidido pelo último separador, não pela cultura: em pt-BR o ponto é
-        // milhar e o parser do .NET aceita grupos de qualquer tamanho, então "35.90" virava 3590.
-        var ultimo = s.LastIndexOfAny(['.', ',']);
-        string normalizado;
-        if (ultimo < 0)
-        {
-            normalizado = s;
-        }
-        else
-        {
-            var separador = s[ultimo];
-            var outro = separador == '.' ? ',' : '.';
-            var digitosDepois = s.Length - ultimo - 1;
-            var repetido = s.IndexOf(separador) != ultimo;
-            var soMilhar = repetido || (digitosDepois == 3 && !s.Contains(outro));
-
-            normalizado = soMilhar
-                ? s.Replace(".", "").Replace(",", "")
-                : string.Concat(s[..ultimo].Replace(".", "").Replace(",", ""), ".", s[(ultimo + 1)..]);
-        }
-
-        return decimal.TryParse(
-                   normalizado,
-                   NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-                   CultureInfo.InvariantCulture,
-                   out result)
-               && result != 0;
-    }
+        => ValorMonetarioParser.TryParse(s, out result) && result != 0;
 
     private static string NormalizarDescricao(string s)
     {

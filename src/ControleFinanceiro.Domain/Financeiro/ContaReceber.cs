@@ -183,7 +183,6 @@ public sealed class ContaReceber : TenantEntity
         var valorDescontoParcelado = ParcelamentoHelper.Distribuir(valorDesconto, quantidadeParcelas).ToArray();
         var valorJurosParcelado = ParcelamentoHelper.Distribuir(valorJuros, quantidadeParcelas).ToArray();
         var valorMultaParcelado = ParcelamentoHelper.Distribuir(valorMulta, quantidadeParcelas).ToArray();
-        var valorLiquidoParcelado = ParcelamentoHelper.Distribuir(valorLiquidoTotal, quantidadeParcelas).ToArray();
 
         var grupoParcelamentoId = Guid.NewGuid();
         var parcelas = new List<ContaReceber>(quantidadeParcelas);
@@ -197,7 +196,13 @@ public sealed class ContaReceber : TenantEntity
                 ? StatusConta.FuturoId
                 : statusContaId;
 
-            var valorParcela = valorLiquidoParcelado[index];
+            // O líquido da parcela é derivado dos componentes já distribuídos (e não de uma
+            // distribuição própria): assim ele bate com o que a parcela recalcula e a soma fecha no total.
+            var valorParcela = CalcularValorLiquido(
+                valorOriginalParcelado[index],
+                valorDescontoParcelado[index],
+                valorJurosParcelado[index],
+                valorMultaParcelado[index]);
             var rateiosParcela = ParcelamentoHelper.DistribuirRateios(rateios, valorParcela, valorLiquidoTotal);
 
             var descricaoParcela = AjustarDescricaoParcela(descricao, index + 1, quantidadeParcelas);

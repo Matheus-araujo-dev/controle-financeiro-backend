@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using ControleFinanceiro.Application.Financeiro.Importacao;
 using ControleFinanceiro.Application.ImportacoesWhatsapp;
 using ControleFinanceiro.Domain.ImportacoesWhatsapp;
 
@@ -154,8 +155,7 @@ public sealed partial class HeuristicImportSuggestionService : IImportSuggestion
             return null;
         }
 
-        var rawValue = match.Value.Replace(".", string.Empty).Replace(',', '.');
-        return decimal.TryParse(rawValue, NumberStyles.Number, CultureInfo.InvariantCulture, out var value)
+        return ValorMonetarioParser.TryParse(match.Value, out var value)
             ? decimal.Round(value, 2, MidpointRounding.AwayFromZero)
             : null;
     }

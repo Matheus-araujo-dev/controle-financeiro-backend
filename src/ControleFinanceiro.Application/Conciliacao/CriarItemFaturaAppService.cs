@@ -53,7 +53,7 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
                 .Concat(request.PagadoresAdicionaisIds ?? []).Where(x => x != Guid.Empty).Distinct().ToArray();
             if (responsaveisIds.Length == 0) throw Erro("Informe ao menos um pagador.");
 
-            await helper.ValidarCriacaoOuAtualizacaoAsync(item.Data, request.RecebedorId, responsaveisIds[0],
+            var contextoCartao = await helper.ValidarCriacaoOuAtualizacaoAsync(item.Data, request.RecebedorId, responsaveisIds[0],
                 request.FormaPagamentoId, fatura.CartaoId, null, null, item.QuantidadeParcelas, request.Rateios, ct, item.Data, faturaImportacaoId: faturaId);
             helper.ValidarRecorrencia(item.Data, request.Recorrencia, item.QuantidadeParcelas);
             if (item.Valor < 0 && (request.Recorrencia is not null || request.Reembolso is not null))
@@ -93,7 +93,7 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
                     request.RecebedorId, request.FormaPagamentoId, fatura.CartaoId, valorResp,
                     item.NumeroParcela, item.QuantidadeParcelas, request.Descricao, request.Observacao,
                     regra is not null, regra?.Id, rateiosResp,
-                    fatura.DataVencimento, item.Data).ToArray();
+                    fatura.DataVencimento, item.Data, contextoCartao.Cartao?.DiaVencimentoFatura).ToArray();
 
                 if (grupoResponsaveisId.HasValue)
                     foreach (var c in contas) c.DefinirGrupoPagadores(grupoResponsaveisId.Value);

@@ -68,7 +68,7 @@ O backend tem base sólida (ver seção 12): filtro global de tenant em todas as
 
 Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo problema. Além dos 186 itens acima, a seção 10 lista 67 itens de código morto e 43 de documentação desatualizada, que os relatórios trouxeram sem severidade (aqui tratados como BAIXO).
 
-**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. Os demais estão **Aberto**.
+**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais na branch `claude/regras-financeiras` (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). Os demais estão **Aberto**.
 
 ---
 
@@ -378,14 +378,14 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** identidade por (ano, mês) também no ramo não-cartão e em ContaReceber (incluindo canceladas/liquidadas); reforçar com coluna `CompetenciaRecorrencia` + índice único parcial `(RegraRecorrenciaId, CompetenciaRecorrencia)`. Migration + limpeza de duplicatas existentes; ajustar `RegraRecorrenciaTests`.
 
 ### INT-04 — Parcelamento com desconto, juros ou multa lança exceção em muitas combinações de valor
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido (branch `claude/regras-financeiras`) — o líquido de cada parcela passa a ser derivado dos componentes distribuídos; a soma fecha no total. O espalhamento do resto (INT-26) continua aberto
 - **Onde:** `Domain/Financeiro/ContaPagar.cs:240-244, 258-259, 355-359, 370-371, 736, 770`; `Domain/Financeiro/ContaReceber.cs:182-186, 200-201, 431, 467`; `Domain/Financeiro/ParcelamentoHelper.cs:12-20`
 - **Problema:** `CriarParcelas`/`CriarParcelasCartao` distribuem original, desconto, juros, multa e líquido separadamente, com o resto na última parcela. Os rateios são calculados sobre o líquido distribuído, mas `DefinirCampos` recalcula o líquido da parcela pelos componentes; os dois divergem em centavos e `ValidarRateios` lança.
 - **Impacto:** R$ 1.200,00 em 12x com desconto de R$ 50,00 → 95,84 vs 95,83 → exceção. Em simulação aritmética com 15 mil combinações aleatórias com desconto ou juros, cerca de 37% falharam (simulação da lógica, não execução do código). Os testes só cobrem desconto/juros = 0 (`ContaPagarTests.cs:21-22, 57-58`).
 - **Correção recomendada:** distribuir só os componentes e derivar o líquido da parcela deles (`liq[i] = o[i] − d[i] + j[i] + m[i]`), usando esse valor para os rateios.
 
 ### INT-05 — Compra parcelada no cartão no fim do mês coloca duas parcelas na mesma fatura e pula a seguinte
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido (branch `claude/regras-financeiras`) — competência calculada uma vez e somada em meses (`FaturaCartaoCompetencia.CalcularParcela`); vencimento truncado em mês curto volta ao dia do cartão nos meses seguintes (`AvancarVencimento`). A liquidação por `DataEmissao` (INT-06) continua aberta
 - **Onde:** `Domain/Financeiro/ContaPagar.cs:367-369`; `Domain/Financeiro/FaturaCartaoCompetencia.cs:20-24`
 - **Problema:** a competência de cada parcela é recalculada a partir da data da compra + N meses; `AddMonths` trunca o dia em meses curtos e a data truncada pode cair antes do fechamento.
 - **Impacto:** cartão fecha dia 29 (ou 30/31), compra em 30/01/2026 em 3x: parcela 1 → fevereiro; parcela 2 (28/02) → fevereiro de novo; parcela 3 → abril. Fevereiro com duas parcelas, março sem nenhuma.
@@ -441,7 +441,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** importar apenas débitos e descartar `PAYMENT`/`XFER`/`CREDIT`; cobrir com teste.
 
 ### INT-13 — Aprovação de importação WhatsApp não é atômica nem idempotente (duplica compras)
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Parcial (branch `claude/regras-financeiras`) — `AprovarImportacaoAsync` valida antes de gravar, é idempotente para importação já confirmada e roda em `atomic.ExecutarAsync`. Completar/reabrir continuam sem transação (ver INT-14)
 - **Onde:** `App/ImportacoesWhatsapp/ImportacaoWhatsappAprovacaoService.cs:38-61, 129-158` (`SaveChanges` em 152, 631, 673); `Domain/ImportacoesWhatsapp/ImportacaoWhatsapp.cs:139-154`
 - **Problema:** (a) as contas são gravadas antes de `importacao.AprovarRevisao()`, sem transação; (b) `AprovarRevisao()` não rejeita importação já `Confirmado` e `AprovarImportacaoAsync` não verifica `ImportacaoJaPossuiGeracaoFinanceiraAsync`.
 - **Impacto:** (1) importação com um item ainda `Sugerido`: as contas dos confirmados são gravadas, depois vem 400 "Revise todos os itens"; ao aprovar de novo, as compras avulsas são criadas pela segunda vez. (2) Duplo clique/retry duplica compras avulsas (só há dedupe contra `Origem == Manual`, linhas 428-436). (3) Falha no meio deixa estado parcial.
@@ -504,7 +504,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** `modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly)` e gerar migration, revisando o SQL: renomeia tabelas, converte `Origem` int→string e cria índices únicos que falham com duplicatas (ou ajustar `ToTable` das 6 classes para o nome atual). Adicionar teste de modelo que falha se existir `IEntityTypeConfiguration<>` não refletida no modelo.
 
 ### INT-22 — Datas de negócio tiradas do relógio do servidor (UTC): "hoje" vira amanhã entre 21h e 0h de Brasília
-- **Severidade:** ALTO (classificado entre BAIXO e ALTO conforme a área) · **Status:** Aberto
+- **Severidade:** ALTO (classificado entre BAIXO e ALTO conforme a área) · **Status:** Aberto — reavaliado em branch `claude/regras-financeiras`: são ~100 usos de `DateTime.Today/UtcNow/Now` em ~70 arquivos; o ponto central (`DataReferencia.Hoje(IClock)`) já usa Brasília e só é chamado pelas operações novas do agente. Sem correção nesta onda para não misturar relógios
 - **Onde:**
   - Infra de execução: `Dockerfile:1-36` (sem `TZ`), `railway.toml` (sem variável).
   - Domínio: `Domain/Financeiro/RegraRecorrencia.cs:94` (`DateTime.Today`); `Domain/Financeiro/ContaPagar.cs:162` (`DateTime.UtcNow` em `CriarParaFatura`).
@@ -651,7 +651,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** persistir a mensagem do usuário no início e cada chamada logo após a execução (ou salvar em `finally`). Depende de LOG-28.
 
 ### INT-42 — Valores no formato `123.45` são lidos como 12345 nas sugestões de importação
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido (branch `claude/regras-financeiras`) — os dois pontos usam `ValorMonetarioParser`
 - **Onde:** `Infra/ImportacoesWhatsapp/HeuristicImportSuggestionService.cs:157` (regex `:169`); `Infra/ImportacoesWhatsapp/CardInvoiceTextNormalizer.cs:736` (regex `:769`)
 - **Problema:** as regex aceitam `\d+\.\d{2}`, mas a normalização remove todos os pontos antes de trocar vírgula por ponto.
 - **Impacto:** "pix recebido 150.00" → sugestão de 15.000,00; valor original em USD "12.34" numa fatura → 1234. Passa por revisão humana, mas nasce 100× maior.
@@ -746,7 +746,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** carregar a movimentação (tenant + conta bancária), checar unicidade dentro da conciliação e status `Pendente`.
 
 ### LOG-09 — CSV de extrato: formato rígido e conversão de valor que corrompe decimais com ponto
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Parcial (branch `claude/regras-financeiras`) — o valor usa `ValorMonetarioParser` (ponto ou vírgula decimal); formato rígido de colunas e linhas ignoradas em silêncio continuam abertos
 - **Onde:** `App/Conciliacao/ConciliacaoAppService.cs:196-219`
 - **Problema:** assume colunas fixas `data;descricao;valor;documento`, split ingênuo e `Replace(".", "")` no valor.
 - **Impacto:** `1234.56` vira `123456`. CSV separado por vírgula com `1.234,56` é partido em colunas erradas. Linhas não reconhecidas são descartadas em silêncio. O formato aceito não está descrito na mensagem de erro nem em docs.

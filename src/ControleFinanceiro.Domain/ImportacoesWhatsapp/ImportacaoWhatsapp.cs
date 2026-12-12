@@ -136,7 +136,10 @@ public sealed class ImportacaoWhatsapp : TenantEntity
         RejeitadoEmUtc = null;
     }
 
-    public void AprovarRevisao()
+    /// <summary>
+    /// Pré-condições da aprovação. Deve ser chamada antes de gerar qualquer lançamento financeiro.
+    /// </summary>
+    public void GarantirRevisaoConcluida()
     {
         if (_itens.Count == 0)
         {
@@ -147,6 +150,11 @@ public sealed class ImportacaoWhatsapp : TenantEntity
         {
             throw new InvalidOperationException("Revise todos os itens antes de aprovar a importação.");
         }
+    }
+
+    public void AprovarRevisao()
+    {
+        GarantirRevisaoConcluida();
 
         Status = StatusImportacaoWhatsapp.Confirmado;
         ConfirmadoEmUtc ??= DateTime.UtcNow;

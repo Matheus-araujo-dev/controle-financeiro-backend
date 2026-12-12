@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Domain.Cadastros.ContasBancarias;
 using ControleFinanceiro.Domain.Identidade;
 using ControleFinanceiro.SharedKernel.Abstractions;
@@ -34,9 +35,6 @@ public sealed class GerenciarContaBancariaTool(IAppDbContext db, IClock clock) :
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        if (context.Papel == PapelFamilia.Visualizador)
-            return JsonSerializer.Serialize(new { erro = "Visualizadores não podem gerenciar contas bancárias." });
-
         var input = JsonNode.Parse(inputJson);
         var acao = input?["acao"]?.GetValue<string>();
 
@@ -45,7 +43,7 @@ public sealed class GerenciarContaBancariaTool(IAppDbContext db, IClock clock) :
             return acao switch
             {
                 "criar" => await CriarAsync(input!, cancellationToken),
-                "atualizar" => await AtualizarAsync(input!, cancellationToken),
+                "atualizar" => await AtualizarAsync(input!, context, cancellationToken),
                 _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: criar ou atualizar." })
             };
         }
@@ -92,7 +90,7 @@ public sealed class GerenciarContaBancariaTool(IAppDbContext db, IClock clock) :
         });
     }
 
-    private async Task<string> AtualizarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> AtualizarAsync(JsonNode input, ToolContext context, CancellationToken ct)
     {
         if (!Guid.TryParse(input["contaBancariaId"]?.GetValue<string>(), out var id))
             return JsonSerializer.Serialize(new { erro = "contaBancariaId é obrigatório." });
@@ -111,6 +109,18 @@ public sealed class GerenciarContaBancariaTool(IAppDbContext db, IClock clock) :
             ? d : conta.DataSaldoInicial;
         var limiteCompartilhado = input["limiteCartoesCompartilhado"]?.GetValue<decimal>() ?? conta.LimiteCartoesCompartilhado;
         var ativo = input["ativo"]?.GetValue<bool>() ?? conta.Ativo;
+
+        // O saldo inicial reescreve o saldo de todo o histórico da conta: só o
+        // Administrador altera (SEG-13). Membro atualiza os demais dados.
+        if (context.Papel != PapelFamilia.Administrador
+            && (saldoInicial != conta.SaldoInicial || dataSaldoInicial != conta.DataSaldoInicial))
+        {
+            return JsonSerializer.Serialize(new
+            {
+                erro = "Apenas administradores da família podem alterar o saldo inicial de uma conta bancária.",
+                codigo = CodigoErroFerramenta.Permissao
+            });
+        }
 
         conta.Atualizar(nome, banco, agencia, numeroConta, tipoConta,
             saldoInicial, dataSaldoInicial, limiteCompartilhado, ativo);

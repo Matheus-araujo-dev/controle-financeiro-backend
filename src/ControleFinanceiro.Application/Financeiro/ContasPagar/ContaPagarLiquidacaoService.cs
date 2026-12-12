@@ -1,4 +1,5 @@
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
@@ -53,6 +54,18 @@ public sealed class ContaPagarLiquidacaoService(
         var statusFinal = StatusConta.LiquidadaId;
         var valorMovimentacao = conta.ValorLiquido;
         var valorDaContaAlterado = false;
+
+        // INT-32: com pagamento parcial já registrado, a nova liquidação não pode passar do saldo restante.
+        if (saldoJaLiquidado > 0 && request.ValorLiquidacao > conta.ValorLiquido - saldoJaLiquidado)
+            throw helper.CriarErroValidacao(
+                "ValorLiquidacao", $"Valor acima do saldo restante da conta ({conta.ValorLiquido - saldoJaLiquidado:N2}).");
+
+        // INT-28: a conta da fatura marca a fatura como paga e liquida todos os itens; só pode ser
+        // paga pelo valor integral (que acompanha o total da fatura).
+        if (conta.EhContaDaFatura &&
+            (request.AtualizarValorConta || request.CancelarValorRestante || request.ValorLiquidacao != conta.ValorLiquido))
+            throw helper.CriarErroValidacao(
+                "ValorLiquidacao", $"A conta da fatura deve ser paga pelo valor integral ({conta.ValorLiquido:N2}).");
 
         if (!formaPagamento.EhCartao && !conta.CartaoId.HasValue)
         {
@@ -182,6 +195,7 @@ public sealed class ContaPagarLiquidacaoService(
         var conta = await dbContext.ContasPagar.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (conta is null) return null;
 
+        helper.GarantirQueNaoEhContaDaFatura(conta);
         await BloquearSeFaturaFechadaOuPagaAsync(conta, cancellationToken);
 
         if (conta.StatusContaId == StatusConta.ParcialId)
@@ -345,23 +359,13 @@ public sealed class ContaPagarLiquidacaoService(
     }
 
     /// <summary>
-    /// Compras do cartão que pertencem à fatura. A competência vem do vencimento do item — a mesma
-    /// regra da sincronização, da listagem e do pagamento pela tela da fatura — porque é o vencimento
-    /// que a criação da compra grava a partir de <see cref="FaturaCartaoCompetencia"/>. A
-    /// <c>DataEmissao</c> não serve: parcelas têm a emissão somada em meses (30/01 → 28/02) e a compra
-    /// pode ter <c>DataCompra</c> ou vencimento de fatura próprios.
+    /// Compras do cartão que pertencem à fatura, pela regra única de <see cref="ItensDaFatura"/> (a
+    /// mesma da sincronização, da listagem e do pagamento pela tela da fatura).
     /// </summary>
     private async Task<List<ContaPagar>> ListarItensDaFaturaAsync(FaturaCartao fatura, CancellationToken cancellationToken)
     {
         var cartao = await dbContext.Cartoes.AsNoTracking().SingleAsync(x => x.Id == fatura.CartaoId, cancellationToken);
-        var comprasDoCartao = await dbContext.ContasPagar
-            .Where(x => x.CartaoId == fatura.CartaoId && x.StatusContaId != StatusConta.CanceladaId)
-            .ToListAsync(cancellationToken);
-
-        return comprasDoCartao
-            .Where(x => FaturaCartaoCompetencia.CalcularPorDataVencimento(
-                x.DataVencimento, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura).Competencia == fatura.Competencia)
-            .ToList();
+        return await dbContext.ContasPagar.ItensAtivos(fatura, cartao).ToListAsync(cancellationToken);
     }
 
     private async Task BloquearSeFaturaFechadaOuPagaAsync(ContaPagar conta, CancellationToken cancellationToken)
@@ -372,8 +376,7 @@ public sealed class ContaPagarLiquidacaoService(
             .SingleOrDefaultAsync(x => x.Id == conta.CartaoId.Value, cancellationToken);
         if (cartao is null) return;
 
-        var competencia = FaturaCartaoCompetencia.CalcularPorDataVencimento(
-            conta.DataVencimento, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura).Competencia;
+        var competencia = ItensDaFatura.CompetenciaDaCompra(conta.DataVencimento, cartao);
 
         var fatura = await dbContext.FaturasCartao.AsNoTracking()
             .FirstOrDefaultAsync(x => x.CartaoId == conta.CartaoId.Value && x.Competencia == competencia, cancellationToken);

@@ -30,8 +30,10 @@ public static class AuthenticationServiceCollectionExtensions
         IConfiguration configuration,
         IHostEnvironment environment)
     {
-        var corsOptions = configuration.GetSection(CorsOptions.SectionName).Get<CorsOptions>() ?? new CorsOptions();
-        var allowedOrigins = corsOptions.AllowedOrigins
+        // Lido direto da configuração: o objeto de opções já nasce com as origens localhost
+        // e esconderia um deploy sem CORS configurado.
+        var configuradas = configuration.GetSection($"{CorsOptions.SectionName}:{nameof(CorsOptions.AllowedOrigins)}").Get<string[]>() ?? [];
+        var allowedOrigins = configuradas
             .Where(origin => !string.IsNullOrWhiteSpace(origin))
             .Select(origin => origin.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -39,6 +41,14 @@ public static class AuthenticationServiceCollectionExtensions
 
         if (allowedOrigins.Length == 0)
         {
+            // Fora de desenvolvimento, cair nas origens localhost com credenciais esconderia
+            // um deploy sem CORS configurado (SEG-37).
+            if (!environment.IsDevelopment() && !environment.IsEnvironment("Testing"))
+            {
+                throw new InvalidOperationException(
+                    "Cors:AllowedOrigins deve estar configurado fora de Development (ex.: Cors__AllowedOrigins__0=https://app.exemplo.com).");
+            }
+
             allowedOrigins = new CorsOptions().AllowedOrigins;
         }
 
@@ -139,9 +149,9 @@ public static class AuthenticationServiceCollectionExtensions
                     ValidateLifetime = true,
                     ClockSkew = TimeSpan.FromMinutes(1)
                 };
-                // Usuário desativado (ex.: pediu o esquecimento LGPD) perde o acesso na hora,
-                // não só quando o access token expira.
-                options.Events = new JwtBearerEvents { OnTokenValidated = RecusarUsuarioInativoAsync };
+                // Usuário desativado (ex.: pediu o esquecimento LGPD), removido da família ou com
+                // papel alterado perde o acesso na hora, não só quando o access token expira.
+                options.Events = new JwtBearerEvents { OnTokenValidated = RecusarSessaoDesatualizadaAsync };
             });
         }
         else if (useJwtBearer)
@@ -167,7 +177,13 @@ public static class AuthenticationServiceCollectionExtensions
         return services;
     }
 
-    private static async Task RecusarUsuarioInativoAsync(TokenValidatedContext context)
+    /// <summary>
+    /// Confere no banco, a cada requisição, o que o JWT afirma: usuário ativo e participação
+    /// no workspace com o mesmo papel (SEG-21). Papel e família ficavam congelados por até
+    /// 30 minutos depois de o administrador remover ou rebaixar alguém; com a recusa, o
+    /// frontend renova a sessão e recebe o papel atual (ou é deslogado, se saiu da família).
+    /// </summary>
+    private static async Task RecusarSessaoDesatualizadaAsync(TokenValidatedContext context)
     {
         var sub = context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value
             ?? context.Principal?.FindFirst("sub")?.Value;
@@ -189,6 +205,31 @@ public static class AuthenticationServiceCollectionExtensions
         if (!ativo)
         {
             context.Fail("Usuário desativado.");
+            return;
+        }
+
+        var workspaceClaim = context.Principal?.FindFirst(Infrastructure.Identity.JwtTokenService.WorkspaceClaim)?.Value
+            ?? context.Principal?.FindFirst(Infrastructure.Identity.JwtTokenService.FamiliaClaim)?.Value;
+        if (!Guid.TryParse(workspaceClaim, out var workspaceId))
+        {
+            return;
+        }
+
+        var papelAtual = await db.MembrosFamilia.AsNoTracking()
+            .Where(m => m.UsuarioId == usuarioId && m.FamiliaId == workspaceId)
+            .Select(m => (Domain.Identidade.PapelFamilia?)m.Papel)
+            .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+
+        if (papelAtual is null)
+        {
+            context.Fail("Participação no workspace encerrada.");
+            return;
+        }
+
+        var papelClaim = context.Principal?.FindFirst(Infrastructure.Identity.JwtTokenService.PapelClaim)?.Value;
+        if (!string.Equals(papelClaim, papelAtual.Value.ToString(), StringComparison.OrdinalIgnoreCase))
+        {
+            context.Fail("Papel no workspace alterado.");
         }
     }
 

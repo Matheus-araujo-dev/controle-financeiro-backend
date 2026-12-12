@@ -9,11 +9,10 @@ public sealed class ContaPagarLiquidadaEventHandler(ILogger<ContaPagarLiquidadaE
 {
     public Task HandleAsync(ContaPagarLiquidadaEvent domainEvent, CancellationToken cancellationToken = default)
     {
+        // Descrição e valor ficam fora do log: são dados financeiros do usuário (SEG-38).
         logger.LogInformation(
-            "ContaPagar liquidada: {ContaPagarId} — {Descricao} — Valor: {ValorLiquido:N2} — Data: {DataLiquidacao} — ContaBancaria: {ContaBancariaId}",
+            "ContaPagar liquidada: {ContaPagarId} — Data: {DataLiquidacao} — ContaBancaria: {ContaBancariaId}",
             domainEvent.ContaPagarId,
-            domainEvent.Descricao,
-            domainEvent.ValorLiquido,
             domainEvent.DataLiquidacao,
             domainEvent.ContaBancariaId);
 

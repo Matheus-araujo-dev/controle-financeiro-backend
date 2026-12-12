@@ -7,8 +7,8 @@
     <DataCollectors>
       <DataCollector friendlyName="XPlat Code Coverage">
         <Configuration>
-          <!-- cobertura: consumido pelo ReportGenerator (gate); opencover: consumido pelo SonarQube. -->
-          <Format>cobertura,opencover</Format>
+          <!-- cobertura: consumido pelo ReportGenerator (gate). -->
+          <Format>cobertura</Format>
           <Include>[ControleFinanceiro.*]*</Include>
           <Exclude>[ControleFinanceiro.*.Tests]*</Exclude>
           <ExcludeByFile>**/Migrations/*.cs,**/*.g.cs,**/ControleFinanceiro.Application/FinanceAI/*.cs,**/ControleFinanceiro.Application/FinanceAI/Tools/*.cs</ExcludeByFile>

@@ -1,5 +1,6 @@
 using System.Text;
 using ControleFinanceiro.Application.ImportacoesWhatsapp;
+using ControleFinanceiro.Infrastructure.Anexos;
 using Microsoft.AspNetCore.Hosting;
 
 namespace ControleFinanceiro.Infrastructure.ImportacoesWhatsapp;
@@ -41,12 +42,10 @@ public sealed class DefaultDocumentExtractor(IWebHostEnvironment environment) : 
         return new DocumentExtractionResult(true, description, 0.78m, null);
     }
 
-    private string ResolveAbsolutePath(string relativeOrAbsolutePath)
-    {
-        return Path.IsPathRooted(relativeOrAbsolutePath)
-            ? relativeOrAbsolutePath
-            : Path.Combine(environment.ContentRootPath, relativeOrAbsolutePath.Replace('/', Path.DirectorySeparatorChar));
-    }
+    // Só lê arquivos dentro da raiz da aplicação, mesmo que o caminho venha absoluto (SEG-38).
+    private string ResolveAbsolutePath(string relativeOrAbsolutePath) =>
+        CaminhoArmazenamento.ResolverDentroDaRaiz(
+            environment.ContentRootPath, relativeOrAbsolutePath, "Caminho do documento fora da área de armazenamento.");
 
     private static bool IsPdf(DocumentExtractionRequest request)
     {

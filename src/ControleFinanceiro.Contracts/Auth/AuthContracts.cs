@@ -2,7 +2,11 @@
 
 namespace ControleFinanceiro.Contracts.Auth;
 
-public sealed record GoogleLoginRequest([Required] string IdToken);
+/// <param name="Nonce">
+/// Valor gerado pelo frontend e enviado ao Google na URL de autorização. Quando
+/// informado, precisa ser igual à claim <c>nonce</c> do id_token.
+/// </param>
+public sealed record GoogleLoginRequest([Required][StringLength(8192)] string IdToken, [StringLength(256)] string? Nonce = null);
 
 public sealed record RefreshTokenRequest(string? RefreshToken);
 

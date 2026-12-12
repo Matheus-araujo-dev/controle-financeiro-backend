@@ -154,6 +154,11 @@ public sealed class ImportacaoWhatsapp : TenantEntity
 
     public void AprovarRevisao()
     {
+        if (Status == StatusImportacaoWhatsapp.Confirmado)
+        {
+            throw new InvalidOperationException("Importação já aprovada. Reabra a importação para gerar os lançamentos de novo.");
+        }
+
         GarantirRevisaoConcluida();
 
         Status = StatusImportacaoWhatsapp.Confirmado;

@@ -35,6 +35,12 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   `aguardando_confirmacao` (resumo dos argumentos + código) e nada grava; só a
   chamada repetida com os mesmos argumentos e o código executa. O schema e a
   descrição enviados ao modelo/cliente MCP ganham o campo `confirmacao`.
+* **Confirmação guardada no servidor** (SEG-12): o código é aleatório, vale 15
+  minutos e fica em `confirmacoes_agente` (só o hash), preso à ferramenta, à
+  família, ao usuário e a uma impressão SHA-256 dos dados. Ele só é aceito num
+  turno posterior ao que o emitiu (o modelo não se autoconfirma na mesma
+  mensagem) e é consumido uma única vez: repetir a chamada devolve
+  `ja_executado` em vez de gravar de novo.
 * **Conteúdo de terceiros marcado**: saídas de `ler_documento_anexo`,
   `buscar_importacoes_whatsapp` e `importar_fatura_cartao` levam
   `avisoConteudoExterno` (dados, não instruções); o texto do documento vai entre
@@ -79,17 +85,29 @@ Proteções:
 * Liquidação: parcelas da mesma série vão para a mais antiga; descrições
   diferentes geram lista de opções; pagamento acima do saldo com baixas
   parciais é bloqueado; compras no cartão são quitadas pela fatura.
-* Visualizadores não executam operações de escrita (`PERMISSAO`).
+* Papel: o `ExecutorFerramentas` confere o papel antes de qualquer ferramenta.
+  Visualizador não executa escrita (`PERMISSAO`); ações de administrador exigem
+  Administrador, e dentro de `gerenciar_conta_bancaria` só ele altera o saldo
+  inicial. O papel vem de `PapelAgente`,
+  o mesmo no chat, no WhatsApp e no MCP: o papel do membro na família ou, para
+  API key, o papel gravado na chave (`Agente` opera como Membro).
+* Credencial sem usuário (API key) só continua conversas criadas sem usuário.
 
 ## Limites de custo (SEG-08)
 
 * Anexos: até 10 MB para imagem/áudio e 20 MB para documentos (API e WhatsApp).
 * A imagem vai ao modelo só na primeira rodada; as seguintes usam o modelo rápido.
 * Sem anexo, as ferramentas que leem o anexo não são enviadas ao modelo.
+* Ferramentas por rodada: `SelecaoFerramentas` envia as consultas básicas e as
+  ferramentas sem grupo sempre; os grupos opcionais (cartões, faturas,
+  investimentos, geração de arquivos etc.) entram por palavra-chave da mensagem,
+  por anexo ou por já terem sido usados na conversa. A seleção é heurística.
 * Anthropic: `system` com `cache_control` (cache de prompt de ferramentas + system).
 * Orçamento diário por família: `FinanceAI:Orcamento:TokensDiariosPorFamilia`
   (padrão 2.000.000; 0 desativa). O consumo fica em `consumos_llm_diarios`;
   acima do teto o agente responde com aviso amigável sem chamar o provedor.
+  O decorator `LlmComOrcamento` envolve todo cliente de LLM, então leitura de
+  documento, transcrição e visão fora do chat também contam e param no teto.
 
 ## Servidor MCP
 
@@ -104,7 +122,9 @@ Proteções:
   A chave opera no workspace dela; o papel padrão `Agente` atua como Membro.
 * **Segurança**: header `Origin` só é aceito se estiver em `Cors:AllowedOrigins`
   (proteção contra DNS rebinding), `MCP-Protocol-Version` inválido → 400,
-  corpo limitado a 1 MB, rate limit padrão da API.
+  corpo limitado a 1 MB, lote com no máximo 20 mensagens, política de rate
+  limit própria (`Mcp`) por requisição e, além dela, 60 `tools/call` por minuto
+  por credencial (erro JSON-RPC `-32029` acima disso).
 * **Ferramentas**: as mesmas do chat, exceto as que dependem de anexo
   (`ler_documento_anexo`, `iniciar_conciliacao_*`). `annotations.readOnlyHint`
   marca consultas; arquivos gerados (planilhas/PDF) voltam como `resource_link`.

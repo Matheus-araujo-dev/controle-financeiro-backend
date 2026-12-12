@@ -12,6 +12,9 @@ public interface IContaReceberCriacaoService
     Task<ContaReceberDetalheResponse> CriarAsync(CriarContaReceberRequest request, CancellationToken cancellationToken);
 
     Task<ContaReceberDetalheResponse> CriarAsync(CriarContaReceberRequest request, OrigemLancamento origem, CancellationToken cancellationToken);
+
+    /// <summary>Criação manual com chave de idempotência (cabeçalho <c>Idempotency-Key</c>).</summary>
+    Task<ContaReceberDetalheResponse> CriarAsync(CriarContaReceberRequest request, string? chaveIdempotencia, CancellationToken cancellationToken);
 }
 
 public sealed class ContaReceberCriacaoService(
@@ -20,6 +23,7 @@ public sealed class ContaReceberCriacaoService(
     ContaReceberSharedHelper helper,
     IContaReceberRecorrenciaService recorrenciaService,
     IAtomicOperation atomico,
+    ExecucaoIdempotente idempotente,
     IClock clock) : IContaReceberCriacaoService
 {
     private DateOnly HorizonteSeisMeses()
@@ -38,14 +42,35 @@ public sealed class ContaReceberCriacaoService(
     /// </summary>
     public Task<ContaReceberDetalheResponse> CriarAsync(
         CriarContaReceberRequest request, OrigemLancamento origem, CancellationToken cancellationToken) =>
-        atomico.ExecutarAsync(async () =>
-        {
-            var pagadoresIds = request.PagadoresAdicionaisIds?.Where(id => id != Guid.Empty).Distinct().ToArray();
-            if (pagadoresIds is { Length: >= 2 })
-                return await CriarComMultiplosPagadoresAsync(request, pagadoresIds, origem, cancellationToken);
+        atomico.ExecutarAsync(() => CriarNaTransacaoAsync(request, origem, cancellationToken), cancellationToken);
 
-            return await CriarSimplexAsync(request, request.PagadorId, origem, cancellationToken);
-        }, cancellationToken);
+    /// <summary>
+    /// Repetir a mesma chave (duplo clique, reenvio por timeout) devolve a conta criada da primeira
+    /// vez em vez de criar outra (INT-08).
+    /// </summary>
+    public Task<ContaReceberDetalheResponse> CriarAsync(
+        CriarContaReceberRequest request, string? chaveIdempotencia, CancellationToken cancellationToken) =>
+        idempotente.ExecutarAsync(
+            "contas-receber:criar",
+            chaveIdempotencia,
+            async () =>
+            {
+                var criada = await CriarNaTransacaoAsync(request, OrigemLancamento.Manual, cancellationToken);
+                return (criada.Id, criada);
+            },
+            async id => await queryService.ObterPorIdAsync(id, cancellationToken)
+                ?? throw new InvalidOperationException("Conta criada com a chave de idempotência não encontrada."),
+            cancellationToken);
+
+    private async Task<ContaReceberDetalheResponse> CriarNaTransacaoAsync(
+        CriarContaReceberRequest request, OrigemLancamento origem, CancellationToken cancellationToken)
+    {
+        var pagadoresIds = request.PagadoresAdicionaisIds?.Where(id => id != Guid.Empty).Distinct().ToArray();
+        if (pagadoresIds is { Length: >= 2 })
+            return await CriarComMultiplosPagadoresAsync(request, pagadoresIds, origem, cancellationToken);
+
+        return await CriarSimplexAsync(request, request.PagadorId, origem, cancellationToken);
+    }
 
     private async Task<ContaReceberDetalheResponse> CriarSimplexAsync(
         CriarContaReceberRequest request, Guid pagadorId, OrigemLancamento origem, CancellationToken cancellationToken)
@@ -101,8 +126,12 @@ public sealed class ContaReceberCriacaoService(
         CriarContaReceberRequest request, Guid[] pagadoresIds, OrigemLancamento origem, CancellationToken cancellationToken)
     {
         ContaReceberSharedHelper.ValidarRecorrencia(request.DataEmissao, request.Recorrencia, request.QuantidadeParcelas);
+        // INT-30: a regra de recorrência nunca era criada nesse modo; recusar é melhor que ignorar.
+        if (request.Recorrencia is not null)
+            throw ValidationExceptionFactory.Create(
+                "Recorrencia", "Recorrência não é suportada em lançamento dividido entre vários pagadores.");
 
-        await helper.ValidarCriacaoOuAtualizacaoAsync(
+        var liquidarNaCriacao = await helper.ValidarCriacaoOuAtualizacaoAsync(
             pagadoresIds[0], request.RecebedorId, request.FormaPagamentoId,
             request.CartaoId, request.ContaBancariaId, request.DataLiquidacao,
             request.QuantidadeParcelas, request.Rateios, cancellationToken);
@@ -116,40 +145,54 @@ public sealed class ContaReceberCriacaoService(
                 ?? throw ValidationExceptionFactory.Create("PagadoresAdicionaisIds", $"Pagador {i + 1} não encontrado.");
         }
 
+        // INT-30: componentes distribuídos em centavos por pagador e rateio proporcional ao líquido
+        // da parte de cada um (desconto/juros/multa divididos sem arredondar quebravam os rateios).
         var grupoRecebedoresId = Guid.NewGuid();
-        var valoresPorPagador = (request.ValoresPorPagador?.Count == pagadoresIds.Length)
-            ? request.ValoresPorPagador.ToArray()
-            : ParcelamentoHelper.Distribuir(request.ValorOriginal, pagadoresIds.Length).ToArray();
+        var valoresPorPagador = ContasPagar.ContaPagarCriacaoService.ValoresPorPagador(
+            request.ValoresPorPagador, request.ValorOriginal, pagadoresIds.Length);
+        var descontos = ParcelamentoHelper.Distribuir(request.ValorDesconto, pagadoresIds.Length).ToArray();
+        var juros = ParcelamentoHelper.Distribuir(request.ValorJuros, pagadoresIds.Length).ToArray();
+        var multas = ParcelamentoHelper.Distribuir(request.ValorMulta, pagadoresIds.Length).ToArray();
         var baseRateios = ContaReceberSharedHelper.ConverterRateios(request.Rateios);
-        var valorBase = request.ValorOriginal > 0 ? request.ValorOriginal : 1m;
+        var valorLiquidoBase = CalculoFinanceiro.ValorLiquido(request.ValorOriginal, request.ValorDesconto, request.ValorJuros, request.ValorMulta);
         var todasContas = new List<ContaReceber>();
 
-        for (var i = 0; i < pagadoresIds.Length; i++)
+        try
         {
-            var pagadorId = pagadoresIds[i];
-            var valorPagador = valoresPorPagador[i];
-            var rateiosPagador = ParcelamentoHelper.DistribuirRateios(baseRateios, valorPagador, valorBase);
+            for (var i = 0; i < pagadoresIds.Length; i++)
+            {
+                var pagadorId = pagadoresIds[i];
+                var liquidoPagador = CalculoFinanceiro.ValorLiquido(valoresPorPagador[i], descontos[i], juros[i], multas[i]);
+                var rateiosPagador = ParcelamentoHelper.DistribuirRateios(baseRateios, liquidoPagador, valorLiquidoBase);
 
-            var contas = ContaReceber.CriarParcelas(
-                request.NumeroDocumento, request.DataEmissao, request.RecebedorId,
-                pagadorId, request.DataVencimento, request.FormaPagamentoId,
-                request.CartaoId, request.ContaBancariaId, valorPagador,
-                request.ValorDesconto / pagadoresIds.Length,
-                request.ValorJuros / pagadoresIds.Length,
-                request.ValorMulta / pagadoresIds.Length,
-                request.QuantidadeParcelas, request.Descricao, request.Observacao,
-                StatusConta.PendenteId, false, null,
-                origem, rateiosPagador,
-                DataReferencia.Hoje(clock));
+                var contas = ContaReceber.CriarParcelas(
+                    request.NumeroDocumento, request.DataEmissao, request.RecebedorId,
+                    pagadorId, request.DataVencimento, request.FormaPagamentoId,
+                    request.CartaoId, request.ContaBancariaId, valoresPorPagador[i],
+                    descontos[i], juros[i], multas[i],
+                    request.QuantidadeParcelas, request.Descricao, request.Observacao,
+                    StatusConta.PendenteId, false, null,
+                    origem, rateiosPagador,
+                    DataReferencia.Hoje(clock));
 
-            foreach (var conta in contas)
-                conta.DefinirGrupoRecebedores(grupoRecebedoresId);
+                foreach (var conta in contas)
+                    conta.DefinirGrupoRecebedores(grupoRecebedoresId);
 
-            todasContas.AddRange(contas);
+                todasContas.AddRange(contas);
+            }
+        }
+        catch (ArgumentException ex)
+        {
+            throw ValidationExceptionFactory.Create("ValoresPorPagador", ex.Message);
         }
 
         dbContext.ContasReceber.AddRange(todasContas);
         dbContext.RateiosContaGerencial.AddRange(todasContas.SelectMany(x => x.Rateios));
+
+        if (liquidarNaCriacao)
+            dbContext.MovimentacoesFinanceiras.AddRange(
+                ContaReceberSharedHelper.AplicarLiquidacaoAutomatica(todasContas, request.DataLiquidacao, request.ContaBancariaId!.Value));
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var primeiraConta = todasContas.First();

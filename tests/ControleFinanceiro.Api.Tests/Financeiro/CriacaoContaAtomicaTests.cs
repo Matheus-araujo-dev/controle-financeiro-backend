@@ -87,4 +87,88 @@ public sealed class CriacaoContaAtomicaTests(CustomWebApplicationFactory factory
         var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
         (await db.ContasReceber.CountAsync()).Should().Be(0);
     }
+
+    [Fact]
+    public async Task CriarContaPagar_MesmaIdempotencyKey_NaoDuplicaEDevolveAMesmaConta()
+    {
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+        var f = await FinancialFixtureSeed.CreateAsync(client);
+        var corpo = new
+        {
+            dataEmissao = MesAtual,
+            recebedorId = f.RecebedorId,
+            dataVencimento = MesAtual.AddDays(9),
+            formaPagamentoId = f.FormaPagamentoManualId,
+            valorOriginal = 100m,
+            quantidadeParcelas = 1,
+            descricao = "Aluguel",
+            rateios = new[] { new { contaGerencialId = f.ContaGerencialDespesaId, valor = 100m } }
+        };
+        var chave = Guid.NewGuid().ToString();
+
+        // Duplo clique: duas requisições simultâneas e um reenvio posterior com a mesma chave.
+        var respostas = await Task.WhenAll(
+            EnviarComChave(client, "/api/v1/contas-pagar", corpo, chave),
+            EnviarComChave(client, "/api/v1/contas-pagar", corpo, chave));
+        var reenvio = await EnviarComChave(client, "/api/v1/contas-pagar", corpo, chave);
+
+        respostas.Append(reenvio).Should().OnlyContain(r => r.StatusCode == HttpStatusCode.Created);
+        var ids = new List<Guid>();
+        foreach (var resposta in respostas.Append(reenvio))
+        {
+            var conta = await resposta.Content.ReadFromJsonAsync<IdResponse>();
+            ids.Add(conta!.Id);
+        }
+
+        ids.Distinct().Should().ContainSingle();
+        using var scope = Scope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        (await db.ContasPagar.CountAsync()).Should().Be(1);
+
+        // Chave diferente cria outra conta.
+        (await EnviarComChave(client, "/api/v1/contas-pagar", corpo, Guid.NewGuid().ToString())).StatusCode
+            .Should().Be(HttpStatusCode.Created);
+        (await db.ContasPagar.CountAsync()).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task CriarContaReceber_MesmaIdempotencyKey_NaoDuplica()
+    {
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+        var f = await FinancialFixtureSeed.CreateAsync(client);
+        var corpo = new
+        {
+            dataEmissao = MesAtual,
+            pagadorId = f.PagadorId,
+            dataVencimento = MesAtual.AddDays(9),
+            formaPagamentoId = f.FormaPagamentoManualId,
+            valorOriginal = 100m,
+            quantidadeParcelas = 1,
+            descricao = "Reembolso",
+            rateios = new[] { new { contaGerencialId = f.ContaGerencialReceitaId, valor = 100m } }
+        };
+        var chave = Guid.NewGuid().ToString();
+
+        var primeira = await EnviarComChave(client, "/api/v1/contas-receber", corpo, chave);
+        var segunda = await EnviarComChave(client, "/api/v1/contas-receber", corpo, chave);
+
+        primeira.StatusCode.Should().Be(HttpStatusCode.Created);
+        segunda.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await segunda.Content.ReadFromJsonAsync<IdResponse>())!.Id
+            .Should().Be((await primeira.Content.ReadFromJsonAsync<IdResponse>())!.Id);
+        using var scope = Scope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        (await db.ContasReceber.CountAsync()).Should().Be(1);
+    }
+
+    private static Task<HttpResponseMessage> EnviarComChave(HttpClient client, string url, object corpo, string chave)
+    {
+        var requisicao = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(corpo) };
+        requisicao.Headers.Add("Idempotency-Key", chave);
+        return client.SendAsync(requisicao);
+    }
+
+    private sealed record IdResponse(Guid Id);
 }

@@ -21,6 +21,7 @@ public sealed class FinanceAgentService(
     IAgentFileService fileService,
     ITranscricaoAudioService transcricaoService,
     IOrcamentoAgenteService orcamento,
+    IPapelAgente papelAgente,
     IClock clock,
     ILogger<FinanceAgentService> logger) : IFinanceAgentService
 {
@@ -66,13 +67,16 @@ public sealed class FinanceAgentService(
             .Where(t => arquivoAnexoPath is not null || !FerramentasDeAnexo.Contains(t.Name))
             .ToList();
         var toolMap = disponiveis.ToDictionary(t => t.Name);
-        var toolDefs = disponiveis
-            .Select(t => new LlmToolDefinition(t.Name, ConfirmacaoEscrita.Descricao(t), ConfirmacaoEscrita.Schema(t)))
-            .ToList();
         var systemPrompt = FinanceAgentSystemPrompt.Build(nomeFamilia, papel.ToString(), DataReferencia.Hoje(clock),
             await MontarResumoCadastroAsync(cancellationToken));
 
         var (conversa, isNewConversa, historico) = await CarregarConversaAsync(request, familiaId, usuarioId, cancellationToken);
+
+        // Só as ferramentas do assunto da mensagem (e as já usadas na conversa) vão ao modelo (SEG-08).
+        var usadasNaConversa = historico.SelectMany(m => m.ToolCalls ?? []).Select(c => c.ToolName);
+        var toolDefs = SelecaoFerramentas.Selecionar(disponiveis, mensagemFinal, usadasNaConversa, arquivoAnexoPath is not null)
+            .Select(t => new LlmToolDefinition(t.Name, ConfirmacaoEscrita.Descricao(t), ConfirmacaoEscrita.Schema(t)))
+            .ToList();
 
         var messages = historico;
         var mensagemUsuario = new LlmMessage(LlmRole.User, mensagemFinal);
@@ -87,67 +91,81 @@ public sealed class FinanceAgentService(
 
         await onEvent(new AgentStreamEvent(AgentStreamEventType.Processando, "Consultando IA..."));
 
-        for (var round = 0; round < MaxToolRounds; round++)
+        try
         {
-            // Orçamento diário da família (SEG-08): acima do teto, nenhuma chamada nova ao provedor.
-            if (await orcamento.ExcedidoAsync(familiaId, cancellationToken))
+            for (var round = 0; round < MaxToolRounds; round++)
             {
-                logger.LogInformation("Orçamento diário de tokens do agente atingido pela família {FamiliaId}.", familiaId);
-                resposta = OrcamentoAgenteService.MensagemExcedido;
-                await onEvent(new AgentStreamEvent(AgentStreamEventType.Texto, resposta));
-                break;
-            }
-
-            var ultimaRodada = round == MaxToolRounds - 1;
-            var comImagem = messages.Any(m => m.ImageBase64 is not null);
-            var tier = comImagem ? LlmModelTier.Reasoning : LlmModelTier.Fast;
-            var llmRequest = new LlmRequest(tier, ultimaRodada ? systemPrompt + InstrucaoUltimaRodada : systemPrompt, messages, toolDefs);
-            var completion = await llmClient.CompleteAsync(llmRequest, cancellationToken);
-            totalTokens += completion.Usage.InputTokens + completion.Usage.OutputTokens;
-            await orcamento.RegistrarAsync(familiaId, completion.Usage, cancellationToken);
-
-            // A imagem vai só na primeira rodada: o modelo já extraiu o que precisava, e
-            // reenviá-la em cada rodada (no modelo mais caro) multiplica o custo da mensagem.
-            if (comImagem)
-                RemoverImagens(messages);
-
-            if (completion.ToolCalls.Count == 0 || completion.StopReason == "end_turn" || ultimaRodada)
-            {
-                resposta = completion.Text ?? string.Empty;
-                if (!string.IsNullOrWhiteSpace(resposta))
-                    await onEvent(new AgentStreamEvent(AgentStreamEventType.Texto, resposta));
-                break;
-            }
-
-            // Turno do assistente com os tool_use nativos (o modelo vê exatamente o que pediu).
-            var chamadas = completion.ToolCalls
-                .Select((c, i) => string.IsNullOrWhiteSpace(c.ToolUseId) ? c with { ToolUseId = $"call_{round}_{i}" } : c)
-                .ToList();
-            messages.Add(new LlmMessage(LlmRole.Assistant, completion.Text ?? string.Empty) { ToolCalls = chamadas });
-
-            foreach (var toolCall in chamadas)
-            {
-                await onEvent(new AgentStreamEvent(AgentStreamEventType.Ferramenta, toolCall.ToolName));
-                logger.LogDebug("Executando ferramenta {Tool}", toolCall.ToolName);
-
-                var resultado = toolMap.TryGetValue(toolCall.ToolName, out var tool)
-                    ? await executor.ExecutarAsync(tool, toolCall.InputJson, toolContext, cancellationToken)
-                    : new ResultadoFerramenta(ErroFerramenta.Criar(
-                        CodigoErroFerramenta.FerramentaDesconhecida,
-                        $"A ferramenta '{toolCall.ToolName}' não existe.",
-                        proximoPasso: "Use apenas as ferramentas disponíveis."), false);
-
-                var status = resultado.Sucesso ? HistoricoConversa.StatusOk : HistoricoConversa.StatusErro;
-                var id = Guid.CreateVersion7(instanteBase.AddMilliseconds(toolCallsData.Count));
-                toolCallsData.Add(new ToolCallRegistro(id, toolCall.ToolName, toolCall.InputJson ?? "{}", resultado.Saida, status,
-                    completion.Usage.InputTokens, completion.Usage.OutputTokens));
-
-                messages.Add(new LlmMessage(LlmRole.ToolResult, resultado.Saida)
+                // Orçamento diário da família (SEG-08): acima do teto, nenhuma chamada nova ao provedor e
+                // a resposta é a mensagem amigável. O consumo de cada chamada é somado pelo LlmComOrcamento.
+                if (await orcamento.ExcedidoAsync(familiaId, cancellationToken))
                 {
-                    ToolUseId = toolCall.ToolUseId,
-                    IsError = !resultado.Sucesso
-                });
+                    logger.LogInformation("Orçamento diário de tokens do agente atingido pela família {FamiliaId}.", familiaId);
+                    resposta = OrcamentoAgenteService.MensagemExcedido;
+                    await onEvent(new AgentStreamEvent(AgentStreamEventType.Texto, resposta));
+                    break;
+                }
+
+                var ultimaRodada = round == MaxToolRounds - 1;
+                var comImagem = messages.Any(m => m.ImageBase64 is not null);
+                var tier = comImagem ? LlmModelTier.Reasoning : LlmModelTier.Fast;
+                var llmRequest = new LlmRequest(tier, ultimaRodada ? systemPrompt + InstrucaoUltimaRodada : systemPrompt, messages, toolDefs);
+                var completion = await llmClient.CompleteAsync(llmRequest, cancellationToken);
+                totalTokens += completion.Usage.InputTokens + completion.Usage.OutputTokens;
+
+                // A imagem vai só na primeira rodada: o modelo já extraiu o que precisava, e
+                // reenviá-la em cada rodada (no modelo mais caro) multiplica o custo da mensagem.
+                if (comImagem)
+                    RemoverImagens(messages);
+
+                if (completion.ToolCalls.Count == 0 || completion.StopReason == "end_turn" || ultimaRodada)
+                {
+                    resposta = completion.Text ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(resposta))
+                        await onEvent(new AgentStreamEvent(AgentStreamEventType.Texto, resposta));
+                    break;
+                }
+
+                // Turno do assistente com os tool_use nativos (o modelo vê exatamente o que pediu).
+                var chamadas = completion.ToolCalls
+                    .Select((c, i) => string.IsNullOrWhiteSpace(c.ToolUseId) ? c with { ToolUseId = $"call_{round}_{i}" } : c)
+                    .ToList();
+                messages.Add(new LlmMessage(LlmRole.Assistant, completion.Text ?? string.Empty) { ToolCalls = chamadas });
+
+                foreach (var toolCall in chamadas)
+                {
+                    await onEvent(new AgentStreamEvent(AgentStreamEventType.Ferramenta, toolCall.ToolName));
+                    logger.LogDebug("Executando ferramenta {Tool}", toolCall.ToolName);
+
+                    var resultado = toolMap.TryGetValue(toolCall.ToolName, out var tool)
+                        ? await executor.ExecutarAsync(tool, toolCall.InputJson, toolContext, cancellationToken)
+                        : new ResultadoFerramenta(ErroFerramenta.Criar(
+                            CodigoErroFerramenta.FerramentaDesconhecida,
+                            $"A ferramenta '{toolCall.ToolName}' não existe.",
+                            proximoPasso: "Use apenas as ferramentas disponíveis."), false);
+
+                    var status = resultado.Sucesso ? HistoricoConversa.StatusOk : HistoricoConversa.StatusErro;
+                    var id = Guid.CreateVersion7(instanteBase.AddMilliseconds(toolCallsData.Count));
+                    toolCallsData.Add(new ToolCallRegistro(id, toolCall.ToolName, toolCall.InputJson ?? "{}", resultado.Saida, status,
+                        completion.Usage.InputTokens, completion.Usage.OutputTokens));
+
+                    messages.Add(new LlmMessage(LlmRole.ToolResult, resultado.Saida)
+                    {
+                        ToolUseId = toolCall.ToolUseId,
+                        IsError = !resultado.Sucesso
+                    });
+                }
             }
+        }
+        catch (Exception ex) when (toolCallsData.Count > 0)
+        {
+            // INT-41: ferramentas de escrita já gravaram nas rodadas anteriores. Sem salvar a conversa
+            // aqui, a mensagem do usuário e a auditoria das chamadas se perderiam e o usuário,
+            // repetindo o pedido, duplicaria o lançamento. Salva tudo junto (mesmo instante, que é o que
+            // agrupa as chamadas ao turno no histórico) e propaga a falha.
+            logger.LogWarning(ex, "Falha no turno do agente depois de {Quantidade} chamada(s) de ferramenta; salvando a conversa.", toolCallsData.Count);
+            await SalvarConversaAsync(conversa, isNewConversa, mensagemFinal, request.ExternalMessageId,
+                RespostaInterrompida(toolCallsData), toolCallsData, CancellationToken.None);
+            throw;
         }
 
         resposta = ReasoningTagRegex.Replace(resposta, string.Empty).Trim();
@@ -169,6 +187,10 @@ public sealed class FinanceAgentService(
 
         return result;
     }
+
+    private static string RespostaInterrompida(IReadOnlyCollection<ToolCallRegistro> chamadas) =>
+        "[Turno interrompido por falha antes da resposta final. Ferramentas já executadas: "
+        + string.Join(", ", chamadas.Select(c => $"{c.Nome} ({c.Status})")) + ".]";
 
     private static void RemoverImagens(List<LlmMessage> messages)
     {
@@ -273,7 +295,8 @@ public sealed class FinanceAgentService(
                 .FirstOrDefaultAsync(c => c.Id == conversaId, cancellationToken);
 
             // Uma conversa só continua para o próprio dono (o tenant já é filtrado pelo DbContext).
-            if (existente is not null && (usuarioId == Guid.Empty || existente.UsuarioId == usuarioId))
+            // Credencial sem usuário (Guid.Empty) só continua conversas também sem usuário (SEG-14).
+            if (existente is not null && existente.UsuarioId == usuarioId)
             {
                 var corte = HistoricoConversa.InicioTurnosComFerramentas(existente.Mensagens);
                 var chamadas = corte is { } desde
@@ -326,6 +349,10 @@ public sealed class FinanceAgentService(
             logger.LogWarning(ex,
                 "Falha ao salvar conversa {ConversaId}; tentando salvar apenas as mensagens.",
                 conversa.Id);
+            // INT-41: as chamadas não vão no retry; fica o rastro do que o agente executou.
+            foreach (var tc in toolCallsData)
+                logger.LogError("Chamada de ferramenta não gravada na conversa {ConversaId}: {Ferramenta} ({Status}), id {ToolCallId}",
+                    conversa.Id, tc.Nome, tc.Status, tc.Id);
 
             try
             {
@@ -361,13 +388,7 @@ public sealed class FinanceAgentService(
         Guid.TryParse(currentUser.UserId, out var usuarioIdHttp);
         var usuarioId = usuarioIdOverride ?? usuarioIdHttp;
 
-        var membro = usuarioId != Guid.Empty
-            ? await db.MembrosFamilia
-                .AsNoTracking()
-                .FirstOrDefaultAsync(m => m.FamiliaId == familiaId && m.UsuarioId == usuarioId, ct)
-            : null;
-
-        var papel = membro?.Papel ?? PapelFamilia.Membro;
+        var papel = await papelAgente.ResolverAsync(familiaId, usuarioId, ct);
 
         var nomeFamilia = await db.Familias
             .AsNoTracking()

@@ -190,6 +190,37 @@ public sealed class FaturaImportTests(CustomWebApplicationFactory factory)
         resultado.ItensEmFaturaFechada.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("valor-zero")]
+    [InlineData("forma-nao-cartao")]
+    [InlineData("conta-receita")]
+    [InlineData("conta-inexistente")]
+    public async Task Confirmar_ComItemInvalido_DeveRetornar400SemCriarContas(string caso)
+    {
+        // SEG-17: os itens vêm do cliente; ids e valores precisam ser conferidos no servidor.
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+
+        var item = new ImportacaoFaturaItemConfirmar(new DateOnly(2026, 4, 5), "Mercado", 80m, "2026-04-05|mercado|80");
+        var request = new ConfirmarImportacaoFaturaRequest(fixture.CartaoId, fixture.RecebedorId, [item],
+            fixture.FormaPagamentoCartaoId, fixture.ContaGerencialDespesaId);
+        request = caso switch
+        {
+            "valor-zero" => request with { Itens = [item with { Valor = 0m }] },
+            "forma-nao-cartao" => request with { FormaPagamentoId = fixture.FormaPagamentoManualId },
+            "conta-receita" => request with { Itens = [item with { ContaGerencialId = fixture.ContaGerencialReceitaId }] },
+            _ => request with { Itens = [item with { ContaGerencialId = Guid.NewGuid() }] }
+        };
+
+        var resposta = await client.PostAsJsonAsync("/api/v1/faturas/importar/confirmar", request);
+
+        resposta.StatusCode.Should().Be(HttpStatusCode.BadRequest, await resposta.Content.ReadAsStringAsync());
+        await using var scope = _factory.Services.CreateWorkspaceAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        (await db.ContasPagar.CountAsync(c => c.CartaoId == fixture.CartaoId)).Should().Be(0);
+    }
+
     [Fact]
     public async Task Preview_SemArquivo_DeveRetornar400()
     {
@@ -270,5 +301,46 @@ public sealed class FaturaImportTests(CustomWebApplicationFactory factory)
         }
         if (Environment.GetEnvironmentVariable("CF_EXPORT_OPENAPI") is { Length: > 0 } destination)
             await File.WriteAllTextAsync(destination, json);
+    }
+
+    [Fact]
+    public async Task PreviewEConfirmar_CsvComDuasComprasIdenticas_ImportaAsDuasSemErro()
+    {
+        // INT-27: duas corridas de R$ 12,00 no mesmo dia recebiam a mesma chave e violavam o índice único.
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+
+        const string csv = "data,descricao,valor\n" +
+                           "2026-04-05,Uber,\"12,00\"\n" +
+                           "2026-04-05,Uber,\"12,00\"";
+
+        async Task<ImportacaoFaturaPreviewResponse> PreviewAsync()
+        {
+            using var form = new MultipartFormDataContent();
+            var arquivo = new ByteArrayContent(Encoding.UTF8.GetBytes(csv));
+            arquivo.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
+            form.Add(arquivo, "arquivo", "fatura.csv");
+            var resposta = await client.PostAsync($"/api/v1/faturas/importar/preview?cartaoId={fixture.CartaoId}", form);
+            resposta.StatusCode.Should().Be(HttpStatusCode.OK);
+            return (await resposta.Content.ReadFromJsonAsync<ImportacaoFaturaPreviewResponse>())!;
+        }
+
+        var preview = await PreviewAsync();
+        preview.Itens.Select(i => i.ChaveImportacao).Should().OnlyHaveUniqueItems();
+
+        var confirmarResp = await client.PostAsJsonAsync("/api/v1/faturas/importar/confirmar",
+            new ConfirmarImportacaoFaturaRequest(
+                CartaoId: fixture.CartaoId,
+                FormaPagamentoId: fixture.FormaPagamentoCartaoId,
+                RecebedorPadraoId: fixture.RecebedorId,
+                ContaGerencialPadraoId: fixture.ContaGerencialDespesaId,
+                Itens: preview.Itens
+                    .Select(i => new ImportacaoFaturaItemConfirmar(i.DataTransacao, i.Descricao, i.Valor, i.ChaveImportacao))
+                    .ToList()));
+
+        confirmarResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await confirmarResp.Content.ReadFromJsonAsync<ConfirmarImportacaoFaturaResponse>())!.ContasCriadas.Should().Be(2);
+        (await PreviewAsync()).Itens.Should().OnlyContain(i => i.JaImportado);
     }
 }

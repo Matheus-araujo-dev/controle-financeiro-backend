@@ -78,9 +78,28 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApiFoundation(builder.Configuration, builder.Environment);
 builder.Services.AddAuthorization();
 builder.Services.AddScoped<ControleFinanceiro.Api.Mcp.McpServidor>();
+builder.Services.AddSingleton<ControleFinanceiro.Api.Mcp.McpLimiteChamadas>();
+builder.Services.AddHsts(options =>
+{
+    options.MaxAge = TimeSpan.FromDays(365);
+    options.IncludeSubDomains = true;
+});
+builder.Services.AddScoped<ControleFinanceiro.Api.Authentication.RefreshTokenCookie>();
 builder.Services.AddRateLimiter(options =>
 {
     var rateLimitPolicies = RateLimitPolicies.Policies;
+
+    // Freio para todas as rotas, somado à política do endpoint (SEG-29). Health checks ficam fora.
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+        context.Request.Path.StartsWithSegments("/health")
+            ? RateLimitPartition.GetNoLimiter("health")
+            : RateLimitPartition.GetFixedWindowLimiter("global:" + GetPartitionKey(context), _ => rateLimitPolicies[RateLimitPolicies.GlobalPolicy]));
+
+    options.AddPolicy(RateLimitPolicies.UploadPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(GetPartitionKey(context), _ => rateLimitPolicies[RateLimitPolicies.UploadPolicy]));
+
+    options.AddPolicy(RateLimitPolicies.McpPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(GetPartitionKey(context), _ => rateLimitPolicies[RateLimitPolicies.McpPolicy]));
 
     options.AddPolicy(RateLimitPolicies.StrictPolicy, context =>
         RateLimitPartition.GetFixedWindowLimiter(GetPartitionKey(context), _ => rateLimitPolicies[RateLimitPolicies.StrictPolicy]));
@@ -95,6 +114,21 @@ builder.Services.AddRateLimiter(options =>
         RateLimitPartition.GetFixedWindowLimiter(GetPartitionKey(context), _ => rateLimitPolicies[RateLimitPolicies.AiPolicy]));
 
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new ControleFinanceiro.Contracts.Errors.ApiErrorResponse(
+                "RATE_LIMITED",
+                "Muitas requisições em pouco tempo. Aguarde alguns instantes e tente de novo.",
+                new Dictionary<string, string[]>(),
+                context.HttpContext.TraceIdentifier),
+            cancellationToken);
+    };
 });
 
 static string GetPartitionKey(HttpContext httpContext)
@@ -136,6 +170,7 @@ else
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.RecorrenciaMensalWorker>();
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.AtualizacaoStatusContasWorker>();
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.TransicaoStatusFuturoWorker>();
+builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.LimpezaSegurancaWorker>();
 builder.Services.AddControllers(options =>
     {
         options.Filters.Add<ControleFinanceiro.Api.Filters.PapelEscritaFilter>();
@@ -205,8 +240,9 @@ app.UseResponseCompression();
 
 app.Use(async (context, next) =>
 {
+    // O id do cliente vai para log e volta no header: só até 64 caracteres [A-Za-z0-9-] (SEG-37).
     var correlationId = context.Request.Headers["X-Correlation-ID"].FirstOrDefault();
-    if (string.IsNullOrWhiteSpace(correlationId))
+    if (!CorrelationIdValido(correlationId))
     {
         correlationId = Guid.NewGuid().ToString();
     }
@@ -264,7 +300,7 @@ app.Use(async (context, next) =>
     // Bloqueia acesso a recursos sensíveis do navegador que a aplicação não utiliza.
     context.Response.Headers.Append("Permissions-Policy",
         "geolocation=(), camera=(), microphone=(), payment=(), usb=(), interest-cohort=()");
-    // CSP permite Google Sign-In e comunicação com Anthropic (usados pelo frontend e backend)
+    // CSP: a API só serve JSON (e o Swagger em desenvolvimento); Google Sign-In é o único terceiro.
     context.Response.Headers.Append("Content-Security-Policy", contentSecurityPolicy);
     await next();
 });
@@ -277,12 +313,8 @@ if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
 else
 {
     app.UseHttpsRedirection();
+    // Um único Strict-Transport-Security (SEG-37): o UseHsts mais um Append manual duplicavam o header.
     app.UseHsts();
-    app.Use(async (context, next) =>
-    {
-        context.Response.Headers.Append("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-        await next();
-    });
 }
 
 app.UseAuthentication();
@@ -309,6 +341,11 @@ app.MapHealthChecks("/health/infra", new Microsoft.AspNetCore.Diagnostics.Health
 app.MapControllers();
 
 app.Run();
+
+static bool CorrelationIdValido(string? valor) =>
+    !string.IsNullOrEmpty(valor)
+    && valor.Length <= 64
+    && valor.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
 
 public partial class Program;
 

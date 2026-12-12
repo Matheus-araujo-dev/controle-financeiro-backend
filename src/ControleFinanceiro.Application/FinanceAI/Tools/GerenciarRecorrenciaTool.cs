@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
-using ControleFinanceiro.Domain.Identidade;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,9 +24,6 @@ public sealed class GerenciarRecorrenciaTool(IAppDbContext db, IClock clock) : I
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        if (context.Papel != PapelFamilia.Administrador)
-            return JsonSerializer.Serialize(new { erro = "Apenas administradores podem gerenciar recorrências." });
-
         var input = JsonNode.Parse(inputJson);
         var recorrenciaIdStr = input?["recorrenciaId"]?.GetValue<string>();
         var acao = input?["acao"]?.GetValue<string>();

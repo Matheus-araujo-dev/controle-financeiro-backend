@@ -10,13 +10,13 @@ namespace ControleFinanceiro.Infrastructure.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            // 1. Remove duplicate contas_pagar keeping only the oldest per unique key.
-            //    Also cleans up related rateios_conta_gerencial, contas_receber
-            //    (reembolsos) and itens_conciliacao links to the duplicates.
+            // INT-01/INT-46: esta migration já rodou nos bancos existentes; em banco novo ou
+            // restaurado ela não apaga mais nada. A versão original excluía as duplicatas pela
+            // chave de importação (e, sem tratar movimentações e compras planejadas, abortava o
+            // boot quando a duplicata já estava paga). Agora a duplicata só recebe um sufixo na
+            // chave, o suficiente para o índice único, e continua visível para revisão manual.
+            // Limpeza de dados é script revisado, não migration de boot.
             migrationBuilder.Sql("""
-                -- Identify duplicates: rows sharing (CartaoId, ChaveSerieImportacaoCartao, NumeroParcela, QuantidadeParcelas, DataVencimento)
-                -- where ChaveSerieImportacaoCartao IS NOT NULL and CartaoId IS NOT NULL.
-                -- Keep the row with the smallest Id (the first created).
                 WITH ranked AS (
                     SELECT "Id",
                            ROW_NUMBER() OVER (
@@ -26,95 +26,22 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     FROM contas_pagar
                     WHERE "CartaoId" IS NOT NULL
                       AND "ChaveSerieImportacaoCartao" IS NOT NULL
-                ),
-                duplicates AS (
-                    SELECT "Id" FROM ranked WHERE rn > 1
                 )
-                -- Point any itens_conciliacao that reference a duplicate to the surviving row
-                UPDATE itens_conciliacao ic
-                SET "ContaPagarVinculadaId" = survivor."Id"
-                FROM duplicates d
-                JOIN contas_pagar dup ON dup."Id" = d."Id"
-                JOIN contas_pagar survivor ON survivor."CartaoId" = dup."CartaoId"
-                    AND survivor."ChaveSerieImportacaoCartao" = dup."ChaveSerieImportacaoCartao"
-                    AND survivor."NumeroParcela" = dup."NumeroParcela"
-                    AND survivor."QuantidadeParcelas" = dup."QuantidadeParcelas"
-                    AND survivor."DataVencimento" = dup."DataVencimento"
-                    AND survivor."Id" != dup."Id"
-                    AND survivor."Id" NOT IN (SELECT "Id" FROM duplicates)
-                WHERE ic."ContaPagarVinculadaId" = d."Id";
+                UPDATE contas_pagar c
+                SET "ChaveSerieImportacaoCartao" = LEFT(c."ChaveSerieImportacaoCartao", 180 - 47) || '|duplicata:' || c."Id"::text
+                FROM ranked r
+                WHERE r."Id" = c."Id" AND r.rn > 1;
                 """);
 
-            migrationBuilder.Sql("""
-                -- Delete rateios of duplicates
-                DELETE FROM rateios_conta_gerencial
-                WHERE "ContaPagarId" IN (
-                    SELECT d."Id" FROM (
-                        SELECT "Id",
-                               ROW_NUMBER() OVER (
-                                   PARTITION BY "CartaoId", "ChaveSerieImportacaoCartao", "NumeroParcela", "QuantidadeParcelas", "DataVencimento"
-                                   ORDER BY "CreatedAtUtc" ASC, "Id" ASC
-                               ) AS rn
-                        FROM contas_pagar
-                        WHERE "CartaoId" IS NOT NULL AND "ChaveSerieImportacaoCartao" IS NOT NULL
-                    ) d WHERE d.rn > 1
-                );
-                """);
-
-            migrationBuilder.Sql("""
-                -- Delete contas_receber (reembolsos) that reference duplicates via GrupoReembolsoId
-                DELETE FROM contas_receber
-                WHERE "GrupoReembolsoId" IN (
-                    SELECT dup."GrupoReembolsoId" FROM (
-                        SELECT "Id", "GrupoReembolsoId",
-                               ROW_NUMBER() OVER (
-                                   PARTITION BY "CartaoId", "ChaveSerieImportacaoCartao", "NumeroParcela", "QuantidadeParcelas", "DataVencimento"
-                                   ORDER BY "CreatedAtUtc" ASC, "Id" ASC
-                               ) AS rn
-                        FROM contas_pagar
-                        WHERE "CartaoId" IS NOT NULL AND "ChaveSerieImportacaoCartao" IS NOT NULL
-                    ) dup WHERE dup.rn > 1 AND dup."GrupoReembolsoId" IS NOT NULL
-                );
-                """);
-
-            migrationBuilder.Sql("""
-                -- Delete the duplicate contas_pagar themselves
-                DELETE FROM contas_pagar
-                WHERE "Id" IN (
-                    SELECT d."Id" FROM (
-                        SELECT "Id",
-                               ROW_NUMBER() OVER (
-                                   PARTITION BY "CartaoId", "ChaveSerieImportacaoCartao", "NumeroParcela", "QuantidadeParcelas", "DataVencimento"
-                                   ORDER BY "CreatedAtUtc" ASC, "Id" ASC
-                               ) AS rn
-                        FROM contas_pagar
-                        WHERE "CartaoId" IS NOT NULL AND "ChaveSerieImportacaoCartao" IS NOT NULL
-                    ) d WHERE d.rn > 1
-                );
-                """);
-
-            migrationBuilder.Sql("""
-                -- Recalculate fatura totals for affected faturas
-                UPDATE faturas_cartao f
-                SET "ValorTotal" = sub.total
-                FROM (
-                    SELECT "FaturaCartaoId", SUM("ValorLiquido") AS total
-                    FROM contas_pagar
-                    WHERE "FaturaCartaoId" IS NOT NULL AND "StatusContaId" != '44444444-4444-4444-4444-444444444444'
-                    GROUP BY "FaturaCartaoId"
-                ) sub
-                WHERE f."Id" = sub."FaturaCartaoId";
-                """);
-
-            // 2. Drop existing non-unique index (IF EXISTS handles both truncated and full names)
+            // Índice antigo, não único (IF EXISTS cobre o nome inteiro e o truncado pelo Postgres).
             migrationBuilder.Sql("""
                 DROP INDEX IF EXISTS "IX_contas_pagar_CartaoId_ChaveSerieImportacaoCartao_NumeroParcela_QuantidadeParcelas";
                 DROP INDEX IF EXISTS "IX_contas_pagar_CartaoId_ChaveSerieImportacaoCartao_NumeroParce";
                 """);
 
-            // 3. Create unique index
+            // Índice único com nome curto (o mesmo do modelo: HasDatabaseName), sem truncamento.
             migrationBuilder.Sql("""
-                CREATE UNIQUE INDEX IF NOT EXISTS "IX_contas_pagar_CartaoId_ChaveSerieImportacaoCartao_NumeroParcela_QuantidadeParcelas_DataVencimento"
+                CREATE UNIQUE INDEX IF NOT EXISTS "UX_contas_pagar_chave_importacao_cartao"
                 ON contas_pagar ("CartaoId", "ChaveSerieImportacaoCartao", "NumeroParcela", "QuantidadeParcelas", "DataVencimento")
                 WHERE "CartaoId" IS NOT NULL AND "ChaveSerieImportacaoCartao" IS NOT NULL;
                 """);
@@ -124,7 +51,7 @@ namespace ControleFinanceiro.Infrastructure.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql("""
-                DROP INDEX IF EXISTS "IX_contas_pagar_CartaoId_ChaveSerieImportacaoCartao_NumeroParcela_QuantidadeParcelas_DataVencimento";
+                DROP INDEX IF EXISTS "UX_contas_pagar_chave_importacao_cartao";
                 CREATE INDEX IF NOT EXISTS "IX_contas_pagar_CartaoId_ChaveSerieImportacaoCartao_NumeroParcela_QuantidadeParcelas"
                 ON contas_pagar ("CartaoId", "ChaveSerieImportacaoCartao", "NumeroParcela", "QuantidadeParcelas")
                 WHERE "CartaoId" IS NOT NULL AND "ChaveSerieImportacaoCartao" IS NOT NULL;

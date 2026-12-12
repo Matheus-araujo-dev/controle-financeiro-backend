@@ -78,30 +78,13 @@ public sealed class ApiKeyAuthenticationHandler(
             return AuthenticateResult.Fail("Invalid API key.");
         }
 
-        if (!apiKey.EstaValida(DateTime.UtcNow))
+        var agora = DateTime.UtcNow;
+        if (!apiKey.EstaValida(agora))
         {
             return AuthenticateResult.Fail("API key is expired or revoked.");
         }
 
-        // Atualizar último uso em background
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await using var bgScope = scopeFactory.CreateAsyncScope();
-                var bgDb = bgScope.ServiceProvider.GetRequiredService<IAppDbContext>();
-                var entity = await bgDb.ApiKeys.FindAsync(apiKey.Id);
-                if (entity is not null)
-                {
-                    entity.RegistrarUso(DateTime.UtcNow);
-                    await bgDb.SaveChangesAsync();
-                }
-            }
-            catch
-            {
-                // Falha ao registrar uso não deve impedir a autenticação
-            }
-        });
+        await RegistrarUsoAsync(dbContext, apiKey, agora);
 
         var claims = new[]
         {
@@ -119,6 +102,34 @@ public sealed class ApiKeyAuthenticationHandler(
         var ticket = new AuthenticationTicket(principal, Scheme.Name);
 
         return AuthenticateResult.Success(ticket);
+    }
+
+    /// <summary>Intervalo mínimo entre duas gravações de "último uso" da mesma chave (SEG-37).</summary>
+    public static readonly TimeSpan IntervaloRegistroUso = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Grava o último uso no máximo uma vez por minuto por chave, numa única instrução
+    /// condicional (requisições simultâneas não gravam duas vezes). Falha aqui não
+    /// impede a autenticação, mas fica no log.
+    /// </summary>
+    private async Task RegistrarUsoAsync(IAppDbContext dbContext, ApiKey apiKey, DateTime agora)
+    {
+        var limite = agora - IntervaloRegistroUso;
+        if (apiKey.UltimoUsoEmUtc is { } ultimo && ultimo > limite)
+        {
+            return;
+        }
+
+        try
+        {
+            await dbContext.ApiKeys
+                .Where(k => k.Id == apiKey.Id && (k.UltimoUsoEmUtc == null || k.UltimoUsoEmUtc <= limite))
+                .ExecuteUpdateAsync(s => s.SetProperty(k => k.UltimoUsoEmUtc, agora), Context.RequestAborted);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(ex, "Falha ao registrar o último uso da API key {ApiKeyId}.", apiKey.Id);
+        }
     }
 
     internal static string HashKey(string key)

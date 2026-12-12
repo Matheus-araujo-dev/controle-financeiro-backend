@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Contracts.Auth;
@@ -14,12 +16,72 @@ public sealed class AuthAppService(
     ITokenService tokenService,
     IClock clock,
     IOptions<IdentidadeOptions> identidadeOptions,
-    Cadastros.ContasGerenciais.ContasGerenciaisPadraoSeedService contasPadraoSeedService)
+    Cadastros.ContasGerenciais.ContasGerenciaisPadraoSeedService contasPadraoSeedService,
+    IRegistroUsoUnico registroUsoUnico)
 {
-    public async Task<AuthTokenResponse> LoginComGoogleAsync(string idToken, CancellationToken cancellationToken)
+    /// <summary>
+    /// Janela em que reapresentar um refresh token já rotacionado é tratado como corrida
+    /// benigna (duas abas renovando juntas) e não como reuso de token roubado.
+    /// </summary>
+    internal static readonly TimeSpan JanelaCorridaRefresh = TimeSpan.FromSeconds(30);
+
+    public Task<AuthTokenResponse> LoginComGoogleAsync(string idToken, CancellationToken cancellationToken) =>
+        LoginComGoogleAsync(idToken, nonce: null, cancellationToken);
+
+    /// <summary>
+    /// Login pelo id_token do Google. <paramref name="nonce"/> é o valor que o frontend
+    /// gerou e guardou ao montar a URL de autorização: quando enviado, precisa ser o
+    /// mesmo da claim <c>nonce</c> do token. Todo token com nonce só entra uma vez
+    /// (um id_token capturado não abre outra sessão). Clientes antigos, sem nonce, seguem
+    /// funcionando.
+    /// </summary>
+    public async Task<AuthTokenResponse> LoginComGoogleAsync(string idToken, string? nonce, CancellationToken cancellationToken)
     {
         var googleUser = await googleTokenValidator.ValidateAsync(idToken, cancellationToken);
+        ValidarNonce(googleUser, nonce);
 
+        if (!googleUser.EmailVerificado)
+        {
+            throw new AuthenticationFailedException("O e-mail da conta Google não está verificado.");
+        }
+
+        try
+        {
+            return await EntrarAsync(googleUser, cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Primeiro login simultâneo do mesmo usuário (duas abas): o outro request criou o
+            // usuário antes (índice único em GoogleSubject). Relê e segue com o existente (SEG-36).
+            dbContext.LimparChangeTracker();
+            return await EntrarAsync(googleUser, cancellationToken);
+        }
+    }
+
+    private void ValidarNonce(GoogleUserInfo googleUser, string? nonceEsperado)
+    {
+        if (!string.IsNullOrEmpty(nonceEsperado)
+            && !CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(nonceEsperado),
+                Encoding.UTF8.GetBytes(googleUser.Nonce ?? string.Empty)))
+        {
+            throw new AuthenticationFailedException("A resposta do Google não corresponde a este login. Inicie o login novamente.");
+        }
+
+        if (string.IsNullOrEmpty(googleUser.Nonce))
+        {
+            return;
+        }
+
+        var expiraEm = googleUser.ExpiraEmUtc is { } exp && exp > clock.UtcNow ? exp : clock.UtcNow.AddHours(1);
+        if (!registroUsoUnico.TentarRegistrar("google-nonce", $"{googleUser.Subject}|{googleUser.Nonce}", expiraEm))
+        {
+            throw new AuthenticationFailedException("Este login do Google já foi utilizado. Inicie o login novamente.");
+        }
+    }
+
+    private async Task<AuthTokenResponse> EntrarAsync(GoogleUserInfo googleUser, CancellationToken cancellationToken)
+    {
         var usuario = await dbContext.Usuarios
             .SingleOrDefaultAsync(u => u.GoogleSubject == googleUser.Subject, cancellationToken);
 
@@ -32,7 +94,7 @@ public sealed class AuthAppService(
         {
             if (!usuario.Ativo)
             {
-                throw new AuthenticationFailedException("UsuÃ¡rio desativado.");
+                throw new AuthenticationFailedException("Usuário desativado.");
             }
 
             usuario.AtualizarPerfil(googleUser.Email, googleUser.Nome, googleUser.AvatarUrl);
@@ -62,15 +124,22 @@ public sealed class AuthAppService(
 
         if (tokenAtual is null || !tokenAtual.EstaAtivo(utcNow))
         {
-            throw new AuthenticationFailedException("SessÃ£o expirada. FaÃ§a login novamente.");
+            if (tokenAtual is not null && ReusoDeTokenRotacionado(tokenAtual, utcNow))
+            {
+                // Um token já trocado voltou a ser apresentado: alguém tem uma cópia. Toda a
+                // família de sessões do usuário cai, inclusive a do atacante (SEG-25).
+                await RevogarSessoesDoUsuarioAsync(tokenAtual.UsuarioId, utcNow, cancellationToken);
+            }
+
+            throw new AuthenticationFailedException("Sessão expirada. Faça login novamente.");
         }
 
         var usuario = await dbContext.Usuarios
             .SingleOrDefaultAsync(u => u.Id == tokenAtual.UsuarioId && u.Ativo, cancellationToken)
-            ?? throw new AuthenticationFailedException("UsuÃ¡rio desativado.");
+            ?? throw new AuthenticationFailedException("Usuário desativado.");
 
         var membro = await ObterMembroAtivoAsync(usuario, cancellationToken)
-            ?? throw new AuthenticationFailedException("UsuÃ¡rio sem famÃ­lia associada.");
+            ?? throw new AuthenticationFailedException("Usuário sem família associada.");
 
         var familia = await dbContext.Familias
             .SingleAsync(f => f.Id == membro.FamiliaId, cancellationToken);
@@ -88,6 +157,19 @@ public sealed class AuthAppService(
         }
 
         return response;
+    }
+
+    private static bool ReusoDeTokenRotacionado(RefreshToken token, DateTime utcNow) =>
+        token.SubstituidoPorTokenHash is not null
+        && token.RevogadoEmUtc is { } revogadoEm
+        && utcNow - revogadoEm > JanelaCorridaRefresh
+        && token.ExpiraEmUtc > utcNow;
+
+    private async Task RevogarSessoesDoUsuarioAsync(Guid usuarioId, DateTime utcNow, CancellationToken cancellationToken)
+    {
+        await dbContext.RefreshTokens
+            .Where(t => t.UsuarioId == usuarioId && t.RevogadoEmUtc == null && t.ExpiraEmUtc > utcNow)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevogadoEmUtc, utcNow), cancellationToken);
     }
 
     public async Task LogoutAsync(string? refreshToken, CancellationToken cancellationToken)
@@ -120,42 +202,38 @@ public sealed class AuthAppService(
             return (membroExistente, familiaExistente, false);
         }
 
-        // If the user has a pending invite, accept it automatically instead of creating a new workspace.
-        var convitePendente = await dbContext.ConvitesFamilia
-            .Where(c => c.EmailConvidado == usuario.Email
-                     && c.Status == StatusConviteFamilia.Pendente
-                     && c.ExpiraEmUtc > clock.UtcNow)
-            .OrderBy(c => c.CreatedAtUtc)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (convitePendente is not null)
+        // Convite pendente para o e-mail NÃO é aceito no login (SEG-22): quem conhece o e-mail de
+        // alguém ainda não cadastrado poderia colocá-lo dentro do próprio workspace. A pessoa
+        // ganha o workspace dela e aceita o convite explicitamente (link ou convites recebidos).
+        if (await EhDonoDaFamiliaPadraoAsync(usuario, cancellationToken) is { } familiaPadrao)
         {
-            convitePendente.Aceitar(usuario.Id, clock.UtcNow);
-            var novoMembro = MembroFamilia.Criar(convitePendente.FamiliaId, usuario.Id, convitePendente.Papel);
-            dbContext.MembrosFamilia.Add(novoMembro);
-            var familiaConvite = await dbContext.Familias
-                .SingleAsync(f => f.Id == convitePendente.FamiliaId, cancellationToken);
-            return (novoMembro, familiaConvite, false);
-        }
-
-        var familiaPadraoId = identidadeOptions.Value.FamiliaPadraoId;
-        if (familiaPadraoId.HasValue)
-        {
-            var familiaPadrao = await dbContext.Familias
-                .Include(f => f.Membros)
-                .SingleOrDefaultAsync(f => f.Id == familiaPadraoId.Value, cancellationToken);
-
-            // A família padrão só absorve o primeiro usuário (dono do histórico pré-multi-tenant);
-            // demais usuários entram apenas por convite.
-            if (familiaPadrao is not null && familiaPadrao.Membros.Count == 0)
-            {
-                return (familiaPadrao.AdicionarMembro(usuario.Id, PapelFamilia.Administrador), familiaPadrao, false);
-            }
+            return (familiaPadrao.AdicionarMembro(usuario.Id, PapelFamilia.Administrador), familiaPadrao, false);
         }
 
         var novaFamilia = Familia.Criar($"Espaco de {usuario.Nome}");
         dbContext.Familias.Add(novaFamilia);
         return (novaFamilia.AdicionarMembro(usuario.Id, PapelFamilia.Administrador), novaFamilia, true);
+    }
+
+    /// <summary>
+    /// A família padrão (histórico pré-multi-tenant) só é entregue, enquanto estiver sem
+    /// membros, ao e-mail configurado como dono (SEG-26). Sem e-mail configurado, nunca.
+    /// </summary>
+    private async Task<Familia?> EhDonoDaFamiliaPadraoAsync(Usuario usuario, CancellationToken cancellationToken)
+    {
+        var opcoes = identidadeOptions.Value;
+        if (opcoes.FamiliaPadraoId is not { } familiaPadraoId
+            || string.IsNullOrWhiteSpace(opcoes.FamiliaPadraoEmailDono)
+            || !string.Equals(opcoes.FamiliaPadraoEmailDono.Trim(), usuario.Email.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var familiaPadrao = await dbContext.Familias
+            .Include(f => f.Membros)
+            .SingleOrDefaultAsync(f => f.Id == familiaPadraoId, cancellationToken);
+
+        return familiaPadrao is not null && familiaPadrao.Membros.Count == 0 ? familiaPadrao : null;
     }
 
     private async Task<MembroFamilia?> ObterMembroAtivoAsync(Usuario usuario, CancellationToken cancellationToken)
@@ -186,13 +264,13 @@ public sealed class AuthAppService(
         CancellationToken cancellationToken,
         bool persistir = true)
     {
-        var accessToken = tokenService.CreateAccessToken(usuario, familia.Id, papel);
         var refreshTokenValue = tokenService.GenerateOpaqueToken();
-
-        dbContext.RefreshTokens.Add(RefreshToken.Criar(
+        var sessao = RefreshToken.Criar(
             usuario.Id,
             tokenService.HashToken(refreshTokenValue),
-            clock.UtcNow.Add(tokenService.RefreshTokenLifetime)));
+            clock.UtcNow.Add(tokenService.RefreshTokenLifetime));
+        dbContext.RefreshTokens.Add(sessao);
+        var accessToken = tokenService.CreateAccessToken(usuario, familia.Id, papel, sessao.Id);
 
         if (persistir)
         {
@@ -212,7 +290,3 @@ public sealed class AuthAppService(
                 new FamiliaResumoResponse(familia.Id, familia.Nome, papel.ToString())));
     }
 }
-
-
-
-

@@ -119,4 +119,18 @@ public sealed class ImportacaoWhatsappTests
 
         return importacao;
     }
+
+    [Fact]
+    public void AprovarRevisao_ImportacaoJaConfirmada_DeveLancar()
+    {
+        // INT-13: aprovar duas vezes materializaria as compras de novo.
+        var importacao = CriarImportacaoComItem();
+        importacao.Itens.Single().Confirmar("ok", null, null, null, null, false);
+        importacao.AtualizarStatusRevisao();
+        importacao.AprovarRevisao();
+
+        var aprovarDeNovo = () => importacao.AprovarRevisao();
+
+        aprovarDeNovo.Should().Throw<InvalidOperationException>();
+    }
 }

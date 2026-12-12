@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
-using ControleFinanceiro.Domain.Identidade;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
@@ -27,9 +26,6 @@ public sealed class GerenciarMetaOrcamentoTool(IAppDbContext db) : IFinanceTool
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        if (context.Papel != PapelFamilia.Administrador)
-            return JsonSerializer.Serialize(new { erro = "Apenas administradores podem gerenciar metas de orçamento." });
-
         var input = JsonNode.Parse(inputJson);
         var acao = input?["acao"]?.GetValue<string>();
 

@@ -271,12 +271,62 @@ public sealed class ContaPagarSharedHelper(
         movimento?.Cancelar(StatusMovimentacao.CanceladaId);
     }
 
+    /// <summary>
+    /// INT-28: a conta da fatura é gerida pela fatura (fechar, reabrir, pagar, estornar). Editar ou
+    /// cancelar pelos endpoints comuns deixaria conta e fatura com valores/estados diferentes.
+    /// </summary>
+    internal void GarantirQueNaoEhContaDaFatura(ContaPagar conta)
+    {
+        if (conta.EhContaDaFatura)
+            throw validationFactory.Create(
+                "FaturaCartaoId",
+                "Esta é a conta da fatura do cartão: altere ou cancele pela fatura (reabrir/estornar).");
+    }
+
+    /// <summary>
+    /// INT-33: editar não redefine o status. Só troca entre "Em fatura" e "Pendente" quando o cartão
+    /// entra ou sai (a troca é feita pelo próprio domínio); PARCIAL, VENCIDA e FUTURO são preservados.
+    /// </summary>
+    private static Guid StatusAposEdicao(ContaPagar conta, Guid? cartaoId) =>
+        cartaoId.HasValue && conta.StatusContaId != StatusConta.ParcialId ? StatusConta.EmFaturaId : conta.StatusContaId;
+
+    /// <summary>
+    /// INT-31: a edição da parcela propagada ao grupo altera só os campos compartilhados (documento,
+    /// recebedor, pagador, forma, cartão, conta bancária, observação e o rateio, proporcional ao valor
+    /// de cada parcela). Descrição "x/N", emissão, compra, vencimento e valores de cada parcela ficam.
+    /// </summary>
+    internal void AtualizarParcelaDoGrupo(ContaPagar parcela, AtualizarContaPagarRequest request)
+    {
+        var rateiosBase = ConverterRateios(request.Rateios);
+        var totalBase = rateiosBase.Sum(x => x.Valor);
+        try
+        {
+            var rateios = totalBase == 0
+                ? rateiosBase
+                : ParcelamentoHelper.DistribuirRateios(rateiosBase, parcela.ValorLiquido, totalBase);
+
+            parcela.Atualizar(
+                request.NumeroDocumento, parcela.DataEmissao, request.PagadorId,
+                request.RecebedorId, parcela.DataVencimento, request.FormaPagamentoId,
+                request.CartaoId, request.ContaBancariaId, parcela.ValorOriginal,
+                parcela.ValorDesconto, parcela.ValorJuros, parcela.ValorMulta,
+                parcela.Descricao, request.Observacao, StatusAposEdicao(parcela, request.CartaoId),
+                rateios,
+                parcela.DataCompra);
+
+            dbContext.ContasPagar.Update(parcela);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            throw ConverterParaValidacao(ex);
+        }
+    }
+
     internal void AtualizarContaExistente(ContaPagar conta, AtualizarContaPagarRequest request)
     {
         try
         {
-            var statusId = request.CartaoId.HasValue ? StatusConta.EmFaturaId
-                : conta.StatusContaId == StatusConta.FuturoId ? StatusConta.FuturoId : StatusConta.PendenteId;
+            var statusId = StatusAposEdicao(conta, request.CartaoId);
 
             conta.Atualizar(
                 request.NumeroDocumento, request.DataEmissao, request.PagadorId,
@@ -367,13 +417,15 @@ public sealed class ContaPagarSharedHelper(
 
     internal async Task<IReadOnlyCollection<RateioPlano>> RecalcularRateiosAsync(Guid contaId, decimal novoValorLiquido, CancellationToken cancellationToken)
     {
-        var rateiosOriginais = await (
+        var rateiosOriginais = (await (
             from rateio in dbContext.RateiosContaGerencial.AsNoTracking()
             join cg in dbContext.ContasGerenciais.AsNoTracking() on rateio.ContaGerencialId equals cg.Id
             where rateio.ContaPagarId == contaId
             orderby cg.Descricao
-            select new RateioPlano(rateio.ContaGerencialId, rateio.Valor))
-            .ToArrayAsync(cancellationToken);
+            select new { rateio.ContaGerencialId, rateio.Valor })
+            .ToArrayAsync(cancellationToken))
+            .Select(r => RateioPlano.CreateSigned(r.ContaGerencialId, r.Valor))
+            .ToArray();
 
         if (rateiosOriginais.Length == 0)
             throw validationFactory.Create("Rateios", "Ao menos um rateio é obrigatório.");

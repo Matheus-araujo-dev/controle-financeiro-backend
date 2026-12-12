@@ -1,7 +1,9 @@
 using System.Text.Json;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Financeiro.Faturas;
+using ControleFinanceiro.Application.Financeiro.Fechamentos;
 using ControleFinanceiro.Domain.Cadastros.Cartoes;
+using ControleFinanceiro.Domain.Common;
 using ControleFinanceiro.Domain.Events;
 using SharedKernelEvent = ControleFinanceiro.SharedKernel.Common.IDomainEvent;
 using ControleFinanceiro.Domain.Cadastros.ContasBancarias;
@@ -20,6 +22,7 @@ using ControleFinanceiro.SharedKernel.Common;
 using ControleFinanceiro.Infrastructure.Persistence.Configurations;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace ControleFinanceiro.Infrastructure.Persistence;
 
@@ -105,6 +108,8 @@ public sealed class AppDbContext(
 
     public DbSet<Plano> Planos => Set<Plano>();
 
+    public DbSet<ChaveIdempotencia> ChavesIdempotencia => Set<ChaveIdempotencia>();
+
     public DbSet<Investimento> Investimentos => Set<Investimento>();
 
     public DbSet<FechamentoMensal> FechamentosMensais => Set<FechamentoMensal>();
@@ -119,6 +124,8 @@ public sealed class AppDbContext(
 
     public DbSet<AiMensagem> AiMensagens => Set<AiMensagem>();
 
+    public DbSet<WhatsappMensagemRecebida> WhatsappMensagensRecebidas => Set<WhatsappMensagemRecebida>();
+
     public DbSet<AiToolCall> AiToolCalls => Set<AiToolCall>();
 
     public DbSet<WhatsappUsuario> WhatsappUsuarios => Set<WhatsappUsuario>();
@@ -131,6 +138,7 @@ public sealed class AppDbContext(
 
     public DbSet<ConfiguracaoLlm> ConfiguracoesLlm => Set<ConfiguracaoLlm>();
     public DbSet<ConsumoLlmDiario> ConsumosLlmDiarios => Set<ConsumoLlmDiario>();
+    public DbSet<ConfirmacaoAgente> ConfirmacoesAgente => Set<ConfirmacaoAgente>();
 
     public DbSet<MuseLlmSolicitacao> MuseLlmSolicitacoes => Set<MuseLlmSolicitacao>();
 
@@ -160,6 +168,7 @@ public sealed class AppDbContext(
 
     public override int SaveChanges()
     {
+        GarantirCompetenciasAbertasAsync(CancellationToken.None).GetAwaiter().GetResult();
         SincronizarFaturasCartaoAsync(CancellationToken.None).GetAwaiter().GetResult();
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
@@ -168,6 +177,7 @@ public sealed class AppDbContext(
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        await GarantirCompetenciasAbertasAsync(cancellationToken);
         await SincronizarFaturasCartaoAsync(cancellationToken);
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
@@ -200,6 +210,53 @@ public sealed class AppDbContext(
     ];
 
     private bool _sincronizandoFaturas;
+
+    /// <summary>
+    /// INT-29: contas a pagar/receber incluídas, alteradas ou excluídas não podem vencer (antes ou
+    /// depois da alteração) num mês fechado. A ativação de ocorrência futura pelo worker fica de fora.
+    /// </summary>
+    private async Task GarantirCompetenciasAbertasAsync(CancellationToken cancellationToken)
+    {
+        if (!_workspaceCorrente.HasValue || _workspaceCorrente == Guid.Empty)
+        {
+            return;
+        }
+
+        var vencimentos = new List<DateOnly>();
+        Coletar(ChangeTracker.Entries<ContaPagar>(), x => x.DataVencimento, x => x.StatusContaId, x => x.FamiliaId);
+        Coletar(ChangeTracker.Entries<ContaReceber>(), x => x.DataVencimento, x => x.StatusContaId, x => x.FamiliaId);
+        if (vencimentos.Count == 0)
+        {
+            return;
+        }
+
+        await CompetenciaFechadaGuarda.GarantirAbertasAsync(this, vencimentos, cancellationToken);
+
+        void Coletar<T>(IEnumerable<EntityEntry<T>> entries, Func<T, DateOnly> vencimento, Func<T, Guid> status, Func<T, Guid> familia)
+            where T : class
+        {
+            foreach (var entry in entries)
+            {
+                if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted) ||
+                    (familia(entry.Entity) != Guid.Empty && familia(entry.Entity) != _workspaceCorrente))
+                {
+                    continue;
+                }
+
+                if (entry.State == EntityState.Modified &&
+                    entry.Property<Guid>(nameof(ContaPagar.StatusContaId)).OriginalValue == StatusConta.FuturoId)
+                {
+                    continue;
+                }
+
+                vencimentos.Add(vencimento(entry.Entity));
+                if (entry.State != EntityState.Added)
+                {
+                    vencimentos.Add(entry.Property<DateOnly>(nameof(ContaPagar.DataVencimento)).OriginalValue);
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// PERF-01/INT-15: antes de gravar, recalcula as faturas das competências tocadas por compras de
@@ -296,7 +353,9 @@ public sealed class AppDbContext(
         typeof(ContaPagar),
         typeof(ContaReceber),
         typeof(FaturaCartao),
-        typeof(MovimentacaoFinanceira)
+        typeof(MovimentacaoFinanceira),
+        // INT-34: adiantar parcela em duplo clique não pode gravar a mesma parcela duas vezes.
+        typeof(Plano)
     ];
 
     /// <summary>
@@ -377,6 +436,8 @@ public sealed class AppDbContext(
             .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
             .ToList();
 
+        ValidarWorkspaceDasNovasEntidades(auditableEntries);
+
         if (auditableEntries.Count == 0)
         {
             return;
@@ -387,29 +448,63 @@ public sealed class AppDbContext(
             if (entry.State == EntityState.Added)
             {
                 entry.Entity.StampCreation(utcNow, userId);
-
-                if (entry.Entity is ITenantEntity tenantEntity
-                    && tenantEntity.FamiliaId == Guid.Empty
-                    && _workspaceCorrente.HasValue)
-                {
-                    tenantEntity.AtribuirFamilia(_workspaceCorrente.Value);
-                }
-            }
-
-            if (entry.State == EntityState.Added)
-            {
-                AuditTrailEntries.Add(CriarAuditTrail(entry, utcNow, userId));
             }
 
             if (entry.State == EntityState.Modified)
             {
                 entry.Entity.StampUpdate(utcNow, userId);
-                AuditTrailEntries.Add(CriarAuditTrail(entry, utcNow, userId));
             }
 
-            if (entry.State == EntityState.Deleted)
+            if (!EntidadesSemAuditoria.Contains(entry.Entity.GetType().Name))
             {
                 AuditTrailEntries.Add(CriarAuditTrail(entry, utcNow, userId));
+            }
+        }
+    }
+
+    /// <summary>
+    /// SEG-11: entidades de volume ou de credencial não vão para a auditoria — mensagens e chamadas
+    /// do agente, sessões, solicitações ao LLM com payload, confirmações e contadores de consumo.
+    /// </summary>
+    internal static readonly HashSet<string> EntidadesSemAuditoria = new(StringComparer.Ordinal)
+    {
+        nameof(AiMensagem),
+        nameof(AiToolCall),
+        nameof(RefreshToken),
+        nameof(MuseLlmSolicitacao),
+        nameof(ConfirmacaoAgente),
+        nameof(ConsumoLlmDiario)
+    };
+
+    /// <summary>
+    /// SEG-30: entidade de tenant incluída precisa sair com o workspace corrente. Gravar com
+    /// FamiliaId vazio deixa a linha invisível para todos; gravar em outro workspace vaza dados.
+    /// </summary>
+    private void ValidarWorkspaceDasNovasEntidades(
+        IEnumerable<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<AuditableEntity>> entradas)
+    {
+        foreach (var entry in entradas)
+        {
+            if (entry.State != EntityState.Added || entry.Entity is not ITenantEntity tenant)
+            {
+                continue;
+            }
+
+            if (tenant.FamiliaId == Guid.Empty && _workspaceCorrente is { } workspace && workspace != Guid.Empty)
+            {
+                tenant.AtribuirFamilia(workspace);
+            }
+
+            if (tenant.FamiliaId == Guid.Empty)
+            {
+                throw new InvalidOperationException(
+                    $"{entry.Entity.GetType().Name} incluída sem workspace: defina o workspace corrente antes de gravar.");
+            }
+
+            if (_workspaceCorrente is { } corrente && corrente != Guid.Empty && tenant.FamiliaId != corrente)
+            {
+                throw new InvalidOperationException(
+                    $"{entry.Entity.GetType().Name} incluída em um workspace diferente do corrente.");
             }
         }
     }
@@ -421,16 +516,21 @@ public sealed class AppDbContext(
     {
         var entityName = entry.Entity.GetType().Name;
 
+        // Em Modified, só as propriedades alteradas entram (SEG-11); Added e Deleted levam o registro.
+        var propriedades = entry.State == EntityState.Modified
+            ? entry.Properties.Where(p => p.IsModified).Select(p => p.Metadata).ToList()
+            : entry.Metadata.GetProperties().ToList();
+
         // Estado anterior: existe para Modified e Deleted (valores originais no banco).
         var beforeJson = entry.State is EntityState.Modified or EntityState.Deleted
-            ? JsonSerializer.Serialize(entry.OriginalValues.Properties.ToDictionary(
+            ? JsonSerializer.Serialize(propriedades.ToDictionary(
                 property => property.Name,
                 property => entry.OriginalValues[property]))
             : null;
 
         // Estado posterior: existe para Added e Modified; nulo para Deleted (registro removido).
         var afterJson = entry.State is EntityState.Added or EntityState.Modified
-            ? JsonSerializer.Serialize(entry.CurrentValues.Properties.ToDictionary(
+            ? JsonSerializer.Serialize(propriedades.ToDictionary(
                 property => property.Name,
                 property => entry.CurrentValues[property]))
             : null;

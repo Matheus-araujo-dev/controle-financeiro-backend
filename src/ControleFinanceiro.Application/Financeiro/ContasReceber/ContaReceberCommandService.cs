@@ -6,6 +6,7 @@ namespace ControleFinanceiro.Application.Financeiro.ContasReceber;
 public interface IContaReceberCommandService
 {
     Task<ContaReceberDetalheResponse> CriarAsync(CriarContaReceberRequest request, CancellationToken cancellationToken);
+    Task<ContaReceberDetalheResponse> CriarAsync(CriarContaReceberRequest request, string? chaveIdempotencia, CancellationToken cancellationToken);
     Task<ContaReceberDetalheResponse?> AtualizarAsync(Guid id, AtualizarContaReceberRequest request, CancellationToken cancellationToken);
     Task<ContaReceberDetalheResponse?> AlterarFuturasAsync(Guid id, AtualizarContaReceberRequest request, CancellationToken cancellationToken);
     Task<ContaReceberDetalheResponse?> GerarOcorrenciasAsync(Guid id, GerarOcorrenciasRecorrenciaRequest request, CancellationToken cancellationToken);
@@ -24,6 +25,9 @@ public sealed class ContaReceberCommandService(
 {
     public Task<ContaReceberDetalheResponse> CriarAsync(CriarContaReceberRequest request, CancellationToken cancellationToken) =>
         criacao.CriarAsync(request, cancellationToken);
+
+    public Task<ContaReceberDetalheResponse> CriarAsync(CriarContaReceberRequest request, string? chaveIdempotencia, CancellationToken cancellationToken) =>
+        criacao.CriarAsync(request, chaveIdempotencia, cancellationToken);
 
     public Task<ContaReceberDetalheResponse?> AtualizarAsync(Guid id, AtualizarContaReceberRequest request, CancellationToken cancellationToken) =>
         recorrencia.AtualizarAsync(id, request, cancellationToken);

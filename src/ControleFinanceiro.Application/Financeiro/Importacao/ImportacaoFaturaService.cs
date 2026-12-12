@@ -50,17 +50,15 @@ public sealed class ImportacaoFaturaService(
                 parseResult.AvisoFormato ?? "Nenhum item encontrado no arquivo.");
         }
 
-        // Compras iguais no mesmo PDF são ocorrências independentes, com chaves estáveis na reimportação.
+        // Compras iguais no mesmo arquivo (PDF, CSV ou OFX) são ocorrências independentes, com chaves
+        // estáveis na reimportação (INT-27: em CSV/OFX as duas recebiam a mesma chave e violavam o índice único).
         var occurrences = new Dictionary<string, int>();
         var keyedItems = parseResult.Itens.Select(item =>
         {
             var key = CsvFaturaParser.GerarChave(item);
-            if (item.DataVencimentoFatura.HasValue)
-            {
-                occurrences.TryGetValue(key, out var count);
-                occurrences[key] = ++count;
-                if (count > 1) key += $"-{count}";
-            }
+            occurrences.TryGetValue(key, out var count);
+            occurrences[key] = ++count;
+            if (count > 1) key += $"-{count}";
             return (Item: item, Key: key);
         }).ToArray();
         var chaves = keyedItems
@@ -126,6 +124,19 @@ public sealed class ImportacaoFaturaService(
         if (cartao is null)
             throw ValidationExceptionFactory.Create("CartaoId", "Cartao nao encontrado.");
 
+        // SEG-17: os itens vêm do cliente, não do preview. Valor negativo é estorno (crédito na fatura,
+        // gravado com sinal pelo RateioPlano.CreateSigned); zero não é lançamento. A forma informada
+        // precisa ser de cartão desta família.
+        if (request.Itens.Any(i => i.Valor == 0))
+            throw ValidationExceptionFactory.Create("Itens", "Os itens não podem ter valor zero.");
+
+        if (request.FormaPagamentoId is { } formaInformada
+            && !await db.FormasPagamento.AsNoTracking().AnyAsync(
+                f => f.Id == formaInformada && f.FamiliaId == familiaId && f.EhCartao, cancellationToken))
+        {
+            throw ValidationExceptionFactory.Create("FormaPagamentoId", "Forma de pagamento de cartão não encontrada.");
+        }
+
         // Infere a forma de pagamento: usa a informada, depois a mais recente do cartão, depois qualquer EhCartao
         Guid? formaPagamentoId = request.FormaPagamentoId;
         if (formaPagamentoId is null)
@@ -151,7 +162,7 @@ public sealed class ImportacaoFaturaService(
         var recebedorValido = await db.Pessoas
             .AsNoTracking()
             .AnyAsync(
-                p => p.Id == request.RecebedorPadraoId && p.FamiliaId == familiaId && p.Ativo,
+                p => p.Id == request.RecebedorPadraoId && p.FamiliaId == familiaId && p.Ativo && p.EhRecebedor,
                 cancellationToken);
 
         if (!recebedorValido)
@@ -170,6 +181,21 @@ public sealed class ImportacaoFaturaService(
 
         if (contaGerencialPadraoId is null)
             throw ValidationExceptionFactory.Create("ContaGerencialPadraoId", "Nenhuma conta gerencial de despesa encontrada para esta familia.");
+
+        // Compras no cartão só podem ir para contas gerenciais de despesa, analíticas e deste workspace.
+        var contasGerenciaisDosItens = request.Itens
+            .Select(i => i.ContaGerencialId ?? contaGerencialPadraoId.Value)
+            .Append(contaGerencialPadraoId.Value)
+            .ToArray();
+        await ContaGerencialLancamentoValidator.ValidarContasLancaveisPorTipoAsync(
+            db,
+            contasGerenciaisDosItens,
+            TipoContaGerencial.Despesa,
+            "ContaGerencialId",
+            "Conta gerencial não encontrada.",
+            "Selecione uma conta gerencial analítica (sem subcontas).",
+            "As compras do cartão só podem ser lançadas em contas gerenciais de despesa.",
+            cancellationToken);
 
         var chavesCompletas = request.Itens
             .Select(i => $"{request.CartaoId}|{i.ChaveImportacao}")
@@ -267,7 +293,8 @@ public sealed class ImportacaoFaturaService(
                 db.RateiosContaGerencial.AddRange(parcela.Rateios);
             }
 
-            if (item.DataVencimentoFatura.HasValue) existentesSet.Add(chaveCompleta);
+            // A mesma chave repetida no pedido é a mesma compra: só a primeira é criada.
+            existentesSet.Add(chaveCompleta);
             criadas++;
         }
 

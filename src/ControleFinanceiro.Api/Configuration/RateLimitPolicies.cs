@@ -11,6 +11,15 @@ public static class RateLimitPolicies
     /// <summary>30 mensagens por minuto para endpoints de IA (custo de API).</summary>
     public const string AiPolicy = "Ai";
 
+    /// <summary>Uploads com parsing pesado (PDF/OCR de fatura, extrato): 10 por minuto (SEG-29).</summary>
+    public const string UploadPolicy = "Upload";
+
+    /// <summary>Requisições ao servidor MCP; cada tools/call ainda conta em <see cref="ChamadasMcpPorMinuto"/> (SEG-15).</summary>
+    public const string McpPolicy = "Mcp";
+
+    /// <summary>Chamadas de ferramenta via MCP por credencial e minuto, somando todos os lotes.</summary>
+    public const int ChamadasMcpPorMinuto = 60;
+
     public static readonly Dictionary<string, FixedWindowRateLimiterOptions> Policies = new()
     {
         [StrictPolicy] = new()
@@ -40,8 +49,28 @@ public static class RateLimitPolicies
             PermitLimit = 30,
             QueueLimit = 0,
             Window = TimeSpan.FromMinutes(1)
+        },
+        [UploadPolicy] = new()
+        {
+            AutoReplenishment = true,
+            PermitLimit = 10,
+            QueueLimit = 0,
+            Window = TimeSpan.FromMinutes(1)
+        },
+        [McpPolicy] = new()
+        {
+            AutoReplenishment = true,
+            PermitLimit = 60,
+            QueueLimit = 0,
+            Window = TimeSpan.FromMinutes(1)
         }
     };
+
+    /// <summary>
+    /// Limite global (todas as rotas, além da política do endpoint): sem ele, controllers
+    /// sem <c>[EnableRateLimiting]</c> não tinham freio algum (SEG-29).
+    /// </summary>
+    public const string GlobalPolicy = RelaxedPolicy;
 
     public const string DefaultPolicy = StandardPolicy;
 }

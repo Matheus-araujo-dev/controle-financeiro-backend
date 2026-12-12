@@ -7,6 +7,7 @@ using ControleFinanceiro.Domain.FinanceAI;
 using ControleFinanceiro.Domain.ImportacoesWhatsapp;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace ControleFinanceiro.Application.ImportacoesWhatsapp;
@@ -30,7 +31,8 @@ public sealed class ImportacaoWhatsappProcessamentoService(
     IImportacaoWhatsappQueryService queryService,
     ICurrentUser currentUser,
     IOptions<IdentidadeOptions> identidadeOptions,
-    ImportacaoWhatsappSharedHelper helper) : IImportacaoWhatsappProcessamentoService
+    ImportacaoWhatsappSharedHelper helper,
+    ILogger<ImportacaoWhatsappProcessamentoService> logger) : IImportacaoWhatsappProcessamentoService
 {
     private static readonly string[] MimeTypesSuportados =
     [
@@ -103,6 +105,8 @@ public sealed class ImportacaoWhatsappProcessamentoService(
 
         if (importacao.Itens.Count > 0)
         {
+            // INT-37: as contas a receber geradas na revisão dos itens antigos não ficam órfãs.
+            await helper.RemoverContasReceberGeradasAsync(importacao.Itens, cancellationToken);
             dbContext.ItensImportadosWhatsapp.RemoveRange(importacao.Itens);
             importacao.SubstituirItens([]);
         }
@@ -134,10 +138,15 @@ public sealed class ImportacaoWhatsappProcessamentoService(
             return familiaDoRemetente.Value;
         }
 
-        if (identidadeOptions.Value.FamiliaPadraoId is { } familiaPadraoId)
+        // Número desconhecido não entra na fila de revisão de ninguém (SEG-18): o fallback
+        // para a família padrão é só para desenvolvimento, ligado explicitamente.
+        if (identidadeOptions.Value.AceitarRemetenteDesconhecidoNaFamiliaPadrao
+            && identidadeOptions.Value.FamiliaPadraoId is { } familiaPadraoId)
         {
             return familiaPadraoId;
         }
+
+        logger.LogWarning("Importação pelo webhook recusada: remetente sem vínculo de WhatsApp ativo.");
 
         throw ValidationExceptionFactory.Create("Remetente", "Remetente não está vinculado a uma família ativa.");
     }
@@ -187,8 +196,9 @@ public sealed class ImportacaoWhatsappProcessamentoService(
             importacao.SubstituirItens(itensGerados);
             dbContext.ItensImportadosWhatsapp.AddRange(itensGerados);
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            logger.LogError(ex, "Falha ao extrair/sugerir itens da importação {ImportacaoId}.", importacao.Id);
             importacao.RegistrarErroExtracao("Falha ao integrar com o extrator ou a heuristica da importacao.");
         }
     }

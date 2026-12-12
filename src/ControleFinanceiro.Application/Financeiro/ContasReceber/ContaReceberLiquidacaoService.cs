@@ -49,6 +49,12 @@ public sealed class ContaReceberLiquidacaoService(
         var valorMovimentacao = conta.ValorLiquido;
         var valorDaContaAlterado = false;
 
+        // INT-32: com pagamento parcial já registrado, a nova liquidação não pode passar do saldo restante.
+        if (saldoJaLiquidado > 0 && request.ValorLiquidacao > conta.ValorLiquido - saldoJaLiquidado)
+            throw ValidationExceptionFactory.Create(
+                "ValorLiquidacao",
+                $"Valor acima do saldo restante da conta ({conta.ValorLiquido - saldoJaLiquidado:N2}).");
+
         var deveAtualizarValor = request.ValorLiquidacao > conta.ValorLiquido || request.AtualizarValorConta;
         var valorReferenciaConta = conta.ValorLiquido;
 

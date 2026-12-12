@@ -54,6 +54,7 @@ public sealed class CorsCabecalhosDebugTests
 
     private static IList<string> CabecalhosPermitidos(Dictionary<string, string?> settings, string ambiente)
     {
+        settings.TryAdd("Cors:AllowedOrigins:0", "https://app.exemplo.com");
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         var services = new ServiceCollection();
         services.AddApiFoundation(configuration, new StubHostEnvironment { EnvironmentName = ambiente });

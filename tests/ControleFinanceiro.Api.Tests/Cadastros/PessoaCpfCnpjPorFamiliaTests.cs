@@ -122,10 +122,16 @@ public sealed class PessoaCpfCnpjPorFamiliaTests(CustomWebApplicationFactory fac
     private static async Task<JsonObject> ChamarAsync(IServiceProvider services, Guid familia, string entrada)
     {
         var ferramenta = services.GetServices<IFinanceTool>().Single(t => t.Name == "gerenciar_pessoa");
-        var resultado = await services.GetRequiredService<IExecutorFerramentas>().ExecutarAsync(
-            ferramenta, entrada,
-            new ToolContext(familia, Guid.NewGuid(), PapelFamilia.Administrador, "Família Teste"),
-            CancellationToken.None);
+        var executor = services.GetRequiredService<IExecutorFerramentas>();
+        var contexto = new ToolContext(familia, Guid.NewGuid(), PapelFamilia.Administrador, "Família Teste");
+
+        // Escrita exige confirmação: a primeira chamada só devolve o resumo e o código.
+        var resumo = JsonNode.Parse((await executor.ExecutarAsync(ferramenta, entrada, contexto, CancellationToken.None)).Saida)!.AsObject();
+        resumo["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao");
+        var confirmada = JsonNode.Parse(entrada)!.AsObject();
+        confirmada["confirmacao"] = resumo["confirmacao"]!.GetValue<string>();
+
+        var resultado = await executor.ExecutarAsync(ferramenta, confirmada.ToJsonString(), contexto, CancellationToken.None);
         return JsonNode.Parse(resultado.Saida)!.AsObject();
     }
 }

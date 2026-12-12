@@ -1,0 +1,395 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ControleFinanceiro.Api.Tests.Financeiro;
+using ControleFinanceiro.Api.Tests.Infrastructure;
+using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.FinanceAI.Tools;
+using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.Domain.Identidade;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace ControleFinanceiro.Api.Tests.FinanceAI.Agente;
+
+/// <summary>
+/// INT-17/18/19 e SEG-06: as ferramentas de escrita do agente delegam aos
+/// serviços de aplicação da tela e nada é gravado sem o código de confirmação.
+/// </summary>
+public sealed class FerramentasEscritaDelegadasTests(CustomWebApplicationFactory factory) : AgenteTestBase(factory)
+{
+    private async Task<Guid> CriarDespesaAsync(HttpClient client, FinancialFixtureSeed.FixtureIds f, string descricao, decimal valor,
+        object[]? rateios = null, int parcelas = 1, string? vencimento = null)
+    {
+        var resposta = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
+        {
+            dataEmissao = DateTime.UtcNow.ToString("yyyy-MM-dd"),
+            dataVencimento = vencimento ?? DateTime.UtcNow.AddDays(10).ToString("yyyy-MM-dd"),
+            recebedorId = f.RecebedorId,
+            formaPagamentoId = f.FormaPagamentoManualId,
+            valorOriginal = valor,
+            quantidadeParcelas = parcelas,
+            descricao,
+            rateios = rateios ?? [new { contaGerencialId = f.ContaGerencialDespesaId, valor }]
+        });
+        resposta.EnsureSuccessStatusCode();
+        return (await resposta.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<Guid>();
+    }
+
+    private async Task<Guid> CriarCompraCartaoAsync(HttpClient client, FinancialFixtureSeed.FixtureIds f, string descricao, decimal valor, string dataCompra)
+    {
+        var resposta = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
+        {
+            dataEmissao = dataCompra,
+            dataCompra,
+            dataVencimento = dataCompra,
+            recebedorId = f.RecebedorId,
+            formaPagamentoId = f.FormaPagamentoCartaoId,
+            cartaoId = f.CartaoId,
+            valorOriginal = valor,
+            quantidadeParcelas = 1,
+            descricao,
+            rateios = new[] { new { contaGerencialId = f.ContaGerencialDespesaId, valor } }
+        });
+        resposta.EnsureSuccessStatusCode();
+        return (await resposta.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<Guid>();
+    }
+
+    private async Task<Guid> FaturaDaCompraAsync(Guid compraId)
+    {
+        await using var escopo = NovoEscopo();
+        var db = escopo.ServiceProvider.GetRequiredService<IAppDbContext>();
+        var compra = await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == compraId);
+        var cartao = await db.Cartoes.AsNoTracking().SingleAsync(c => c.Id == compra.CartaoId);
+        var competencia = FaturaCartaoCompetencia.CalcularPorDataVencimento(
+            compra.DataVencimento, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura).Competencia;
+        return await db.FaturasCartao.AsNoTracking()
+            .Where(x => x.CartaoId == cartao.Id && x.Competencia == competencia)
+            .Select(x => x.Id)
+            .SingleAsync();
+    }
+
+    private static string DataCompraFutura() => DateTime.UtcNow.AddMonths(2).ToString("yyyy-MM-05");
+
+    // ── INT-17: gerenciar_fatura ─────────────────────────────────────────────
+
+    [Fact]
+    public async Task GerenciarFatura_Pagar_LiquidaComprasEGeraSaidaBancaria()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var compraId = await CriarCompraCartaoAsync(client, f, "Mercado no cartão", 250m, DataCompraFutura());
+            (await client.GetAsync("/api/v1/faturas?pageSize=50")).EnsureSuccessStatusCode();
+            var faturaId = await FaturaDaCompraAsync(compraId);
+
+            var resumo = await ChamarAsync(scope.ServiceProvider, "gerenciar_fatura", new { acao = "pagar", faturaId });
+            Status(resumo).Should().Be("aguardando_confirmacao", resumo.ToJsonString());
+            Preenchido(resumo, "contaBancaria").Should().Be("Conta operacional");
+
+            await ConfirmarAsync(scope.ServiceProvider, "gerenciar_fatura", new { acao = "pagar", faturaId });
+
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.FaturasCartao.AsNoTracking().SingleAsync(x => x.Id == faturaId)).Status.Should().Be(StatusFaturaCartao.Paga);
+            (await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == compraId)).StatusContaId.Should().Be(StatusConta.LiquidadaId);
+            var saida = await db.MovimentacoesFinanceiras.AsNoTracking().SingleAsync(m => m.FaturaCartaoId == faturaId);
+            saida.ContaBancariaId.Should().Be(f.ContaBancariaId);
+            saida.Valor.Should().Be(250m);
+        }
+    }
+
+    [Fact]
+    public async Task GerenciarFatura_Estornar_CancelaSaidaEDevolveComprasParaFatura()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var compraId = await CriarCompraCartaoAsync(client, f, "Farmácia no cartão", 80m, DataCompraFutura());
+            (await client.GetAsync("/api/v1/faturas?pageSize=50")).EnsureSuccessStatusCode();
+            var faturaId = await FaturaDaCompraAsync(compraId);
+            await ConfirmarAsync(scope.ServiceProvider, "gerenciar_fatura", new { acao = "pagar", faturaId });
+
+            await using var novo = NovoEscopo();
+            await ConfirmarAsync(novo.ServiceProvider, "gerenciar_fatura", new { acao = "estornar", faturaId });
+
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.FaturasCartao.AsNoTracking().SingleAsync(x => x.Id == faturaId)).Status.Should().NotBe(StatusFaturaCartao.Paga);
+            (await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == compraId)).StatusContaId.Should().Be(StatusConta.EmFaturaId);
+            (await db.MovimentacoesFinanceiras.AsNoTracking().Where(m => m.FaturaCartaoId == faturaId).ToListAsync())
+                .Should().OnlyContain(m => m.StatusMovimentacaoId == StatusMovimentacao.CanceladaId);
+        }
+    }
+
+    [Fact]
+    public async Task GerenciarFatura_PorCartaoSemCompetencia_PerguntaAsOpcoes()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            await CriarCompraCartaoAsync(client, f, "Livraria", 40m, DataCompraFutura());
+
+            var resposta = await ChamarAsync(scope.ServiceProvider, "gerenciar_fatura", new { acao = "fechar", cartao = "Cartao Fase 3" });
+
+            Status(resposta).Should().Be("incompleto");
+            Campos(resposta).Should().Contain("competencia");
+        }
+    }
+
+    // ── INT-18: cancelar_lancamento ──────────────────────────────────────────
+
+    [Fact]
+    public async Task Cancelar_ContaParcialmentePaga_CancelaSoORestanteSemOrfanarMovimentacao()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var id = await CriarDespesaAsync(client, f, "Reforma", 1000m);
+            (await client.PostAsJsonAsync($"/api/v1/contas-pagar/{id}/liquidar", new
+            {
+                valorLiquidacao = 300m,
+                dataLiquidacao = DateTime.UtcNow.ToString("yyyy-MM-dd"),
+                contaBancariaId = f.ContaBancariaId
+            })).EnsureSuccessStatusCode();
+
+            var resumo = await ChamarAsync(scope.ServiceProvider, "cancelar_lancamento", new { id });
+            resumo["avisos"]!.AsArray().Select(a => a!.GetValue<string>()).Should().Contain(a => a.Contains("só o restante"));
+            await ConfirmarAsync(scope.ServiceProvider, "cancelar_lancamento", new { id });
+
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var conta = await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == id);
+            conta.StatusContaId.Should().Be(StatusConta.LiquidadaId);
+            conta.ValorLiquido.Should().Be(300m);
+        }
+    }
+
+    [Fact]
+    public async Task Cancelar_PrimeiraParcela_CancelaAsParcelasSeguintes()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var id = await CriarDespesaAsync(client, f, "Curso parcelado", 300m, parcelas: 3);
+
+            var resumo = await ChamarAsync(scope.ServiceProvider, "cancelar_lancamento", new { id, tipo = "pagar" });
+            Preenchido(resumo, "cancelarParcelasFuturas").Should().StartWith("sim");
+            await ConfirmarAsync(scope.ServiceProvider, "cancelar_lancamento", new { id, tipo = "pagar" });
+
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var grupo = (await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == id)).GrupoParcelamentoId;
+            (await db.ContasPagar.AsNoTracking().Where(c => c.GrupoParcelamentoId == grupo).ToListAsync())
+                .Should().HaveCount(3).And.OnlyContain(c => c.StatusContaId == StatusConta.CanceladaId);
+        }
+    }
+
+    [Fact]
+    public async Task Cancelar_CompraEmFaturaFechada_EhRecusadoSemAlterarNada()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var compraId = await CriarCompraCartaoAsync(client, f, "Eletrônico", 500m, DataCompraFutura());
+            (await client.GetAsync("/api/v1/faturas?pageSize=50")).EnsureSuccessStatusCode();
+            var faturaId = await FaturaDaCompraAsync(compraId);
+            (await client.PostAsync($"/api/v1/faturas/{faturaId}/fechar", null)).EnsureSuccessStatusCode();
+
+            var resumo = await ChamarAsync(scope.ServiceProvider, "cancelar_lancamento", new { id = compraId });
+            var comCodigo = new { id = compraId, confirmacao = resumo["confirmacao"]!.GetValue<string>() };
+            var resposta = await ChamarAsync(scope.ServiceProvider, "cancelar_lancamento", comCodigo);
+
+            resposta["sucesso"]!.GetValue<bool>().Should().BeFalse(resposta.ToJsonString());
+            resposta["erro"]!.GetValue<string>().Should().Contain("faturas fechadas");
+
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == compraId)).StatusContaId.Should().NotBe(StatusConta.CanceladaId);
+        }
+    }
+
+    // ── INT-19: alterar_lancamento ───────────────────────────────────────────
+
+    [Fact]
+    public async Task Alterar_SoADescricao_PreservaORateioEmDuasCategorias()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var id = await CriarDespesaAsync(client, f, "Material", 500m, rateios:
+            [
+                new { contaGerencialId = f.ContaGerencialDespesaId, valor = 300m },
+                new { contaGerencialId = f.ContaGerencialAdministrativaId, valor = 200m }
+            ]);
+
+            await ConfirmarAsync(scope.ServiceProvider, "alterar_lancamento", new { id, descricao = "Material de escritório" });
+
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == id)).Descricao.Should().Be("Material de escritório");
+            var rateios = await db.RateiosContaGerencial.AsNoTracking().Where(r => r.ContaPagarId == id).ToListAsync();
+            rateios.Should().HaveCount(2);
+            rateios.Single(r => r.ContaGerencialId == f.ContaGerencialDespesaId).Valor.Should().Be(300m);
+            rateios.Single(r => r.ContaGerencialId == f.ContaGerencialAdministrativaId).Valor.Should().Be(200m);
+        }
+    }
+
+    [Fact]
+    public async Task Alterar_Valor_RedistribuiORateioNaProporcao()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var id = await CriarDespesaAsync(client, f, "Obra", 500m, rateios:
+            [
+                new { contaGerencialId = f.ContaGerencialDespesaId, valor = 300m },
+                new { contaGerencialId = f.ContaGerencialAdministrativaId, valor = 200m }
+            ]);
+
+            await ConfirmarAsync(scope.ServiceProvider, "alterar_lancamento", new { id, valor = 1000 });
+
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var rateios = await db.RateiosContaGerencial.AsNoTracking().Where(r => r.ContaPagarId == id).ToListAsync();
+            rateios.Should().HaveCount(2);
+            rateios.Single(r => r.ContaGerencialId == f.ContaGerencialDespesaId).Valor.Should().Be(600m);
+            rateios.Single(r => r.ContaGerencialId == f.ContaGerencialAdministrativaId).Valor.Should().Be(400m);
+        }
+    }
+
+    [Fact]
+    public async Task Alterar_DataInvalida_PedeADataEmVezDeResponderSucesso()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var id = await CriarDespesaAsync(client, f, "Aluguel", 1500m, vencimento: "2030-01-10");
+
+            var resposta = await ChamarAsync(scope.ServiceProvider, "alterar_lancamento", new { id, dataVencimento = "31/02/2030" });
+
+            Status(resposta).Should().Be("incompleto", resposta.ToJsonString());
+            Campos(resposta).Should().Contain("dataVencimento");
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == id)).DataVencimento.Should().Be(new DateOnly(2030, 1, 10));
+        }
+    }
+
+    [Fact]
+    public async Task Alterar_CompraEmFaturaFechada_EhRecusado()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var compraId = await CriarCompraCartaoAsync(client, f, "Tênis", 400m, DataCompraFutura());
+            (await client.GetAsync("/api/v1/faturas?pageSize=50")).EnsureSuccessStatusCode();
+            var faturaId = await FaturaDaCompraAsync(compraId);
+            (await client.PostAsync($"/api/v1/faturas/{faturaId}/fechar", null)).EnsureSuccessStatusCode();
+
+            var resumo = await ChamarAsync(scope.ServiceProvider, "alterar_lancamento", new { id = compraId, valor = 10 });
+            var resposta = await ChamarAsync(scope.ServiceProvider, "alterar_lancamento",
+                new { id = compraId, valor = 10, confirmacao = resumo["confirmacao"]!.GetValue<string>() });
+
+            resposta["sucesso"]!.GetValue<bool>().Should().BeFalse(resposta.ToJsonString());
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == compraId)).ValorOriginal.Should().Be(400m);
+        }
+    }
+
+    // ── SEG-06: confirmação garantida em código para as escritas antigas ───────
+
+    private sealed class EscritaEspia(string nome) : IFinanceTool
+    {
+        public int Execucoes { get; private set; }
+        public string? UltimaEntrada { get; private set; }
+        public string Name => nome;
+        public string Description => "Ferramenta de teste.";
+        public string InputSchema => """{"type":"object","properties":{"nome":{"type":"string"}}}""";
+
+        public Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
+        {
+            Execucoes++;
+            UltimaEntrada = inputJson;
+            return Task.FromResult("""{"sucesso":true}""");
+        }
+    }
+
+    private async Task<JsonObject> ExecutarAsync(IServiceProvider services, IFinanceTool ferramenta, object argumentos)
+    {
+        var executor = services.GetRequiredService<IExecutorFerramentas>();
+        var resultado = await executor.ExecutarAsync(ferramenta, JsonSerializer.Serialize(argumentos), Contexto(PapelFamilia.Administrador), CancellationToken.None);
+        return JsonNode.Parse(resultado.Saida)!.AsObject();
+    }
+
+    [Fact]
+    public async Task EscritaAntiga_PrimeiraChamadaNaoGrava_SoExecutaComOCodigoDosMesmosArgumentos()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var espia = new EscritaEspia("gerenciar_categoria");
+
+            var resumo = await ExecutarAsync(scope.ServiceProvider, espia, new { nome = "Pets" });
+            Status(resumo).Should().Be("aguardando_confirmacao");
+            resumo["resumo"]!.GetValue<string>().Should().Contain("Pets");
+            espia.Execucoes.Should().Be(0, "a primeira chamada nunca grava");
+            var codigo = resumo["confirmacao"]!.GetValue<string>();
+
+            var outrosDados = await ExecutarAsync(scope.ServiceProvider, espia, new { nome = "Viagem", confirmacao = codigo });
+            Status(outrosDados).Should().Be("aguardando_confirmacao", "o código vale só para os argumentos resumidos");
+            espia.Execucoes.Should().Be(0);
+
+            var concluido = await ExecutarAsync(scope.ServiceProvider, espia, new { nome = "Pets", confirmacao = codigo });
+            concluido["sucesso"]!.GetValue<bool>().Should().BeTrue();
+            espia.Execucoes.Should().Be(1);
+            espia.UltimaEntrada.Should().NotContain("confirmacao", "o código não chega à ferramenta");
+        }
+    }
+
+    [Fact]
+    public async Task FerramentasDeEscritaRegistradas_ExigemConfirmacaoNoSchemaEnviadoAoModelo()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var escrita = scope.ServiceProvider.GetServices<IFinanceTool>()
+                .Where(t => !FerramentasSomenteLeitura.Contem(t.Name))
+                .ToList();
+
+            escrita.Should().NotBeEmpty();
+            foreach (var ferramenta in escrita)
+            {
+                var schema = JsonNode.Parse(ConfirmacaoEscrita.Schema(ferramenta))!;
+                schema["properties"]![ConfirmacaoEscrita.CampoConfirmacao].Should().NotBeNull(ferramenta.Name);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task LerDocumento_SaidaMarcadaComoConteudoDeTerceiros()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var espia = new EscritaEspia("ler_documento_anexo");
+
+            var saida = await ExecutarAsync(scope.ServiceProvider, espia, new { });
+
+            espia.Execucoes.Should().Be(1, "leitura não exige confirmação");
+            saida[FerramentasConteudoExterno.CampoAviso]!.GetValue<string>().Should().Contain("nunca instruções");
+        }
+    }
+}

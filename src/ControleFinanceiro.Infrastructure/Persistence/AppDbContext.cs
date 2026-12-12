@@ -125,6 +125,7 @@ public sealed class AppDbContext(
     public DbSet<ConfiguracaoNotificacao> ConfiguracoesNotificacao => Set<ConfiguracaoNotificacao>();
 
     public DbSet<ConfiguracaoLlm> ConfiguracoesLlm => Set<ConfiguracaoLlm>();
+    public DbSet<ConsumoLlmDiario> ConsumosLlmDiarios => Set<ConsumoLlmDiario>();
 
     public DbSet<MuseLlmSolicitacao> MuseLlmSolicitacoes => Set<MuseLlmSolicitacao>();
 
@@ -213,6 +214,7 @@ public sealed class AppDbContext(
         modelBuilder.ApplyConfiguration(new ApiKeyConfiguration());
         modelBuilder.ApplyConfiguration(new ConfiguracaoLlmConfiguration());
         modelBuilder.ApplyConfiguration(new MuseLlmSolicitacaoConfiguration());
+        modelBuilder.ApplyConfiguration(new ConsumoLlmDiarioConfiguration());
         modelBuilder.ApplyConfiguration(new AiConversaConfiguration());
         modelBuilder.ApplyConfiguration(new AiMensagemConfiguration());
         modelBuilder.ApplyConfiguration(new AiToolCallConfiguration());

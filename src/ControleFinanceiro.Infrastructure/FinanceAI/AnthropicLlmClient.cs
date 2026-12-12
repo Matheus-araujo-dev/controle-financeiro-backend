@@ -27,7 +27,12 @@ public sealed class AnthropicLlmClient(
         {
             ["model"] = model,
             ["max_tokens"] = opts.MaxTokens,
-            ["system"] = request.SystemPrompt,
+            // Cache de prompt: definições de ferramentas + system prompt são iguais em todas
+            // as rodadas de uma mensagem (até 15); o marcador no system cobre os dois.
+            ["system"] = new object[]
+            {
+                new { type = "text", text = request.SystemPrompt, cache_control = new { type = "ephemeral" } }
+            },
             ["messages"] = messages
         };
 
@@ -58,8 +63,11 @@ public sealed class AnthropicLlmClient(
         var node = await response.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: cancellationToken)
             ?? throw new InvalidOperationException("Anthropic API retornou resposta vazia.");
 
+        // Tokens lidos/gravados no cache também são processados: entram no total de entrada.
         var usage = new LlmUsage(
-            node["usage"]?["input_tokens"]?.GetValue<int>() ?? 0,
+            (node["usage"]?["input_tokens"]?.GetValue<int>() ?? 0)
+                + (node["usage"]?["cache_creation_input_tokens"]?.GetValue<int>() ?? 0)
+                + (node["usage"]?["cache_read_input_tokens"]?.GetValue<int>() ?? 0),
             node["usage"]?["output_tokens"]?.GetValue<int>() ?? 0);
 
         var stopReason = node["stop_reason"]?.GetValue<string>();

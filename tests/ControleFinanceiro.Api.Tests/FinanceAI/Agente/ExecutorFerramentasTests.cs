@@ -12,7 +12,8 @@ namespace ControleFinanceiro.Api.Tests.FinanceAI.Agente;
 
 public sealed class ExecutorFerramentasTests(CustomWebApplicationFactory factory) : AgenteTestBase(factory)
 {
-    private sealed class FerramentaEco(Func<string, string>? comportamento = null) : IFinanceTool
+    // Confirmação própria: estes testes cobrem resolução e erros do pipeline, não o protocolo de escrita.
+    private sealed class FerramentaEco(Func<string, string>? comportamento = null) : IFinanceTool, IFerramentaComConfirmacaoPropria
     {
         public string? UltimaEntrada { get; private set; }
         public string Name => "eco";

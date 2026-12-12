@@ -1030,6 +1030,50 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.ToTable("ConfiguracoesNotificacao");
                 });
 
+            modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.ConsumoLlmDiario", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Chamadas")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly>("Data")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("FamiliaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("TokensEntrada")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TokensSaida")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FamiliaId");
+
+                    b.HasIndex("FamiliaId", "Data")
+                        .IsUnique()
+                        .HasDatabaseName("IX_consumos_llm_diarios_familia_data");
+
+                    b.ToTable("consumos_llm_diarios", (string)null);
+                });
+
             modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.MuseLlmSolicitacao", b =>
                 {
                     b.Property<Guid>("Id")

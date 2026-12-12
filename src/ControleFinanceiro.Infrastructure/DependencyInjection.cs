@@ -112,8 +112,6 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, BuscarContasAReceberTool>();
         services.AddScoped<IFinanceTool, BuscarFaturasCartaoTool>();
         services.AddScoped<IFinanceTool, BuscarMovimentacoesTool>();
-        services.AddScoped<IFinanceTool, AlterarLancamentoTool>();
-        services.AddScoped<IFinanceTool, CancelarLancamentoTool>();
         services.AddScoped<IFinanceTool, ListarRecorrenciasTool>();
         services.AddScoped<IFinanceTool, CompararMesesTool>();
         services.AddScoped<IFinanceTool, GerarRelatorioTool>();
@@ -136,7 +134,6 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, GerenciarPessoaTool>();
         services.AddScoped<IFinanceTool, GerenciarCategoriaTool>();
         services.AddScoped<IFinanceTool, GerenciarFormaPagamentoTool>();
-        services.AddScoped<IFinanceTool, GerenciarFaturaTool>();
         services.AddScoped<IFinanceTool, GerenciarFechamentoTool>();
         services.AddScoped<IFinanceTool, GerenciarCompraPlaneiadaTool>();
         services.AddScoped<IFinanceTool, BuscarDashboardTool>();
@@ -162,6 +159,7 @@ public static class DependencyInjection
         services.AddScoped<IContentGenerator, ContentGenerationService>();
         services.AddScoped<IDocumentReaderService, DocumentReaderService>();
         services.AddScoped<IFinanceAgentService, FinanceAgentService>();
+        services.Configure<OrcamentoAgenteOptions>(configuration.GetSection(OrcamentoAgenteOptions.SectionName));
         services.AddScoped<FinanceInsightsService>();
         services.AddScoped<FinanceCategorizacaoService>();
         services.AddScoped<IWhatsappMensagemService, WhatsappMensagemService>();

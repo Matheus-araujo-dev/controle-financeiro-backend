@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Xml.Linq;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Application.Financeiro.Importacao;
@@ -119,27 +118,44 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             .ToListAsync(cancellationToken);
     }
 
-    private static void SugerirMatches(
+    internal static void SugerirMatches(
         Domain.Conciliacao.Conciliacao conciliacao,
         IReadOnlyList<MovimentacaoFinanceira> movimentacoes)
     {
-        foreach (var item in conciliacao.Itens)
-        {
-            var melhorMatch = movimentacoes
-                .Select(m => new { Mov = m, Score = CalcularScore(item, m) })
-                .Where(x => x.Score >= 0.6m)
-                .MaxBy(x => x.Score);
+        // Atribuicao gulosa pelo maior score: cada movimentacao e sugerida para no maximo um item (LOG-02).
+        var candidatos = conciliacao.Itens
+            .SelectMany(item => movimentacoes.Select(mov => (Item: item, Mov: mov, Score: CalcularScore(item, mov))))
+            .Where(x => x.Score >= 0.6m)
+            .OrderByDescending(x => x.Score)
+            .ThenBy(x => Math.Abs(x.Item.Data.DayNumber - x.Mov.DataMovimentacao.DayNumber))
+            .ToList();
 
-            if (melhorMatch is not null)
-                item.DefinirSugestao(melhorMatch.Mov.Id, melhorMatch.Score);
+        var itensAtribuidos = new HashSet<ItemConciliacao>();
+        var movimentacoesUsadas = new HashSet<Guid>();
+        foreach (var (item, mov, score) in candidatos)
+        {
+            if (itensAtribuidos.Contains(item) || movimentacoesUsadas.Contains(mov.Id))
+                continue;
+
+            item.DefinirSugestao(mov.Id, score);
+            itensAtribuidos.Add(item);
+            movimentacoesUsadas.Add(mov.Id);
         }
     }
 
     private static decimal CalcularScore(ItemConciliacao item, MovimentacaoFinanceira mov)
     {
+        // Extrato traz o valor com sinal (debito negativo); a movimentacao guarda o valor positivo e a
+        // direcao em Tipo. Direcao incompativel nunca e sugestao.
+        var tipoEsperado = item.Valor < 0 ? TipoMovimentacao.Saida : TipoMovimentacao.Entrada;
+        if (mov.Tipo != tipoEsperado)
+            return 0m;
+
+        var valorExtrato = Math.Abs(item.Valor);
         decimal score = 0;
-        if (item.Valor == mov.Valor) score += 0.5m;
-        else if (Math.Abs(item.Valor - mov.Valor) < 0.01m) score += 0.4m;
+        if (valorExtrato == mov.Valor) score += 0.5m;
+        else if (Math.Abs(valorExtrato - mov.Valor) < 0.01m) score += 0.4m;
+        else return 0m;
 
         var diffDias = Math.Abs(item.Data.DayNumber - mov.DataMovimentacao.DayNumber);
         if (diffDias == 0) score += 0.3m;
@@ -157,41 +173,13 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
         return Math.Min(score, 1.0m);
     }
 
-    private static IReadOnlyList<TransacaoExtrato> ParseOfx(MemoryStream buffer)
+    internal static IReadOnlyList<TransacaoExtrato> ParseOfx(MemoryStream buffer)
     {
-        var text = Encoding.UTF8.GetString(buffer.ToArray());
-        // Strip SGML header for OFX 1.x
-        var xmlStart = text.IndexOf("<OFX>", StringComparison.OrdinalIgnoreCase);
-        if (xmlStart < 0) return [];
-
-        var xmlText = text[xmlStart..];
-        // Close unclosed tags for SGML-style OFX
-        xmlText = System.Text.RegularExpressions.Regex.Replace(
-            xmlText,
-            @"<(\w+)>([^<]+)(?=<(?!/\1))",
-            "<$1>$2</$1>");
-
-        XDocument doc;
-        try { doc = XDocument.Parse(xmlText); }
-        catch { return []; }
-
-        var result = new List<TransacaoExtrato>();
-        foreach (var stmtTrn in doc.Descendants().Where(e => e.Name.LocalName.Equals("STMTTRN", StringComparison.OrdinalIgnoreCase)))
-        {
-            var dtPosted = stmtTrn.Elements().FirstOrDefault(e => e.Name.LocalName.Equals("DTPOSTED", StringComparison.OrdinalIgnoreCase))?.Value;
-            var trnAmt = stmtTrn.Elements().FirstOrDefault(e => e.Name.LocalName.Equals("TRNAMT", StringComparison.OrdinalIgnoreCase))?.Value;
-            var memo = stmtTrn.Elements().FirstOrDefault(e => e.Name.LocalName.Equals("MEMO", StringComparison.OrdinalIgnoreCase))?.Value;
-            var checkNum = stmtTrn.Elements().FirstOrDefault(e => e.Name.LocalName.Equals("CHECKNUM", StringComparison.OrdinalIgnoreCase))?.Value;
-
-            if (dtPosted is null || trnAmt is null) continue;
-
-            if (DateOnly.TryParseExact(dtPosted[..Math.Min(8, dtPosted.Length)], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var data)
-                && ValorMonetarioParser.TryParse(trnAmt, out var valor))
-            {
-                result.Add(new TransacaoExtrato(data, memo ?? string.Empty, valor, checkNum));
-            }
-        }
-        return result;
+        // Mesmo leitor da importacao de fatura: le bloco a bloco, sem converter SGML em XML (LOG-01).
+        var text = OfxTransacoesReader.Decodificar(buffer.ToArray());
+        return OfxTransacoesReader.Ler(text)
+            .Select(t => new TransacaoExtrato(t.Data, t.Descricao, t.Valor, t.Documento))
+            .ToList();
     }
 
     internal static IReadOnlyList<TransacaoExtrato> ParseCsv(MemoryStream buffer)

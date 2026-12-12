@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using ControleFinanceiro.Api.Tests.Infrastructure;
 using ControleFinanceiro.Contracts.Alertas;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ControleFinanceiro.Api.Tests.Financeiro;
 
@@ -183,5 +184,48 @@ public sealed class AlertasControllerTests(CustomWebApplicationFactory factory) 
         var resp = await client.DeleteAsync($"/api/v1/alertas/push/subscriptions/{Guid.NewGuid()}");
 
         resp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    // SEG-31: o servidor faz POST na URL cadastrada; só https e destino público.
+    [Theory]
+    [InlineData("http://fcm.googleapis.com/fcm/send/abc")]
+    [InlineData("https://localhost/push")]
+    [InlineData("https://127.0.0.1:5432/")]
+    [InlineData("https://10.0.0.5/push")]
+    [InlineData("https://169.254.169.254/latest/meta-data")]
+    [InlineData("https://bridge.railway.internal/enviar")]
+    [InlineData("https://postgres:5432/")]
+    [InlineData("https://usuario:senha@fcm.googleapis.com/fcm/send/abc")]
+    [InlineData("nao-e-url")]
+    public async Task Post_RegistrarSubscription_ComEndpointInseguro_DeveRetornar400ENaoGravar(string endpoint)
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var resp = await client.PostAsJsonAsync("/api/v1/alertas/push/subscriptions", new
+        {
+            endpoint,
+            p256dh = "BNcRdreALRFXTkOOUHK1EtK2wtZ5MZwwHQLHOfz9In4wBLCBPpoWm1E5EFw1JXa1w==",
+            auth = "tBHItJI5svbpez7KI4CCXg=="
+        });
+
+        resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await resp.Content.ReadAsStringAsync()).Should().Contain("endpoint");
+
+        var subs = await client.GetFromJsonAsync<List<PushSubscriptionResponse>>("/api/v1/alertas/push/subscriptions");
+        subs.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ClienteHttpDoPush_RecusaConexaoComEnderecoInterno()
+    {
+        // Mesmo com o nome público, o IP resolvido pode ser interno: a conexão confere de novo.
+        var fabrica = _factory.Services.GetRequiredService<IHttpClientFactory>();
+        using var http = fabrica.CreateClient("WebPushService");
+
+        var acao = async () => await http.GetAsync("https://127.0.0.1:9/");
+
+        var erro = await acao.Should().ThrowAsync<HttpRequestException>();
+        erro.Which.ToString().Should().Contain("Destino não permitido");
     }
 }

@@ -128,4 +128,79 @@ public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory fa
             FerramentasSomenteLeitura.Nomes.Should().BeSubsetOf(registradas);
         }
     }
+
+    // ── SEG-13: Membro × Administrador no mesmo ponto de despacho ────────────
+
+    [Theory]
+    [InlineData("gerenciar_fechamento")]
+    [InlineData("cancelar_lancamento")]
+    [InlineData("gerenciar_categoria")]
+    public async Task Membro_NaoExecutaFerramentaApenasAdministrador(string nome)
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var espia = new FerramentaEspia(nome);
+
+            var (resultado, saida) = await ExecutarAsync(scope.ServiceProvider, espia, PapelFamilia.Membro);
+
+            resultado.Sucesso.Should().BeFalse();
+            saida["codigo"]!.GetValue<string>().Should().Be(CodigoErroFerramenta.Permissao);
+            saida["erro"]!.GetValue<string>().Should().Contain("administradores");
+            espia.Executou.Should().BeFalse("a ferramenta não pode rodar para um Membro");
+        }
+    }
+
+    [Fact]
+    public async Task Administrador_ExecutaFerramentaApenasAdministrador()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var espia = new FerramentaEspia("gerenciar_fechamento");
+
+            var (resultado, _) = await ExecutarAsync(scope.ServiceProvider, espia, PapelFamilia.Administrador);
+
+            resultado.Sucesso.Should().BeTrue();
+            espia.Executou.Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task TodaFerramentaApenasAdministrador_DeveSerNegadaAoMembroNoDespacho()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var registradas = scope.ServiceProvider.GetServices<IFinanceTool>().ToList();
+            var nomes = registradas.Select(f => f.Name).ToHashSet();
+
+            FerramentasApenasAdministrador.Nomes.Should().BeSubsetOf(nomes);
+            FerramentasApenasAdministrador.Nomes.Should().NotIntersectWith(FerramentasSomenteLeitura.Nomes);
+            // Fechar e reabrir competência exigem [ApenasAdministrador] na API REST.
+            FerramentasApenasAdministrador.Nomes.Should().Contain("gerenciar_fechamento");
+            // A descrição que a LLM lê não pode prometer uma restrição que o despacho não aplica.
+            registradas.Where(f => f.Description.Contains("Apenas administradores", StringComparison.OrdinalIgnoreCase))
+                .Select(f => f.Name)
+                .Should().BeSubsetOf(FerramentasApenasAdministrador.Nomes);
+
+            foreach (var ferramenta in registradas.Where(f => FerramentasApenasAdministrador.Contem(f.Name)))
+            {
+                var (resultado, saida) = await ExecutarAsync(scope.ServiceProvider, ferramenta, PapelFamilia.Membro);
+
+                resultado.Sucesso.Should().BeFalse(ferramenta.Name);
+                saida["codigo"]!.GetValue<string>().Should().Be(CodigoErroFerramenta.Permissao, ferramenta.Name);
+            }
+        }
+    }
+
+    [Fact]
+    public void PromptDoSistema_NaoPrometeEscopoDeMembroQueNaoExiste()
+    {
+        var prompt = ControleFinanceiro.Application.FinanceAI.FinanceAgentSystemPrompt.Build(
+            "Família Teste", "Membro", new DateOnly(2026, 1, 15));
+
+        prompt.Should().NotContain("Membro consulta os próprios dados");
+        prompt.Should().Contain("Membro consulta e lança");
+    }
 }

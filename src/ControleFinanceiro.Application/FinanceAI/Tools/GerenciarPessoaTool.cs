@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ControleFinanceiro.Application.Cadastros.Pessoas;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Cadastros.Pessoas;
 using ControleFinanceiro.Domain.Identidade;
@@ -85,6 +86,9 @@ public sealed class GerenciarPessoaTool(IAppDbContext db) : IFinanceTool
             ativo, ehPagador, ehRecebedor,
             contaDespId, contaRecId);
 
+        if (await CpfCnpjJaUsadoAsync(pessoa, ct))
+            return JsonSerializer.Serialize(new { erro = PessoaAppService.MensagemCpfCnpjDuplicado });
+
         db.Pessoas.Add(pessoa);
         await db.SaveChangesAsync(ct);
 
@@ -95,6 +99,11 @@ public sealed class GerenciarPessoaTool(IAppDbContext db) : IFinanceTool
             mensagem = $"Pessoa '{nome}' criada com sucesso."
         });
     }
+
+    // Mesma regra da tela: sem isto o índice único estourava e a LLM recebia só "erro inesperado".
+    private async Task<bool> CpfCnpjJaUsadoAsync(Pessoa pessoa, CancellationToken ct) =>
+        pessoa.CpfCnpj is not null
+        && await db.Pessoas.AnyAsync(p => p.CpfCnpj == pessoa.CpfCnpj && p.Id != pessoa.Id, ct);
 
     private async Task<string> AtualizarAsync(JsonNode input, CancellationToken ct)
     {
@@ -123,6 +132,9 @@ public sealed class GerenciarPessoaTool(IAppDbContext db) : IFinanceTool
             input["observacao"]?.GetValue<string>() ?? pessoa.Observacao,
             ativo, ehPagador, ehRecebedor,
             contaDespId, contaRecId);
+
+        if (await CpfCnpjJaUsadoAsync(pessoa, ct))
+            return JsonSerializer.Serialize(new { erro = PessoaAppService.MensagemCpfCnpjDuplicado });
 
         await db.SaveChangesAsync(ct);
 

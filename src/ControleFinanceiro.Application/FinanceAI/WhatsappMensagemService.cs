@@ -12,6 +12,7 @@ public sealed class WhatsappMensagemService(
     IAgentFileService fileService,
     ITranscricaoAudioService transcricaoService,
     IExtracaoImagemFinanceiroService extracaoImagemService,
+    IWhatsappVinculoService vinculoService,
     ILogger<WhatsappMensagemService> logger) : IWhatsappMensagemService
 {
     public async Task<WhatsappMensagemResponse?> ProcessarAsync(
@@ -19,7 +20,17 @@ public sealed class WhatsappMensagemService(
     {
         var telefone = WhatsappUsuario.NormalizarTelefone(request.Telefone);
 
+        // Resposta ao código de vínculo: é ela que ativa o número, então vem antes da
+        // busca pelo vínculo ativo.
+        if (request.Tipo == "texto")
+        {
+            var respostaVinculo = await vinculoService.TentarConfirmarAsync(telefone, request.Texto, cancellationToken);
+            if (respostaVinculo is not null)
+                return RespostaTexto(respostaVinculo);
+        }
+
         // Webhook autenticado: lookup pontual do remetente, antes do escopo financeiro.
+        // No máximo um vínculo ativo por número (índice único).
         var wup = await db.WhatsappUsuarios
             .IgnoreQueryFilters()
             .AsNoTracking()

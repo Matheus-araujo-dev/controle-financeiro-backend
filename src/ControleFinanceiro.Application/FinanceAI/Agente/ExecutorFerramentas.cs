@@ -52,6 +52,14 @@ public sealed class ExecutorFerramentas(
                 proximoPasso: "Informe ao usuário que o papel dele permite apenas consultas."));
         }
 
+        if (contexto.Papel != PapelFamilia.Administrador && FerramentasApenasAdministrador.Contem(ferramenta.Name))
+        {
+            return Falha(ErroFerramenta.Criar(
+                CodigoErroFerramenta.Permissao,
+                "Apenas administradores da família podem executar esta ação.",
+                proximoPasso: "Informe ao usuário que esta ação exige o papel Administrador e que ele pode pedir a um administrador da família."));
+        }
+
         JsonObject entrada;
         try
         {

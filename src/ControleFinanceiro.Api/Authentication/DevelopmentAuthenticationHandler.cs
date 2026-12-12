@@ -39,15 +39,21 @@ public sealed class DevelopmentAuthenticationHandler(
 
         var userId = ResolverUsuarioId(rawUser);
 
-        var claims = new[]
+        var claims = new List<Claim>
         {
-            new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
-            new Claim("sub", userId.ToString()),
-            new Claim("userId", userId.ToString()),
-            new Claim(ClaimTypes.Name, rawUser),
-            new Claim("familiaId", authOptions.Value.DevelopmentFamiliaId.ToString()),
-            new Claim("papel", ResolverPapel())
+            new(ClaimTypes.NameIdentifier, userId.ToString()),
+            new("sub", userId.ToString()),
+            new("userId", userId.ToString()),
+            new(ClaimTypes.Name, rawUser),
+            new("familiaId", authOptions.Value.DevelopmentFamiliaId.ToString()),
+            new("papel", ResolverPapel())
         };
+
+        // Usuário de desenvolvimento informado como e-mail também recebe o claim de e-mail.
+        if (rawUser.Contains('@'))
+        {
+            claims.Add(new Claim(ClaimTypes.Email, rawUser));
+        }
 
         var identity = new ClaimsIdentity(claims, Scheme.Name);
         var principal = new ClaimsPrincipal(identity);

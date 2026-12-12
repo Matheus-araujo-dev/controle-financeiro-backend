@@ -1,4 +1,5 @@
 using ControleFinanceiro.Api.Configuration;
+using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI;
 using ControleFinanceiro.Contracts.Agente;
@@ -20,7 +21,8 @@ public sealed class AgenteController(
     FinanceInsightsService insightsService,
     FinanceCategorizacaoService categorizacaoService,
     IAppDbContext db,
-    ICurrentUser currentUser) : ApiControllerBase
+    ICurrentUser currentUser,
+    ILogger<AgenteController> logger) : ApiControllerBase
 {
     [HttpPost("perguntar")]
     [EnableRateLimiting(RateLimitPolicies.AiPolicy)]
@@ -301,8 +303,15 @@ public sealed class AgenteController(
         catch (OperationCanceledException) { return null; }
         catch (Exception ex)
         {
+            // A mensagem da exceção (EF, HTTP, caminhos) fica no log; o navegador recebe
+            // um texto fixo e a referência para localizar o erro.
+            var mensagem = ex is LlmUnavailableException
+                ? ex.Message
+                : $"Não foi possível concluir a resposta. Tente novamente. (ref: {HttpContext.TraceIdentifier})";
+            logger.LogError(ex, "Falha no chat por streaming (ref {Referencia}).", HttpContext.TraceIdentifier);
+
             var errorJson = System.Text.Json.JsonSerializer.Serialize(
-                new AgenteStreamEventDto("erro", ex.Message), SseJsonOptions);
+                new AgenteStreamEventDto("erro", mensagem), SseJsonOptions);
             await Response.WriteAsync($"data: {errorJson}\n\n", cancellationToken);
             await Response.Body.FlushAsync(cancellationToken);
             return null;

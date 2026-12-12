@@ -45,7 +45,7 @@ public sealed class WhisperTranscricaoService(
             if (!response.IsSuccessStatusCode)
             {
                 var error = await response.Content.ReadAsStringAsync(cancellationToken);
-                logger.LogError("Whisper API erro {Status}: {Body}", (int)response.StatusCode, error);
+                logger.LogError("Whisper API erro {Status}: {Body}", (int)response.StatusCode, CorpoErroProvedor.Resumir(error));
                 return null;
             }
 

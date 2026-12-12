@@ -48,15 +48,66 @@ public sealed class FaturaCartaoFechadaTests
     }
 
     [Fact]
-    public void AtualizarValorTotal_NaoAlteraDatas()
+    public void RecalcularTotal_NaoAlteraDatas()
     {
         var fatura = CriarFatura(new DateOnly(2026, 4, 10));
 
-        fatura.AtualizarValorTotal(250m);
+        fatura.RecalcularTotal([200m, 50m]);
 
         fatura.ValorTotal.Should().Be(250m);
         fatura.DataFechamento.Should().Be(new DateOnly(2026, 4, 10));
         fatura.DataVencimento.Should().Be(new DateOnly(2026, 4, 20));
+    }
+
+    // INT-15: o total da fatura é sempre a soma dos itens (compras e créditos de estorno).
+    [Fact]
+    public void RecalcularTotal_SomaItensIncluindoCreditosEArredonda()
+    {
+        var fatura = CriarFatura(new DateOnly(2026, 4, 10));
+
+        fatura.RecalcularTotal([100.005m, 49.995m, -30m]);
+
+        fatura.ValorTotal.Should().Be(120m);
+    }
+
+    [Fact]
+    public void RecalcularTotal_QuandoCreditosSuperamCompras_AceitaSaldoNaoPositivo()
+    {
+        var fatura = CriarFatura(new DateOnly(2026, 4, 10));
+
+        fatura.RecalcularTotal([-40m]);
+
+        fatura.ValorTotal.Should().Be(-40m);
+    }
+
+    [Fact]
+    public void RecalcularTotal_FaturaPaga_PreservaValorPago()
+    {
+        var fatura = CriarFatura(new DateOnly(2026, 4, 10));
+        fatura.Pagar(new DateOnly(2026, 4, 20), Guid.NewGuid(), null);
+
+        fatura.RecalcularTotal([999m]);
+
+        fatura.ValorTotal.Should().Be(100m);
+    }
+
+    [Fact]
+    public void AtualizarDadosGerados_RecalculaTotalPelosItens()
+    {
+        var fatura = CriarFatura(new DateOnly(2026, 4, 10));
+
+        fatura.AtualizarDadosGerados(new DateOnly(2026, 4, 12), new DateOnly(2026, 4, 22), [10m, 20m]);
+
+        fatura.ValorTotal.Should().Be(30m);
+        fatura.DataFechamento.Should().Be(new DateOnly(2026, 4, 12));
+        fatura.DataVencimento.Should().Be(new DateOnly(2026, 4, 22));
+    }
+
+    [Fact]
+    public void CalcularTotal_DeveSerASomaArredondadaDosItens()
+    {
+        FaturaCartao.CalcularTotal([0.004m, 0.004m, 10m]).Should().Be(10.01m);
+        FaturaCartao.CalcularTotal([]).Should().Be(0m);
     }
 }
 
@@ -110,5 +161,26 @@ public sealed class ContaPagarEmFaturaTests
         var conta = CriarConta(Guid.NewGuid(), StatusConta.LiquidadaId);
 
         conta.StatusContaId.Should().Be(StatusConta.LiquidadaId);
+    }
+}
+
+public sealed class FaturaCartaoCompetenciaIntervaloTests
+{
+    // PERF-01: a competência é função do mês do vencimento, o que permite filtrar os itens no banco.
+    [Theory]
+    [InlineData("2026-04", 10, 20, "2026-04-01", "2026-04-30")]
+    [InlineData("2026-04", 25, 5, "2026-05-01", "2026-05-31")]
+    [InlineData("2026-04", 20, 20, "2026-05-01", "2026-05-31")]
+    public void IntervaloDeVencimentos_DeveConterOsVencimentosDaCompetencia(
+        string competencia, int fechamento, int vencimento, string inicio, string fim)
+    {
+        var (de, ate) = FaturaCartaoCompetencia.IntervaloDeVencimentos(competencia, fechamento, vencimento);
+
+        de.Should().Be(DateOnly.Parse(inicio));
+        ate.Should().Be(DateOnly.Parse(fim));
+        FaturaCartaoCompetencia.CalcularPorDataVencimento(de, fechamento, vencimento).Competencia.Should().Be(competencia);
+        FaturaCartaoCompetencia.CalcularPorDataVencimento(ate, fechamento, vencimento).Competencia.Should().Be(competencia);
+        FaturaCartaoCompetencia.CalcularPorDataVencimento(de.AddDays(-1), fechamento, vencimento).Competencia.Should().NotBe(competencia);
+        FaturaCartaoCompetencia.CalcularPorDataVencimento(ate.AddDays(1), fechamento, vencimento).Competencia.Should().NotBe(competencia);
     }
 }

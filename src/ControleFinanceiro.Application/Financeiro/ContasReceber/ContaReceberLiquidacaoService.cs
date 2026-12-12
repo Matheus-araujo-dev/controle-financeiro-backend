@@ -47,6 +47,7 @@ public sealed class ContaReceberLiquidacaoService(
         var saldoJaLiquidado = await helper.CalcularSaldoLiquidadoAsync(conta.Id, cancellationToken);
         var statusFinal = StatusConta.LiquidadaId;
         var valorMovimentacao = conta.ValorLiquido;
+        var valorDaContaAlterado = false;
 
         var deveAtualizarValor = request.ValorLiquidacao > conta.ValorLiquido || request.AtualizarValorConta;
         var valorReferenciaConta = conta.ValorLiquido;
@@ -60,6 +61,7 @@ public sealed class ContaReceberLiquidacaoService(
 
             var novosRateios = await helper.RecalcularRateiosAsync(conta.Id, request.ValorLiquidacao, cancellationToken);
             conta.AtualizarValorLiquido(request.ValorLiquidacao, novosRateios);
+            valorDaContaAlterado = true;
             valorReferenciaConta = request.ValorLiquidacao;
 
             if (conta.RegraRecorrenciaId.HasValue && request.AtualizarRecorrencia)
@@ -72,6 +74,7 @@ public sealed class ContaReceberLiquidacaoService(
         {
             var novosRateiosCancelamento = await helper.RecalcularRateiosAsync(conta.Id, saldoFinal, cancellationToken);
             conta.AtualizarValorLiquido(saldoFinal, novosRateiosCancelamento);
+            valorDaContaAlterado = true;
             if (conta.RegraRecorrenciaId.HasValue && request.AtualizarRecorrencia)
                 await helper.AtualizarTemplateRecorrenciaAsync(conta.RegraRecorrenciaId.Value, saldoFinal, novosRateiosCancelamento, cancellationToken);
             statusFinal = StatusConta.LiquidadaId;
@@ -82,6 +85,11 @@ public sealed class ContaReceberLiquidacaoService(
         }
 
         valorMovimentacao = request.ValorLiquidacao;
+
+        // INT-11: Rateios não é mapeado pelo EF; a troca feita por AtualizarValorLiquido só chega
+        // ao banco pela sincronização explícita.
+        if (valorDaContaAlterado)
+            await helper.SincronizarRateiosContaAsync(conta, cancellationToken);
 
         var partes = LiquidacaoMeiosPagamento.Dividir(
             request.MeiosPagamento, request.ContaBancariaId, valorMovimentacao, ValidationExceptionFactory.Create);
@@ -138,6 +146,7 @@ public sealed class ContaReceberLiquidacaoService(
             var saldoPago = await helper.CalcularSaldoLiquidadoAsync(conta.Id, cancellationToken);
             var novosRateios = await helper.RecalcularRateiosAsync(conta.Id, saldoPago, cancellationToken);
             conta.AtualizarValorLiquido(saldoPago, novosRateios);
+            await helper.SincronizarRateiosContaAsync(conta, cancellationToken);
             conta.Liquidar(conta.DataLiquidacao!.Value, conta.ContaBancariaId!.Value, StatusConta.LiquidadaId);
             await dbContext.SaveChangesAsync(cancellationToken);
             return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);

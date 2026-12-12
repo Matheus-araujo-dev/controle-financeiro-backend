@@ -88,6 +88,12 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
             .Where(x => x.ContaReceberId == conta.Id)
             .ToListAsync(cancellationToken);
         dbContext.RateiosContaGerencial.RemoveRange(existentes);
+        // Rateios incluídos por uma sincronização anterior na mesma unidade de trabalho ainda não
+        // estão no banco: descarta os que não fazem mais parte da conta para não gravar em dobro.
+        var pendentes = dbContext.RateiosContaGerencial.Local
+            .Where(x => x.ContaReceberId == conta.Id && !conta.Rateios.Contains(x) && !existentes.Contains(x))
+            .ToList();
+        dbContext.RateiosContaGerencial.RemoveRange(pendentes);
         dbContext.RateiosContaGerencial.AddRange(conta.Rateios);
     }
 

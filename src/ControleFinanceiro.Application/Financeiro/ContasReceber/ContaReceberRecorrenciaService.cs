@@ -149,32 +149,21 @@ public sealed class ContaReceberRecorrenciaService(
         if (!regra.Ativa)
             throw ValidationExceptionFactory.Create("Recorrencia", "A recorrência está pausada ou encerrada.");
 
-        var datasExistentes = await dbContext.ContasReceber
-            .Where(x => x.RegraRecorrenciaId == regra.Id)
-            .Select(x => x.DataVencimento)
-            .ToArrayAsync(cancellationToken);
-
-        var datasPendentes = regra.CalcularDatasPendentes(datasExistentes, request.AteData);
-        var template = ContaReceberSharedHelper.DesserializarTemplate(regra.TemplateJson);
-        var hoje = DataReferencia.Hoje(clock);
-
-        var novasContas = datasPendentes
-            .Select(dataVencimento => ContaReceberSharedHelper.CriarOcorrenciaRecorrente(template, regra.Id, dataVencimento, hoje))
-            .ToArray();
-
-        dbContext.ContasReceber.AddRange(novasContas);
-        dbContext.RateiosContaGerencial.AddRange(novasContas.SelectMany(x => x.Rateios));
-
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await GerarPorRegraAsync(regra, request.AteData, cancellationToken);
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
     }
 
     public async Task<int> GerarPorRegraAsync(RegraRecorrencia regra, DateOnly ateData, CancellationToken cancellationToken)
     {
-        var datasExistentes = await dbContext.ContasReceber
+        var existentes = await dbContext.ContasReceber
             .Where(x => x.RegraRecorrenciaId == regra.Id)
-            .Select(x => x.DataVencimento)
+            .Select(x => new { x.DataVencimento, x.CompetenciaRecorrencia })
             .ToArrayAsync(cancellationToken);
+        // Mês já gerado continua tratado mesmo com o vencimento movido (identidade do índice único).
+        var datasExistentes = existentes.Select(x => x.DataVencimento)
+            .Concat(existentes.Where(x => x.CompetenciaRecorrencia.HasValue)
+                .Select(x => x.CompetenciaRecorrencia!.Value.AddMonths(1).AddDays(-1)))
+            .ToArray();
 
         var datasPendentes = regra.CalcularDatasPendentes(datasExistentes, ateData);
         if (datasPendentes.Count == 0) return 0;
@@ -187,7 +176,16 @@ public sealed class ContaReceberRecorrenciaService(
 
         dbContext.ContasReceber.AddRange(novasContas);
         dbContext.RateiosContaGerencial.AddRange(novasContas.SelectMany(x => x.Rateios));
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ViolacaoDeUnicidade.Eh(ex))
+        {
+            // INT-09: outra geração simultânea gravou os mesmos meses primeiro; trata como já gerado.
+            dbContext.LimparChangeTracker();
+            return 0;
+        }
         return novasContas.Length;
     }
 

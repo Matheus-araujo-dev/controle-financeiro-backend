@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Domain.Cadastros.Cartoes;
 using ControleFinanceiro.Domain.Events;
 using SharedKernelEvent = ControleFinanceiro.SharedKernel.Common.IDomainEvent;
@@ -154,6 +155,7 @@ public sealed class AppDbContext(
 
     public override int SaveChanges()
     {
+        SincronizarFaturasCartaoAsync(CancellationToken.None).GetAwaiter().GetResult();
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
         return base.SaveChanges();
@@ -161,6 +163,7 @@ public sealed class AppDbContext(
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        await SincronizarFaturasCartaoAsync(cancellationToken);
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
 
@@ -181,6 +184,93 @@ public sealed class AppDbContext(
         }
 
         return result;
+    }
+
+    private static readonly HashSet<string> PropriedadesDeItemDeFatura =
+    [
+        nameof(ContaPagar.CartaoId),
+        nameof(ContaPagar.DataVencimento),
+        nameof(ContaPagar.ValorLiquido),
+        nameof(ContaPagar.StatusContaId)
+    ];
+
+    private bool _sincronizandoFaturas;
+
+    /// <summary>
+    /// PERF-01/INT-15: antes de gravar, recalcula as faturas das competências tocadas por compras de
+    /// cartão incluídas, alteradas ou excluídas nesta unidade de trabalho (e de todo o cartão quando
+    /// os dias de fechamento/vencimento mudam). Assim toda escrita — tela, importação, conciliação,
+    /// agente ou worker — mantém a fatura coerente, e as leituras não precisam sincronizar.
+    /// </summary>
+    private async Task SincronizarFaturasCartaoAsync(CancellationToken cancellationToken)
+    {
+        if (_sincronizandoFaturas || !_workspaceCorrente.HasValue || _workspaceCorrente == Guid.Empty)
+        {
+            return;
+        }
+
+        var workspace = _workspaceCorrente.Value;
+        var compras = new List<CompraCartaoAlterada>();
+        foreach (var entry in ChangeTracker.Entries<ContaPagar>())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted) ||
+                (entry.Entity.FamiliaId != Guid.Empty && entry.Entity.FamiliaId != workspace))
+            {
+                continue;
+            }
+
+            var cartaoAnterior = entry.State == EntityState.Added ? null : entry.Property(x => x.CartaoId).OriginalValue;
+            if (!entry.Entity.CartaoId.HasValue && !cartaoAnterior.HasValue)
+            {
+                continue;
+            }
+
+            if (entry.State == EntityState.Modified &&
+                !entry.Properties.Any(p => p.IsModified && PropriedadesDeItemDeFatura.Contains(p.Metadata.Name)))
+            {
+                continue;
+            }
+
+            compras.Add(new CompraCartaoAlterada(
+                entry.Entity.Id,
+                entry.Entity.CartaoId,
+                entry.Entity.StatusContaId,
+                entry.Entity.DataVencimento,
+                entry.Entity.ValorLiquido,
+                entry.State == EntityState.Deleted,
+                cartaoAnterior,
+                entry.State == EntityState.Added ? null : entry.Property(x => x.DataVencimento).OriginalValue));
+        }
+
+        var cartoesCompletos = ChangeTracker.Entries<Cartao>()
+            .Where(e => e.State == EntityState.Modified &&
+                        (e.Property(x => x.DiaFechamentoFatura).IsModified || e.Property(x => x.DiaVencimentoFatura).IsModified))
+            .Select(e => e.Entity.Id)
+            .ToArray();
+
+        if (compras.Count == 0 && cartoesCompletos.Length == 0)
+        {
+            return;
+        }
+
+        var faturasNovas = ChangeTracker.Entries<FaturaCartao>()
+            .Where(e => e.State == EntityState.Added)
+            .Select(e => e.Entity)
+            .ToArray();
+
+        _sincronizandoFaturas = true;
+        try
+        {
+            await FaturaCartaoSincronizador.SincronizarAsync(
+                this,
+                new EscopoSincronizacaoFaturas(compras, cartoesCompletos, faturasNovas),
+                DataReferencia.Hoje(_clock),
+                cancellationToken);
+        }
+        finally
+        {
+            _sincronizandoFaturas = false;
+        }
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

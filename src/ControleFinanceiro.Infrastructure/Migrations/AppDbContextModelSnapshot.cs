@@ -1255,6 +1255,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(180)
                         .HasColumnType("character varying(180)");
 
+                    b.Property<DateOnly?>("CompetenciaRecorrencia")
+                        .HasColumnType("date");
+
                     b.Property<Guid>("ConcurrencyStamp")
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
@@ -1343,6 +1346,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<Guid?>("RegraRecorrenciaId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("RemovidaDaFatura")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("StatusContaId")
                         .HasColumnType("uuid");
 
@@ -1418,6 +1424,10 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("RecebedorId", "StatusContaId");
 
+                    b.HasIndex("RegraRecorrenciaId", "CompetenciaRecorrencia")
+                        .IsUnique()
+                        .HasFilter("\"CompetenciaRecorrencia\" IS NOT NULL");
+
                     b.HasIndex("StatusContaId", "DataVencimento");
 
                     b.HasIndex("CartaoId", "ChaveSerieImportacaoCartao", "NumeroParcela", "QuantidadeParcelas", "DataVencimento")
@@ -1438,6 +1448,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<Guid?>("CartaoId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("CompetenciaRecorrencia")
+                        .HasColumnType("date");
 
                     b.Property<Guid>("ConcurrencyStamp")
                         .IsConcurrencyToken()
@@ -1575,6 +1588,10 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasIndex("RegraRecorrenciaId");
 
                     b.HasIndex("PagadorId", "StatusContaId");
+
+                    b.HasIndex("RegraRecorrenciaId", "CompetenciaRecorrencia")
+                        .IsUnique()
+                        .HasFilter("\"CompetenciaRecorrencia\" IS NOT NULL");
 
                     b.HasIndex("StatusContaId", "DataVencimento");
 

@@ -55,10 +55,8 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, IPdfFaturaRead
         var session = Domain.Conciliacao.Conciliacao.CriarFatura(Path.GetFileName(nome), faturaId, hash, itens, parsed.AvisoFormato, parsed.TotalDocumento);
         db.Conciliacoes.Add(session);
 
-        var totalPdf = session.TotalDocumento ?? itens.Sum(i => i.Valor);
-        if (totalPdf > 0 && totalPdf != fatura.ValorTotal)
-            fatura.AtualizarValorTotal(totalPdf);
-
+        // INT-15: o total impresso no PDF fica em Conciliacao.TotalDocumento; o total da fatura é
+        // sempre a soma dos itens, recalculado quando as compras do cartão são gravadas.
         await db.SaveChangesAsync(ct);
 
         await AutoSugerirAsync(faturaId, session, ct);
@@ -170,7 +168,7 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, IPdfFaturaRead
             var rateios = Ratear(existentes, anterior, item.Valor);
             conta.AjustarValorConciliacaoFatura(item.Valor, rateios);
             await helper.SincronizarRateiosContaAsync(conta, ct);
-            fatura.AtualizarValorTotal(fatura.ValorTotal + item.Valor - anterior);
+            // O novo valor da conta chega ao total da fatura pela sincronização na gravação.
         }
         if (request.Reembolso is { } refund && !conta.GrupoReembolsoId.HasValue)
         {

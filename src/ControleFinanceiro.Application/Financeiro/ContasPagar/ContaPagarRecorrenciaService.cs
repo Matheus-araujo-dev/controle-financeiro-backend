@@ -207,8 +207,14 @@ public sealed class ContaPagarRecorrenciaService(
         var existentes = await dbContext.ContasPagar.AsNoTracking()
             .Where(x => x.RegraRecorrenciaId == regra.Id)
             .OrderBy(x => x.DataVencimento)
-            .Select(x => new { x.DataVencimento, x.DataEmissao, x.DataCompra, x.Origem })
+            .Select(x => new { x.DataVencimento, x.DataEmissao, x.DataCompra, x.Origem, x.CompetenciaRecorrencia })
             .ToArrayAsync(cancellationToken);
+        // Mês já gerado pela regra continua tratado mesmo que o vencimento da ocorrência tenha sido
+        // movido: é a mesma identidade do índice único (regra, competência).
+        var competenciasGeradas = existentes
+            .Where(x => x.CompetenciaRecorrencia.HasValue)
+            .Select(x => x.CompetenciaRecorrencia!.Value.AddMonths(1).AddDays(-1))
+            .ToArray();
         var template = ContaPagarSharedHelper.DesserializarTemplate(regra.TemplateJson);
 
         var recebedorExiste = await dbContext.Pessoas.AsNoTracking()
@@ -238,7 +244,8 @@ public sealed class ContaPagarRecorrenciaService(
             }
             // A identidade de uma ocorrência mensal é o mês da fatura, não o dia da compra.
             // Inclui canceladas e liquidadas para não recriar uma ocorrência já tratada.
-            var mesesExistentes = existentes.Select(x => (x.DataVencimento.Year, x.DataVencimento.Month)).ToHashSet();
+            var mesesExistentes = existentes.Select(x => x.DataVencimento).Concat(competenciasGeradas)
+                .Select(x => (x.Year, x.Month)).ToHashSet();
             var inicio = new DateOnly(template.DataVencimento.Year, template.DataVencimento.Month, 1);
             datasPendentes = regra.CalcularDatasPendentes([], ateData)
                 .Select(data => new DateOnly(data.Year, data.Month,
@@ -248,7 +255,8 @@ public sealed class ContaPagarRecorrenciaService(
         }
         else
         {
-            datasPendentes = regra.CalcularDatasPendentes(existentes.Select(x => x.DataVencimento).ToArray(), ateData);
+            datasPendentes = regra.CalcularDatasPendentes(
+                existentes.Select(x => x.DataVencimento).Concat(competenciasGeradas).ToArray(), ateData);
         }
 
         var hoje = dataReferencia ?? DataReferencia.Hoje(clock);
@@ -258,7 +266,18 @@ public sealed class ContaPagarRecorrenciaService(
         if (novasContas.Length == 0) return 0;
         dbContext.ContasPagar.AddRange(novasContas);
         dbContext.RateiosContaGerencial.AddRange(novasContas.SelectMany(x => x.Rateios));
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ViolacaoDeUnicidade.Eh(ex))
+        {
+            // INT-09: outra geração simultânea (worker, "Retomar", "Gerar ocorrências") gravou os
+            // mesmos meses primeiro. A gravação falhou inteira; descarta o pendente e trata como já gerado.
+            dbContext.LimparChangeTracker();
+            logger.LogInformation("Recorrência {RegraId}: ocorrências já geradas por outra execução.", regra.Id);
+            return 0;
+        }
         return novasContas.Length;
     }
 

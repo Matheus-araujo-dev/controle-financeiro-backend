@@ -154,6 +154,13 @@ public sealed class ExecutorFerramentas(
                 opcoes: [new OpcaoSugerida("true", "Lançar na próxima fatura em aberto"), new OpcaoSugerida("false", "Não lançar")],
                 proximoPasso: "Pergunte ao usuário se deseja lançar na próxima fatura; se sim, repita com forcarProximaFatura=true."));
         }
+        catch (ForbiddenException ex)
+        {
+            return Falha(ErroFerramenta.Criar(
+                CodigoErroFerramenta.Permissao,
+                ex.Message,
+                proximoPasso: "Informe ao usuário que ele não tem permissão para esta ação."));
+        }
         catch (KeyNotFoundException ex)
         {
             return Falha(ErroFerramenta.Criar(

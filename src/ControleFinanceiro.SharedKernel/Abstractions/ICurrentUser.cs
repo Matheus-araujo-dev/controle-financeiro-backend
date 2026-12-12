@@ -8,4 +8,10 @@ public interface ICurrentUser
     Guid? WorkspaceId { get; }
     Guid? FamiliaId { get; }
     string? Papel { get; }
+
+    /// <summary>
+    /// A requisição veio com uma API key (credencial de integração): <see cref="UserId"/> é o Id
+    /// da chave, não de um usuário — preferências pessoais não se aplicam (ARQ-10).
+    /// </summary>
+    bool AutenticadoPorApiKey => false;
 }

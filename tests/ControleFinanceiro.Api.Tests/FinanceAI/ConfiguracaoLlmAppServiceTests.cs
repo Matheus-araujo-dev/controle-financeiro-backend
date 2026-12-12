@@ -236,7 +236,7 @@ public sealed class ConfiguracaoLlmAppServiceTests
     }
 
     [Fact]
-    public async Task ObterAsync_UsuarioNaoAdministrador_DeveLancarValidacao()
+    public async Task ObterAsync_UsuarioNaoAdministrador_DeveLancarProibido()
     {
         await using var banco = await BancoTeste.CriarAsync();
         var membro = new UsuarioTeste(banco.FamiliaId, "Membro");
@@ -244,7 +244,8 @@ public sealed class ConfiguracaoLlmAppServiceTests
 
         var act = () => service.ObterAsync(CancellationToken.None);
 
-        await act.Should().ThrowAsync<ApplicationValidationException>();
+        // CC-09: permissão é 403, não erro de validação.
+        await act.Should().ThrowAsync<ForbiddenException>();
     }
 
     [Fact]

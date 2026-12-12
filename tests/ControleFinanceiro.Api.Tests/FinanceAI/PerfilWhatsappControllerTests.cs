@@ -263,4 +263,30 @@ public sealed class PerfilWhatsappControllerTests : IAsyncLifetime
         resposta.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         _bridge.ConsultasQr.Should().Be(0);
     }
+
+    private async Task<HttpClient> ClientComApiKeyAsync()
+    {
+        using var admin = _factory.CreateAuthenticatedClient();
+        var criada = await admin.PostAsJsonAsync("/api/v1/api-keys",
+            new ControleFinanceiro.Contracts.Auth.CriarApiKeyRequest("Chave teste", null));
+        var chave = (await criada.Content.ReadFromJsonAsync<ControleFinanceiro.Contracts.Auth.ApiKeyCriadaResponse>())!.Key;
+        var client = _factory.CreateAnonymousClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", chave);
+        return client;
+    }
+
+    // ARQ-10: com API key o "usuário" é o Id da chave; gravar preferências pessoais estourava FK (500).
+    [Fact]
+    public async Task PerfilEAlertas_ComApiKey_DevemRetornar403()
+    {
+        using var client = await ClientComApiKeyAsync();
+
+        (await client.PutAsJsonAsync("/api/v1/perfil/whatsapp", new WhatsappRegistrarRequest(Numero)))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.PutAsJsonAsync("/api/v1/perfil/whatsapp/alertas", new WhatsappAlertasRequest(true, 3, false, false)))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.PutAsJsonAsync("/api/v1/alertas/configuracao",
+                new ControleFinanceiro.Contracts.Alertas.SalvarConfiguracaoNotificacaoRequest(false, null, true, 3, false, false, true, 1, false)))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
 }

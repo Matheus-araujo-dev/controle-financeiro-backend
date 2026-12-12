@@ -48,29 +48,39 @@ public sealed class MuseLlmClientTests
         public DateTime UtcNow => DateTime.UtcNow;
     }
 
-    /// <summary>Provedor de serviços + conexão SQLite compartilhada (banco em memória).</summary>
+    /// <summary>
+    /// Provedor de serviços + banco SQLite em arquivo temporário. Cada DbContext
+    /// abre a sua própria conexão: o polling do cliente e o "worker" simulado
+    /// rodam em paralelo, e uma única <see cref="SqliteConnection"/> compartilhada
+    /// não é thread-safe (falhava de forma intermitente com "SQLite Error 5").
+    /// </summary>
     private sealed class BancoTeste : IAsyncDisposable
     {
         private readonly ServiceProvider _provider;
-        private readonly SqliteConnection _connection;
+        private readonly string _arquivo;
         private readonly AsyncServiceScope _scope;
 
-        private BancoTeste(ServiceProvider provider, SqliteConnection connection, AsyncServiceScope scope)
+        private BancoTeste(ServiceProvider provider, string arquivo, AsyncServiceScope scope)
         {
             _provider = provider;
-            _connection = connection;
+            _arquivo = arquivo;
             _scope = scope;
         }
 
         public static async Task<BancoTeste> CriarAsync(Guid familiaId)
         {
-            var connection = new SqliteConnection("Data Source=:memory:");
-            await connection.OpenAsync();
+            var arquivo = Path.Combine(Path.GetTempPath(), $"muse-teste-{Guid.NewGuid():N}.db");
+            var connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = arquivo,
+                Pooling = false,
+                DefaultTimeout = 30
+            }.ToString();
 
             var services = new ServiceCollection();
             services.AddSingleton<IClock, RelogioTempoReal>();
             services.AddSingleton<ICurrentUser>(new UsuarioTeste(familiaId));
-            services.AddDbContext<AppDbContext>(options => options.UseSqlite(connection));
+            services.AddDbContext<AppDbContext>(options => options.UseSqlite(connectionString));
             services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
             var provider = services.BuildServiceProvider();
@@ -81,7 +91,7 @@ public sealed class MuseLlmClientTests
             }
 
             var scopeLongo = provider.CreateAsyncScope();
-            return new BancoTeste(provider, connection, scopeLongo);
+            return new BancoTeste(provider, arquivo, scopeLongo);
         }
 
         public MuseLlmClient CriarClient(TimeSpan tempoMaximoEspera, TimeSpan intervaloPolling)
@@ -132,7 +142,11 @@ public sealed class MuseLlmClientTests
         {
             await _scope.DisposeAsync();
             await _provider.DisposeAsync();
-            await _connection.DisposeAsync();
+            foreach (var caminho in new[] { _arquivo, _arquivo + "-wal", _arquivo + "-shm", _arquivo + "-journal" })
+            {
+                if (File.Exists(caminho))
+                    File.Delete(caminho);
+            }
         }
     }
 

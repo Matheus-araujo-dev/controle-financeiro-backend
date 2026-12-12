@@ -1,404 +1,109 @@
-using System.Collections.Concurrent;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Cadastros.ContasGerenciais;
 using ControleFinanceiro.Domain.Cadastros.FormasPagamento;
 using ControleFinanceiro.Domain.Financeiro;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace ControleFinanceiro.Application.Common.Cache;
 
-public sealed class LookupCacheService : ILookupCacheService
+/// <summary>
+/// Lookups de catálogo usados pelos serviços financeiros (PERF-05).
+/// <list type="bullet">
+/// <item>Status de conta e de movimentação são catálogo global e fixo (seed): ficam no <see cref="IMemoryCache"/>
+/// do processo e são lidos uma vez, compartilhados entre requisições.</item>
+/// <item>Formas de pagamento e contas gerenciais são do workspace e mudam pelos cadastros: são lidas do
+/// <see cref="IAppDbContext"/> da própria requisição (sem abrir outro escopo/conexão) e memorizadas só durante a
+/// requisição, por workspace. Assim nenhum CRUD precisa invalidar cache entre requisições.</item>
+/// </list>
+/// </summary>
+public sealed class LookupCacheService(IAppDbContext dbContext, IMemoryCache memoryCache) : ILookupCacheService
 {
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly IAppDbContext? _workspaceContext;
-    private readonly ILogger<LookupCacheService> _logger;
-    private readonly TimeSpan _defaultExpiration;
-    private readonly ConcurrentDictionary<string, object> _cache = new();
-    private readonly SemaphoreSlim _semaphore = new(1, 1);
+    private const string ChaveStatusConta = "lookup:status-conta";
+    private const string ChaveStatusMovimentacao = "lookup:status-movimentacao";
+    private static readonly TimeSpan ExpiracaoCatalogo = TimeSpan.FromHours(6);
 
-    public LookupCacheService(IServiceScopeFactory scopeFactory)
-        : this(scopeFactory, Microsoft.Extensions.Logging.Abstractions.NullLogger<LookupCacheService>.Instance, TimeSpan.FromMinutes(30))
-    {
-    }
+    private readonly Dictionary<Guid, IReadOnlyList<FormaPagamento>> _formasPorWorkspace = [];
+    private readonly Dictionary<Guid, IReadOnlyList<ContaGerencial>> _contasGerenciaisPorWorkspace = [];
 
-    public LookupCacheService(
-        IServiceScopeFactory scopeFactory,
-        ILogger<LookupCacheService> logger,
-        TimeSpan? defaultExpiration = null,
-        IAppDbContext? workspaceContext = null)
-    {
-        _scopeFactory = scopeFactory;
-        _workspaceContext = workspaceContext;
-        _logger = logger;
-        _defaultExpiration = defaultExpiration ?? TimeSpan.FromMinutes(30);
-    }
-
-    public async Task<IReadOnlyList<StatusConta>> GetAllStatusContaAsync(CancellationToken cancellationToken)
-    {
-        var entry = GetOrCreateStatusContaEntry();
-        return await entry.GetAsync(cancellationToken);
-    }
+    public Task<IReadOnlyList<StatusConta>> GetAllStatusContaAsync(CancellationToken cancellationToken)
+        => ObterCatalogoAsync(ChaveStatusConta, dbContext.StatusContas, cancellationToken);
 
     public async Task<StatusConta?> GetStatusContaByIdAsync(Guid id, CancellationToken cancellationToken)
-    {
-        var items = await GetAllStatusContaAsync(cancellationToken);
-        return items.FirstOrDefault(x => x.Id == id);
-    }
+        => (await GetAllStatusContaAsync(cancellationToken)).FirstOrDefault(x => x.Id == id);
 
-    public async Task<IReadOnlyList<StatusMovimentacao>> GetAllStatusMovimentacaoAsync(CancellationToken cancellationToken)
-    {
-        var entry = GetOrCreateStatusMovimentacaoEntry();
-        return await entry.GetAsync(cancellationToken);
-    }
+    public Task<IReadOnlyList<StatusMovimentacao>> GetAllStatusMovimentacaoAsync(CancellationToken cancellationToken)
+        => ObterCatalogoAsync(ChaveStatusMovimentacao, dbContext.StatusMovimentacoes, cancellationToken);
 
     public async Task<StatusMovimentacao?> GetStatusMovimentacaoByIdAsync(Guid id, CancellationToken cancellationToken)
-    {
-        var items = await GetAllStatusMovimentacaoAsync(cancellationToken);
-        return items.FirstOrDefault(x => x.Id == id);
-    }
+        => (await GetAllStatusMovimentacaoAsync(cancellationToken)).FirstOrDefault(x => x.Id == id);
 
-    public async Task<IReadOnlyList<FormaPagamento>> GetAllFormaPagamentoAsync(CancellationToken cancellationToken)
-    {
-        var entry = GetOrCreateFormaPagamentoEntry();
-        return await entry.GetAsync(cancellationToken);
-    }
+    public Task<IReadOnlyList<FormaPagamento>> GetAllFormaPagamentoAsync(CancellationToken cancellationToken)
+        => ObterDoWorkspaceAsync(_formasPorWorkspace, dbContext.FormasPagamento, cancellationToken);
 
     public async Task<FormaPagamento?> GetFormaPagamentoByIdAsync(Guid id, CancellationToken cancellationToken)
-    {
-        var items = await GetAllFormaPagamentoAsync(cancellationToken);
-        return items.FirstOrDefault(x => x.Id == id);
-    }
+        => (await GetAllFormaPagamentoAsync(cancellationToken)).FirstOrDefault(x => x.Id == id);
 
-    public async Task<IReadOnlyList<ContaGerencial>> GetAllContaGerencialAsync(CancellationToken cancellationToken)
-    {
-        var entry = GetOrCreateContaGerencialEntry();
-        return await entry.GetAsync(cancellationToken);
-    }
+    public Task<IReadOnlyList<ContaGerencial>> GetAllContaGerencialAsync(CancellationToken cancellationToken)
+        => ObterDoWorkspaceAsync(_contasGerenciaisPorWorkspace, dbContext.ContasGerenciais, cancellationToken);
 
     public async Task<ContaGerencial?> GetContaGerencialByIdAsync(Guid id, CancellationToken cancellationToken)
+        => (await GetAllContaGerencialAsync(cancellationToken)).FirstOrDefault(x => x.Id == id);
+
+    public ValueTask RefreshStatusContaAsync(CancellationToken cancellationToken)
     {
-        var items = await GetAllContaGerencialAsync(cancellationToken);
-        return items.FirstOrDefault(x => x.Id == id);
+        memoryCache.Remove(ChaveStatusConta);
+        return ValueTask.CompletedTask;
     }
 
-    public async ValueTask RefreshStatusContaAsync(CancellationToken cancellationToken)
+    public ValueTask RefreshStatusMovimentacaoAsync(CancellationToken cancellationToken)
     {
-        await InvalidateEntryAsync("StatusConta", cancellationToken);
+        memoryCache.Remove(ChaveStatusMovimentacao);
+        return ValueTask.CompletedTask;
     }
 
-    public async ValueTask RefreshStatusMovimentacaoAsync(CancellationToken cancellationToken)
+    public ValueTask RefreshFormaPagamentoAsync(CancellationToken cancellationToken)
     {
-        await InvalidateEntryAsync("StatusMovimentacao", cancellationToken);
+        _formasPorWorkspace.Clear();
+        return ValueTask.CompletedTask;
     }
 
-    public async ValueTask RefreshFormaPagamentoAsync(CancellationToken cancellationToken)
+    public ValueTask RefreshContaGerencialAsync(CancellationToken cancellationToken)
     {
-        await InvalidateEntryAsync("FormaPagamento", cancellationToken);
-    }
-
-    public async ValueTask RefreshContaGerencialAsync(CancellationToken cancellationToken)
-    {
-        await InvalidateEntryAsync("ContaGerencial", cancellationToken);
+        _contasGerenciaisPorWorkspace.Clear();
+        return ValueTask.CompletedTask;
     }
 
     public async ValueTask RefreshAllAsync(CancellationToken cancellationToken)
     {
-        await _semaphore.WaitAsync(cancellationToken);
-        try
-        {
-            _logger.LogInformation("Refreshing all lookup caches");
-            foreach (var entry in _cache.Values) ((IInvalidate)entry).Invalidate();
-        }
-        finally
-        {
-            _semaphore.Release();
-        }
+        await RefreshStatusContaAsync(cancellationToken);
+        await RefreshStatusMovimentacaoAsync(cancellationToken);
+        await RefreshFormaPagamentoAsync(cancellationToken);
+        await RefreshContaGerencialAsync(cancellationToken);
     }
 
-    private StatusContaCacheEntry GetOrCreateStatusContaEntry()
+    private async Task<IReadOnlyList<T>> ObterCatalogoAsync<T>(string chave, IQueryable<T> origem, CancellationToken cancellationToken)
+        where T : class
     {
-        const string key = "StatusConta";
-        if (_cache.TryGetValue(key, out var existingEntry))
-        {
-            return (StatusContaCacheEntry)existingEntry;
-        }
+        if (memoryCache.TryGetValue(chave, out IReadOnlyList<T>? itens) && itens is not null)
+            return itens;
 
-        var newEntry = new StatusContaCacheEntry(_scopeFactory, _defaultExpiration);
-        _cache[key] = newEntry;
-        return newEntry;
+        itens = await origem.AsNoTracking().ToListAsync(cancellationToken);
+        return memoryCache.Set(chave, itens, ExpiracaoCatalogo);
     }
 
-    private StatusMovimentacaoCacheEntry GetOrCreateStatusMovimentacaoEntry()
+    private async Task<IReadOnlyList<T>> ObterDoWorkspaceAsync<T>(
+        Dictionary<Guid, IReadOnlyList<T>> memoria,
+        IQueryable<T> origem,
+        CancellationToken cancellationToken)
+        where T : class
     {
-        const string key = "StatusMovimentacao";
-        if (_cache.TryGetValue(key, out var existingEntry))
-        {
-            return (StatusMovimentacaoCacheEntry)existingEntry;
-        }
+        var workspace = dbContext.WorkspaceCorrente ?? Guid.Empty;
+        if (memoria.TryGetValue(workspace, out var itens))
+            return itens;
 
-        var newEntry = new StatusMovimentacaoCacheEntry(_scopeFactory, _defaultExpiration);
-        _cache[key] = newEntry;
-        return newEntry;
-    }
-
-    private FormaPagamentoCacheEntry GetOrCreateFormaPagamentoEntry()
-    {
-        var key = "FormaPagamento:" + _workspaceContext?.WorkspaceCorrente;
-        if (_cache.TryGetValue(key, out var existingEntry))
-        {
-            return (FormaPagamentoCacheEntry)existingEntry;
-        }
-
-        var newEntry = new FormaPagamentoCacheEntry(_scopeFactory, _defaultExpiration, _workspaceContext?.WorkspaceCorrente);
-        _cache[key] = newEntry;
-        return newEntry;
-    }
-
-    private ContaGerencialCacheEntry GetOrCreateContaGerencialEntry()
-    {
-        var key = "ContaGerencial:" + _workspaceContext?.WorkspaceCorrente;
-        if (_cache.TryGetValue(key, out var existingEntry))
-        {
-            return (ContaGerencialCacheEntry)existingEntry;
-        }
-
-        var newEntry = new ContaGerencialCacheEntry(_scopeFactory, _defaultExpiration, _workspaceContext?.WorkspaceCorrente);
-        _cache[key] = newEntry;
-        return newEntry;
-    }
-
-    private async ValueTask InvalidateEntryAsync(string key, CancellationToken cancellationToken)
-    {
-        foreach (var entry in _cache.Where(pair => pair.Key == key || pair.Key.StartsWith(key + ":", StringComparison.Ordinal)).Select(pair => pair.Value))
-        {
-            await _semaphore.WaitAsync(cancellationToken);
-            try
-            {
-                _logger.LogInformation("Refreshing cache for {EntityType}", key);
-                ((IInvalidate)entry).Invalidate();
-            }
-            finally
-            {
-                _semaphore.Release();
-            }
-        }
-    }
-
-    private interface IInvalidate
-    {
-        void Invalidate();
-    }
-
-    private sealed class StatusContaCacheEntry : IInvalidate
-    {
-        private readonly IServiceScopeFactory _scopeFactory;
-        private readonly TimeSpan _expiration;
-        private IReadOnlyList<StatusConta>? _cachedItems;
-        private DateTime _lastRefresh;
-        private readonly SemaphoreSlim _semaphore = new(1, 1);
-
-        public StatusContaCacheEntry(IServiceScopeFactory scopeFactory, TimeSpan expiration)
-        {
-            _scopeFactory = scopeFactory;
-            _expiration = expiration;
-            _lastRefresh = DateTime.MinValue;
-        }
-
-        public async Task<IReadOnlyList<StatusConta>> GetAsync(CancellationToken cancellationToken)
-        {
-            if (_cachedItems is not null && !IsExpired())
-            {
-                return _cachedItems;
-            }
-
-            await _semaphore.WaitAsync(cancellationToken);
-            try
-            {
-                if (_cachedItems is not null && !IsExpired())
-                {
-                    return _cachedItems;
-                }
-
-                using var scope = _scopeFactory.CreateScope();
-                var dbContext = scope.ServiceProvider.GetRequiredService<IStatusDbContext>();
-                _cachedItems = await dbContext.StatusContas.AsNoTracking().ToListAsync(cancellationToken);
-                _lastRefresh = DateTime.UtcNow;
-                return _cachedItems;
-            }
-            finally
-            {
-                _semaphore.Release();
-            }
-        }
-
-        public void Invalidate()
-        {
-            _cachedItems = null;
-            _lastRefresh = DateTime.MinValue;
-        }
-
-        private bool IsExpired() => DateTime.UtcNow - _lastRefresh > _expiration;
-    }
-
-    private sealed class StatusMovimentacaoCacheEntry : IInvalidate
-    {
-        private readonly IServiceScopeFactory _scopeFactory;
-        private readonly TimeSpan _expiration;
-        private IReadOnlyList<StatusMovimentacao>? _cachedItems;
-        private DateTime _lastRefresh;
-        private readonly SemaphoreSlim _semaphore = new(1, 1);
-
-        public StatusMovimentacaoCacheEntry(IServiceScopeFactory scopeFactory, TimeSpan expiration)
-        {
-            _scopeFactory = scopeFactory;
-            _expiration = expiration;
-            _lastRefresh = DateTime.MinValue;
-        }
-
-        public async Task<IReadOnlyList<StatusMovimentacao>> GetAsync(CancellationToken cancellationToken)
-        {
-            if (_cachedItems is not null && !IsExpired())
-            {
-                return _cachedItems;
-            }
-
-            await _semaphore.WaitAsync(cancellationToken);
-            try
-            {
-                if (_cachedItems is not null && !IsExpired())
-                {
-                    return _cachedItems;
-                }
-
-                using var scope = _scopeFactory.CreateScope();
-                var dbContext = scope.ServiceProvider.GetRequiredService<IStatusDbContext>();
-                _cachedItems = await dbContext.StatusMovimentacoes.AsNoTracking().ToListAsync(cancellationToken);
-                _lastRefresh = DateTime.UtcNow;
-                return _cachedItems;
-            }
-            finally
-            {
-                _semaphore.Release();
-            }
-        }
-
-        public void Invalidate()
-        {
-            _cachedItems = null;
-            _lastRefresh = DateTime.MinValue;
-        }
-
-        private bool IsExpired() => DateTime.UtcNow - _lastRefresh > _expiration;
-    }
-
-    private sealed class FormaPagamentoCacheEntry : IInvalidate
-    {
-        private readonly Guid? _workspaceId;
-        private readonly IServiceScopeFactory _scopeFactory;
-        private readonly TimeSpan _expiration;
-        private IReadOnlyList<FormaPagamento>? _cachedItems;
-        private DateTime _lastRefresh;
-        private readonly SemaphoreSlim _semaphore = new(1, 1);
-
-        public FormaPagamentoCacheEntry(IServiceScopeFactory scopeFactory, TimeSpan expiration, Guid? workspaceId)
-        {
-            _workspaceId = workspaceId;
-            _scopeFactory = scopeFactory;
-            _expiration = expiration;
-            _lastRefresh = DateTime.MinValue;
-        }
-
-        public async Task<IReadOnlyList<FormaPagamento>> GetAsync(CancellationToken cancellationToken)
-        {
-            if (_cachedItems is not null && !IsExpired())
-            {
-                return _cachedItems;
-            }
-
-            await _semaphore.WaitAsync(cancellationToken);
-            try
-            {
-                if (_cachedItems is not null && !IsExpired())
-                {
-                    return _cachedItems;
-                }
-
-                using var scope = _scopeFactory.CreateScope();
-                var dbContext = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
-                if (_workspaceId.HasValue) dbContext.DefinirWorkspaceCorrente(_workspaceId.Value);
-                _cachedItems = await dbContext.FormasPagamento.AsNoTracking().ToListAsync(cancellationToken);
-                _lastRefresh = DateTime.UtcNow;
-                return _cachedItems;
-            }
-            finally
-            {
-                _semaphore.Release();
-            }
-        }
-
-        public void Invalidate()
-        {
-            _cachedItems = null;
-            _lastRefresh = DateTime.MinValue;
-        }
-
-        private bool IsExpired() => DateTime.UtcNow - _lastRefresh > _expiration;
-    }
-
-    private sealed class ContaGerencialCacheEntry : IInvalidate
-    {
-        private readonly Guid? _workspaceId;
-        private readonly IServiceScopeFactory _scopeFactory;
-        private readonly TimeSpan _expiration;
-        private IReadOnlyList<ContaGerencial>? _cachedItems;
-        private DateTime _lastRefresh;
-        private readonly SemaphoreSlim _semaphore = new(1, 1);
-
-        public ContaGerencialCacheEntry(IServiceScopeFactory scopeFactory, TimeSpan expiration, Guid? workspaceId)
-        {
-            _workspaceId = workspaceId;
-            _scopeFactory = scopeFactory;
-            _expiration = expiration;
-            _lastRefresh = DateTime.MinValue;
-        }
-
-        public async Task<IReadOnlyList<ContaGerencial>> GetAsync(CancellationToken cancellationToken)
-        {
-            if (_cachedItems is not null && !IsExpired())
-            {
-                return _cachedItems;
-            }
-
-            await _semaphore.WaitAsync(cancellationToken);
-            try
-            {
-                if (_cachedItems is not null && !IsExpired())
-                {
-                    return _cachedItems;
-                }
-
-                using var scope = _scopeFactory.CreateScope();
-                var dbContext = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
-                if (_workspaceId.HasValue) dbContext.DefinirWorkspaceCorrente(_workspaceId.Value);
-                _cachedItems = await dbContext.ContasGerenciais.AsNoTracking().ToListAsync(cancellationToken);
-                _lastRefresh = DateTime.UtcNow;
-                return _cachedItems;
-            }
-            finally
-            {
-                _semaphore.Release();
-            }
-        }
-
-        public void Invalidate()
-        {
-            _cachedItems = null;
-            _lastRefresh = DateTime.MinValue;
-        }
-
-        private bool IsExpired() => DateTime.UtcNow - _lastRefresh > _expiration;
+        itens = await origem.AsNoTracking().ToListAsync(cancellationToken);
+        memoria[workspace] = itens;
+        return itens;
     }
 }

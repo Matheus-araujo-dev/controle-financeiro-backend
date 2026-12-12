@@ -309,6 +309,72 @@ public sealed class FerramentasEscritaDelegadasTests(CustomWebApplicationFactory
         }
     }
 
+    // ── confirmar_importacao_fatura: delega ao ImportacaoFaturaService (INT-07) ──
+
+    private async Task<JsonObject> ConfirmarLegadaAsync(IServiceProvider services, string ferramenta, object argumentos)
+    {
+        var resumo = await ChamarAsync(services, ferramenta, argumentos);
+        Status(resumo).Should().Be("aguardando_confirmacao", resumo.ToJsonString());
+        var comCodigo = JsonSerializer.SerializeToNode(argumentos)!.AsObject();
+        comCodigo["confirmacao"] = resumo["confirmacao"]!.GetValue<string>();
+        return await ChamarAsync(services, ferramenta, comCodigo.ToJsonString());
+    }
+
+    private static object ImportacaoDe(string dataCompra, string vencimento, params (string Descricao, decimal Valor)[] itens) => new
+    {
+        cartaoNome = "Cartao Fase 3",
+        dataVencimentoFatura = vencimento,
+        recebedorNome = "Fornecedor Fase 3",
+        contaGerencialNome = "Despesa Operacional",
+        itens = itens.Select(i => new { dataTransacao = dataCompra, descricao = i.Descricao, valor = i.Valor }).ToArray()
+    };
+
+    [Fact]
+    public async Task ConfirmarImportacaoFatura_CompraJaLancadaManualmente_NaoDuplica()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var dataCompra = DateTime.UtcNow.AddMonths(2).ToString("yyyy-MM-05");
+            await CriarCompraCartaoAsync(client, f, "Mercado lançado à mão", 120m, dataCompra);
+            var data = DateOnly.Parse(dataCompra);
+            var vencimento = new DateOnly(data.Year, data.Month, 20).ToString("dd/MM/yyyy");
+
+            var resposta = await ConfirmarLegadaAsync(scope.ServiceProvider, "confirmar_importacao_fatura",
+                ImportacaoDe(data.ToString("dd/MM/yyyy"), vencimento, ("MERCADO XYZ", 120m), ("POSTO ABC", 90m)));
+
+            resposta["sucesso"]!.GetValue<bool>().Should().BeTrue(resposta.ToJsonString());
+            resposta["criadas"]!.GetValue<int>().Should().Be(1);
+            resposta["possivelmenteDuplicadas"]!.GetValue<int>().Should().Be(1);
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasPagar.AsNoTracking().CountAsync(c => c.CartaoId == f.CartaoId && c.ValorOriginal == 120m)).Should().Be(1);
+            (await db.ContasPagar.AsNoTracking().CountAsync(c => c.CartaoId == f.CartaoId && c.Descricao == "POSTO ABC")).Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task ConfirmarImportacaoFatura_Reimportacao_NaoCriaDeNovo()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            var data = DateOnly.Parse(DateTime.UtcNow.AddMonths(2).ToString("yyyy-MM-05"));
+            var vencimento = new DateOnly(data.Year, data.Month, 20).ToString("dd/MM/yyyy");
+            var argumentos = ImportacaoDe(data.ToString("dd/MM/yyyy"), vencimento, ("LIVRARIA", 55m));
+
+            (await ConfirmarLegadaAsync(scope.ServiceProvider, "confirmar_importacao_fatura", argumentos))["criadas"]!.GetValue<int>().Should().Be(1);
+            await using var segundo = NovoEscopo();
+            var repetida = await ConfirmarLegadaAsync(segundo.ServiceProvider, "confirmar_importacao_fatura", argumentos);
+
+            repetida["criadas"]!.GetValue<int>().Should().Be(0);
+            repetida["duplicadas"]!.GetValue<int>().Should().Be(1);
+            var db = segundo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasPagar.AsNoTracking().CountAsync(c => c.CartaoId == f.CartaoId && c.Descricao == "LIVRARIA")).Should().Be(1);
+        }
+    }
+
     // ── SEG-06: confirmação garantida em código para as escritas antigas ───────
 
     private sealed class EscritaEspia(string nome) : IFinanceTool

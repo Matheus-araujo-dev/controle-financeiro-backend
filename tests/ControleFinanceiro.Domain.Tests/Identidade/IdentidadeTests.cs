@@ -132,8 +132,10 @@ public sealed class MembroFamiliaTests
     [Fact]
     public void AlterarPapel_DeveAtualizar()
     {
-        var membro = MembroFamilia.Criar(Guid.NewGuid(), Guid.NewGuid(), PapelFamilia.Membro);
-        membro.AlterarPapel(PapelFamilia.Administrador);
+        var familia = Familia.Criar("Silva");
+        familia.AdicionarMembro(Guid.NewGuid(), PapelFamilia.Administrador);
+        var membro = familia.AdicionarMembro(Guid.NewGuid(), PapelFamilia.Membro);
+        familia.AlterarPapelMembro(membro.Id, PapelFamilia.Administrador);
         membro.Papel.Should().Be(PapelFamilia.Administrador);
     }
 }

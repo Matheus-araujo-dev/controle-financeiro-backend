@@ -294,17 +294,13 @@ public sealed class FamiliaAppService(
         var familiaId = ExigirFamiliaAdministrada();
         var novoPapel = ConverterPapel(papel);
 
-        var membro = await dbContext.MembrosFamilia
-            .SingleOrDefaultAsync(m => m.Id == membroId && m.FamiliaId == familiaId, cancellationToken);
-
-        if (membro is null)
+        var familia = await CarregarFamiliaComMembrosAsync(familiaId, cancellationToken);
+        if (familia is null || familia.Membros.All(m => m.Id != membroId))
         {
             return false;
         }
 
-        await GarantirOutroAdministradorAsync(membro, novoPapel, familiaId, cancellationToken);
-
-        membro.AlterarPapel(novoPapel);
+        ExecutarRegraDeMembros(() => familia.AlterarPapelMembro(membroId, novoPapel));
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;
     }
@@ -313,46 +309,34 @@ public sealed class FamiliaAppService(
     {
         var familiaId = ExigirFamiliaAdministrada();
 
-        var membro = await dbContext.MembrosFamilia
-            .SingleOrDefaultAsync(m => m.Id == membroId && m.FamiliaId == familiaId, cancellationToken);
-
-        if (membro is null)
+        var familia = await CarregarFamiliaComMembrosAsync(familiaId, cancellationToken);
+        if (familia is null || familia.Membros.All(m => m.Id != membroId))
         {
             return false;
         }
 
-        await GarantirOutroAdministradorAsync(membro, novoPapel: null, familiaId, cancellationToken);
-
+        var membro = ExecutarRegraDeMembros(() => familia.RemoverMembro(membroId));
         dbContext.MembrosFamilia.Remove(membro);
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;
     }
 
-    private async Task GarantirOutroAdministradorAsync(
-        MembroFamilia membro,
-        PapelFamilia? novoPapel,
-        Guid familiaId,
-        CancellationToken cancellationToken)
+    private Task<Familia?> CarregarFamiliaComMembrosAsync(Guid familiaId, CancellationToken cancellationToken) =>
+        dbContext.Familias
+            .Include(f => f.Membros)
+            .SingleOrDefaultAsync(f => f.Id == familiaId, cancellationToken);
+
+    /// <summary>A regra do último administrador mora no agregado (ARQ-13); aqui vira erro de validação.</summary>
+    private static MembroFamilia ExecutarRegraDeMembros(Func<MembroFamilia> acao)
     {
-        var deixaDeSerAdministrador = membro.Papel == PapelFamilia.Administrador
-            && novoPapel != PapelFamilia.Administrador;
-
-        if (!deixaDeSerAdministrador)
+        try
         {
-            return;
+            return acao();
         }
-
-        var existeOutroAdministrador = await dbContext.MembrosFamilia
-            .AnyAsync(
-                m => m.FamiliaId == familiaId
-                    && m.Id != membro.Id
-                    && m.Papel == PapelFamilia.Administrador,
-                cancellationToken);
-
-        if (!existeOutroAdministrador)
+        catch (InvalidOperationException exception)
         {
             throw new ApplicationValidationException(
-                "A família precisa de ao menos um administrador.",
+                exception.Message,
                 new Dictionary<string, string[]> { ["papel"] = ["A família ficaria sem administrador."] });
         }
     }

@@ -41,8 +41,14 @@ public sealed class RefreshToken : AuditableEntity
     public bool EstaAtivo(DateTime utcNow) =>
         RevogadoEmUtc is null && ExpiraEmUtc > utcNow;
 
+    /// <summary>Idempotente: a primeira revogação (data e substituto) é preservada (ARQ-13).</summary>
     public void Revogar(DateTime utcNow, string? substituidoPorTokenHash = null)
     {
+        if (RevogadoEmUtc is not null)
+        {
+            return;
+        }
+
         RevogadoEmUtc = utcNow;
         SubstituidoPorTokenHash = substituidoPorTokenHash;
     }

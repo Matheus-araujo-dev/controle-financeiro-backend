@@ -90,5 +90,12 @@ public sealed class ConviteFamilia : AuditableEntity
         Status = StatusConviteFamilia.Revogado;
     }
 
-    public void MarcarExpirado() => Status = StatusConviteFamilia.Expirado;
+    /// <summary>Só um convite pendente expira; aceito ou revogado mantém o status (ARQ-13).</summary>
+    public void MarcarExpirado()
+    {
+        if (Status == StatusConviteFamilia.Pendente)
+        {
+            Status = StatusConviteFamilia.Expirado;
+        }
+    }
 }

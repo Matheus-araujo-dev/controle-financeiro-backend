@@ -26,7 +26,8 @@ public sealed class Anexo : TenantEntity
         string hashSha256,
         OrigemAnexo origem,
         Guid? conversaAiId,
-        Guid? importacaoWhatsappId)
+        Guid? importacaoWhatsappId,
+        Guid? id = null)
     {
         if (string.IsNullOrWhiteSpace(nomeArquivoOriginal)) throw new ArgumentException("Nome do arquivo é obrigatório.", nameof(nomeArquivoOriginal));
         if (string.IsNullOrWhiteSpace(caminhoArquivo)) throw new ArgumentException("Caminho do arquivo é obrigatório.", nameof(caminhoArquivo));
@@ -36,6 +37,8 @@ public sealed class Anexo : TenantEntity
 
         return new Anexo
         {
+            // O arquivo é gravado numa pasta com o Id do anexo antes de o registro existir (ARQ-07).
+            Id = id is { } definido && definido != Guid.Empty ? definido : Guid.NewGuid(),
             NomeArquivoOriginal = nomeArquivoOriginal.Trim(),
             CaminhoArquivo = caminhoArquivo.Trim(),
             MimeType = mimeType.Trim().ToLowerInvariant(),

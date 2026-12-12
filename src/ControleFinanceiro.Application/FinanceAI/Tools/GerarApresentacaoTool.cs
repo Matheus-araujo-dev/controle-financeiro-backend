@@ -51,7 +51,7 @@ public sealed class GerarApresentacaoTool(IContentGenerator contentGenerator) : 
         if (context.FileService is null)
             return JsonSerializer.Serialize(new { erro = "Serviço de arquivos não disponível." });
 
-        var nomeArquivo = $"{SanitizeFileName(titulo)}-{DateTime.UtcNow:yyyyMMddHHmmss}.pptx";
+        var nomeArquivo = NomeArquivoGerado.Criar(titulo, "pptx");
         var fileOutput = await context.FileService.SalvarAsync(context.FamiliaId, nomeArquivo, "application/vnd.openxmlformats-officedocument.presentationml.presentation", bytes, cancellationToken);
         context.ArquivosGerados.Add(fileOutput);
 
@@ -62,9 +62,4 @@ public sealed class GerarApresentacaoTool(IContentGenerator contentGenerator) : 
             mensagem = $"Apresentação '{titulo}' gerada com {slides.Count} slide(s)."
         });
     }
-
-    private static string SanitizeFileName(string name) =>
-        string.Concat(name.Where(c => !Path.GetInvalidFileNameChars().Contains(c)))
-            .Replace(' ', '-')
-            .ToLowerInvariant();
 }

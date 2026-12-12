@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Cadastros.Pessoas;
@@ -53,9 +52,6 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
         }
         """;
 
-    private static readonly CultureInfo Pt = CultureInfo.GetCultureInfo("pt-BR");
-    private static readonly string[] DateFormats = ["dd/MM/yyyy", "dd/MM/yy", "d/M/yyyy"];
-
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
         if (context.Papel != PapelFamilia.Administrador)
@@ -70,7 +66,7 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
 
         if (string.IsNullOrWhiteSpace(cartaoNome))
             return JsonSerializer.Serialize(new { erro = "cartaoNome é obrigatório." });
-        if (!DateOnly.TryParseExact(vencimentoStr, DateFormats, Pt, DateTimeStyles.None, out var vencimento))
+        if (ItensFaturaAgente.LerData(vencimentoStr) is not { } vencimento)
             return JsonSerializer.Serialize(new { erro = "dataVencimentoFatura inválida. Use DD/MM/YYYY." });
         if (string.IsNullOrWhiteSpace(recebedorNome))
             return JsonSerializer.Serialize(new { erro = "recebedorNome é obrigatório." });
@@ -79,14 +75,7 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
         if (itensNode is null || itensNode.Count == 0)
             return JsonSerializer.Serialize(new { erro = "Nenhum item informado para importar." });
 
-        var cartao = await db.Cartoes.AsNoTracking()
-            .Where(c => c.Ativo)
-            .Select(c => new { c.Id, c.Nome })
-            .ToListAsync(cancellationToken)
-            .ContinueWith(t => t.Result
-                .FirstOrDefault(c => c.Nome.Contains(cartaoNome, StringComparison.OrdinalIgnoreCase))
-                ?? t.Result.FirstOrDefault(c => cartaoNome.Contains(c.Nome, StringComparison.OrdinalIgnoreCase)),
-                cancellationToken);
+        var (cartao, _) = await ItensFaturaAgente.EncontrarCartaoAsync(db, cartaoNome, cancellationToken);
 
         if (cartao is null)
             return JsonSerializer.Serialize(new { erro = $"Cartão '{cartaoNome}' não encontrado." });
@@ -107,40 +96,16 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
             return JsonSerializer.Serialize(new { erro = $"Conta gerencial '{contaGerencialNome}' não encontrada.", contasDisponiveis = disponiveis });
         }
 
-        var itens = new List<ImportacaoFaturaItemConfirmar>();
-        var invalidos = new List<int>();
-        var ocorrencias = new Dictionary<string, int>();
-        for (var indice = 0; indice < itensNode.Count; indice++)
-        {
-            var node = itensNode[indice];
-            var dataStr = node?["dataTransacao"]?.GetValue<string>();
-            var descricao = node?["descricao"]?.GetValue<string>();
-            var valor = node?["valor"]?.GetValue<decimal>() ?? 0;
-            var numParcela = node?["numeroParcela"]?.GetValue<int>() ?? 1;
-            var qtdParcelas = node?["quantidadeParcelas"]?.GetValue<int>() ?? 1;
-            var importarMesmoSeDuplicata = node?["importarMesmoSeDuplicata"]?.GetValue<bool>() ?? false;
-
-            if (!DateOnly.TryParseExact(dataStr, DateFormats, Pt, DateTimeStyles.None, out var dataTransacao)
-                || string.IsNullOrWhiteSpace(descricao) || valor <= 0)
-            {
-                invalidos.Add(indice + 1);
-                continue;
-            }
-
-            // Mesma chave do preview (CsvFaturaParser): compras iguais na mesma fatura viram ocorrências distintas.
-            var item = new CsvFaturaItem(dataTransacao, descricao, valor, vencimento, numParcela, qtdParcelas);
-            var chave = CsvFaturaParser.GerarChave(item);
-            ocorrencias.TryGetValue(chave, out var vezes);
-            ocorrencias[chave] = ++vezes;
-            if (vezes > 1) chave += $"-{vezes}";
-
-            itens.Add(new ImportacaoFaturaItemConfirmar(
-                dataTransacao, descricao, valor, chave,
+        var leitura = ItensFaturaAgente.LerItens(itensNode, vencimento);
+        var invalidos = leitura.PosicoesInvalidas;
+        var itens = leitura.Itens
+            .Select(lido => new ImportacaoFaturaItemConfirmar(
+                lido.Item.DataTransacao, lido.Item.Descricao, lido.Item.Valor, lido.Chave,
                 DataVencimentoFatura: vencimento,
-                NumeroParcela: numParcela,
-                QuantidadeParcelas: qtdParcelas,
-                ImportarMesmoSeDuplicata: importarMesmoSeDuplicata));
-        }
+                NumeroParcela: lido.Item.NumeroParcela,
+                QuantidadeParcelas: lido.Item.QuantidadeParcelas,
+                ImportarMesmoSeDuplicata: lido.ImportarMesmoSeDuplicata))
+            .ToList();
 
         if (invalidos.Count > 0)
             return JsonSerializer.Serialize(new

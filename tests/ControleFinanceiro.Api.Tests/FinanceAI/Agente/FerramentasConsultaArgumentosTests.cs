@@ -1,5 +1,6 @@
 using ControleFinanceiro.Api.Tests.Infrastructure;
 using ControleFinanceiro.Application.FinanceAI.Agente;
+using System.Net.Http.Json;
 using FluentAssertions;
 
 namespace ControleFinanceiro.Api.Tests.FinanceAI.Agente;
@@ -77,6 +78,49 @@ public sealed class FerramentasConsultaArgumentosTests(CustomWebApplicationFacto
 
             saida["codigo"]!.GetValue<string>().Should().Be(CodigoErroFerramenta.Validacao, saida.ToJsonString());
             saida["campo"]!.GetValue<string>().Should().Be("mes1");
+        }
+    }
+
+    [Fact]
+    public async Task SaldoAtual_FiltraPelaContaInformada()
+    {
+        var (scope, ids) = await PrepararAsync();
+        using (var client = Factory.CreateClient())
+        {
+            var outra = await client.PostAsJsonAsync("/api/v1/contas-bancarias", new
+            {
+                nome = "Conta reserva",
+                banco = "Banco Exemplo",
+                agencia = "0001",
+                numeroConta = "99999-9",
+                tipoConta = "Corrente",
+                saldoInicial = 500m,
+                dataSaldoInicial = "2026-04-01",
+                ativo = true
+            });
+            outra.EnsureSuccessStatusCode();
+        }
+
+        await using (scope)
+        {
+            var saida = await ChamarAsync(scope.ServiceProvider, "buscar_saldo_atual", new { contaBancariaId = ids.ContaBancariaId });
+
+            var contas = saida["contas"]!.AsArray();
+            contas.Should().ContainSingle(saida.ToJsonString());
+            contas[0]!["id"]!.GetValue<Guid>().Should().Be(ids.ContaBancariaId);
+        }
+    }
+
+    [Fact]
+    public async Task SaldoAtual_ContaInexistente_RetornaReferenciaNaoEncontrada()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var saida = await ChamarAsync(scope.ServiceProvider, "buscar_saldo_atual", new { contaBancariaId = "nubank" });
+
+            saida["codigo"]!.GetValue<string>().Should().Be(CodigoErroFerramenta.ReferenciaNaoEncontrada, saida.ToJsonString());
+            saida["campo"]!.GetValue<string>().Should().Be("contaBancariaId");
         }
     }
 }

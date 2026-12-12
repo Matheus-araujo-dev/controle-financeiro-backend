@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
@@ -23,38 +24,15 @@ public sealed class BuscarSaldoAtualTool(IAppDbContext db, IClock clock) : IFina
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
         var hoje = DataReferencia.Hoje(clock);
+        var contaBancariaId = ArgumentosFerramenta.De(inputJson, hoje).Id("contaBancariaId");
 
-        var contas = await db.ContasBancarias
-            .AsNoTracking()
-            .Where(c => c.Ativo)
-            .Select(c => new { c.Id, c.Nome, c.SaldoInicial })
-            .ToListAsync(cancellationToken);
+        var saldos = await SaldoContasBancarias.PorContaAsync(db, hoje, cancellationToken);
+        if (contaBancariaId.HasValue)
+            saldos = saldos.Where(c => c.Id == contaBancariaId.Value).ToList();
 
-        var contaIds = contas.Select(c => c.Id).ToList();
-
-        var movimentadoPorConta = await (
-            from m in db.MovimentacoesFinanceiras.AsNoTracking()
-            join c in db.ContasBancarias.AsNoTracking() on m.ContaBancariaId equals c.Id
-            where m.ContaBancariaId != null
-                && contaIds.Contains(m.ContaBancariaId!.Value)
-                && m.Natureza == NaturezaMovimentacao.Realizada
-                && m.StatusMovimentacaoId != StatusMovimentacao.CanceladaId
-                && m.DataMovimentacao <= hoje
-                && m.DataMovimentacao >= c.DataSaldoInicial
-            group m by m.ContaBancariaId!.Value into g
-            select new { ContaBancariaId = g.Key, Saldo = g.Sum(m => m.Tipo == TipoMovimentacao.Entrada ? m.Valor : -m.Valor) })
-            .ToDictionaryAsync(x => x.ContaBancariaId, x => x.Saldo, cancellationToken);
-
-        var resultado = contas.Select(c =>
-        {
-            var movimentado = movimentadoPorConta.GetValueOrDefault(c.Id);
-            return new
-            {
-                id = c.Id,
-                nome = c.Nome,
-                saldoAtual = decimal.Round(c.SaldoInicial + movimentado, 2, MidpointRounding.AwayFromZero)
-            };
-        });
+        var resultado = saldos
+            .Select(c => new { id = c.Id, nome = c.Nome, saldoAtual = c.Saldo })
+            .ToList();
 
         return JsonSerializer.Serialize(new
         {

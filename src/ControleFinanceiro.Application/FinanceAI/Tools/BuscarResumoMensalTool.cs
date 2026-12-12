@@ -57,7 +57,7 @@ public sealed class BuscarResumoMensalTool(IAppDbContext db, IClock clock) : IFi
             select new { categoria = g.Key.Descricao, total = g.Sum(r => r.Valor) }
         ).Take(5).AsNoTracking().ToListAsync(cancellationToken);
 
-        var saldoAtual = await CalcularSaldoAtualAsync(hoje, cancellationToken);
+        var saldoAtual = await SaldoContasBancarias.TotalAsync(db, hoje, cancellationToken);
 
         return JsonSerializer.Serialize(new
         {
@@ -68,31 +68,5 @@ public sealed class BuscarResumoMensalTool(IAppDbContext db, IClock clock) : IFi
             saldoProjetado = saldoAtual + aReceber - aPagar,
             maioresDespesas = maioresCategorias
         });
-    }
-
-    private async Task<decimal> CalcularSaldoAtualAsync(DateOnly ate, CancellationToken ct)
-    {
-        var contas = await db.ContasBancarias
-            .AsNoTracking()
-            .Where(c => c.Ativo)
-            .Select(c => new { c.Id, c.SaldoInicial })
-            .ToListAsync(ct);
-
-        var contaIds = contas.Select(c => c.Id).ToList();
-
-        var movimentadoPorConta = await (
-            from m in db.MovimentacoesFinanceiras.AsNoTracking()
-            join c in db.ContasBancarias.AsNoTracking() on m.ContaBancariaId equals c.Id
-            where m.ContaBancariaId != null
-                && contaIds.Contains(m.ContaBancariaId!.Value)
-                && m.Natureza == NaturezaMovimentacao.Realizada
-                && m.StatusMovimentacaoId != StatusMovimentacao.CanceladaId
-                && m.DataMovimentacao <= ate
-                && m.DataMovimentacao >= c.DataSaldoInicial
-            group m by m.ContaBancariaId!.Value into g
-            select new { ContaBancariaId = g.Key, Saldo = g.Sum(m => m.Tipo == TipoMovimentacao.Entrada ? m.Valor : -m.Valor) })
-            .ToDictionaryAsync(x => x.ContaBancariaId, x => x.Saldo, ct);
-
-        return contas.Sum(c => c.SaldoInicial + movimentadoPorConta.GetValueOrDefault(c.Id));
     }
 }

@@ -35,7 +35,7 @@ public sealed class GerarPdfTool(IContentGenerator contentGenerator) : IFinanceT
         if (context.FileService is null)
             return JsonSerializer.Serialize(new { erro = "Serviço de arquivos não disponível." });
 
-        var nomeArquivo = $"{SanitizeFileName(titulo)}-{DateTime.UtcNow:yyyyMMddHHmmss}.pdf";
+        var nomeArquivo = NomeArquivoGerado.Criar(titulo, "pdf");
         var fileOutput = await context.FileService.SalvarAsync(context.FamiliaId, nomeArquivo, "application/pdf", bytes, cancellationToken);
         context.ArquivosGerados.Add(fileOutput);
 
@@ -46,9 +46,4 @@ public sealed class GerarPdfTool(IContentGenerator contentGenerator) : IFinanceT
             mensagem = $"Documento PDF '{titulo}' gerado."
         });
     }
-
-    private static string SanitizeFileName(string name) =>
-        string.Concat(name.Where(c => !Path.GetInvalidFileNameChars().Contains(c)))
-            .Replace(' ', '-')
-            .ToLowerInvariant();
 }

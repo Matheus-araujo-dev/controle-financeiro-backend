@@ -6,15 +6,6 @@ using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
 
-public static class DataReferencia
-{
-    // Brasil sem horário de verão desde 2019: UTC-3 fixo evita "hoje" virar
-    // "amanhã" à noite, sem depender de tzdata no container.
-    private static readonly TimeSpan FusoBrasilia = TimeSpan.FromHours(-3);
-
-    public static DateOnly Hoje(IClock clock) => DateOnly.FromDateTime(clock.UtcNow.Add(FusoBrasilia));
-}
-
 /// <summary>
 /// Leitura tolerante dos argumentos enviados pela LLM: aceita "45,90",
 /// "R$ 1.234,56", "15/12/2026", "hoje", "ontem", "sim"/"não". Formatos

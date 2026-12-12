@@ -3,6 +3,7 @@ using ControleFinanceiro.Application.Financeiro.Recorrencias;
 using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -23,7 +24,8 @@ public sealed class ContaPagarRecorrenciaService(
     IAppDbContext dbContext,
     IContaPagarQueryService queryService,
     ContaPagarSharedHelper helper,
-    ILogger<ContaPagarRecorrenciaService> logger) : IContaPagarRecorrenciaService
+    ILogger<ContaPagarRecorrenciaService> logger,
+    IClock clock) : IContaPagarRecorrenciaService
 {
     public async Task<ContaPagarDetalheResponse?> AtualizarAsync(Guid id, AtualizarContaPagarRequest request, CancellationToken cancellationToken)
     {
@@ -122,7 +124,7 @@ public sealed class ContaPagarRecorrenciaService(
         if (regraRecorrenciaCriadaId.HasValue)
         {
             var regra = await dbContext.RegrasRecorrencia.SingleAsync(x => x.Id == regraRecorrenciaCriadaId.Value, cancellationToken);
-            var horizonte = DateOnly.FromDateTime(DateTime.Today).AddMonths(6);
+            var horizonte = DataReferencia.Hoje(clock).AddMonths(6);
             await GerarPorRegraAsync(regra, new DateOnly(horizonte.Year, horizonte.Month,
                 DateTime.DaysInMonth(horizonte.Year, horizonte.Month)), cancellationToken);
         }
@@ -222,7 +224,7 @@ public sealed class ContaPagarRecorrenciaService(
 
         if (template.CartaoId.HasValue)
         {
-            var horizonte = (dataReferencia ?? DateOnly.FromDateTime(DateTime.Today)).AddMonths(6);
+            var horizonte = (dataReferencia ?? DataReferencia.Hoje(clock)).AddMonths(6);
             var limite = new DateOnly(horizonte.Year, horizonte.Month, DateTime.DaysInMonth(horizonte.Year, horizonte.Month));
             if (ateData > limite) ateData = limite;
             var cartao = await dbContext.Cartoes.AsNoTracking()
@@ -249,8 +251,9 @@ public sealed class ContaPagarRecorrenciaService(
             datasPendentes = regra.CalcularDatasPendentes(existentes.Select(x => x.DataVencimento).ToArray(), ateData);
         }
 
+        var hoje = dataReferencia ?? DataReferencia.Hoje(clock);
         var novasContas = datasPendentes
-            .Select(data => ContaPagarSharedHelper.CriarOcorrenciaRecorrente(template, regra.Id, data, dataReferencia, dataCompraOrigem))
+            .Select(data => ContaPagarSharedHelper.CriarOcorrenciaRecorrente(template, regra.Id, data, hoje, dataCompraOrigem))
             .ToArray();
         if (novasContas.Length == 0) return 0;
         dbContext.ContasPagar.AddRange(novasContas);
@@ -287,7 +290,7 @@ public sealed class ContaPagarRecorrenciaService(
         var regra = await helper.ObterRegraRecorrenciaObrigatoriaAsync(conta, cancellationToken);
         regra.Pausar();
 
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
         await CancelarFuturasNaoPagasAsync(regra.Id, hoje, cancellationToken);
 
         await dbContext.SaveChangesAsync(cancellationToken);

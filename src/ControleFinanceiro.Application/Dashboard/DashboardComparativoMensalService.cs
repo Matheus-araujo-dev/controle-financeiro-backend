@@ -2,6 +2,7 @@ using System.Globalization;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Contracts.Dashboard;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Dashboard;
@@ -11,7 +12,7 @@ public interface IDashboardComparativoMensalService
     Task<DashboardComparativoMensalResponse> ObterComparativoMensalAsync(DashboardComparativoMensalQueryRequest query, CancellationToken cancellationToken);
 }
 
-public sealed class DashboardComparativoMensalService(IAppDbContext dbContext) : IDashboardComparativoMensalService
+public sealed class DashboardComparativoMensalService(IAppDbContext dbContext, IClock clock) : IDashboardComparativoMensalService
 {
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
 
@@ -20,7 +21,7 @@ public sealed class DashboardComparativoMensalService(IAppDbContext dbContext) :
         CancellationToken cancellationToken)
     {
         var meses = Math.Clamp(query.Meses, 2, 12);
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
         var inicioRange = new DateOnly(hoje.Year, hoje.Month, 1).AddMonths(-(meses - 1));
         var fimRange = new DateOnly(hoje.Year, hoje.Month, DateTime.DaysInMonth(hoje.Year, hoje.Month));
 

@@ -5,6 +5,7 @@ using ControleFinanceiro.Domain.Cadastros.ContasGerenciais;
 using ControleFinanceiro.Domain.Cadastros.FormasPagamento;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.Domain.ImportacoesWhatsapp;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.ImportacoesWhatsapp;
@@ -25,7 +26,8 @@ public interface IImportacaoWhatsappRevisaoService
 public sealed class ImportacaoWhatsappRevisaoService(
     IAppDbContext dbContext,
     IImportacaoWhatsappQueryService queryService,
-    ImportacaoWhatsappSharedHelper helper) : IImportacaoWhatsappRevisaoService
+    ImportacaoWhatsappSharedHelper helper,
+    IClock clock) : IImportacaoWhatsappRevisaoService
 {
     public async Task<ImportacaoWhatsappDetalheResponse?> ConfirmarItemAsync(
         Guid itemId,
@@ -283,7 +285,7 @@ public sealed class ImportacaoWhatsappRevisaoService(
 
         var contaReceber = ContaReceber.Criar(
             numeroDocumento: null,
-            dataEmissao: payload.DataIdentificada ?? DateOnly.FromDateTime(DateTime.UtcNow),
+            dataEmissao: payload.DataIdentificada ?? DataReferencia.Hoje(clock),
             recebedorId: null,
             pagadorId: request.PagadorId.Value,
             dataVencimento: dataVencimentoContaReceber.Value,
@@ -344,7 +346,7 @@ public sealed class ImportacaoWhatsappRevisaoService(
             return null;
         }
 
-        var dataCompra = payload.DataIdentificada ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var dataCompra = payload.DataIdentificada ?? DataReferencia.Hoje(clock);
         return FaturaCartaoCompetencia.Calcular(
             dataCompra,
             cartoes[0].DiaFechamentoFatura,

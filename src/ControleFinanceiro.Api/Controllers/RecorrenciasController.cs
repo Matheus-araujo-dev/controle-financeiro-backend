@@ -1,5 +1,6 @@
 using ControleFinanceiro.Application.Financeiro.Recorrencias;
 using ControleFinanceiro.Contracts.Financeiro.Common;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -8,7 +9,7 @@ namespace ControleFinanceiro.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1/recorrencias")]
-public sealed class RecorrenciasController(RecorrenciaAppService service) : ApiControllerBase
+public sealed class RecorrenciasController(RecorrenciaAppService service, IClock clock) : ApiControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(RecorrenciaListResponse), StatusCodes.Status200OK)]
@@ -59,7 +60,7 @@ public sealed class RecorrenciasController(RecorrenciaAppService service) : ApiC
     public async Task<ActionResult<GerarOcorrenciasResultResponse>> GerarOcorrencias(CancellationToken cancellationToken)
     {
         var resultado = await service.GerarOcorrenciasRecorrentesNoMesAsync(
-            DateOnly.FromDateTime(DateTime.Now), cancellationToken);
+            DataReferencia.Hoje(clock), cancellationToken);
         return Ok(resultado);
     }
 }

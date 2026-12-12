@@ -2,11 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class BuscarContasAReceberTool(IAppDbContext db) : IFinanceTool
+public sealed class BuscarContasAReceberTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "buscar_contas_a_receber";
     public string Description => "Lista contas a receber individuais com detalhes (descrição, valor, vencimento, status, pagador). Use para 'detalhe o que tenho a receber', 'quais recebimentos tenho esse mês', 'liste minhas contas a receber'. Pode filtrar por mês/ano, status e pessoa.";
@@ -27,8 +28,8 @@ public sealed class BuscarContasAReceberTool(IAppDbContext db) : IFinanceTool
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
         var input = JsonNode.Parse(inputJson);
-        var mes = input?["mes"]?.GetValue<int>() ?? DateTime.UtcNow.Month;
-        var ano = input?["ano"]?.GetValue<int>() ?? DateTime.UtcNow.Year;
+        var mes = input?["mes"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Month;
+        var ano = input?["ano"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Year;
         var statusStr = input?["status"]?.GetValue<string>();
         var pessoaIdStr = input?["pessoaId"]?.GetValue<string>();
         var limite = input?["limite"]?.GetValue<int>() ?? 30;

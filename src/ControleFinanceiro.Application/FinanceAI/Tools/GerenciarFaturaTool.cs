@@ -2,11 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Identidade;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarFaturaTool(IAppDbContext db) : IFinanceTool
+public sealed class GerenciarFaturaTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_fatura";
     public string Description => "Gerencia faturas de cartão de crédito: pagar, fechar, estornar pagamento ou reabrir. Apenas administradores. Para consultar faturas, use buscar_faturas_cartao.";
@@ -72,7 +73,7 @@ public sealed class GerenciarFaturaTool(IAppDbContext db) : IFinanceTool
             throw new ArgumentException("Conta bancária não encontrada.");
 
         var dataPagamento = DateOnly.TryParse(input["dataPagamento"]?.GetValue<string>(), out var dp)
-            ? dp : DateOnly.FromDateTime(DateTime.UtcNow);
+            ? dp : DataReferencia.Hoje(clock);
         var observacao = input["observacao"]?.GetValue<string>();
 
         fatura.Pagar(dataPagamento, contaId, observacao);

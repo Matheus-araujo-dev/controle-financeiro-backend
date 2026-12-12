@@ -1,5 +1,6 @@
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -13,11 +14,12 @@ namespace ControleFinanceiro.Application.Financeiro.Status;
 /// </summary>
 public sealed class AtualizacaoStatusContasService(
     IAppDbContext dbContext,
-    ILogger<AtualizacaoStatusContasService> logger)
+    ILogger<AtualizacaoStatusContasService> logger,
+    IClock clock)
 {
     public async Task<int> MarcarContasVencidasAsync(CancellationToken cancellationToken)
     {
-        var hoje = DateOnly.FromDateTime(DateTime.Today);
+        var hoje = DataReferencia.Hoje(clock);
         var agora = DateTime.UtcNow;
 
         // Apenas PENDENTE → VENCIDA: PARCIAL preserva o histórico de baixa parcial e cartões

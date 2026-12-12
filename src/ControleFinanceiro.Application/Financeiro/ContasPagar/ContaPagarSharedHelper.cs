@@ -297,10 +297,9 @@ public sealed class ContaPagarSharedHelper(
             DataVencimento = RecorrenciaDateHelper.Shift(request.DataVencimento, monthOffset)
         };
 
-    internal static ContaPagar CriarOcorrenciaRecorrente(ContaPagarRecorrenciaTemplate template, Guid regraRecorrenciaId, DateOnly dataVencimento, DateOnly? dataReferencia = null, DateOnly? dataCompraOrigem = null)
+    internal static ContaPagar CriarOcorrenciaRecorrente(ContaPagarRecorrenciaTemplate template, Guid regraRecorrenciaId, DateOnly dataVencimento, DateOnly hoje, DateOnly? dataCompraOrigem = null)
     {
         var monthOffset = RecorrenciaDateHelper.CalculateMonthOffset(template.DataVencimento, dataVencimento);
-        var hoje = dataReferencia ?? DateOnly.FromDateTime(DateTime.Today);
         var statusInicial = template.CartaoId.HasValue ? StatusConta.EmFaturaId
             : dataVencimento.Year > hoje.Year || (dataVencimento.Year == hoje.Year && dataVencimento.Month > hoje.Month)
                 ? StatusConta.FuturoId : StatusConta.PendenteId;

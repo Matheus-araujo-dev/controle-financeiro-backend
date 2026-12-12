@@ -2,11 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerarRelatorioTool(IAppDbContext db) : IFinanceTool
+public sealed class GerarRelatorioTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "gerar_relatorio";
     public string Description => "Gera dados consolidados para relatório financeiro mensal completo: despesas e receitas por categoria, por responsável, contas vencidas, evolução do saldo e indicadores. O LLM deve formatar a resposta de forma amigável.";
@@ -24,12 +25,12 @@ public sealed class GerarRelatorioTool(IAppDbContext db) : IFinanceTool
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
         var input = JsonNode.Parse(inputJson);
-        var mes = input?["mes"]?.GetValue<int>() ?? DateTime.UtcNow.Month;
-        var ano = input?["ano"]?.GetValue<int>() ?? DateTime.UtcNow.Year;
+        var mes = input?["mes"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Month;
+        var ano = input?["ano"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Year;
 
         var inicio = new DateOnly(ano, mes, 1);
         var fim = inicio.AddMonths(1).AddDays(-1);
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
 
         var despesasPorCategoria = await (
             from r in db.RateiosContaGerencial.AsNoTracking()

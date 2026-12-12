@@ -2,6 +2,7 @@ using System.Text;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.FinanceAI;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -10,11 +11,12 @@ namespace ControleFinanceiro.Application.FinanceAI;
 public sealed class AlertasVencimentoService(
     IAppDbContext db,
     IWhatsappOutboundService outbound,
-    ILogger<AlertasVencimentoService> logger)
+    ILogger<AlertasVencimentoService> logger,
+    IClock clock)
 {
     public async Task ProcessarAsync(CancellationToken cancellationToken)
     {
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
         logger.LogInformation("Processando alertas para {Hoje}", hoje);
 
         await ProcessarVencimentosAsync(hoje, cancellationToken);

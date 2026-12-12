@@ -282,7 +282,7 @@ public sealed class ConciliacaoFaturaTests(CustomWebApplicationFactory factory) 
         await factory.ResetDatabaseAsync();
         using var client = factory.CreateClient();
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DatasNegocio.Hoje;
         var inicio = new DateOnly(hoje.Year, hoje.Month, 1);
         var fim = inicio.AddMonths(3).AddDays(-1);
         Guid invoiceId, sessionId, itemId;

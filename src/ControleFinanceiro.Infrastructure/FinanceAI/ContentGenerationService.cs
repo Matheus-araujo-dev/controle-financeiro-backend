@@ -1,5 +1,6 @@
 using ClosedXML.Excel;
 using ControleFinanceiro.Application.FinanceAI;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Presentation;
@@ -203,7 +204,7 @@ public sealed class ContentGenerationService : IContentGenerator
                 page.Footer().AlignCenter().Text(text =>
                 {
                     text.Span("ControleFinanceiro — Gerado em ");
-                    text.Span(DateTime.UtcNow.ToString("dd/MM/yyyy HH:mm"));
+                    text.Span(DataReferencia.ParaBrasilia(DateTime.UtcNow).ToString("dd/MM/yyyy HH:mm"));
                     text.Span(" | Página ");
                     text.CurrentPageNumber();
                     text.Span(" de ");

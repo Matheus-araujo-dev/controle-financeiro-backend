@@ -2,11 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class ProjetarFluxoCaixaTool(IAppDbContext db) : IFinanceTool
+public sealed class ProjetarFluxoCaixaTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "projetar_fluxo_caixa";
     public string Description => "Projeta o fluxo de caixa diário para os próximos dias com base nas contas a pagar e receber pendentes e no saldo atual das contas bancárias. Identifica dias com risco de saldo negativo.";
@@ -26,7 +27,7 @@ public sealed class ProjetarFluxoCaixaTool(IAppDbContext db) : IFinanceTool
         if (dias < 1) dias = 1;
         if (dias > 90) dias = 90;
 
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
         var dataFim = hoje.AddDays(dias - 1);
 
         var contas = await db.ContasBancarias

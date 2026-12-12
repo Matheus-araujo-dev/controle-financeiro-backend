@@ -4,6 +4,7 @@ using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Contracts.Common;
 using ControleFinanceiro.Contracts.Financeiro.Common;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using DomainOrigemLancamento = ControleFinanceiro.Domain.Financeiro.OrigemLancamento;
@@ -16,7 +17,8 @@ public sealed class RecorrenciaAppService(
     IAppDbContext dbContext,
     IContaPagarRecorrenciaService contaPagarRecorrenciaService,
     IContaReceberRecorrenciaService contaReceberRecorrenciaService,
-    ILogger<RecorrenciaAppService> logger)
+    ILogger<RecorrenciaAppService> logger,
+    IClock clock)
 {
     private static DateOnly HorizonteSeisMeses(DateOnly referencia)
     {
@@ -197,7 +199,7 @@ public sealed class RecorrenciaAppService(
 
         regra.Pausar();
 
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
         await contaPagarRecorrenciaService.CancelarFuturasNaoPagasAsync(regra.Id, hoje, cancellationToken);
         await contaReceberRecorrenciaService.CancelarFuturasNaoPagasAsync(regra.Id, hoje, cancellationToken);
 
@@ -212,10 +214,10 @@ public sealed class RecorrenciaAppService(
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new KeyNotFoundException("Recorrência não encontrada.");
 
-        if (regra.Encerrada || (regra.DataFim.HasValue && regra.DataFim.Value <= DateOnly.FromDateTime(DateTime.Today)))
+        var hoje = DataReferencia.Hoje(clock);
+        if (regra.Encerrada || (regra.DataFim.HasValue && regra.DataFim.Value <= hoje))
             throw ControleFinanceiro.Application.Common.Validation.ValidationExceptionFactory.Create("Recorrencia", "Recorrência encerrada não pode ser retomada.");
-        regra.Retomar();
-        var hoje = DateOnly.FromDateTime(DateTime.Today);
+        regra.Retomar(hoje);
         var inicioMes = new DateOnly(hoje.Year, hoje.Month, 1);
         var pagar = await dbContext.ContasPagar.Where(x => x.RegraRecorrenciaId == id && x.CanceladaPorPausaRecorrencia && x.DataVencimento >= inicioMes).ToArrayAsync(cancellationToken);
         foreach (var conta in pagar) conta.RetomarAposPausaRecorrencia();
@@ -223,7 +225,7 @@ public sealed class RecorrenciaAppService(
         foreach (var conta in receber) conta.RetomarAposPausaRecorrencia();
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        var ateData = HorizonteSeisMeses(DateOnly.FromDateTime(DateTime.UtcNow));
+        var ateData = HorizonteSeisMeses(hoje);
         if (regra.TipoLancamento == Domain.Financeiro.TipoLancamentoRecorrencia.ContaPagar)
         {
             await contaPagarRecorrenciaService.GerarPorRegraAsync(regra, ateData, cancellationToken);
@@ -243,7 +245,7 @@ public sealed class RecorrenciaAppService(
         if (regra.Ativa) throw ControleFinanceiro.Application.Common.Validation.ValidationExceptionFactory.Create("Recorrencia", "Pause a recorrência antes de encerrá-la.");
         if (!regra.Encerrada)
         {
-            var hoje = DateOnly.FromDateTime(DateTime.Today);
+            var hoje = DataReferencia.Hoje(clock);
             regra.Encerrar(hoje < regra.DataInicio ? regra.DataInicio : hoje);
             await dbContext.SaveChangesAsync(cancellationToken);
         }

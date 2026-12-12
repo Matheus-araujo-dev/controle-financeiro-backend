@@ -2,11 +2,12 @@ using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Financeiro.Planos;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Financeiro.Planos;
 
-public sealed class PlanoAppService(IAppDbContext dbContext)
+public sealed class PlanoAppService(IAppDbContext dbContext, IClock clock)
 {
     public async Task<PlanoResumoResponse> CriarAsync(
         CriarPlanoRequest request,
@@ -113,7 +114,7 @@ public sealed class PlanoAppService(IAppDbContext dbContext)
 
         if (plano.FormaPagamentoId.HasValue && plano.RecebedorId.HasValue && plano.ContaGerencialId.HasValue)
         {
-            var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+            var hoje = DataReferencia.Hoje(clock);
             var descricao = $"{plano.Nome} - Parcela {plano.ParcelasPagas}/{plano.NumParcelas}";
             var rateio = RateioPlano.Create(plano.ContaGerencialId.Value, plano.ValorMensal);
             var conta = ContaPagar.Criar(

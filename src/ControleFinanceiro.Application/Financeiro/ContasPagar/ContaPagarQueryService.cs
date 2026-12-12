@@ -13,13 +13,14 @@ using ControleFinanceiro.Domain.Cadastros.ContasGerenciais;
 using ControleFinanceiro.Domain.Cadastros.FormasPagamento;
 using ControleFinanceiro.Domain.Cadastros.Pessoas;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using TipoPeriodicidadeRecorrenciaDomain = ControleFinanceiro.Domain.Financeiro.TipoPeriodicidadeRecorrencia;
 using TipoDiaRecorrenciaDomain = ControleFinanceiro.Domain.Financeiro.TipoDiaRecorrencia;
 
 namespace ControleFinanceiro.Application.Financeiro.ContasPagar;
 
-public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCacheService lookupCache) : IContaPagarQueryService
+public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCacheService lookupCache, IClock clock) : IContaPagarQueryService
 {
     private readonly ILookupCacheService _lookupCache = lookupCache;
 
@@ -144,10 +145,11 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
 
             if (incluiVencida)
             {
+                var hojeFiltro = DataReferencia.Hoje(clock);
                 consulta = consulta.Where(x =>
                     statusFiltrados.Contains(x.StatusCodigo) ||
                     x.StatusCodigo == "VENCIDA" ||
-                    (x.StatusCodigo == "PENDENTE" && x.DataVencimento < DateOnly.FromDateTime(DateTime.Today)));
+                    (x.StatusCodigo == "PENDENTE" && x.DataVencimento < hojeFiltro));
             }
             else if (statusFiltrados.Length > 0)
             {
@@ -189,7 +191,7 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
                 : consulta.OrderBy(x => x.DataVencimento).ThenBy(x => x.Descricao)
         };
 
-        var hoje = DateOnly.FromDateTime(DateTime.Today);
+        var hoje = DataReferencia.Hoje(clock);
 
         // Totais que respeitam todos os filtros (inclusive status): 1 round-trip.
         var totais = await consultaFiltrada

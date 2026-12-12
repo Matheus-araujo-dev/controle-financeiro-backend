@@ -366,11 +366,13 @@ public sealed class ContaPagarTests
         var dataVencimento = new DateOnly(2026, 9, 20);
         const decimal valor = 350m;
 
-        var conta = ContaPagar.CriarParaFatura(recebedorId, dataVencimento, formaPagamentoId, valor, "Fatura Nubank — 2026-08");
+        var conta = ContaPagar.CriarParaFatura(recebedorId, dataVencimento, formaPagamentoId, valor, "Fatura Nubank — 2026-08",
+            new DateOnly(2026, 9, 1));
 
         conta.RecebedorId.Should().Be(recebedorId);
         conta.FormaPagamentoId.Should().Be(formaPagamentoId);
         conta.DataVencimento.Should().Be(dataVencimento);
+        conta.DataEmissao.Should().Be(new DateOnly(2026, 9, 1));
         conta.ValorLiquido.Should().Be(valor);
         conta.Descricao.Should().Be("Fatura Nubank — 2026-08");
         conta.StatusContaId.Should().Be(StatusConta.PendenteId);
@@ -383,7 +385,7 @@ public sealed class ContaPagarTests
     public void CriarParaFatura_QuandoVinculadaAFatura_DeveDefinirFaturaCartaoId()
     {
         var faturaId = Guid.NewGuid();
-        var conta = ContaPagar.CriarParaFatura(Guid.NewGuid(), new DateOnly(2026, 9, 20), Guid.NewGuid(), 100m, "Fatura teste");
+        var conta = ContaPagar.CriarParaFatura(Guid.NewGuid(), new DateOnly(2026, 9, 20), Guid.NewGuid(), 100m, "Fatura teste", new DateOnly(2026, 9, 1));
 
         conta.VincularFaturaCartao(faturaId);
 

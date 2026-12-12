@@ -3,11 +3,12 @@ using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Dashboard;
 using ControleFinanceiro.Contracts.Dashboard;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService dashboardService) : IFinanceTool
+public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService dashboardService, IClock clock) : IFinanceTool
 {
     public string Name => "buscar_dashboard";
     public string Description => "Consulta dados do dashboard financeiro: anomalias, resumo geral, fluxo de caixa, categorias (resumo/série/lançamentos), responsáveis, central de previsão (resumo/itens) e comparativo mensal.";
@@ -255,7 +256,7 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
 
     // ── Helpers ───────────────────────────────────────────────────────────────────
 
-    private static (DateOnly inicio, DateOnly fim) ParseCompetencia(string? competencia)
+    private (DateOnly inicio, DateOnly fim) ParseCompetencia(string? competencia)
     {
         if (!string.IsNullOrWhiteSpace(competencia) && competencia.Length == 7
             && int.TryParse(competencia[..4], out var ano) && int.TryParse(competencia[5..], out var mes))
@@ -265,7 +266,7 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
             return (inicio, fim);
         }
 
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
         var inicioMes = new DateOnly(hoje.Year, hoje.Month, 1);
         var fimMes = inicioMes.AddMonths(1).AddDays(-1);
         return (inicioMes, fimMes);

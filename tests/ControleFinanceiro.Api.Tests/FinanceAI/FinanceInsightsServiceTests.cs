@@ -33,7 +33,8 @@ public sealed class FinanceInsightsServiceTests(CustomWebApplicationFactory fact
             scope.ServiceProvider.GetRequiredService<IAppDbContext>(),
             new FakeCurrentUser(familiaId),
             cache,
-            NullLogger<FinanceInsightsService>.Instance);
+            NullLogger<FinanceInsightsService>.Instance,
+            scope.ServiceProvider.GetRequiredService<IClock>());
 
     [SqlServerFact]
     public async Task GerarInsightsAsync_ComFamiliaEDados_DeveRetornarResposta()

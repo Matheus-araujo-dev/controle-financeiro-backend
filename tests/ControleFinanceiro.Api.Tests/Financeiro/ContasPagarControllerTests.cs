@@ -61,7 +61,7 @@ public sealed class ContasPagarControllerTests(CustomWebApplicationFactory facto
         using var client = _factory.CreateClient();
 
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
-        var hoje = DateOnly.FromDateTime(DateTime.Today);
+        var hoje = DatasNegocio.Hoje;
 
         var liquidadaResponse = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
         {
@@ -191,8 +191,8 @@ public sealed class ContasPagarControllerTests(CustomWebApplicationFactory facto
         using var client = _factory.CreateClient();
 
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
-        var ontem = DateOnly.FromDateTime(DateTime.Today.AddDays(-1)).ToString("yyyy-MM-dd");
-        var hoje = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd");
+        var ontem = DatasNegocio.Hoje.AddDays(-1).ToString("yyyy-MM-dd");
+        var hoje = DatasNegocio.Hoje.ToString("yyyy-MM-dd");
 
         await client.PostAsJsonAsync("/api/v1/contas-pagar", new
         {

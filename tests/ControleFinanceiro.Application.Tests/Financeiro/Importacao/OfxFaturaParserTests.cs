@@ -41,6 +41,47 @@ public sealed class OfxFaturaParserTests
     }
 
     [Fact]
+    public void Parse_FaturaComPagamentoETransferencia_DeveIgnorarPagamentoXferECreditos()
+    {
+        // INT-12: o pagamento da fatura anterior (PAYMENT/XFER) não é compra.
+        var ofx = string.Join('\n',
+            "<OFX>",
+            "<BANKTRANLIST>",
+            "<STMTTRN>",
+            "<TRNTYPE>PAYMENT",
+            "<DTPOSTED>20260605",
+            "<TRNAMT>1500.00",
+            "<MEMO>PAGAMENTO RECEBIDO",
+            "</STMTTRN>",
+            "<STMTTRN>",
+            "<TRNTYPE>XFER",
+            "<DTPOSTED>20260606",
+            "<TRNAMT>-1500.00",
+            "<MEMO>PAGAMENTO FATURA ANTERIOR",
+            "</STMTTRN>",
+            "<STMTTRN>",
+            "<TRNTYPE>DEBIT",
+            "<DTPOSTED>20260607",
+            "<TRNAMT>-89.90",
+            "<MEMO>FARMACIA",
+            "</STMTTRN>",
+            "<STMTTRN>",
+            "<TRNTYPE>DEBIT",
+            "<DTPOSTED>20260608",
+            "<TRNAMT>25.00",
+            "<MEMO>ESTORNO LOJA",
+            "</STMTTRN>",
+            "</BANKTRANLIST>",
+            "</OFX>");
+
+        var resultado = OfxFaturaParser.Parse(ofx);
+
+        resultado.Itens.Should().ContainSingle();
+        resultado.Itens[0].Descricao.Should().Be("FARMACIA");
+        resultado.Itens[0].Valor.Should().Be(89.90m);
+    }
+
+    [Fact]
     public void Parse_Vazio_DeveRetornarAviso()
     {
         var resultado = OfxFaturaParser.Parse("   ");

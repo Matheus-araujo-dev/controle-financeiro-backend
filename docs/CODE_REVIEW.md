@@ -832,7 +832,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** `catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)`; o restante cai no handler genérico ou em 504 dedicado.
 
 ### LOG-21 — HMAC da bridge é calculado sobre corpo vazio
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #274 (`InternalApiKeyFilter` como `IAsyncResourceFilter` sobre os bytes crus; assinatura nova com timestamp e nonce contra replay, migração controlada por `WhatsappBridge:AssinaturaObrigatoria`; teste de integração com segredo configurado em `WhatsappWebhookAssinaturaTests`)
 - **Onde:** `Api/Filters/InternalApiKeyAttribute.cs:14,36-51`; uso em `Api/Controllers/WhatsappController.cs:16-21`; assinatura na bridge em `controle-financeiro-infra/whatsapp-bridge/src/backend-client.ts:27-42`
 - **Problema:** o atributo é `IAsyncActionFilter`, que roda depois do model binding; o `[FromBody]` já consumiu o corpo e `ReadToEndAsync` devolve `""`. O filtro vizinho `ValidateWebhookSignatureFilter` faz certo (`IAsyncResourceFilter`).
 - **Impacto:** ao definir `WhatsappBridge__HmacSecret` nos dois lados, todo `POST /agente/whatsapp/mensagem` responde 401 e o bot para. Se hoje funciona, é porque o segredo está vazio e só a API key protege. Os testes (`tests/ControleFinanceiro.Api.Tests/FinanceAI/WhatsappWebhookInternalApiKeyTests.cs`) cobrem só a API key. Confiança alta pela leitura, mas não executado: fazer teste de integração com segredo configurado antes de corrigir.

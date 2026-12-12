@@ -1,6 +1,6 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
@@ -15,18 +15,17 @@ public sealed class BuscarResumoMensalTool(IAppDbContext db, IClock clock) : IFi
         {
           "type": "object",
           "properties": {
-            "mes": { "type": "integer", "description": "Mês (1-12)" },
-            "ano": { "type": "integer", "description": "Ano (ex: 2026)" }
+            "mes": { "type": "integer", "description": "Mês (1-12); padrão: mês atual" },
+            "ano": { "type": "integer", "description": "Ano (ex: 2026); padrão: ano atual" }
           },
-          "required": ["mes", "ano"]
+          "required": []
         }
         """;
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var mes = input?["mes"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Month;
-        var ano = input?["ano"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Year;
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        var (mes, ano) = args.MesAno(DataReferencia.Hoje(clock));
 
         var inicio = new DateOnly(ano, mes, 1);
         var fim = inicio.AddMonths(1).AddDays(-1);
@@ -58,7 +57,7 @@ public sealed class BuscarResumoMensalTool(IAppDbContext db, IClock clock) : IFi
             select new { categoria = g.Key.Descricao, total = g.Sum(r => r.Valor) }
         ).Take(5).AsNoTracking().ToListAsync(cancellationToken);
 
-        var saldoAtual = await CalcularSaldoAtualAsync(hoje, cancellationToken);
+        var saldoAtual = await SaldoContasBancarias.TotalAsync(db, hoje, cancellationToken);
 
         return JsonSerializer.Serialize(new
         {
@@ -69,31 +68,5 @@ public sealed class BuscarResumoMensalTool(IAppDbContext db, IClock clock) : IFi
             saldoProjetado = saldoAtual + aReceber - aPagar,
             maioresDespesas = maioresCategorias
         });
-    }
-
-    private async Task<decimal> CalcularSaldoAtualAsync(DateOnly ate, CancellationToken ct)
-    {
-        var contas = await db.ContasBancarias
-            .AsNoTracking()
-            .Where(c => c.Ativo)
-            .Select(c => new { c.Id, c.SaldoInicial })
-            .ToListAsync(ct);
-
-        var contaIds = contas.Select(c => c.Id).ToList();
-
-        var movimentadoPorConta = await (
-            from m in db.MovimentacoesFinanceiras.AsNoTracking()
-            join c in db.ContasBancarias.AsNoTracking() on m.ContaBancariaId equals c.Id
-            where m.ContaBancariaId != null
-                && contaIds.Contains(m.ContaBancariaId!.Value)
-                && m.Natureza == NaturezaMovimentacao.Realizada
-                && m.StatusMovimentacaoId != StatusMovimentacao.CanceladaId
-                && m.DataMovimentacao <= ate
-                && m.DataMovimentacao >= c.DataSaldoInicial
-            group m by m.ContaBancariaId!.Value into g
-            select new { ContaBancariaId = g.Key, Saldo = g.Sum(m => m.Tipo == TipoMovimentacao.Entrada ? m.Valor : -m.Valor) })
-            .ToDictionaryAsync(x => x.ContaBancariaId, x => x.Saldo, ct);
-
-        return contas.Sum(c => c.SaldoInicial + movimentadoPorConta.GetValueOrDefault(c.Id));
     }
 }

@@ -17,9 +17,15 @@ public sealed class FechamentoMensalAppService(IAppDbContext db, ICurrentUser cu
         return await MontarRespostaAsync(competencia, periodo.Inicio, periodo.Fim, cancellationToken);
     }
 
-    public async Task<FechamentoMensalResponse> FecharAsync(string competencia, CancellationToken cancellationToken)
+    public Task<FechamentoMensalResponse> FecharAsync(string competencia, CancellationToken cancellationToken) =>
+        FecharAsync(competencia, ObterUsuarioId(), cancellationToken);
+
+    /// <summary>
+    /// Fecha o mês em nome de um usuário já identificado — usado pelo agente, que roda também no
+    /// WhatsApp, onde não há <see cref="ICurrentUser"/> de requisição HTTP (ARQ-01).
+    /// </summary>
+    public async Task<FechamentoMensalResponse> FecharAsync(string competencia, Guid usuarioId, CancellationToken cancellationToken)
     {
-        var usuarioId = ObterUsuarioId();
         var periodo = ObterPeriodo(competencia);
         var diagnostico = await MontarRespostaAsync(competencia, periodo.Inicio, periodo.Fim, cancellationToken);
         if (!diagnostico.ProntoParaFechar)
@@ -49,11 +55,15 @@ public sealed class FechamentoMensalAppService(IAppDbContext db, ICurrentUser cu
         return await MontarRespostaAsync(competencia, periodo.Inicio, periodo.Fim, cancellationToken);
     }
 
-    public async Task<FechamentoMensalResponse> ReabrirAsync(string competencia, string justificativa, CancellationToken cancellationToken)
+    public Task<FechamentoMensalResponse> ReabrirAsync(string competencia, string justificativa, CancellationToken cancellationToken) =>
+        ReabrirAsync(competencia, justificativa, ObterUsuarioId(), cancellationToken);
+
+    /// <summary>Reabre o mês em nome de um usuário já identificado (agente/WhatsApp; ARQ-01).</summary>
+    public async Task<FechamentoMensalResponse> ReabrirAsync(string competencia, string justificativa, Guid usuarioId, CancellationToken cancellationToken)
     {
         var fechamento = await db.FechamentosMensais.SingleOrDefaultAsync(x => x.Competencia == competencia, cancellationToken)
             ?? throw new KeyNotFoundException("Fechamento mensal não encontrado.");
-        fechamento.Reabrir(ObterUsuarioId(), new DateTimeOffset(DateTime.SpecifyKind(clock.UtcNow, DateTimeKind.Utc)), justificativa);
+        fechamento.Reabrir(usuarioId, new DateTimeOffset(DateTime.SpecifyKind(clock.UtcNow, DateTimeKind.Utc)), justificativa);
         await db.SaveChangesAsync(cancellationToken);
         var periodo = ObterPeriodo(competencia);
         return await MontarRespostaAsync(competencia, periodo.Inicio, periodo.Fim, cancellationToken);

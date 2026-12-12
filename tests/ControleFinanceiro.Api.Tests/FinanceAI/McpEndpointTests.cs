@@ -80,6 +80,11 @@ public sealed class McpEndpointTests(CustomWebApplicationFactory factory) : ICla
         ferramentas.Single(f => f!["name"]!.GetValue<string>() == "carregar_contexto")!["annotations"]!["readOnlyHint"]!.GetValue<bool>().Should().BeTrue();
         var criar = ferramentas.Single(f => f!["name"]!.GetValue<string>() == "criar_lancamento")!;
         criar["annotations"]!["readOnlyHint"]!.GetValue<bool>().Should().BeFalse();
+
+        // CC-04: leitura/escrita vem da lista de permissão das ferramentas, não do prefixo do nome.
+        criar["annotations"]!["destructiveHint"]!.GetValue<bool>().Should().BeTrue();
+        ferramentas.Single(f => f!["name"]!.GetValue<string>() == "gerar_pdf")!["annotations"]!["readOnlyHint"]!.GetValue<bool>().Should().BeTrue();
+        nomes.Should().NotContain("listar_meios_pagamento", "carregar_contexto já traz formas de pagamento e cartões");
         criar["inputSchema"]!["type"]!.GetValue<string>().Should().Be("object");
         criar["inputSchema"]!["properties"]!["confirmacao"].Should().NotBeNull();
     }

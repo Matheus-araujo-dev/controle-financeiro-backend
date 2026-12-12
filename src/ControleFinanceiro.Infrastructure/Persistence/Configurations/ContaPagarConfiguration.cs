@@ -17,7 +17,7 @@ public sealed class ContaPagarConfiguration : IEntityTypeConfiguration<ContaPaga
         builder.ToTable("contas_pagar");
 
         builder.HasKey(x => x.Id);
-        builder.Property(x => x.UpdatedAtUtc).IsConcurrencyToken();
+        // Concorrência otimista só pelo ConcurrencyStamp (AppDbContext), como ContaReceber (CC-11).
 
         builder.Property(x => x.NumeroDocumento)
             .HasMaxLength(80);

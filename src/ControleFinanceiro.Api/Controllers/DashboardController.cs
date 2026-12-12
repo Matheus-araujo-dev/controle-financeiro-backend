@@ -24,8 +24,6 @@ public sealed class DashboardController(DashboardAppService service, ISender med
     {
         var err = ValidateMesReferencia(mesReferencia);
         if (err is not null) return err;
-        if (!DateOnly.TryParseExact(mesReferencia, "yyyy-MM", out var mes) || mes.Year < 2 || mes.Year > 9998)
-            return BadRequestResponse("Mês fora do intervalo suportado.", "mesReferencia");
         return Ok(await anomalias.ObterAsync(mesReferencia, cancellationToken));
     }
 
@@ -146,8 +144,11 @@ public sealed class DashboardController(DashboardAppService service, ISender med
     private BadRequestObjectResult? ValidateMesReferencia(string? mesReferencia)
     {
         if (mesReferencia is null) return null;
-        return DateOnly.TryParseExact(mesReferencia, "yyyy-MM", out _)
-            ? null
-            : BadRequestResponse("Formato inválido. Use yyyy-MM (ex: 2025-06).", "mesReferencia");
+        if (!DateOnly.TryParseExact(mesReferencia, "yyyy-MM", out var mes))
+            return BadRequestResponse("Formato inválido. Use yyyy-MM (ex: 2025-06).", "mesReferencia");
+        // Uma única validação (CC-10): o mês anterior e o seguinte precisam existir no calendário.
+        return mes.Year is < 2 or > 9998
+            ? BadRequestResponse("Mês fora do intervalo suportado.", "mesReferencia")
+            : null;
     }
 }

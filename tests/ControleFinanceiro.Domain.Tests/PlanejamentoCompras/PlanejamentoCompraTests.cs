@@ -14,7 +14,6 @@ public sealed class PlanejamentoCompraTests
             0m,
             new DateOnly(2026, 5, 10),
             PrioridadePlanejamentoCompra.Alta,
-            StatusPlanejamentoCompra.Planejada,
             true,
             6,
             Guid.NewGuid(),
@@ -35,7 +34,6 @@ public sealed class PlanejamentoCompraTests
             3500m,
             new DateOnly(2026, 5, 10),
             PrioridadePlanejamentoCompra.Alta,
-            StatusPlanejamentoCompra.Planejada,
             true,
             1,
             Guid.NewGuid(),
@@ -59,7 +57,6 @@ public sealed class PlanejamentoCompraTests
             3500.129m,
             new DateOnly(2026, 5, 10),
             PrioridadePlanejamentoCompra.Alta,
-            StatusPlanejamentoCompra.Planejada,
             false,
             6,
             contaGerencialId,
@@ -87,7 +84,6 @@ public sealed class PlanejamentoCompraTests
             3500m,
             new DateOnly(2026, 5, 10),
             PrioridadePlanejamentoCompra.Alta,
-            StatusPlanejamentoCompra.Planejada,
             true,
             6,
             Guid.NewGuid(),
@@ -108,7 +104,6 @@ public sealed class PlanejamentoCompraTests
             3500m,
             new DateOnly(2026, 5, 10),
             PrioridadePlanejamentoCompra.Alta,
-            StatusPlanejamentoCompra.Planejada,
             true,
             6,
             Guid.NewGuid(),
@@ -116,8 +111,8 @@ public sealed class PlanejamentoCompraTests
             null,
             "Aguardar promocao");
 
-        planejamento.MarcarComoConvertidaEmContaPagar(Guid.NewGuid());
-        planejamento.ReverterParaPlanejada();
+        planejamento.MarcarComoConvertidaEmContaPagar(Guid.NewGuid(), DateTime.UtcNow);
+        planejamento.ReverterParaPlanejada(contaGeradaCancelada: true);
 
         planejamento.Status.Should().Be(StatusPlanejamentoCompra.Planejada);
         planejamento.ContaPagarGeradaId.Should().BeNull();
@@ -133,7 +128,6 @@ public sealed class PlanejamentoCompraTests
             3500m,
             new DateOnly(2026, 5, 10),
             PrioridadePlanejamentoCompra.Alta,
-            StatusPlanejamentoCompra.Planejada,
             true,
             6,
             Guid.NewGuid(),
@@ -141,12 +135,38 @@ public sealed class PlanejamentoCompraTests
             null,
             "Aguardar promocao");
 
-        planejamento.MarcarComoConvertidaEmContaPagar(Guid.NewGuid());
-        planejamento.CancelarPlanejamento();
+        planejamento.MarcarComoConvertidaEmContaPagar(Guid.NewGuid(), DateTime.UtcNow);
+        planejamento.CancelarPlanejamento(contaGeradaCancelada: true);
 
         planejamento.Status.Should().Be(StatusPlanejamentoCompra.Cancelada);
         planejamento.ContaPagarGeradaId.Should().BeNull();
         planejamento.ConvertidaEmContaPagarEmUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public void ReverterOuCancelar_CompraConvertidaComContaAtiva_EhRecusado()
+    {
+        var planejamento = CriarComLink(null);
+        planejamento.MarcarComoConvertidaEmContaPagar(Guid.NewGuid(), new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc));
+
+        planejamento.Invoking(p => p.ReverterParaPlanejada()).Should().Throw<InvalidOperationException>();
+        planejamento.Invoking(p => p.CancelarPlanejamento()).Should().Throw<InvalidOperationException>();
+        planejamento.Status.Should().Be(StatusPlanejamentoCompra.Comprada);
+        planejamento.ContaPagarGeradaId.Should().NotBeNull();
+        planejamento.ConvertidaEmContaPagarEmUtc.Should().Be(new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public void Criar_SempreNascePlanejada_EAtualizarNaoMudaOStatus()
+    {
+        var planejamento = CriarComLink(null);
+        planejamento.Status.Should().Be(StatusPlanejamentoCompra.Planejada);
+        planejamento.CancelarPlanejamento();
+
+        planejamento.Atualizar("Notebook", null, 3000m, null, PrioridadePlanejamentoCompra.Media, false, null,
+            planejamento.ContaGerencialId, planejamento.PagadorId, null, null);
+
+        planejamento.Status.Should().Be(StatusPlanejamentoCompra.Cancelada);
     }
 
     [Theory]
@@ -181,7 +201,6 @@ public sealed class PlanejamentoCompraTests
             3500m,
             new DateOnly(2026, 5, 10),
             PrioridadePlanejamentoCompra.Alta,
-            StatusPlanejamentoCompra.Planejada,
             true,
             6,
             Guid.NewGuid(),

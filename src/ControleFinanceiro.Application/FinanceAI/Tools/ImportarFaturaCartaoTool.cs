@@ -1,8 +1,6 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
-using ControleFinanceiro.Application.Financeiro.Importacao;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
@@ -37,9 +35,6 @@ public sealed class ImportarFaturaCartaoTool(IAppDbContext db) : IFinanceTool
         }
         """;
 
-    private static readonly CultureInfo Pt = CultureInfo.GetCultureInfo("pt-BR");
-    private static readonly string[] DateFormats = ["dd/MM/yyyy", "dd/MM/yy", "d/M/yyyy"];
-
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
         var input = JsonNode.Parse(inputJson);
@@ -50,20 +45,13 @@ public sealed class ImportarFaturaCartaoTool(IAppDbContext db) : IFinanceTool
         if (string.IsNullOrWhiteSpace(cartaoNome))
             return JsonSerializer.Serialize(new { erro = "cartaoNome é obrigatório." });
 
-        if (!DateOnly.TryParseExact(vencimentoStr, DateFormats, Pt, DateTimeStyles.None, out var vencimento))
+        if (ItensFaturaAgente.LerData(vencimentoStr) is not { } vencimento)
             return JsonSerializer.Serialize(new { erro = "dataVencimentoFatura inválida. Use DD/MM/YYYY." });
 
         if (itensNode is null || itensNode.Count == 0)
             return JsonSerializer.Serialize(new { erro = "Nenhum item informado." });
 
-        var cartoes = await db.Cartoes
-            .AsNoTracking()
-            .Where(c => c.Ativo)
-            .Select(c => new { c.Id, c.Nome, c.Bandeira, c.NumeroFinal })
-            .ToListAsync(cancellationToken);
-
-        var cartao = cartoes.FirstOrDefault(c => c.Nome.Contains(cartaoNome, StringComparison.OrdinalIgnoreCase))
-            ?? cartoes.FirstOrDefault(c => cartaoNome.Contains(c.Nome, StringComparison.OrdinalIgnoreCase));
+        var (cartao, cartoes) = await ItensFaturaAgente.EncontrarCartaoAsync(db, cartaoNome, cancellationToken);
 
         if (cartao is null)
         {
@@ -71,35 +59,13 @@ public sealed class ImportarFaturaCartaoTool(IAppDbContext db) : IFinanceTool
             return JsonSerializer.Serialize(new { erro = $"Cartão '{cartaoNome}' não encontrado.", cartoesDisponiveis = disponiveis });
         }
 
-        var faturaItens = new List<CsvFaturaItem>();
-        foreach (var node in itensNode)
-        {
-            var dataStr = node?["dataTransacao"]?.GetValue<string>();
-            var descricao = node?["descricao"]?.GetValue<string>();
-            var valor = node?["valor"]?.GetValue<decimal>() ?? 0;
-            var numParcela = node?["numeroParcela"]?.GetValue<int>() ?? 1;
-            var qtdParcelas = node?["quantidadeParcelas"]?.GetValue<int>() ?? 1;
+        // Itens sem data, descrição ou valor positivo ficam fora do preview.
+        var keyedItems = ItensFaturaAgente.LerItens(itensNode, vencimento).Itens
+            .Select(lido => (Item: lido.Item, Key: lido.Chave))
+            .ToArray();
 
-            if (!DateOnly.TryParseExact(dataStr, DateFormats, Pt, DateTimeStyles.None, out var dataTransacao))
-                continue;
-            if (string.IsNullOrWhiteSpace(descricao) || valor <= 0)
-                continue;
-
-            faturaItens.Add(new CsvFaturaItem(dataTransacao, descricao, valor, vencimento, numParcela, qtdParcelas));
-        }
-
-        if (faturaItens.Count == 0)
+        if (keyedItems.Length == 0)
             return JsonSerializer.Serialize(new { erro = "Nenhum item válido após validação de datas e valores." });
-
-        var occurrences = new Dictionary<string, int>();
-        var keyedItems = faturaItens.Select(item =>
-        {
-            var key = CsvFaturaParser.GerarChave(item);
-            occurrences.TryGetValue(key, out var count);
-            occurrences[key] = ++count;
-            if (count > 1) key += $"-{count}";
-            return (Item: item, Key: key);
-        }).ToArray();
 
         var chaves = keyedItems
             .Select(i => $"{cartao.Id}|{i.Key}")

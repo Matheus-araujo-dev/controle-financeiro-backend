@@ -33,12 +33,28 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
         IReadOnlyCollection<RateioRequest> rateios,
         CancellationToken cancellationToken)
     {
-        if (!await dbContext.Pessoas.AnyAsync(x => x.Id == pagadorId, cancellationToken))
-            throw ValidationExceptionFactory.Create("PagadorId", "Pagador não encontrado.");
+        // ARQ-06: mesmos papéis exigidos em contas a pagar — quem paga precisa estar marcado como
+        // pagador e quem recebe, como recebedor.
+        var pagador = await dbContext.Pessoas.AsNoTracking()
+            .Where(x => x.Id == pagadorId)
+            .Select(x => new { x.EhPagador })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw ValidationExceptionFactory.Create("PagadorId", "Pagador não encontrado.");
 
-        if (recebedorId.HasValue &&
-            !await dbContext.Pessoas.AnyAsync(x => x.Id == recebedorId.Value, cancellationToken))
-            throw ValidationExceptionFactory.Create("RecebedorId", "Recebedor não encontrado.");
+        if (!pagador.EhPagador)
+            throw ValidationExceptionFactory.Create("PagadorId", "A pessoa selecionada não está marcada como pagador.");
+
+        if (recebedorId.HasValue)
+        {
+            var recebedor = await dbContext.Pessoas.AsNoTracking()
+                .Where(x => x.Id == recebedorId.Value)
+                .Select(x => new { x.EhRecebedor })
+                .SingleOrDefaultAsync(cancellationToken)
+                ?? throw ValidationExceptionFactory.Create("RecebedorId", "Recebedor não encontrado.");
+
+            if (!recebedor.EhRecebedor)
+                throw ValidationExceptionFactory.Create("RecebedorId", "A pessoa selecionada não está marcada como recebedor.");
+        }
 
         var formaPagamento = await lookupCache.GetFormaPagamentoByIdAsync(formaPagamentoId, cancellationToken);
         if (formaPagamento is null)
@@ -161,6 +177,24 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
             JsonSerializer.Serialize(novoTemplate));
     }
 
+    /// <summary>Novo valor nas ocorrências ainda abertas da regra a partir da data (igual a contas a pagar).</summary>
+    internal async Task AtualizarValorFuturasAsync(Guid regraRecorrenciaId, DateOnly aPartirDe, decimal novoValorLiquido, CancellationToken cancellationToken)
+    {
+        var futuras = await dbContext.ContasReceber
+            .Where(x => x.RegraRecorrenciaId == regraRecorrenciaId &&
+                        x.DataVencimento >= aPartirDe &&
+                        x.StatusContaId != StatusConta.LiquidadaId &&
+                        x.StatusContaId != StatusConta.CanceladaId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var futura in futuras)
+        {
+            var novosRateios = await RecalcularRateiosAsync(futura.Id, novoValorLiquido, cancellationToken);
+            futura.AtualizarValorLiquido(novoValorLiquido, novosRateios);
+            await SincronizarRateiosContaAsync(futura, cancellationToken);
+        }
+    }
+
     internal ILookupCacheService LookupCache => lookupCache;
     internal IAppDbContext DbContext => dbContext;
 
@@ -179,7 +213,7 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
         foreach (var conta in contas)
         {
             var data = (dataLiquidacao ?? conta.DataEmissao).AddMonths(conta.NumeroParcela - 1);
-            conta.Liquidar(data, contaBancariaId, StatusConta.LiquidadaId);
+            conta.Liquidar(data, contaBancariaId);
             movimentos.Add(MovimentacaoFinanceira.CriarLiquidacaoContaReceber(
                 conta.Id, contaBancariaId, data, conta.ValorLiquido,
                 StatusMovimentacao.EfetivadaId, conta.Descricao));
@@ -191,65 +225,25 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
         ValidationExceptionFactory.Create("Request", exception.Message);
 
     internal static TipoPeriodicidadeRecorrenciaDomain MapearTipoPeriodicidadeDominio(TipoPeriodicidadeRecorrenciaContract tipo) =>
-        tipo switch
-        {
-            TipoPeriodicidadeRecorrenciaContract.Mensal => TipoPeriodicidadeRecorrenciaDomain.Mensal,
-            _ => throw ValidationExceptionFactory.Create("Recorrencia.TipoPeriodicidade", "Tipo de periodicidade de recorrência inválido.")
-        };
+        RecorrenciaContaConfiguracao.TipoPeriodicidadeDominio(tipo);
 
     internal static TipoPeriodicidadeRecorrenciaContract MapearTipoPeriodicidadeContrato(TipoPeriodicidadeRecorrenciaDomain tipo) =>
-        tipo switch
-        {
-            TipoPeriodicidadeRecorrenciaDomain.Mensal => TipoPeriodicidadeRecorrenciaContract.Mensal,
-            _ => throw new ArgumentOutOfRangeException(nameof(tipo))
-        };
+        RecorrenciaContaConfiguracao.TipoPeriodicidadeContrato(tipo);
 
     internal static TipoDiaRecorrenciaDomain MapearTipoDiaDominio(TipoDiaRecorrenciaContract tipo) =>
-        tipo switch
-        {
-            TipoDiaRecorrenciaContract.DiaFixo => TipoDiaRecorrenciaDomain.DiaFixo,
-            TipoDiaRecorrenciaContract.DiaUtil => TipoDiaRecorrenciaDomain.DiaUtil,
-            _ => throw ValidationExceptionFactory.Create("Recorrencia.TipoDia", "Tipo de dia de recorrência inválido.")
-        };
+        RecorrenciaContaConfiguracao.TipoDiaDominio(tipo);
 
     internal static TipoDiaRecorrenciaContract MapearTipoDiaContrato(TipoDiaRecorrenciaDomain tipo) =>
-        tipo switch
-        {
-            TipoDiaRecorrenciaDomain.DiaFixo => TipoDiaRecorrenciaContract.DiaFixo,
-            TipoDiaRecorrenciaDomain.DiaUtil => TipoDiaRecorrenciaContract.DiaUtil,
-            _ => throw new ArgumentOutOfRangeException(nameof(tipo))
-        };
+        RecorrenciaContaConfiguracao.TipoDiaContrato(tipo);
 
-    internal static void ValidarRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest? recorrencia, int quantidadeParcelas)
-    {
-        if (recorrencia is not null && quantidadeParcelas != 1)
-            throw ValidationExceptionFactory.Create("QuantidadeParcelas", "Recorrência inicial não pode ser combinada com parcelamento.");
+    internal static void ValidarRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest? recorrencia, int quantidadeParcelas) =>
+        RecorrenciaContaConfiguracao.Validar(dataEmissao, recorrencia, quantidadeParcelas);
 
-        if (recorrencia is null) return;
+    internal static DateOnly ResolveDataInicioRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest recorrencia) =>
+        RecorrenciaContaConfiguracao.DataInicio(dataEmissao, recorrencia);
 
-        var dataInicio = ResolveDataInicioRecorrencia(dataEmissao, recorrencia);
-        var dataFim = ResolveDataFimRecorrencia(recorrencia);
-
-        if (dataFim.HasValue && dataFim.Value < dataInicio)
-            throw ValidationExceptionFactory.Create("Recorrencia.DataFim", "Data fim deve ser maior ou igual à primeira ocorrência da série.");
-    }
-
-    internal static DateOnly ResolveDataInicioRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest recorrencia)
-    {
-        if (recorrencia.DataInicio.HasValue)
-            return RecorrenciaDateHelper.CalculateDateForReferenceMonth(
-                recorrencia.DataInicio.Value, MapearTipoDiaDominio(recorrencia.TipoDia), recorrencia.DiaOrdemMensal);
-
-        return RecorrenciaDateHelper.CalculateAutomaticStartDate(
-            dataEmissao, MapearTipoDiaDominio(recorrencia.TipoDia), recorrencia.DiaOrdemMensal);
-    }
-
-    internal static DateOnly? ResolveDataFimRecorrencia(RecorrenciaConfigRequest recorrencia)
-    {
-        if (!recorrencia.DataFim.HasValue) return null;
-        return RecorrenciaDateHelper.CalculateDateForReferenceMonth(
-            recorrencia.DataFim.Value, MapearTipoDiaDominio(recorrencia.TipoDia), recorrencia.DiaOrdemMensal);
-    }
+    internal static DateOnly? ResolveDataFimRecorrencia(RecorrenciaConfigRequest recorrencia) =>
+        RecorrenciaContaConfiguracao.DataFim(recorrencia);
 
     internal static RegraRecorrencia CriarRegraRecorrencia(CriarContaReceberRequest request, RecorrenciaConfigRequest recorrencia) =>
         BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
@@ -258,16 +252,7 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
         BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
 
     private static RegraRecorrencia BuildRegraRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest recorrencia, string templateJson) =>
-        RegraRecorrencia.Criar(
-            TipoLancamentoRecorrencia.ContaReceber,
-            MapearTipoPeriodicidadeDominio(recorrencia.TipoPeriodicidade),
-            MapearTipoDiaDominio(recorrencia.TipoDia),
-            recorrencia.DiaOrdemMensal,
-            ResolveDataInicioRecorrencia(dataEmissao, recorrencia),
-            ResolveDataFimRecorrencia(recorrencia),
-            recorrencia.PermiteEdicaoOcorrenciaIndividual,
-            recorrencia.Observacao,
-            templateJson);
+        RecorrenciaContaConfiguracao.CriarRegra(TipoLancamentoRecorrencia.ContaReceber, dataEmissao, recorrencia, templateJson);
 
     internal static string SerializarTemplate(CriarContaReceberRequest request) =>
         JsonSerializer.Serialize(new ContaReceberRecorrenciaTemplate(
@@ -351,8 +336,7 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
                 request.PagadorId, request.DataVencimento, request.FormaPagamentoId,
                 request.CartaoId, request.ContaBancariaId, request.ValorOriginal,
                 request.ValorDesconto, request.ValorJuros, request.ValorMulta,
-                // INT-33: editar não redefine o status (PARCIAL, VENCIDA e FUTURO continuam como estão).
-                request.Descricao, request.Observacao, conta.StatusContaId,
+                request.Descricao, request.Observacao,
                 ConverterRateios(request.Rateios));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)

@@ -1,4 +1,3 @@
-using System.Globalization;
 using ControleFinanceiro.SharedKernel.Common;
 
 namespace ControleFinanceiro.Domain.Financeiro;
@@ -105,13 +104,7 @@ public sealed class FechamentoMensal : TenantEntity
 
     private static void ValidarCompetencia(string competencia)
     {
-        if (string.IsNullOrWhiteSpace(competencia)
-            || !DateOnly.TryParseExact(
-                $"{competencia}-01",
-                "yyyy-MM-dd",
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out _))
+        if (!Financeiro.Competencia.TryParse(competencia, out _))
         {
             throw new ArgumentException("Competência deve seguir o formato yyyy-MM.", nameof(competencia));
         }

@@ -1,15 +1,9 @@
-using System.Text.RegularExpressions;
-using ControleFinanceiro.Domain.Financeiro.Events;
 using ControleFinanceiro.SharedKernel.Common;
 
 namespace ControleFinanceiro.Domain.Financeiro;
 
 public sealed class ContaReceber : TenantEntity
 {
-    private static readonly Regex ParcelaDescricaoRegex = new(
-        @"(?<!\d)(?<atual>\d{1,2})\s*/\s*(?<total>\d{1,2})(?!\d)",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
     private readonly List<RateioContaGerencial> _rateios = [];
 
     private ContaReceber()
@@ -172,7 +166,9 @@ public sealed class ContaReceber : TenantEntity
                     null,
                     descricao,
                     observacao,
-                    statusContaId,
+                    dataAtual.HasValue && ContaFinanceiraRegras.VencimentoEmMesFuturo(dataVencimento, dataAtual.Value)
+                        ? StatusConta.FuturoId
+                        : statusContaId,
                     ehRecorrente,
                     regraRecorrenciaId,
                     origem,
@@ -194,9 +190,7 @@ public sealed class ContaReceber : TenantEntity
         for (var index = 0; index < quantidadeParcelas; index++)
         {
             var dataVenc = dataVencimento.AddMonths(index);
-            var statusParaParcela = dataAtual.HasValue &&
-                (dataVenc.Year > dataAtual.Value.Year ||
-                 (dataVenc.Year == dataAtual.Value.Year && dataVenc.Month > dataAtual.Value.Month))
+            var statusParaParcela = dataAtual.HasValue && ContaFinanceiraRegras.VencimentoEmMesFuturo(dataVenc, dataAtual.Value)
                 ? StatusConta.FuturoId
                 : statusContaId;
 
@@ -254,13 +248,12 @@ public sealed class ContaReceber : TenantEntity
         decimal valorMulta,
         string descricao,
         string? observacao,
-        Guid statusContaId,
         IReadOnlyCollection<RateioPlano> rateios)
     {
-        if (StatusContaId == StatusConta.LiquidadaId || StatusContaId == StatusConta.CanceladaId)
-        {
-            throw new InvalidOperationException("Não é permitido editar contas liquidadas ou canceladas.");
-        }
+        ContaFinanceiraRegras.GarantirEditavel(StatusContaId);
+
+        // A edição não decide o status (ARQ-03/INT-33): o estado atual é preservado.
+        var statusContaId = StatusContaId;
 
         DefinirCampos(
             numeroDocumento,
@@ -289,10 +282,7 @@ public sealed class ContaReceber : TenantEntity
 
     public void VincularRecorrencia(Guid regraRecorrenciaId)
     {
-        if (StatusContaId == StatusConta.LiquidadaId || StatusContaId == StatusConta.CanceladaId)
-        {
-            throw new InvalidOperationException("Não é permitido editar contas liquidadas ou canceladas.");
-        }
+        ContaFinanceiraRegras.GarantirEditavel(StatusContaId);
 
         if (regraRecorrenciaId == Guid.Empty)
         {
@@ -303,25 +293,29 @@ public sealed class ContaReceber : TenantEntity
         RegraRecorrenciaId = regraRecorrenciaId;
     }
 
-    public void Liquidar(DateOnly dataLiquidacao, Guid contaBancariaId, Guid statusContaLiquidadaId)
+    /// <summary>Quita a conta (inclusive o restante de uma conta com recebimento parcial).</summary>
+    public void Liquidar(DateOnly dataLiquidacao, Guid contaBancariaId)
     {
-        if (StatusContaId == StatusConta.CanceladaId)
-        {
-            throw new InvalidOperationException("Conta cancelada não pode ser liquidada.");
-        }
+        ContaFinanceiraRegras.GarantirPodeLiquidar(StatusContaId);
 
         DataLiquidacao = dataLiquidacao;
         ContaBancariaId = contaBancariaId;
-        StatusContaId = statusContaLiquidadaId;
-        AddDomainEvent(new ContaReceberRecebidaEvent(Id, NumeroDocumento, PagadorId, Descricao, ValorLiquido, dataLiquidacao, contaBancariaId));
+        StatusContaId = StatusConta.LiquidadaId;
+    }
+
+    /// <summary>Registra um recebimento que não quita a conta: ela fica "Parcial".</summary>
+    public void RegistrarPagamentoParcial(DateOnly dataLiquidacao, Guid contaBancariaId)
+    {
+        ContaFinanceiraRegras.GarantirPodeLiquidar(StatusContaId);
+
+        DataLiquidacao = dataLiquidacao;
+        ContaBancariaId = contaBancariaId;
+        StatusContaId = StatusConta.ParcialId;
     }
 
     public void AtualizarValorLiquido(decimal novoValorLiquido, IReadOnlyCollection<RateioPlano> rateios)
     {
-        if (StatusContaId == StatusConta.LiquidadaId || StatusContaId == StatusConta.CanceladaId)
-        {
-            throw new InvalidOperationException("Não é permitido editar contas liquidadas ou canceladas.");
-        }
+        ContaFinanceiraRegras.GarantirEditavel(StatusContaId);
 
         if (novoValorLiquido <= 0)
         {
@@ -339,16 +333,13 @@ public sealed class ContaReceber : TenantEntity
         SubstituirRateios(rateios);
     }
 
-    public void Estornar(Guid statusContaPendenteId)
+    /// <summary>Desfaz a liquidação; a conta bancária é mantida como a prevista para o próximo recebimento.</summary>
+    public void Estornar()
     {
-        if (StatusContaId != StatusConta.LiquidadaId && StatusContaId != StatusConta.ParcialId)
-        {
-            throw new InvalidOperationException("Apenas contas liquidadas ou com pagamento parcial podem ser estornadas.");
-        }
+        ContaFinanceiraRegras.GarantirPodeEstornar(StatusContaId);
 
-        StatusContaId = statusContaPendenteId;
+        StatusContaId = StatusConta.PendenteId;
         DataLiquidacao = null;
-        ContaBancariaId = null;
     }
 
     public bool CanceladaPorPausaRecorrencia { get; private set; }
@@ -356,7 +347,7 @@ public sealed class ContaReceber : TenantEntity
     public void CancelarPorPausaRecorrencia()
     {
         if (StatusContaId != StatusConta.FuturoId) return;
-        Cancelar(StatusConta.CanceladaId);
+        Cancelar();
         CanceladaPorPausaRecorrencia = true;
     }
 
@@ -367,14 +358,10 @@ public sealed class ContaReceber : TenantEntity
         CanceladaPorPausaRecorrencia = false;
     }
 
-    public void Cancelar(Guid statusContaCanceladaId)
+    public void Cancelar()
     {
-        if (StatusContaId == StatusConta.LiquidadaId)
-        {
-            throw new InvalidOperationException("Conta liquidada não pode ser cancelada.");
-        }
-
-        StatusContaId = statusContaCanceladaId;
+        if (ContaFinanceiraRegras.GarantirPodeCancelar(StatusContaId))
+            StatusContaId = StatusConta.CanceladaId;
     }
 
     private void DefinirCampos(
@@ -479,19 +466,7 @@ public sealed class ContaReceber : TenantEntity
     }
 
     private static void ValidarRateios(IReadOnlyCollection<RateioPlano> rateios, decimal valorLiquido)
-    {
-        if (rateios.Count == 0)
-        {
-            throw new ArgumentException("Ao menos um rateio é obrigatório.", nameof(rateios));
-        }
-
-        var totalRateio = rateios.Sum(x => x.Valor);
-
-        if (totalRateio != valorLiquido)
-        {
-            throw new ArgumentException("A soma dos rateios deve fechar exatamente o valor líquido.", nameof(rateios));
-        }
-    }
+        => ContaFinanceiraRegras.ValidarRateios(rateios, valorLiquido);
 
     public void DefinirGrupoReembolso(Guid grupoReembolsoId)
     {
@@ -504,13 +479,7 @@ public sealed class ContaReceber : TenantEntity
     }
 
     private static string AjustarDescricaoParcela(string descricao, int numeroParcela, int quantidadeParcelas)
-    {
-        if (string.IsNullOrWhiteSpace(descricao))
-            return descricao;
-
-        var semMarcador = ParcelaDescricaoRegex.Replace(descricao, string.Empty).Trim();
-        return $"{semMarcador} {numeroParcela}/{quantidadeParcelas}";
-    }
+        => ContaFinanceiraRegras.AjustarDescricaoParcela(descricao, numeroParcela, quantidadeParcelas);
 
     private static decimal CalcularValorLiquido(decimal valorOriginal, decimal valorDesconto, decimal valorJuros, decimal valorMulta)
         => CalculoFinanceiro.ValorLiquido(valorOriginal, valorDesconto, valorJuros, valorMulta);

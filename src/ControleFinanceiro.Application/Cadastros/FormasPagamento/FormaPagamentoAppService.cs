@@ -144,7 +144,7 @@ public sealed class FormaPagamentoAppService
         }
         catch (ArgumentException exception)
         {
-            throw ValidationExceptionFactory.Create("Nome", exception.Message);
+            throw ConverterParaValidacao(exception);
         }
 
         _dbContext.FormasPagamento.Add(formaPagamento);
@@ -181,7 +181,7 @@ public sealed class FormaPagamentoAppService
         }
         catch (ArgumentException exception)
         {
-            throw ValidationExceptionFactory.Create("Nome", exception.Message);
+            throw ConverterParaValidacao(exception);
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -201,6 +201,10 @@ public sealed class FormaPagamentoAppService
         if (existe)
             throw ValidationExceptionFactory.Create("Nome", "Já existe uma forma de pagamento com este nome.");
     }
+
+    /// <summary>CC-07: só o erro do nome vai para "Nome"; o resto fica em "Request".</summary>
+    private static Exception ConverterParaValidacao(ArgumentException exception) =>
+        ValidationExceptionFactory.Create(exception.ParamName == "nome" ? "Nome" : "Request", exception.Message);
 
     private static TipoFormaPagamento MapearTipo(FormaPagamentoTipo tipo)
     {

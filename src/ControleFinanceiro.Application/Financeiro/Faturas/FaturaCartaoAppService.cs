@@ -354,12 +354,12 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
         foreach (var conta in itensDaFatura.Where(x => x.StatusContaId != StatusConta.LiquidadaId))
         {
-            conta.Liquidar(request.DataPagamento, request.ContaBancariaPagamentoId, StatusConta.LiquidadaId);
+            conta.Liquidar(request.DataPagamento, request.ContaBancariaPagamentoId);
         }
 
         if (contaPagarFatura is not null && contaPagarFatura.StatusContaId != StatusConta.LiquidadaId)
         {
-            contaPagarFatura.Liquidar(request.DataPagamento, request.ContaBancariaPagamentoId, StatusConta.LiquidadaId);
+            contaPagarFatura.Liquidar(request.DataPagamento, request.ContaBancariaPagamentoId);
             dbContext.MovimentacoesFinanceiras.Add(
                 MovimentacaoFinanceira.CriarLiquidacaoContaPagar(
                     contaPagarFatura.Id,
@@ -461,7 +461,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
         {
             // Movimentações estornadas continuam referenciando a obrigação antiga.
             // Cancelar preserva esse histórico e permite consolidar novamente ao fechar.
-            contaPagarFatura.Cancelar(StatusConta.CanceladaId);
+            contaPagarFatura.Cancelar();
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -478,7 +478,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
         try
         {
-            fatura.ReabrirPagamento();
+            fatura.ReabrirPagamento(DataReferencia.Hoje(clock));
         }
         catch (InvalidOperationException exception)
         {
@@ -501,7 +501,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
         if (contaPagarFatura is not null && contaPagarFatura.StatusContaId == StatusConta.LiquidadaId)
         {
-            contaPagarFatura.Estornar(StatusConta.PendenteId);
+            contaPagarFatura.Estornar();
         }
 
         var cartao = await dbContext.Cartoes
@@ -515,7 +515,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
         foreach (var item in itensDaFatura)
         {
             // Compras de cartão voltam para "Em fatura": seguem pertencendo à fatura reaberta.
-            item.Estornar(StatusConta.EmFaturaId);
+            item.Estornar();
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);

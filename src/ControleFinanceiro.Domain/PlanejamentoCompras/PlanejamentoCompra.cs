@@ -56,7 +56,6 @@ public sealed class PlanejamentoCompra : TenantEntity
         decimal valorEstimado,
         DateOnly? dataDesejada,
         PrioridadePlanejamentoCompra prioridade,
-        StatusPlanejamentoCompra status,
         bool parcelavel,
         int? quantidadeParcelasDesejada,
         Guid contaGerencialId,
@@ -64,14 +63,13 @@ public sealed class PlanejamentoCompra : TenantEntity
         string? link,
         string? observacao)
     {
-        var planejamento = new PlanejamentoCompra();
+        var planejamento = new PlanejamentoCompra { Status = StatusPlanejamentoCompra.Planejada };
         planejamento.Atualizar(
             titulo,
             descricao,
             valorEstimado,
             dataDesejada,
             prioridade,
-            status,
             parcelavel,
             quantidadeParcelasDesejada,
             contaGerencialId,
@@ -88,7 +86,6 @@ public sealed class PlanejamentoCompra : TenantEntity
         decimal valorEstimado,
         DateOnly? dataDesejada,
         PrioridadePlanejamentoCompra prioridade,
-        StatusPlanejamentoCompra status,
         bool parcelavel,
         int? quantidadeParcelasDesejada,
         Guid contaGerencialId,
@@ -133,7 +130,6 @@ public sealed class PlanejamentoCompra : TenantEntity
         ValorEstimado = decimal.Round(valorEstimado, 2, MidpointRounding.AwayFromZero);
         DataDesejada = dataDesejada;
         Prioridade = prioridade;
-        Status = status;
         Parcelavel = parcelavel;
         QuantidadeParcelasDesejada = parcelavel ? quantidadeParcelasDesejada : null;
         ContaGerencialId = contaGerencialId;
@@ -142,7 +138,7 @@ public sealed class PlanejamentoCompra : TenantEntity
         Observacao = NormalizarOpcional(observacao);
     }
 
-    public void MarcarComoConvertidaEmContaPagar(Guid contaPagarId)
+    public void MarcarComoConvertidaEmContaPagar(Guid contaPagarId, DateTime convertidaEmUtc)
     {
         if (contaPagarId == Guid.Empty)
         {
@@ -155,7 +151,7 @@ public sealed class PlanejamentoCompra : TenantEntity
         }
 
         ContaPagarGeradaId = contaPagarId;
-        ConvertidaEmContaPagarEmUtc = DateTime.UtcNow;
+        ConvertidaEmContaPagarEmUtc = convertidaEmUtc;
         Status = StatusPlanejamentoCompra.Comprada;
     }
 
@@ -169,18 +165,33 @@ public sealed class PlanejamentoCompra : TenantEntity
         Status = StatusPlanejamentoCompra.Comprada;
     }
 
-    public void ReverterParaPlanejada()
+    /// <summary>
+    /// Volta a compra para "Planejada". Se ela já gerou uma conta a pagar, só é permitido depois
+    /// que essa conta foi cancelada (ARQ-05): do contrário a conta ficaria órfã.
+    /// </summary>
+    public void ReverterParaPlanejada(bool contaGeradaCancelada = false)
     {
+        GarantirSemContaAtiva(contaGeradaCancelada);
         Status = StatusPlanejamentoCompra.Planejada;
         ContaPagarGeradaId = null;
         ConvertidaEmContaPagarEmUtc = null;
     }
 
-    public void CancelarPlanejamento()
+    /// <summary>Cancela o planejamento; com conta a pagar gerada, exige que ela já esteja cancelada.</summary>
+    public void CancelarPlanejamento(bool contaGeradaCancelada = false)
     {
+        GarantirSemContaAtiva(contaGeradaCancelada);
         Status = StatusPlanejamentoCompra.Cancelada;
         ContaPagarGeradaId = null;
         ConvertidaEmContaPagarEmUtc = null;
+    }
+
+    private void GarantirSemContaAtiva(bool contaGeradaCancelada)
+    {
+        if (ContaPagarGeradaId.HasValue && !contaGeradaCancelada)
+        {
+            throw new InvalidOperationException("A compra planejada já gerou uma conta a pagar; cancele a conta antes de alterar o planejamento.");
+        }
     }
 
     private static string? NormalizarOpcional(string? valor)

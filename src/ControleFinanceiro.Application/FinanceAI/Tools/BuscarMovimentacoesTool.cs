@@ -1,6 +1,7 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Common.Validation;
+using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
@@ -15,33 +16,32 @@ public sealed class BuscarMovimentacoesTool(IAppDbContext db, IClock clock) : IF
         {
           "type": "object",
           "properties": {
-            "mes":  { "type": "integer", "description": "Mês (1-12)" },
-            "ano":  { "type": "integer", "description": "Ano (ex: 2026)" },
+            "mes":  { "type": "integer", "description": "Mês (1-12); padrão: mês atual" },
+            "ano":  { "type": "integer", "description": "Ano (ex: 2026); padrão: ano atual" },
             "contaBancariaId": { "type": "string", "description": "ID da conta bancária para filtrar (opcional)" },
             "tipo": { "type": "string", "description": "Filtrar por tipo: entrada ou saida (opcional)" },
-            "limite": { "type": "integer", "description": "Quantidade máxima de registros (padrão 30)" }
+            "limite": { "type": "integer", "description": "Quantidade máxima de registros (1-50, padrão 30)" }
           },
-          "required": ["mes", "ano"]
+          "required": []
         }
         """;
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var mes = input?["mes"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Month;
-        var ano = input?["ano"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Year;
-        var contaIdStr = input?["contaBancariaId"]?.GetValue<string>();
-        var tipoStr = input?["tipo"]?.GetValue<string>();
-        var limite = input?["limite"]?.GetValue<int>() ?? 30;
-        if (limite > 50) limite = 50;
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        var (mes, ano) = args.MesAno(DataReferencia.Hoje(clock));
+        var tipoStr = args.Texto("tipo");
+        var limite = Math.Min(args.Inteiro("limite", 1) ?? 30, 50);
 
-        Guid? contaBancariaId = Guid.TryParse(contaIdStr, out var cid) ? cid : null;
+        Guid? contaBancariaId = args.Id("contaBancariaId");
         TipoMovimentacao? tipo = tipoStr?.ToLowerInvariant() switch
         {
             "entrada" => TipoMovimentacao.Entrada,
             "saida" or "saída" => TipoMovimentacao.Saida,
             _ => null
         };
+        if (tipoStr is not null && tipo is null)
+            throw ValidationExceptionFactory.Create("tipo", $"'{tipoStr}' não é um tipo válido. Use: entrada ou saida.");
 
         var inicio = new DateOnly(ano, mes, 1);
         var fim = inicio.AddMonths(1).AddDays(-1);

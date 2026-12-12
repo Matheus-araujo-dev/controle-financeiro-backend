@@ -37,16 +37,19 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             _ => throw ValidationExceptionFactory.Create("Arquivo", "Formato nao suportado. Use OFX ou CSV.")
         };
 
-        var linhas = formato == FormatoArquivo.Ofx
-            ? ParseOfx(buffer)
-            : ParseCsv(buffer);
+        // Lançamentos de valor zero não têm o que conciliar (ARQ-04: o item exige valor).
+        var linhas = (formato == FormatoArquivo.Ofx ? ParseOfx(buffer) : ParseCsv(buffer))
+            .Where(l => l.Valor != 0)
+            .ToList();
 
         if (linhas.Count == 0)
             throw ValidationExceptionFactory.Create("Arquivo", "Nenhuma transacao encontrada no arquivo.");
 
         var dataInicio = linhas.Min(l => l.Data);
         var dataFim = linhas.Max(l => l.Data);
-        var itens = linhas.Select(l => ItemConciliacao.Criar(l.Data, l.Descricao, l.Valor, l.Documento)).ToList();
+        var itens = linhas
+            .Select(l => ItemConciliacao.Criar(l.Data, string.IsNullOrWhiteSpace(l.Descricao) ? "(sem descrição)" : l.Descricao, l.Valor, l.Documento))
+            .ToList();
 
         var conciliacao = Domain.Conciliacao.Conciliacao.Criar(nomeArquivo, formato, contaBancariaId, dataInicio, dataFim, itens);
         dbContext.Conciliacoes.Add(conciliacao);

@@ -166,6 +166,29 @@ public sealed class ExecutorFerramentas(
                 opcoes: [new OpcaoSugerida("true", "Lançar na próxima fatura em aberto"), new OpcaoSugerida("false", "Não lançar")],
                 proximoPasso: "Pergunte ao usuário se deseja lançar na próxima fatura; se sim, repita com forcarProximaFatura=true."));
         }
+        catch (ForbiddenException ex)
+        {
+            return Falha(ErroFerramenta.Criar(
+                CodigoErroFerramenta.Permissao,
+                ex.Message,
+                proximoPasso: "Informe ao usuário que ele não tem permissão para esta ação."));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return Falha(ErroFerramenta.Criar(
+                CodigoErroFerramenta.ReferenciaNaoEncontrada,
+                ex.Message,
+                proximoPasso: "Confira o registro com o usuário (use carregar_contexto ou a busca correspondente) e tente de novo."));
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidCastException)
+        {
+            // CC-01: argumento num formato que a ferramenta não aceita — é erro de entrada, não de regra.
+            logger.LogInformation(ex, "Argumento em formato inválido para a ferramenta {Ferramenta}", ferramenta.Name);
+            return Falha(ErroFerramenta.Criar(
+                CodigoErroFerramenta.EntradaInvalida,
+                "Algum argumento veio em formato inválido para esta ferramenta.",
+                proximoPasso: "Releia o schema da ferramenta e chame de novo com os tipos corretos (números como número, datas YYYY-MM-DD, IDs como texto)."));
+        }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
             logger.LogInformation(ex, "Regra de negócio violada pela ferramenta {Ferramenta}", ferramenta.Name);

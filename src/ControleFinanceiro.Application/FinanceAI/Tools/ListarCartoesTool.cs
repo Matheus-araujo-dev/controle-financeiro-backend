@@ -8,7 +8,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class ListarCartoesTool(IAppDbContext db) : IFinanceTool
 {
     public string Name => "listar_cartoes";
-    public string Description => "Lista todos os cartões de crédito da família, com bandeira, últimos dígitos, dias de fechamento/vencimento e limite.";
+    public string Description => "Detalhes dos cartões de crédito (bandeira, limite, últimos dígitos). Os nomes e dias de fechamento/vencimento já vêm em carregar_contexto.";
     public string InputSchema => """{"type":"object","properties":{"apenasAtivos":{"type":"boolean","description":"Se true (padrão), retorna apenas cartões ativos."}},"required":[]}""";
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)

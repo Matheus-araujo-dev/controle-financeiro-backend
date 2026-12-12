@@ -1,22 +1,24 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.Financeiro.Recorrencias;
 using ControleFinanceiro.SharedKernel.Abstractions;
-using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarRecorrenciaTool(IAppDbContext db, IClock clock) : IFinanceTool
+/// <summary>
+/// Adaptador do agente para regras de recorrência: delega ao <see cref="RecorrenciaAppService"/>
+/// (ARQ-01). Assim pausar cancela as ocorrências futuras não pagas e retomar as regenera, como na
+/// tela — antes a ferramenta só mudava a flag da regra.
+/// </summary>
+public sealed class GerenciarRecorrenciaTool(RecorrenciaAppService recorrencias, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_recorrencia";
-    public string Description => "Gerencia regras de recorrência: pausar, retomar ou encerrar uma recorrência existente. Apenas administradores.";
+    public string Description => "Gerencia regras de recorrência: pausar, retomar ou encerrar uma recorrência existente (encerrar pausa antes, se preciso, e termina a regra hoje). Apenas administradores.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
             "recorrenciaId": { "type": "string", "description": "ID da regra de recorrência" },
-            "acao":          { "type": "string", "enum": ["pausar", "retomar", "encerrar"], "description": "Ação a executar" },
-            "dataFim":       { "type": "string", "description": "Data fim no formato YYYY-MM-DD. Obrigatória para ação 'encerrar'." }
+            "acao":          { "type": "string", "enum": ["pausar", "retomar", "encerrar"], "description": "Ação a executar" }
           },
           "required": ["recorrenciaId", "acao"]
         }
@@ -24,65 +26,33 @@ public sealed class GerenciarRecorrenciaTool(IAppDbContext db, IClock clock) : I
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var recorrenciaIdStr = input?["recorrenciaId"]?.GetValue<string>();
-        var acao = input?["acao"]?.GetValue<string>();
-        var dataFimStr = input?["dataFim"]?.GetValue<string>();
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        var acao = args.Texto("acao");
+        if (acao is not ("pausar" or "retomar" or "encerrar"))
+            return RespostaFerramenta.AcaoInvalida("pausar", "retomar", "encerrar");
 
-        if (!Guid.TryParse(recorrenciaIdStr, out var recorrenciaId))
-            return JsonSerializer.Serialize(new { erro = "recorrenciaId inválido." });
-
-        if (acao != "pausar" && acao != "retomar" && acao != "encerrar")
-            return JsonSerializer.Serialize(new { erro = "Ação deve ser 'pausar', 'retomar' ou 'encerrar'." });
-
-        if (acao == "encerrar" && !DateOnly.TryParse(dataFimStr, out _))
-            return JsonSerializer.Serialize(new { erro = "dataFim é obrigatória para encerrar uma recorrência (formato YYYY-MM-DD)." });
-
-        var regra = await db.RegrasRecorrencia
-            .FirstOrDefaultAsync(r => r.Id == recorrenciaId, cancellationToken);
-
-        if (regra is null)
-            return JsonSerializer.Serialize(new { erro = "Regra de recorrência não encontrada." });
-
-        try
+        var id = args.IdObrigatorio("recorrenciaId");
+        switch (acao)
         {
-            var mensagem = acao switch
-            {
-                "pausar" => Pausar(regra),
-                "retomar" => Retomar(regra, DataReferencia.Hoje(clock)),
-                "encerrar" => Encerrar(regra, DateOnly.Parse(dataFimStr!)),
-                _ => throw new InvalidOperationException("Ação inválida.")
-            };
+            case "pausar":
+                await recorrencias.PausarAsync(id, cancellationToken);
+                return RespostaFerramenta.Sucesso("Recorrência pausada com sucesso. Ocorrências futuras não pagas foram canceladas.", new { recorrenciaId = id });
 
-            await db.SaveChangesAsync(cancellationToken);
+            case "retomar":
+                await recorrencias.RetomarAsync(id, cancellationToken);
+                return RespostaFerramenta.Sucesso("Recorrência retomada com sucesso.", new { recorrenciaId = id });
 
-            return JsonSerializer.Serialize(new { sucesso = true, mensagem });
+            default:
+                var atual = await recorrencias.ObterAsync(id, cancellationToken);
+                if (atual is null)
+                    return RespostaFerramenta.NaoEncontrado("recorrenciaId", "Regra de recorrência não encontrada.");
+
+                // A tela exige pausar antes de encerrar; o agente faz os dois passos pelo mesmo serviço.
+                if (atual.Ativa)
+                    await recorrencias.PausarAsync(id, cancellationToken);
+
+                await recorrencias.EncerrarAsync(id, cancellationToken);
+                return RespostaFerramenta.Sucesso("Recorrência encerrada com sucesso.", new { recorrenciaId = id });
         }
-        catch (InvalidOperationException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
-    }
-
-    private static string Pausar(Domain.Financeiro.RegraRecorrencia regra)
-    {
-        regra.Pausar();
-        return "Recorrência pausada com sucesso.";
-    }
-
-    private static string Retomar(Domain.Financeiro.RegraRecorrencia regra, DateOnly hoje)
-    {
-        regra.Retomar(hoje);
-        return "Recorrência retomada com sucesso.";
-    }
-
-    private static string Encerrar(Domain.Financeiro.RegraRecorrencia regra, DateOnly dataFim)
-    {
-        regra.Encerrar(dataFim);
-        return $"Recorrência encerrada com data fim {dataFim:dd/MM/yyyy}.";
     }
 }

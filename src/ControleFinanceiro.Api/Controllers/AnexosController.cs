@@ -38,7 +38,7 @@ public sealed class AnexosController(AnexoAppService service) : ApiControllerBas
         CancellationToken cancellationToken)
     {
         var arquivo = request.Arquivo;
-        if (arquivo is null) return BadRequest("Nenhum arquivo enviado.");
+        if (arquivo is null) return BadRequestResponse("Nenhum arquivo enviado.", "Arquivo");
 
         await using var stream = arquivo.OpenReadStream();
         var response = await service.AdicionarAsync(

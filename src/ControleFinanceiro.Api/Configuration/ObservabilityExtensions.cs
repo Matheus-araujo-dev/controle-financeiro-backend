@@ -13,8 +13,11 @@ public class ObservabilityOptions
     
     public string ServiceName { get; set; } = "ControleFinanceiro.Api";
     public string ServiceVersion { get; set; } = "1.0.0";
-    public string OtlpEndpoint { get; set; } = "http://localhost:4317";
-    public bool UseConsoleExporter { get; set; } = true;
+    /// <summary>Vazio por padrão: o exportador OTLP só é ligado quando um coletor é configurado (ARQ-18).</summary>
+    public string OtlpEndpoint { get; set; } = string.Empty;
+    public bool UseConsoleExporter { get; set; }
+
+    public bool ExportaOtlp => Uri.TryCreate(OtlpEndpoint, UriKind.Absolute, out _);
 }
 
 public static class ObservabilityExtensions
@@ -46,8 +49,8 @@ public static class ObservabilityExtensions
                     {
                         activity.SetTag("http.request.body_size", request.ContentLength);
                         activity.SetTag("http.request.method", request.Method);
+                        // Sem url.query: a query string pode carregar dados do usuário (ARQ-18).
                         activity.SetTag("url.path", request.Path);
-                        activity.SetTag("url.query", request.QueryString.ToString());
                     };
                 })
                 .AddHttpClientInstrumentation(options =>
@@ -56,7 +59,7 @@ public static class ObservabilityExtensions
                     options.EnrichWithHttpRequestMessage = (activity, request) =>
                     {
                         activity.SetTag("http.request.method", request.Method?.Method);
-                        activity.SetTag("url.full", request.RequestUri?.ToString());
+                        activity.SetTag("url.full", request.RequestUri?.GetLeftPart(UriPartial.Path));
                     };
                 });
 
@@ -65,7 +68,7 @@ public static class ObservabilityExtensions
                     tracing.AddConsoleExporter();
                 }
 
-                if (!string.IsNullOrEmpty(options.OtlpEndpoint))
+                if (options.ExportaOtlp)
                 {
                     tracing.AddOtlpExporter(otlpOptions =>
                     {
@@ -83,6 +86,14 @@ public static class ObservabilityExtensions
                 if (options.UseConsoleExporter)
                 {
                     metrics.AddConsoleExporter();
+                }
+
+                if (options.ExportaOtlp)
+                {
+                    metrics.AddOtlpExporter(otlpOptions =>
+                    {
+                        otlpOptions.Endpoint = new Uri(options.OtlpEndpoint);
+                    });
                 }
             });
 

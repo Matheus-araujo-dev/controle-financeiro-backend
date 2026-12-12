@@ -337,12 +337,13 @@ public sealed class ContaPagarRecorrenciaService(
             .Where(x => x.RegraRecorrenciaId == regra.Id &&
                         x.DataVencimento > request.DataFim &&
                         x.StatusContaId != StatusConta.LiquidadaId &&
+                        x.StatusContaId != StatusConta.ParcialId &&
                         x.StatusContaId != StatusConta.CanceladaId)
             .ToListAsync(cancellationToken);
 
         foreach (var contaPosterior in contasPosteriores)
         {
-            contaPosterior.Cancelar(StatusConta.CanceladaId);
+            contaPosterior.Cancelar();
             var movimentoEconomico = await dbContext.MovimentacoesFinanceiras
                 .SingleOrDefaultAsync(x => x.ContaPagarId == contaPosterior.Id && x.Natureza == NaturezaMovimentacao.Economica, cancellationToken);
             movimentoEconomico?.Cancelar(StatusMovimentacao.CanceladaId);

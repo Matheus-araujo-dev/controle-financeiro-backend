@@ -3,6 +3,8 @@ using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Conciliacao;
 using ControleFinanceiro.Contracts.Conciliacao;
 
+using ControleFinanceiro.Application.FinanceAI.Agente;
+
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 public sealed class VincularItemConciliacaoTool(ConciliacaoFaturaAppService conciliacao) : IFinanceTool
@@ -56,9 +58,11 @@ public sealed class VincularItemConciliacaoTool(ConciliacaoFaturaAppService conc
                 contaPagarId
             });
         }
-        catch (Exception ex) when (ex.Message.Contains("Conciliacao") || ex.Message.Contains("conta") || ex.Message.Contains("fatura") || ex.Message.Contains("valor") || ex.Message.Contains("parcela"))
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or FormatException or InvalidDataException)
         {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
+            // CC-03: classifica pelo tipo da exceção, não pelo texto da mensagem.
+            return ErroFerramenta.Criar(CodigoErroFerramenta.RegraNegocio, ex.Message,
+                proximoPasso: "Explique o problema ao usuário e ajuste os dados com ele antes de tentar de novo.");
         }
     }
 }

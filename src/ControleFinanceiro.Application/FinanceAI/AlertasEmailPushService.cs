@@ -108,8 +108,6 @@ public sealed class AlertasEmailPushService(
     private async Task ProcessarLimitesCategoriaAsync(DateOnly hoje, CancellationToken ct)
     {
         var competencia = hoje.ToString("yyyy-MM");
-        var inicioMes = new DateOnly(hoje.Year, hoje.Month, 1);
-        var fimMes = inicioMes.AddMonths(1).AddDays(-1);
 
         var usuariosEmail = await (
             from cfg in db.ConfiguracoesNotificacao
@@ -132,36 +130,12 @@ public sealed class AlertasEmailPushService(
 
         foreach (var familiaId in todasFamilias)
         {
-            var metas = await (
-                from m in db.MetasOrcamento
-                join cg in db.ContasGerenciais on m.ContaGerencialId equals cg.Id
-                where m.FamiliaId == familiaId && m.Competencia == competencia
-                select new { m.ContaGerencialId, m.ValorMeta, CategoriaNome = cg.Descricao })
-                .AsNoTracking()
-                .ToListAsync(ct);
-
-            if (metas.Count == 0) continue;
-
-            var realizados = await (
-                from r in db.RateiosContaGerencial
-                join cp in db.ContasPagar on r.ContaPagarId equals cp.Id
-                where r.FamiliaId == familiaId
-                   && r.ContaPagarId.HasValue
-                   && cp.StatusContaId != StatusConta.CanceladaId
-                   && cp.DataVencimento >= inicioMes
-                   && cp.DataVencimento <= fimMes
-                group r.Valor by r.ContaGerencialId into g
-                select new { ContaGerencialId = g.Key, Total = g.Sum() })
-                .AsNoTracking()
-                .ToListAsync(ct);
-
-            var realizadoMap = realizados.ToDictionary(x => x.ContaGerencialId, x => x.Total);
+            var metas = await MetasOrcamentoEmAlerta.ConsultarAsync(db, familiaId, hoje, ct);
 
             foreach (var meta in metas)
             {
-                var realizado = realizadoMap.GetValueOrDefault(meta.ContaGerencialId, 0m);
-                var percentual = meta.ValorMeta > 0 ? realizado / meta.ValorMeta : 0m;
-                if (percentual < 0.90m) continue;
+                var realizado = meta.Realizado;
+                var percentual = meta.Percentual;
 
                 var chaveBase = $"{meta.ContaGerencialId}:{competencia}";
                 var emoji = percentual >= 1m ? "🚨" : "⚠️";

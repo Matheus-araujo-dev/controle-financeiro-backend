@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ControleFinanceiro.Api.Tests.Infrastructure;
 using ControleFinanceiro.Contracts.Financeiro.Investimentos;
+using LiquidezInvestimento = ControleFinanceiro.Contracts.Financeiro.Investimentos.LiquidezInvestimento;
+using TipoInvestimento = ControleFinanceiro.Contracts.Financeiro.Investimentos.TipoInvestimento;
 using ControleFinanceiro.Domain.Financeiro;
 using FluentAssertions;
 

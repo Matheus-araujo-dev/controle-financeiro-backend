@@ -171,7 +171,7 @@ public sealed class IntegridadeRegrasApiTests(CustomWebApplicationFactory factor
         {
             var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
             var compra = await db.ContasPagar.SingleAsync(x => x.Id == extraId);
-            compra.Cancelar(StatusConta.CanceladaId);
+            compra.Cancelar();
             await db.SaveChangesAsync(CancellationToken.None);
         }
 

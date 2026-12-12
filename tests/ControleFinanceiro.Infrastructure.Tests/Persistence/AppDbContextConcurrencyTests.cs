@@ -39,8 +39,8 @@ public sealed class AppDbContextConcurrencyTests
         var contaA = await contextoA.ContasPagar.SingleAsync(x => x.Id == contaId);
         var contaB = await contextoB.ContasPagar.SingleAsync(x => x.Id == contaId);
 
-        contaA.Liquidar(new DateOnly(2026, 4, 15), Guid.NewGuid(), StatusConta.LiquidadaId);
-        contaB.Liquidar(new DateOnly(2026, 4, 15), Guid.NewGuid(), StatusConta.LiquidadaId);
+        contaA.Liquidar(new DateOnly(2026, 4, 15), Guid.NewGuid());
+        contaB.Liquidar(new DateOnly(2026, 4, 15), Guid.NewGuid());
 
         // A primeira gravação vence e renova o ConcurrencyStamp.
         await contextoA.SaveChangesAsync();

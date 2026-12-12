@@ -15,7 +15,8 @@ public sealed class FamiliaAppService(
     ITokenService tokenService,
     IClock clock,
     IOptions<IdentidadeOptions> identidadeOptions,
-    Cadastros.ContasGerenciais.ContasGerenciaisPadraoSeedService contasPadraoSeedService)
+    Cadastros.ContasGerenciais.ContasGerenciaisPadraoSeedService contasPadraoSeedService,
+    SessaoEmissor sessaoEmissor)
 {
     private const int MaxParticipacoesPorUsuario = 3;
 
@@ -115,7 +116,7 @@ public sealed class FamiliaAppService(
         dbContext.DefinirWorkspaceCorrente(familia.Id);
         await contasPadraoSeedService.SeedAsync(familia.Id, cancellationToken);
 
-        return await EmitirSessaoAsync(usuario, familia, PapelFamilia.Administrador, cancellationToken);
+        return await sessaoEmissor.EmitirAsync(usuario, familia, PapelFamilia.Administrador, cancellationToken);
     }
 
     public async Task<int> SeedContasGerenciaisPadraoAsync(CancellationToken cancellationToken)
@@ -342,7 +343,7 @@ public sealed class FamiliaAppService(
             .AsNoTracking()
             .SingleAsync(f => f.Id == familiaId, cancellationToken);
 
-        return await EmitirSessaoAsync(usuario, familia, membro.Papel, cancellationToken);
+        return await sessaoEmissor.EmitirAsync(usuario, familia, membro.Papel, cancellationToken);
     }
 
     public async Task<bool> AlterarPapelMembroAsync(
@@ -353,17 +354,13 @@ public sealed class FamiliaAppService(
         var familiaId = ExigirFamiliaAdministrada();
         var novoPapel = ConverterPapel(papel);
 
-        var membro = await dbContext.MembrosFamilia
-            .SingleOrDefaultAsync(m => m.Id == membroId && m.FamiliaId == familiaId, cancellationToken);
-
-        if (membro is null)
+        var familia = await CarregarFamiliaComMembrosAsync(familiaId, cancellationToken);
+        if (familia is null || familia.Membros.All(m => m.Id != membroId))
         {
             return false;
         }
 
-        await GarantirOutroAdministradorAsync(membro, novoPapel, familiaId, cancellationToken);
-
-        membro.AlterarPapel(novoPapel);
+        ExecutarRegraDeMembros(() => familia.AlterarPapelMembro(membroId, novoPapel));
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;
     }
@@ -372,16 +369,13 @@ public sealed class FamiliaAppService(
     {
         var familiaId = ExigirFamiliaAdministrada();
 
-        var membro = await dbContext.MembrosFamilia
-            .SingleOrDefaultAsync(m => m.Id == membroId && m.FamiliaId == familiaId, cancellationToken);
-
-        if (membro is null)
+        var familia = await CarregarFamiliaComMembrosAsync(familiaId, cancellationToken);
+        if (familia is null || familia.Membros.All(m => m.Id != membroId))
         {
             return false;
         }
 
-        await GarantirOutroAdministradorAsync(membro, novoPapel: null, familiaId, cancellationToken);
-
+        var membro = ExecutarRegraDeMembros(() => familia.RemoverMembro(membroId));
         dbContext.MembrosFamilia.Remove(membro);
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -408,31 +402,22 @@ public sealed class FamiliaAppService(
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevogadoEmUtc, utcNow), cancellationToken);
     }
 
-    private async Task GarantirOutroAdministradorAsync(
-        MembroFamilia membro,
-        PapelFamilia? novoPapel,
-        Guid familiaId,
-        CancellationToken cancellationToken)
+    private Task<Familia?> CarregarFamiliaComMembrosAsync(Guid familiaId, CancellationToken cancellationToken) =>
+        dbContext.Familias
+            .Include(f => f.Membros)
+            .SingleOrDefaultAsync(f => f.Id == familiaId, cancellationToken);
+
+    /// <summary>A regra do último administrador mora no agregado (ARQ-13); aqui vira erro de validação.</summary>
+    private static MembroFamilia ExecutarRegraDeMembros(Func<MembroFamilia> acao)
     {
-        var deixaDeSerAdministrador = membro.Papel == PapelFamilia.Administrador
-            && novoPapel != PapelFamilia.Administrador;
-
-        if (!deixaDeSerAdministrador)
+        try
         {
-            return;
+            return acao();
         }
-
-        var existeOutroAdministrador = await dbContext.MembrosFamilia
-            .AnyAsync(
-                m => m.FamiliaId == familiaId
-                    && m.Id != membro.Id
-                    && m.Papel == PapelFamilia.Administrador,
-                cancellationToken);
-
-        if (!existeOutroAdministrador)
+        catch (InvalidOperationException exception)
         {
             throw new ApplicationValidationException(
-                "A família precisa de ao menos um administrador.",
+                exception.Message,
                 new Dictionary<string, string[]> { ["papel"] = ["A família ficaria sem administrador."] });
         }
     }
@@ -462,9 +447,7 @@ public sealed class FamiliaAppService(
 
         if (!string.Equals(currentUser.Papel, PapelFamilia.Administrador.ToString(), StringComparison.OrdinalIgnoreCase))
         {
-            throw new ApplicationValidationException(
-                "Apenas administradores do workspace podem executar esta acao.",
-                new Dictionary<string, string[]> { ["papel"] = ["Permissão insuficiente."] });
+            throw new ForbiddenException("Apenas administradores do workspace podem executar esta ação.");
         }
 
         return familiaId;
@@ -498,34 +481,6 @@ public sealed class FamiliaAppService(
         }
     }
 
-    private async Task<AuthTokenResponse> EmitirSessaoAsync(
-        Usuario usuario,
-        Familia familia,
-        PapelFamilia papel,
-        CancellationToken cancellationToken)
-    {
-        var refreshTokenValue = tokenService.GenerateOpaqueToken();
-        var sessao = RefreshToken.Criar(
-            usuario.Id,
-            tokenService.HashToken(refreshTokenValue),
-            clock.UtcNow.Add(tokenService.RefreshTokenLifetime));
-        dbContext.RefreshTokens.Add(sessao);
-        var accessToken = tokenService.CreateAccessToken(usuario, familia.Id, papel, sessao.Id);
-
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        return new AuthTokenResponse(
-            accessToken.AccessToken,
-            accessToken.ExpiresAtUtc,
-            refreshTokenValue,
-            new UsuarioAutenticadoResponse(
-                usuario.Id,
-                usuario.Email,
-                usuario.Nome,
-                usuario.AvatarUrl,
-                new WorkspaceResumoResponse(familia.Id, familia.Nome, papel.ToString()),
-                new FamiliaResumoResponse(familia.Id, familia.Nome, papel.ToString())));
-    }
 
     private static PapelFamilia ConverterPapel(string papel)
     {

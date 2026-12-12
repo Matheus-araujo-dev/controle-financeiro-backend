@@ -364,7 +364,9 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext)
         {
             ArgumentException { ParamName: "banco" } => "Banco",
             ArgumentOutOfRangeException { ParamName: "limiteCartoesCompartilhado" } => "LimiteCartoesCompartilhado",
-            _ => "Nome"
+            ArgumentException { ParamName: "nome" } => "Nome",
+            // CC-07: erro sem campo conhecido não pode cair no formulário sob "Nome".
+            _ => "Request"
         };
 
         return ValidationExceptionFactory.Create(campo, exception.Message);

@@ -26,7 +26,7 @@ public sealed class RecorrenciasController(RecorrenciaAppService service, IClock
     public async Task<ActionResult<RecorrenciaListItemResponse>> Obter(Guid id, CancellationToken cancellationToken)
     {
         var response = await service.ObterAsync(id, cancellationToken);
-        if (response is null) return NotFound();
+        if (response is null) return NotFoundResponse("Recorrência não encontrada.");
         return Ok(response);
     }
 

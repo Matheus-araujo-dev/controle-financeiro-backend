@@ -1,6 +1,7 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Common.Validation;
+using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
@@ -15,28 +16,27 @@ public sealed class BuscarContasAPagarTool(IAppDbContext db, IClock clock) : IFi
         {
           "type": "object",
           "properties": {
-            "mes":  { "type": "integer", "description": "Mês (1-12)" },
-            "ano":  { "type": "integer", "description": "Ano (ex: 2026)" },
-            "status": { "type": "string", "description": "Filtrar por status: pendente, vencida, liquidada, em_fatura, futuro (opcional)" },
+            "mes":  { "type": "integer", "description": "Mês (1-12); padrão: mês atual" },
+            "ano":  { "type": "integer", "description": "Ano (ex: 2026); padrão: ano atual" },
+            "status": { "type": "string", "description": "Filtrar por status: pendente, vencida, parcial, liquidada, em_fatura, futuro (opcional)" },
             "pessoaId": { "type": "string", "description": "ID do recebedor para filtrar (opcional)" },
-            "limite": { "type": "integer", "description": "Quantidade máxima de registros (padrão 30)" }
+            "limite": { "type": "integer", "description": "Quantidade máxima de registros (1-50, padrão 30)" }
           },
-          "required": ["mes", "ano"]
+          "required": []
         }
         """;
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var mes = input?["mes"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Month;
-        var ano = input?["ano"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Year;
-        var statusStr = input?["status"]?.GetValue<string>();
-        var pessoaIdStr = input?["pessoaId"]?.GetValue<string>();
-        var limite = input?["limite"]?.GetValue<int>() ?? 30;
-        if (limite > 50) limite = 50;
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        var (mes, ano) = args.MesAno(DataReferencia.Hoje(clock));
+        var statusStr = args.Texto("status");
+        var limite = Math.Min(args.Inteiro("limite", 1) ?? 30, 50);
 
-        Guid? pessoaId = Guid.TryParse(pessoaIdStr, out var pid) ? pid : null;
+        Guid? pessoaId = args.Id("pessoaId");
         Guid? statusId = MapStatus(statusStr);
+        if (statusStr is not null && statusId is null)
+            throw ValidationExceptionFactory.Create("status", $"'{statusStr}' não é um status válido. Use: pendente, vencida, parcial, liquidada, em_fatura, futuro.");
 
         var inicio = new DateOnly(ano, mes, 1);
         var fim = inicio.AddMonths(1).AddDays(-1);

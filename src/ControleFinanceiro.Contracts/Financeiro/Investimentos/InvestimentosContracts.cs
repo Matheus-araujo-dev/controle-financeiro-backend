@@ -1,6 +1,22 @@
-using ControleFinanceiro.Domain.Financeiro;
-
 namespace ControleFinanceiro.Contracts.Financeiro.Investimentos;
+
+/// <summary>Tipo do investimento no contrato da API (mesmos valores do domínio; ARQ-17).</summary>
+public enum TipoInvestimento
+{
+    RendaFixa = 1,
+    RendaVariavel = 2,
+    FundoImobiliario = 3,
+    Criptomoeda = 4,
+    Outro = 5
+}
+
+/// <summary>Liquidez do investimento no contrato da API (mesmos valores do domínio; ARQ-17).</summary>
+public enum LiquidezInvestimento
+{
+    Diaria = 1,
+    Vencimento = 2,
+    Iliquido = 3
+}
 
 public record CriarInvestimentoRequest(
     string Nome,

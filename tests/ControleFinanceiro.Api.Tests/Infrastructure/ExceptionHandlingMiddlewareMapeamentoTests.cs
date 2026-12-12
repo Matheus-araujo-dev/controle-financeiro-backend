@@ -51,6 +51,16 @@ public sealed class ExceptionHandlingMiddlewareMapeamentoTests
     }
 
     [Fact]
+    public async Task ForbiddenException_DeveRetornar403()
+    {
+        var (status, corpo) = await ExecutarAsync(_ =>
+            throw new ControleFinanceiro.Application.Common.Exceptions.ForbiddenException("Apenas administradores."));
+
+        status.Should().Be(StatusCodes.Status403Forbidden);
+        corpo.GetProperty("code").GetString().Should().Be("FORBIDDEN");
+    }
+
+    [Fact]
     public async Task DbUpdateExceptionSemUnicidade_ContinuaSendo500()
     {
         var (status, _) = await ExecutarAsync(_ => throw new DbUpdateException("falha"));

@@ -1,7 +1,7 @@
 using Serilog.Core;
 using Serilog.Events;
 
-namespace ControleFinanceiro.SharedKernel.Logging;
+namespace ControleFinanceiro.Api.Logging;
 
 /// <summary>
 /// Mascara propriedades sensíveis dos eventos de log, inclusive dentro de objetos

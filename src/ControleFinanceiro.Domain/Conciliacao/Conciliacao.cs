@@ -92,8 +92,7 @@ public sealed class Conciliacao : TenantEntity
             ?? throw new InvalidOperationException("Item nao encontrado.");
         if (FaturaId.HasValue) throw new InvalidOperationException("Use o vínculo de conta a pagar para faturas.");
         item.Conciliar(movimentacaoId);
-        ItensConciliados = _itens.Count(i => i.StatusItem != StatusItemConciliacao.Pendente);
-        if (ItensConciliados == TotalItens) Status = StatusConciliacao.Concluida;
+        AtualizarProgresso();
     }
 
     public void IgnorarItem(Guid itemId)
@@ -101,7 +100,6 @@ public sealed class Conciliacao : TenantEntity
         var item = _itens.SingleOrDefault(i => i.Id == itemId)
             ?? throw new InvalidOperationException("Item nao encontrado.");
         item.Ignorar();
-        ItensConciliados = _itens.Count(i => i.StatusItem != StatusItemConciliacao.Pendente);
-        if (ItensConciliados == TotalItens) Status = StatusConciliacao.Concluida;
+        AtualizarProgresso();
     }
 }

@@ -36,6 +36,15 @@ public sealed class ExceptionHandlingMiddleware(
                 exception.Message,
                 new Dictionary<string, string[]>());
         }
+        catch (ForbiddenException exception)
+        {
+            await WriteErrorAsync(
+                context,
+                StatusCodes.Status403Forbidden,
+                "FORBIDDEN",
+                exception.Message,
+                new Dictionary<string, string[]>());
+        }
         catch (FaturaIndisponivelException exception)
         {
             await WriteErrorAsync(

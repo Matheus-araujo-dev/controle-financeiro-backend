@@ -7,7 +7,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class ListarPessoasTool(IAppDbContext db) : IFinanceTool
 {
     public string Name => "listar_pessoas";
-    public string Description => "Lista as pessoas cadastradas na família (responsáveis de compra e fornecedores/recebedores). Use para obter IDs antes de criar um lançamento.";
+    public string Description => "Busca pessoas cadastradas (membros, fornecedores e clientes), com filtro por nome. Nas ferramentas de lançamento basta informar o nome; use esta para ver o cadastro completo de uma pessoa.";
     public string InputSchema => """
         {
           "type": "object",

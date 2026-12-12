@@ -190,9 +190,7 @@ public sealed class ConfiguracaoLlmAppService(
 
         if (!string.Equals(currentUser.Papel, PapelFamilia.Administrador.ToString(), StringComparison.OrdinalIgnoreCase))
         {
-            throw new ApplicationValidationException(
-                "Apenas administradores do workspace podem executar esta acao.",
-                new Dictionary<string, string[]> { ["papel"] = ["Permissão insuficiente."] });
+            throw new ForbiddenException("Apenas administradores do workspace podem executar esta ação.");
         }
 
         return familiaId;

@@ -933,7 +933,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 ## 6. Arquitetura e DDD
 
 ### ARQ-01 — Cerca de 20 ferramentas de escrita do agente não usam o pipeline novo e duplicam regra de negócio
-- **Severidade:** ALTO · **Status:** Parcial no PR #269 (`alterar_lancamento`, `cancelar_lancamento` e `gerenciar_fatura` migradas para o pipeline de operações; `confirmar_importacao_fatura` passa a delegar ao `ImportacaoFaturaService`; `criar_reembolso` já delegava. Todas as escritas restantes ficam sob a confirmação em código. Faltam: `criar_item_conciliacao` e as `gerenciar_*` de cadastro, plano, recorrência, meta, investimento e compra planejada, que ainda gravam direto no domínio; `gerenciar_fechamento` depende de `ICurrentUser`, ausente no WhatsApp)
+- **Severidade:** ALTO · **Status:** Corrigido no PR #277 (complementa o #269: `gerenciar_pessoa`, `gerenciar_categoria`, `gerenciar_forma_pagamento`, `gerenciar_cartao`, `gerenciar_conta_bancaria`, `gerenciar_plano`, `gerenciar_investimento`, `gerenciar_compra_planejada`, `gerenciar_recorrencia`, `gerenciar_meta_orcamento`, `gerenciar_fechamento` e `criar_item_conciliacao` delegam aos app services das telas, leem argumentos por `ArgumentosFerramenta` e respondem por `RespostaFerramenta`/`ErroFerramenta`; a confirmação continua no `ExecutorFerramentas`. `gerenciar_fechamento` passa o usuário explicitamente, sem `ICurrentUser`, e ganhou `fechar`/`reabrir`)
 - **Onde:** `App/FinanceAI/Tools/*.cs` (ex.: `GerenciarInvestimentoTool`, `GerenciarPlanoTool`, `GerenciarRecorrenciaTool`, `GerenciarFechamentoTool`, `GerenciarCartaoTool`, `GerenciarCategoriaTool`, `GerenciarContaBancariaTool`, `GerenciarFormaPagamentoTool`, `GerenciarMetaOrcamentoTool`, `GerenciarCompraPlaneiadaTool`, `ConfirmarImportacaoFaturaCartaoTool`, `CriarReembolsoTool`); pipeline novo em `App/FinanceAI/Agente/ExecutorFerramentas.cs` e `App/FinanceAI/Agente/Operacoes/OperacaoTool.cs`
 - **Problema:** nenhuma ferramenta em `Tools/` usa `AgenteJson`, `ErroFerramenta` ou `IOperacaoAgente`. Todas fazem `JsonNode.Parse` + `GetValue<T>()` à mão, devolvem `{ erro = "..." }` sem estrutura, chamam entidades de domínio e `SaveChanges` direto. O pipeline novo cobre só 4 operações. INT-17, INT-18 e INT-19 são consequência direta. A documentação afirma o contrário.
 - **Impacto:** cada regra nova nas telas precisa ser lembrada em dois lugares; o modelo recebe dois formatos de erro e dois protocolos de escrita.
@@ -947,112 +947,112 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** confirmar no Railway; montar volume em `/app/App_Data` e apontar storage + `PersistKeysToFileSystem` para ele, ou `PersistKeysToDbContext<AppDbContext>` e bucket compatível com S3 para arquivos. Remover o sink de arquivo em produção.
 
 ### ARQ-03 — Máquina de estados de ContaPagar/ContaReceber não é protegida pelo agregado
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Parcial no PR #277 (transições só pelo agregado: `Liquidar`, `RegistrarPagamentoParcial`, `Cancelar` e `Estornar` com guardas em `ContaFinanceiraRegras`; `Atualizar` não recebe mais status. Mantido: a conta bancária planejada e a da liquidação continuam no mesmo campo — separar exige coluna nova e migration, e o estorno preserva o valor em vez de apagá-lo)
 - **Onde:** `Domain/Financeiro/ContaPagar.cs:521-532, 524, 578-588, 607-615, 746-751`; `Domain/Financeiro/ContaReceber.cs:251-279, 297-308, 333-343, 361-369, 437`
 - **Problema:** `Liquidar(data, conta, statusContaLiquidadaId)` aceita qualquer Guid e não barra conta já liquidada; é chamado com `ParcialId` (`ContaPagarLiquidacaoService.cs:85, 99`) e ainda emite `ContaPagarLiquidadaEvent` com o valor cheio (de novo em `:182`). `Atualizar(..., statusContaId, ...)` grava o status recebido. `Cancelar(statusContaCanceladaId)` aceita qualquer Guid e permite cancelar conta Parcial. `Estornar` zera `ContaBancariaId`, apagando a conta bancária planejada.
 - **Impacto:** hoje a Application evita os piores casos (`LiquidacaoService.cs:27`, `SharedHelper.cs:272-273`), mas qualquer caminho novo (ferramenta do agente, importação) corrompe estado sem o domínio reclamar.
 - **Correção recomendada:** `Liquidar(data, conta)`, `RegistrarPagamentoParcial(...)`, `Cancelar()`, `Estornar()` sem parâmetro de status; `Atualizar` sem status; guardar a conta bancária prevista separada da de liquidação.
 
 ### ARQ-04 — Conciliação: itens mudam de estado sem guarda e o progresso tem duas implementações
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (`ItemConciliacao` com guardas de transição; o progresso da `Conciliacao` tem uma só implementação, `AtualizarProgresso`)
 - **Onde:** `Domain/Conciliacao/ItemConciliacao.cs:54-68, 76-86`; `Domain/Conciliacao/Conciliacao.cs:83-106`
 - **Problema:** `Conciliar` não verifica o status atual. `Ignorar` só barra item com `ContaPagarVinculadaId`, então um item de extrato conciliado pode ser ignorado. `ItemConciliacao.Criar` é público e sem validação (descrição nula → `NullReferenceException`, valor 0 aceito). `ConciliarItem`/`IgnorarItem` repetem o cálculo de `AtualizarProgresso` sem o ramo que volta para EmRevisao.
 - **Impacto:** reprocessar o mesmo item troca a movimentação vinculada silenciosamente; não há operação de desfazer.
 - **Correção recomendada:** guarda "somente Pendente" em `Conciliar`/`Ignorar` (idempotente para o mesmo id), `AtualizarProgresso()` nos três métodos, validar em `Criar`.
 
 ### ARQ-05 — `PlanejamentoCompra` aceita qualquer status em `Atualizar` e reverte sem guardas
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (`PlanejamentoCompra.Atualizar` não recebe status; mudanças de status só por transições com guarda, usadas pelo `PlanejamentoCompraAppService.AlterarStatusAsync`)
 - **Onde:** `Domain/PlanejamentoCompras/PlanejamentoCompra.cs:85-142, 161-183`
 - **Problema:** `Criar`/`Atualizar` gravam o `status` recebido. `ReverterParaPlanejada` e `CancelarPlanejamento` apagam o vínculo com a conta a pagar sem checar nada. `MarcarComoConvertidaEmContaPagar` usa `DateTime.UtcNow` interno.
 - **Impacto:** a ferramenta do agente (`GerenciarCompraPlaneiadaTool.cs:200-212`) cancela ou reverte uma compra já convertida, e a conta a pagar gerada fica órfã.
 - **Correção recomendada:** tirar `status` de `Atualizar`; exigir conta desvinculada ou cancelada para reverter/cancelar.
 
 ### ARQ-06 — ContasPagar e ContasReceber (Application) são cópias que já divergiram
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (divergências de contas a receber resolvidas: edição que cria recorrência gera as ocorrências na mesma transação; liquidação com "atualizar recorrência" atualiza as ocorrências seguintes; edição da 1ª parcela, ou com o novo `AtualizarParcelasFuturas`, propaga; pagador/recebedor validados pelos papéis; pausa respeita `aPartirDe`; `GerarOcorrenciasAsync` já delegava a `GerarPorRegraAsync`. Extraído o que era idêntico na configuração de recorrência para `RecorrenciaContaConfiguracao`; o restante dos pares segue separado, para extrair aos poucos)
 - **Onde:** pares `ContaPagar*`/`ContaReceber*` em `App/Financeiro/` (QueryService, SharedHelper, RecorrenciaService, LiquidacaoService, CriacaoService)
 - **Problema:** mesma lógica mantida duas vezes. Divergências já existentes: ContaReceber `AtualizarAsync` com nova recorrência não gera ocorrências (`ContaReceberRecorrenciaService.cs:38-44,84` vs `ContaPagarRecorrenciaService.cs:122-128`); `GerarOcorrenciasAsync` de CR duplica `GerarPorRegraAsync` (`:150-165` vs `:171-187`); CR não atualiza ocorrências futuras ao liquidar com `AtualizarRecorrencia` (CP faz em `ContaPagarLiquidacaoService.cs:61-66`); `aPartirDe` é ignorado em CR (`:190-200`); CR não propaga edição para parcelas; CR não valida `EhPagador`/`EhRecebedor`.
 - **Impacto:** cada correção precisa ser feita duas vezes e metade é esquecida. (Duplicação equivalente no domínio: CC-02.)
 - **Correção recomendada:** extrair gradualmente o que é idêntico, começando pelos pontos tocados pelas correções deste documento.
 
 ### ARQ-07 — Anexos: arquivo gravado antes do banco, tipo confiado ao cliente, persistência em disco local
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Parcial no PR #277 (o `Anexo` é criado antes e seu `Id` é a chave no storage; o arquivo é apagado se o `SaveChanges` falhar; assinatura do conteúdo (magic bytes) conferida contra a extensão/MIME; workspace resolvido como no restante da API. Pendente: (e), o storage em disco do container, que depende da decisão de ARQ-02)
 - **Onde:** `App/Anexos/AnexoAppService.cs:55-76, 106-110, 126-147`; `Infra/Anexos/LocalAnexoFileStorage.cs:20-21`
 - **Problema:** (a) o arquivo é salvo antes do `SaveChangesAsync` (órfão em disco se o banco falhar; idem na exclusão); (b) o `Guid.NewGuid()` passado ao storage não é o `Id` do `Anexo`; (c) MIME e extensão vêm do cliente, sem checar assinatura do conteúdo; (d) usa `currentUser.FamiliaId`, enquanto outros pontos usam `dbContext.WorkspaceCorrente ?? WorkspaceId ?? FamiliaId` (`DashboardDbHelpers.cs:152`); (e) storage em disco do container (ver ARQ-02; não verificado).
 - **Impacto:** arquivos órfãos; conteúdo arbitrário servido com o MIME declarado (mitigado: download como attachment e autenticado); perda de anexos se (e) se confirmar.
 - **Correção recomendada:** criar o `Anexo` antes e usar seu `Id` no caminho; apagar o arquivo se o `SaveChanges` falhar; validar magic bytes.
 
 ### ARQ-08 — Migrations rodam em background depois de a API aceitar tráfego, e a falha final é engolida
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (`/health/ready` fica não pronto até as migrations terminarem e reporta a falha; o Railway usa `/health/ready` como healthcheck)
 - **Onde:** `Api/BackgroundServices/MigrationStartupService.cs:11-18,44-54`; `railway.toml:5` (`healthcheckPath = "/health/live"`)
 - **Problema:** `StartAsync` só registra um callback em `ApplicationStarted` que dispara `Task.Run`. O `throw` da linha 53 acontece numa task descartada. O healthcheck só tem o check `self`.
 - **Impacto:** deploy com migration nova: a versão é promovida assim que `/health/live` responde; durante a migration (ou para sempre, se falhar nas 5 tentativas) o código novo roda contra o schema antigo. Os workers também começam antes do schema estar pronto.
 - **Correção recomendada:** aplicar migrations de forma síncrona antes de `app.Run()` (falhando o startup), ou health check "migrations" e apontar o Railway para `/health/ready`.
 
 ### ARQ-09 — Serilog ignora a configuração: produção loga em Debug
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (`SerilogConfiguracao` lê o nível da configuração por ambiente; fora de Development o padrão é Information e o formato é JSON compacto)
 - **Onde:** `Api/Program.cs:41-59`; `Api/appsettings.Production.json:8-14`; `Api/appsettings.json:26-31`
 - **Problema:** o logger é montado em código com `MinimumLevel.Debug()` e sem `ReadFrom.Configuration`; a seção `Logging:LogLevel` só vale para o provider padrão, que o Serilog substitui.
 - **Impacto:** todo `LogDebug` sai em produção, inclusive o que registra telefone (`WhatsappMensagemService.cs:30`). O console usa template de texto e o arquivo (efêmero) é o que sai em JSON — invertido para quem coleta stdout.
 - **Correção recomendada:** nível mínimo por ambiente (`Information` em produção); console com `CompactJsonFormatter` em produção; remover o sink de arquivo ou a seção `Logging` morta.
 
 ### ARQ-10 — Controllers com acesso direto ao DbContext e regra de negócio
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (`AlertasController` e `PerfilWhatsappController` delegam a `NotificacaoAppService` e `PerfilWhatsappAppService`; a geração do QR do WhatsApp fica no controller por ser ponte com a infraestrutura)
 - **Onde:** `Api/Controllers/AlertasController.cs:19-164`; `Api/Controllers/PerfilWhatsappController.cs:17-162`
 - **Problema:** os dois injetam `IAppDbContext`, fazem consultas, criam entidades e decidem valores padrão (`AlertasController.cs:39`; `PerfilWhatsappController.cs:116`). São os únicos fora do padrão "controller fino + app service", e é onde mora SEG-04.
 - **Impacto:** defaults duplicados com o domínio podem divergir; regra não testável sem HTTP. Com API key, `currentUser.UserId` é o Id da chave (`ApiKeyAuthenticationHandler.cs:108`): `PUT /alertas/configuracao` ou `PUT /perfil/whatsapp` estouram em FK → 500.
 - **Correção recomendada:** extrair `NotificacaoAppService` e `PerfilWhatsappAppService`; neles, rejeitar `auth_method=api_key` com 403.
 
 ### ARQ-11 — `CriarParaFatura` cria conta sem rateios; conta única ignora `dataAtual`
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (a conta criada para a fatura recebe rateio e respeita a data informada; o pagamento de fatura é reconhecido por `EhPagamentoDeFatura`, sem novo valor de origem)
 - **Onde:** `Domain/Financeiro/ContaPagar.cs:152-180, 206-235`
 - **Problema:** `CriarParaFatura` não chama `SubstituirRateios`, contra a invariante "Ao menos um rateio é obrigatório" (`:777`), e nasce com `Origem = Manual` e sem evento. Em `CriarParcelas` com `quantidadeParcelas <= 1`, `dataAtual` é ignorado: conta única com vencimento em mês futuro fica Pendente, enquanto parcelada fica Futuro.
 - **Impacto:** qualquer código que assuma `Rateios.Any()` quebra na conta da fatura (provavelmente intencional, mas não explícito).
 - **Correção recomendada:** marcar o caso (`Origem = Fatura` ou flag) e aplicar a regra de Futuro também à conta única.
 
 ### ARQ-12 — FaturaCartao: reabrir pagamento perde o estado "Fechada"; no-ops silenciosos; competência sem validação
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (value object `Competencia` valida a competência na `FaturaCartao` e nos demais pontos que a recebem; `ReabrirPagamento(hoje)` volta para Fechada quando o fechamento já passou; `AtualizarDadosGerados` em fatura fechada/paga recalcula o total e devolve `false`, em vez de sair em silêncio; a fatura não exige mais total positivo)
 - **Onde:** `Domain/Financeiro/FaturaCartao.cs:43-56, 62-75, 113-123, 148-159`; `Domain/Financeiro/FechamentoMensal.cs:106-118`; `Domain/Financeiro/MetaOrcamento.cs:45-65`
 - **Problema:** `ReabrirPagamento` sempre volta para Aberta; `AtualizarDadosGerados` pode então re-datá-la. `AtualizarDadosGerados`/`AtualizarValorTotal` retornam em silêncio para Paga/Fechada. `ValorTotal > 0` impede fatura só de créditos. A competência "yyyy-MM" é validada em dois lugares com código copiado e não é validada em `FaturaCartao`.
 - **Impacto:** estado de fatura inconsistente após estorno; validações duplicadas.
 - **Correção recomendada:** value object `Competencia` (ano, mês, `Proxima()`, `ToString()`), usado também em `FaturaCartaoCompetencia`; `ReabrirPagamento` voltar para Fechada quando `DataFechamento` já passou.
 
 ### ARQ-13 — Identidade: `Familia` sem invariantes de membros; revogação de refresh token não idempotente
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (`Familia.AlterarPapelMembro`/`RemoverMembro` com a regra do último administrador; `RefreshToken.Revogar` idempotente; `ConviteFamilia.MarcarExpirado` só age em pendentes)
 - **Onde:** `Domain/Identidade/Familia.cs:36-46`; `Domain/Identidade/MembroFamilia.cs:46`; `Domain/Identidade/RefreshToken.cs:44-48`; `Domain/Identidade/ConviteFamilia.cs:93`
 - **Problema:** `Familia` não tem remover membro nem regra de "último administrador"; `AlterarPapel` é chamado direto no membro (`FamiliaAppService.cs:307`). `RefreshToken.Revogar` sobrescreve a data de revogação original. `MarcarExpirado` não checa status. (A parte de normalização de e-mail do mesmo achado está em LOG-18.)
 - **Impacto:** invariantes de família dependem só da Application.
 - **Correção recomendada:** mover `AlterarPapel`/`RemoverMembro` para `Familia` com a regra do último admin; `Revogar` idempotente.
 
 ### ARQ-14 — SharedKernel carrega infraestrutura e abstrações duplicadas
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (`LogHandler` removido; `SensitiveDataEnricher` foi para a Api; SharedKernel sem Serilog/Logging; eventos de domínio removidos com ARQ-15)
 - **Onde:** `SharedKernel/ControleFinanceiro.SharedKernel.csproj:8-9`; `SharedKernel/Abstractions/LogHandler.cs:58-75`; `Domain/Events/IDomainEvent.cs:6`; `Domain/Events/DomainEventBase.cs:7-16`
 - **Problema:** o kernel (e, por transitividade, o Domain) referencia Serilog e Microsoft.Extensions.Logging. `LogHandler` com correlationId cria um `CorrelationScope` vazio. Existem dois `IDomainEvent`. `DomainEventBase` cria um `IClock` estático privado que só embrulha `DateTime.UtcNow`.
 - **Impacto:** dependências de infraestrutura no núcleo e abstrações redundantes.
 - **Correção recomendada:** mover `SensitiveDataEnricher` para Api/Infrastructure, remover `LogHandler`, manter um só `IDomainEvent`, usar `DateTimeOffset.UtcNow` direto.
 
 ### ARQ-15 — Eventos de domínio existem só para log e são assimétricos
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (os eventos só alimentavam log: removidos junto com handlers e dispatcher)
 - **Onde:** `Domain/Financeiro/Events/*.cs`; `Domain/Financeiro/ContaPagar.cs:137-148`; `Domain/Financeiro/ContaReceber.cs:122-123`; `Infra/Events/DomainEventDispatcher.cs`; `Infra/Events/Handlers/*` (ex.: `ContaPagarCriadaEventHandler.cs:12-20`); `Infra/Persistence/AppDbContext.cs:167-181`, `:155-160`
 - **Problema:** os três handlers apenas logam (com descrição e valor). `ContaReceber` não tem evento de criação; estorno e cancelamento não geram evento; os efeitos reais são orquestrados à mão nos serviços. O dispatcher usa `dynamic` + reflexão a cada `SaveChangesAsync`, depois do save; exceção num handler futuro devolveria 500 com dado já gravado. O `SaveChanges` síncrono não despacha nem limpa eventos.
 - **Impacto:** infraestrutura sem consumidor real e com semântica de falha indefinida.
 - **Correção recomendada:** remover eventos, handlers e dispatcher até existir consumidor real (mais barato), ou usá-los para um efeito real e definir a semântica de falha.
 
 ### ARQ-16 — Registro de DI por convenção largo demais e com exceções manuais
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (a convenção registra só `*AppService`, `*CommandService` e `*QueryService`; os demais serviços de apoio são registrados explicitamente; teste resolve todos os controllers e ferramentas)
 - **Onde:** `App/DependencyInjection.cs:19-25, 29-76`
 - **Problema:** qualquer classe pública terminada em "Service"/"EventHandler" vira Scoped. Isso inclui `InMemoryFeatureFlagService` (também Singleton via `AddFeatureFlags`) e `LookupCacheService` (duas vezes). Helpers fora do sufixo precisam de registro manual.
 - **Impacto:** lifetime errado passa despercebido (origem de PERF-05).
 - **Correção recomendada:** restringir a `*AppService`/`*QueryService`/`*CommandService` e registrar o resto explicitamente; teste que resolve todos os controllers.
 
 ### ARQ-17 — Contracts referencia Domain e mistura dois padrões de enum
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (Contracts não referencia mais Domain; `TipoInvestimento`/`LiquidezInvestimento` próprios do contrato — mesmos nomes e valores no OpenAPI —, mapeados no `InvestimentoAppService`)
 - **Onde:** `Contracts/ControleFinanceiro.Contracts.csproj:8`; único uso em `Contracts/Financeiro/Investimentos/InvestimentosContracts.cs:1`
 - **Problema:** Cadastros duplica enums no contrato e mapeia à mão (ex.: ~30 linhas em `FormaPagamentoAppService.cs:205-233`), enquanto Investimentos expõe enums do domínio.
 - **Impacto:** dependência indevida de Contracts em Domain.
 - **Correção recomendada:** mover os dois enums de investimento para Contracts e remover a referência.
 
 ### ARQ-18 — Observabilidade: exportador OTLP aponta para localhost em produção; health checks decorativos
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (exportador OTLP só com endpoint configurado; tag `url.query` removida; health check decorativo de logging removido)
 - **Onde:** `Api/appsettings.json:32-37` (não sobrescrito em `appsettings.Production.json:15-17`); `Api/Configuration/ObservabilityExtensions.cs:50,68-74`; `Api/Program.cs:122-123`
 - **Problema:** salvo override por variável de ambiente (não visível no repositório), o exportador de traces tenta `localhost:4317` e falha em silêncio; métricas só têm exportador de console, desligado em produção. `url.query` é gravado como tag de trace. Os checks `self` e `logging` sempre retornam Healthy.
 - **Impacto:** nenhuma métrica ou trace sai; query string inteira em trace.
@@ -1063,70 +1063,70 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 ## 7. Clean code e boas práticas
 
 ### CC-01 — Erros de tipo e de faixa das ferramentas antigas viram "REGRA_NEGOCIO" com mensagem do .NET; schemas divergem do código
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (leitor compartilhado `ArgumentosFerramenta`: aceita "6", "45,90", "15/12/2026" e devolve VALIDACAO com o campo para tipo/faixa inválidos; consultas e cadastros do agente migrados; schemas alinhados ao código — mês/ano opcionais, `comparar_meses` exige `mes1`/`mes2`, status `parcial` documentado)
 - **Onde:** `App/FinanceAI/Agente/ExecutorFerramentas.cs:118`; ferramentas `BuscarContasAPagarTool`, `BuscarContasAReceberTool`, `BuscarGastosPorCategoriaTool`, `BuscarGastosPorMembroTool`, `BuscarMovimentacoesTool`, `BuscarResumoMensalTool`, `CompararMesesTool`, `BuscarFaturasCartaoTool`
 - **Problema:** `GetValue<int>()` com `"6"` e `new DateOnly(ano, 13, 1)` lançam exceções em inglês que o executor classifica como regra de negócio. Schemas marcam `mes`/`ano` como `required` embora o código tenha padrão; `limite` só tem teto; status `parcial` é aceito mas não documentado; `DateOnly.TryParse` depende de cultura e ignora data inválida.
 - **Impacto:** o modelo recebe mensagens técnicas do .NET como se fossem regra do sistema.
 - **Correção recomendada:** leitor de argumentos compartilhado (int/decimal/data ISO tolerantes, com faixa) que lance `ErroFerramenta` de validação; alinhar `required` ao código.
 
 ### CC-02 — ContaPagar e ContaReceber (domínio) duplicam ~400 linhas; regex de parcela remove datas da descrição
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (regras de status e o regex de parcela em `ContaFinanceiraRegras`, compartilhado pelas duas entidades; o regex não remove mais datas da descrição. As entidades seguem separadas por mapearem tabelas distintas)
 - **Onde:** `Domain/Financeiro/ContaPagar.cs:9-11, 445-452, 505-519, 555-588, 768-791`; `Domain/Financeiro/ContaReceber.cs:9-11, 281-343, 465-507`
 - **Problema:** `Liquidar`, `Estornar`, `Cancelar`, `AtualizarValorLiquido`, `ValidarRateios`, `AjustarDescricaoParcela`, pausa/retomada e vínculo de conta contrária são cópias. O regex `\d{1,2}/\d{1,2}` apaga qualquer "n/m" da descrição.
 - **Impacto:** "Ingresso show 10/12" em 3x vira "Ingresso show 1/3", "… 2/3", "… 3/3"; correções precisam ser feitas duas vezes.
 - **Correção recomendada:** extrair um tipo interno compartilhado (valores + rateios) e remover só marcador no fim da string com total igual à quantidade de parcelas.
 
 ### CC-03 — Tratamento de exceção por texto da mensagem
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (as ferramentas de conciliação tratam exceções por tipo e devolvem `ErroFerramenta`; o executor mapeia `KeyNotFoundException`, `FormatException` e `InvalidCastException` por tipo)
 - **Onde:** `App/FinanceAI/Tools/CriarItemConciliacaoTool.cs:169`, `IgnorarItemConciliacaoTool.cs:47`, `VincularItemConciliacaoTool.cs:59`, `IniciarConciliacaoBancariaTool.cs:98`, `IniciarConciliacaoFaturaTool.cs:107`
 - **Problema:** filtros `when (ex.Message.Contains("conta") ...)` decidem o que é erro de negócio.
 - **Impacto:** mudar o texto de uma mensagem no serviço muda o comportamento da ferramenta.
 - **Correção recomendada:** capturar o tipo de exceção de validação dos serviços.
 
 ### CC-04 — Ferramentas redundantes e descrições que contradizem o protocolo novo
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (anotações MCP derivadas de `FerramentasSomenteLeitura`; `listar_meios_pagamento` removida; descrições das `listar_*` apontam para `carregar_contexto` e as `gerenciar_*` não mandam mais listar)
 - **Onde:** `App/FinanceAI/Tools/ListarCategoriasTool.cs`, `ListarMeiosPagamentoTool.cs`, `ListarCartoesTool.cs`, `ListarContasBancariasTool.cs`, `ListarPessoasTool.cs:28` versus `App/FinanceAI/Agente/CarregarContextoTool.cs`; `Api/Mcp/McpServidor.cs:39-40`
 - **Problema:** cinco listagens se sobrepõem a `carregar_contexto`; `listar_meios_pagamento` ainda instrui a buscar IDs antes de criar lançamento, o oposto do protocolo por nomes. No MCP as anotações são por prefixo de nome: `criar_`, `confirmar_`, `importar_`, `vincular_` saem sem `destructiveHint`, e `gerenciar_*` com ação `listar` sai como destrutiva.
 - **Impacto:** mais definições por rodada (custo) e o modelo às vezes segue o fluxo antigo.
 - **Correção recomendada:** remover as listagens cobertas pelo contexto (ou reduzir a uma `buscar_cadastro`) e declarar leitura/escrita na própria ferramenta.
 
 ### CC-05 — Duplicações relevantes no agente
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (`SaldoContasBancarias` para as três ferramentas de saldo — `buscar_saldo_atual` passou a aplicar o filtro `contaBancariaId`; `ItensFaturaAgente` para preview e confirmação de importação; `NomeArquivoGerado` para as `gerar_*`; `MetasOrcamentoEmAlerta` para os alertas de WhatsApp/e-mail/push, sem contar a conta consolidada da fatura; upload temporário único no `AgenteController`)
 - **Onde:** cálculo de saldo em `App/FinanceAI/Tools/BuscarSaldoAtualTool.cs:34-45`, `BuscarResumoMensalTool.cs:73-97`, `ProjetarFluxoCaixaTool.cs:40-53`; ~60 linhas iguais entre `ImportarFaturaCartaoTool.cs` e `ConfirmarImportacaoFaturaCartaoTool.cs`; `SanitizeFileName` em 3 ferramentas `Gerar*`; consulta de metas/realizado em `AlertasVencimentoService.cs` e `AlertasEmailPushService.cs`; `PerguntarComArquivo` e `PerguntarStreamComArquivo` em `Api/Controllers/AgenteController.cs`
 - **Problema:** a mesma regra em vários lugares já divergiu (filtros de status diferentes).
 - **Impacto:** saldo calculado de três formas.
 - **Correção recomendada:** serviço de saldo, helper de parsing de fatura, helper de nome de arquivo e método comum de upload.
 
 ### CC-06 — Sugestões por LLM na conciliação: lista sem limite, falha silenciosa e chamada dentro do upload
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Parcial no PR #277 (sugestões em lotes de 40, cada lote com log e fallback heurístico em caso de falha; confiança limitada a 0..1; o catch do auto-sugerir loga. Pendente: tirar a sugestão do request de upload, o que exige um job em segundo plano)
 - **Onde:** `App/Conciliacao/ConciliacaoSugestaoService.cs:88-99, 175`; `App/Conciliacao/ConciliacaoFaturaAppService.cs:64, 69-97`
 - **Problema:** todos os itens pendentes vão em um único prompt; com fatura grande a resposta pode truncar e todas as sugestões são descartadas. `AutoSugerirAsync` tem `catch` vazio e roda dentro do request de upload. `confianca` do LLM não é limitada a 0..1.
 - **Impacto:** sugestões perdidas sem diagnóstico; upload mais lento.
 - **Correção recomendada:** lotes de ~40, log no catch, limitar a confiança.
 
 ### CC-07 — Erros de domínio atribuídos ao campo errado
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (erros de domínio de conta bancária e forma de pagamento vão para o campo do request — `Nome` etc. — em vez de um campo genérico)
 - **Onde:** `App/Cadastros/ContasBancarias/ContaBancariaAppService.cs:361-370`; `App/Cadastros/FormasPagamento/FormaPagamentoAppService.cs:145-148, 182-185`
 - **Problema:** o campo padrão do erro é "Nome", inclusive para tipo inválido ou data do saldo inicial.
 - **Impacto:** erro aparece no formulário sob o campo Nome.
 - **Correção recomendada:** default "Request" como nos demais services.
 
 ### CC-08 — Emissão de sessão duplicada entre `AuthAppService` e `FamiliaAppService`
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (`SessaoEmissor` único, usado por `AuthAppService` e `FamiliaAppService`)
 - **Onde:** `App/Identidade/AuthAppService.cs:182-213` e `App/Identidade/FamiliaAppService.cs:421-448`
 - **Problema:** o mesmo método existe nos dois services. (As mensagens com encoding corrompido do mesmo achado estão em LOG-33.)
 - **Impacto:** qualquer mudança na sessão precisa ser feita em dois lugares.
 - **Correção recomendada:** extrair um `SessaoEmissor` usado pelos dois.
 
 ### CC-09 — Erro de permissão devolvido como 400 `VALIDATION_ERROR`
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (`ForbiddenException` → 403 `FORBIDDEN` na API e `PERMISSAO` no agente; API key recusada com 403 em perfil/alertas, chaves de API, configuração de LLM e família)
 - **Onde:** `App/Identidade/ApiKeyAppService.cs:98-103`, `App/Identidade/FamiliaAppService.cs:383-388`, `App/FinanceAI/ConfiguracaoLlmAppService.cs:188`; contraste com `Forbid()` em `Api/Controllers/ApiKeysController.cs:39-40`
 - **Problema:** "Apenas administradores..." sai como `ApplicationValidationException` → 400.
 - **Impacto:** o frontend não distingue permissão de validação.
 - **Correção recomendada:** `ForbiddenException` mapeada para 403 `FORBIDDEN` (some junto com SEG-02).
 
 ### CC-10 — Inconsistências REST pontuais
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Parcial no PR #277 (feito: `AnexosController` com `BadRequestResponse`; `RecorrenciasController` com `NotFoundResponse`; `[Authorize]` duplicado removido do `SecurityController`; validação única de `mesReferencia` no Dashboard. Pendente por depender do contrato com o frontend: alias `POST`/`DELETE` de `remover-da-fatura`, `DELETE` que cancela em Planos/Transferências e `PATCH` para ações; `security/me` ainda devolve `Mode`, só a usuários autenticados; `comparativo-mensal` limita `Meses` a 2..12 em vez de rejeitar)
 - **Onde e problema:**
   - `Api/Controllers/ContasPagarController.cs:157-158`: a mesma ação responde a `POST` e `DELETE` em `{id}/remover-da-fatura`.
   - `RecorrenciasController.cs:28`: `NotFound()` sem corpo; `AnexosController.cs:41`: `BadRequest` com string crua.
@@ -1138,7 +1138,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** padronizar ao tocar em cada controller; conferir o frontend antes de remover o alias `DELETE`/`POST`.
 
 ### CC-11 — Dois tokens de concorrência na mesma entidade
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (`UpdatedAtUtc` deixou de ser token de concorrência em `ContaPagar` e `FaturaCartao`; fica só o `xmin`. Sem mudança relacional, sem migration)
 - **Onde:** `Infra/Persistence/Configurations/ContaPagarConfiguration.cs:20`, `FaturaCartaoConfiguration.cs:14` (`UpdatedAtUtc.IsConcurrencyToken()`) + `Infra/Persistence/AppDbContext.cs:236-259` (`ConcurrencyStamp`)
 - **Problema:** redundante; `ContaReceber` e `MovimentacaoFinanceira` só têm o stamp. Sem bug observado.
 - **Impacto:** nenhum observado.

@@ -1,13 +1,23 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
-using ControleFinanceiro.Domain.PlanejamentoCompras;
-using Microsoft.EntityFrameworkCore;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.PlanejamentoCompras;
+using ControleFinanceiro.Contracts.PlanejamentoCompras;
+using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarCompraPlaneiadaTool(IAppDbContext db) : IFinanceTool
+/// <summary>
+/// Adaptador do agente para compras planejadas: delega ao <see cref="PlanejamentoCompraAppService"/>
+/// (ARQ-01) — mesmas validações de categoria/pagador e as transições de status do agregado.
+/// </summary>
+public sealed class GerenciarCompraPlaneiadaTool(PlanejamentoCompraAppService compras, IClock clock) : IFinanceTool
 {
+    private static readonly Dictionary<string, string> StatusPorAcao = new(StringComparer.Ordinal)
+    {
+        ["comprar"] = "Comprada",
+        ["cancelar"] = "Cancelada",
+        ["reverter"] = "Planejada"
+    };
+
     public string Name => "gerenciar_compra_planejada";
     public string Description => "Gerencia compras planejadas: listar, criar, atualizar, marcar como comprada, cancelar ou reverter para planejada.";
     public string InputSchema => """
@@ -23,8 +33,8 @@ public sealed class GerenciarCompraPlaneiadaTool(IAppDbContext db) : IFinanceToo
             "prioridade":                  { "type": "string",  "enum": ["baixa", "media", "alta"], "description": "Prioridade (padrão: media)" },
             "parcelavel":                  { "type": "boolean", "description": "Se pode ser parcelado (padrão: false)" },
             "quantidadeParcelasDesejada":  { "type": "integer", "description": "Número de parcelas desejadas (>=2, se parcelável)" },
-            "contaGerencialId":            { "type": "string",  "description": "ID da categoria" },
-            "pagadorId":               { "type": "string",  "description": "ID do pagador" },
+            "contaGerencialId":            { "type": "string",  "description": "ID da categoria de despesa (obrigatório para criar)" },
+            "pagadorId":                   { "type": "string",  "description": "ID da pessoa pagadora (obrigatório para criar)" },
             "link":                        { "type": "string",  "description": "URL do produto (opcional)" },
             "observacao":                  { "type": "string",  "description": "Observação (opcional)" }
           },
@@ -34,186 +44,95 @@ public sealed class GerenciarCompraPlaneiadaTool(IAppDbContext db) : IFinanceToo
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var acao = input?["acao"]?.GetValue<string>();
-
-        try
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        var acao = args.Texto("acao");
+        return acao switch
         {
-            return acao switch
-            {
-                "listar" => await ListarAsync(cancellationToken),
-                "criar" => await CriarAsync(input!, context, cancellationToken),
-                "atualizar" => await AtualizarAsync(input!, cancellationToken),
-                "comprar" => await AlterarStatusAsync(input!, "comprar", cancellationToken),
-                "cancelar" => await AlterarStatusAsync(input!, "cancelar", cancellationToken),
-                "reverter" => await AlterarStatusAsync(input!, "reverter", cancellationToken),
-                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: listar, criar, atualizar, comprar, cancelar ou reverter." })
-            };
-        }
-        catch (InvalidOperationException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
+            "listar" => await ListarAsync(cancellationToken),
+            "criar" => await CriarAsync(args, cancellationToken),
+            "atualizar" => await AtualizarAsync(args, cancellationToken),
+            "comprar" or "cancelar" or "reverter" => Resultado(
+                await compras.AlterarStatusAsync(args.IdObrigatorio("compraId"), StatusPorAcao[acao], cancellationToken),
+                c => acao switch
+                {
+                    "comprar" => $"Compra '{c.Titulo}' marcada como comprada.",
+                    "cancelar" => $"Compra '{c.Titulo}' cancelada.",
+                    _ => $"Compra '{c.Titulo}' revertida para planejada."
+                }),
+            _ => RespostaFerramenta.AcaoInvalida("listar", "criar", "atualizar", "comprar", "cancelar", "reverter")
+        };
     }
 
     private async Task<string> ListarAsync(CancellationToken ct)
     {
-        var compras = await db.ComprasPlanejadas
-            .AsNoTracking()
-            .OrderByDescending(c => c.DataDesejada)
-            .ThenBy(c => c.Titulo)
-            .Select(c => new
-            {
-                c.Id, c.Titulo, c.Descricao, c.ValorEstimado,
-                c.DataDesejada, c.Prioridade, c.Status,
-                c.Parcelavel, c.QuantidadeParcelasDesejada
-            })
-            .ToListAsync(ct);
+        var lista = await compras.ListarAsync(
+            new CompraPlanejadaListQueryRequest { PageSize = 200, SortDirection = Contracts.Common.SortDirection.Desc },
+            ct);
 
-        return JsonSerializer.Serialize(new
+        return AgenteJson.Serializar(new
         {
-            total = compras.Count,
-            compras = compras.Select(c => new
+            total = lista.TotalItems,
+            compras = lista.Items.Select(c => new
             {
                 id = c.Id,
                 titulo = c.Titulo,
-                descricao = c.Descricao,
                 valorEstimado = c.ValorEstimado,
                 dataDesejada = c.DataDesejada?.ToString("yyyy-MM-dd"),
-                prioridade = c.Prioridade.ToString(),
-                status = c.Status.ToString(),
+                prioridade = c.Prioridade,
+                status = c.Status,
                 parcelavel = c.Parcelavel,
                 parcelas = c.QuantidadeParcelasDesejada
             })
         });
     }
 
-    private async Task<string> CriarAsync(JsonNode input, ToolContext context, CancellationToken ct)
+    private async Task<string> CriarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        var titulo = input["titulo"]?.GetValue<string>();
-        if (string.IsNullOrWhiteSpace(titulo))
-            return JsonSerializer.Serialize(new { erro = "Título é obrigatório." });
+        var compra = await compras.CriarAsync(new CriarCompraPlanejadaRequest(
+            args.TextoObrigatorio("titulo", "Título é obrigatório."),
+            args.Texto("descricao"),
+            args.Decimal("valorEstimado") ?? 0m,
+            args.Data("dataDesejada"),
+            args.Texto("prioridade") ?? "Media",
+            "Planejada",
+            args.Booleano("parcelavel") ?? false,
+            args.Inteiro("quantidadeParcelasDesejada"),
+            args.IdObrigatorio("contaGerencialId"),
+            args.IdObrigatorio("pagadorId"),
+            args.Texto("link"),
+            args.Texto("observacao")), ct);
 
-        var valorEstimado = input["valorEstimado"]?.GetValue<decimal>() ?? 0;
-        if (valorEstimado <= 0)
-            return JsonSerializer.Serialize(new { erro = "Valor estimado deve ser maior que zero." });
-
-        if (!Guid.TryParse(input["contaGerencialId"]?.GetValue<string>(), out var contaGerencialId))
-            return JsonSerializer.Serialize(new { erro = "contaGerencialId é obrigatório." });
-
-        var pagadorId = Guid.TryParse(input["pagadorId"]?.GetValue<string>(), out var rId)
-            ? rId : context.UsuarioId;
-
-        var prioridade = MapearPrioridade(input["prioridade"]?.GetValue<string>()) ?? PrioridadePlanejamentoCompra.Media;
-        var parcelavel = input["parcelavel"]?.GetValue<bool>() ?? false;
-        var parcelas = input["quantidadeParcelasDesejada"]?.GetValue<int>();
-        DateOnly? dataDesejada = DateOnly.TryParse(input["dataDesejada"]?.GetValue<string>(), out var dd) ? dd : null;
-
-        var compra = PlanejamentoCompra.Criar(
-            titulo,
-            input["descricao"]?.GetValue<string>(),
-            valorEstimado, dataDesejada, prioridade,
-            StatusPlanejamentoCompra.Planejada,
-            parcelavel, parcelas,
-            contaGerencialId, pagadorId,
-            input["link"]?.GetValue<string>(),
-            input["observacao"]?.GetValue<string>());
-
-        db.ComprasPlanejadas.Add(compra);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            compraId = compra.Id,
-            mensagem = $"Compra planejada '{titulo}' (R$ {valorEstimado:N2}) criada com sucesso."
-        });
+        return RespostaFerramenta.Sucesso(
+            $"Compra planejada '{compra.Titulo}' (R$ {compra.ValorEstimado:N2}) criada com sucesso.",
+            new { compraId = compra.Id });
     }
 
-    private async Task<string> AtualizarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> AtualizarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        if (!Guid.TryParse(input["compraId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "compraId é obrigatório." });
+        var id = args.IdObrigatorio("compraId");
+        var atual = await compras.ObterPorIdAsync(id, ct);
+        if (atual is null)
+            return RespostaFerramenta.NaoEncontrado("compraId", "Compra planejada não encontrada.");
 
-        var compra = await db.ComprasPlanejadas.FirstOrDefaultAsync(c => c.Id == id, ct);
-        if (compra is null)
-            return JsonSerializer.Serialize(new { erro = "Compra planejada não encontrada." });
+        var compra = await compras.AtualizarAsync(id, new AtualizarCompraPlanejadaRequest(
+            args.Texto("titulo") ?? atual.Titulo,
+            args.Informado("descricao") ? args.Texto("descricao") : atual.Descricao,
+            args.Decimal("valorEstimado") ?? atual.ValorEstimado,
+            args.Informado("dataDesejada") ? args.Data("dataDesejada") : atual.DataDesejada,
+            args.Texto("prioridade") ?? atual.Prioridade,
+            atual.Status,
+            args.Booleano("parcelavel") ?? atual.Parcelavel,
+            args.Informado("quantidadeParcelasDesejada") ? args.Inteiro("quantidadeParcelasDesejada") : atual.QuantidadeParcelasDesejada,
+            args.Id("contaGerencialId") ?? atual.ContaGerencialId,
+            args.Id("pagadorId") ?? atual.PagadorId,
+            args.Informado("link") ? args.Texto("link") : atual.Link,
+            args.Informado("observacao") ? args.Texto("observacao") : atual.Observacao), ct);
 
-        var titulo = input["titulo"]?.GetValue<string>() ?? compra.Titulo;
-        var valorEstimado = input["valorEstimado"]?.GetValue<decimal>() ?? compra.ValorEstimado;
-        var prioridade = MapearPrioridade(input["prioridade"]?.GetValue<string>()) ?? compra.Prioridade;
-        var parcelavel = input["parcelavel"]?.GetValue<bool>() ?? compra.Parcelavel;
-        var parcelas = input["quantidadeParcelasDesejada"]?.GetValue<int>() ?? compra.QuantidadeParcelasDesejada;
-        DateOnly? dataDesejada = DateOnly.TryParse(input["dataDesejada"]?.GetValue<string>(), out var dd) ? dd : compra.DataDesejada;
-        var contaGerencialId = Guid.TryParse(input["contaGerencialId"]?.GetValue<string>(), out var cg) ? cg : compra.ContaGerencialId;
-        var pagadorId = Guid.TryParse(input["pagadorId"]?.GetValue<string>(), out var rp) ? rp : compra.PagadorId;
-
-        compra.Atualizar(
-            titulo,
-            input["descricao"]?.GetValue<string>() ?? compra.Descricao,
-            valorEstimado, dataDesejada, prioridade,
-            compra.Status, parcelavel, parcelas,
-            contaGerencialId, pagadorId,
-            input["link"]?.GetValue<string>() ?? compra.Link,
-            input["observacao"]?.GetValue<string>() ?? compra.Observacao);
-
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            mensagem = $"Compra planejada '{titulo}' atualizada com sucesso."
-        });
+        return Resultado(compra, c => $"Compra planejada '{c.Titulo}' atualizada com sucesso.");
     }
 
-    private async Task<string> AlterarStatusAsync(JsonNode input, string acao, CancellationToken ct)
-    {
-        if (!Guid.TryParse(input["compraId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "compraId é obrigatório." });
-
-        var compra = await db.ComprasPlanejadas.FirstOrDefaultAsync(c => c.Id == id, ct);
-        if (compra is null)
-            return JsonSerializer.Serialize(new { erro = "Compra planejada não encontrada." });
-
-        var mensagem = acao switch
-        {
-            "comprar" => MarcarComoComprada(compra),
-            "cancelar" => Cancelar(compra),
-            "reverter" => Reverter(compra),
-            _ => throw new ArgumentException("Ação inválida.")
-        };
-
-        await db.SaveChangesAsync(ct);
-        return JsonSerializer.Serialize(new { sucesso = true, mensagem });
-    }
-
-    private static string MarcarComoComprada(PlanejamentoCompra compra)
-    {
-        compra.MarcarComoComprada();
-        return $"Compra '{compra.Titulo}' marcada como comprada.";
-    }
-
-    private static string Cancelar(PlanejamentoCompra compra)
-    {
-        compra.CancelarPlanejamento();
-        return $"Compra '{compra.Titulo}' cancelada.";
-    }
-
-    private static string Reverter(PlanejamentoCompra compra)
-    {
-        compra.ReverterParaPlanejada();
-        return $"Compra '{compra.Titulo}' revertida para planejada.";
-    }
-
-    private static PrioridadePlanejamentoCompra? MapearPrioridade(string? p) => p switch
-    {
-        "baixa" => PrioridadePlanejamentoCompra.Baixa,
-        "media" => PrioridadePlanejamentoCompra.Media,
-        "alta" => PrioridadePlanejamentoCompra.Alta,
-        _ => null
-    };
+    private static string Resultado(CompraPlanejadaDetalheResponse? compra, Func<CompraPlanejadaDetalheResponse, string> mensagem) =>
+        compra is null
+            ? RespostaFerramenta.NaoEncontrado("compraId", "Compra planejada não encontrada.")
+            : RespostaFerramenta.Sucesso(mensagem(compra), new { compraId = compra.Id });
 }

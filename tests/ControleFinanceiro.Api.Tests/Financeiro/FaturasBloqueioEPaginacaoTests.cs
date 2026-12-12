@@ -97,12 +97,9 @@ public sealed class FaturasBloqueioEPaginacaoTests(CustomWebApplicationFactory f
         // A conta está liquidada (fatura paga => status liquidada), então .Atualizar() já bloqueia no domínio.
         // O nosso check de fatura fechada/paga é adicional e cobre o status EmFatura (fatura fechada mas não paga).
         // Testar com fatura FECHADA (status = Fechada) é o caso limpo para nossa nova validação:
-        // Usar estornar para reabrir, depois fechar para testar.
+        // Estornar o pagamento: como a data de fechamento já passou, a fatura volta para Fechada (ARQ-12).
         var estornarFatura = await client.PostAsync($"/api/v1/faturas/{fatura.Id}/estornar", null);
         estornarFatura.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var fecharFatura = await client.PostAsync($"/api/v1/faturas/{fatura.Id}/fechar", null);
-        fecharFatura.StatusCode.Should().Be(HttpStatusCode.OK);
 
         // Agora a conta está EmFatura (fatura fechada). Tentar editar deve retornar 400.
         // A conta que foi importada via VincularFaturaCartao teria FaturaCartaoId setado.

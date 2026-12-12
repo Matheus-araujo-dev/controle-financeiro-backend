@@ -99,7 +99,8 @@ public sealed class FaturasControllerTests(CustomWebApplicationFactory factory) 
 
         estornarResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         detalheEstornado.Should().NotBeNull();
-        detalheEstornado!.StatusCodigo.Should().Be("ABERTA");
+        // Fechamento de abril já passou: o estorno devolve a fatura a Fechada, não a Aberta (ARQ-12).
+        detalheEstornado!.StatusCodigo.Should().Be("FECHADA");
         detalheEstornado.DataPagamento.Should().BeNull();
         detalheEstornado.Itens.Should().OnlyContain(item => item.StatusCodigo == "EM_FATURA");
 
@@ -142,7 +143,8 @@ public sealed class FaturasControllerTests(CustomWebApplicationFactory factory) 
         var detalheDepoisEstorno = await client.GetFromJsonAsync<FaturaDetalheResponse>($"/api/v1/faturas/{faturaAbril.Id}");
 
         detalheDepoisEstorno.Should().NotBeNull();
-        detalheDepoisEstorno!.StatusCodigo.Should().Be("ABERTA");
+        // Fechamento de abril já passou: o estorno devolve a fatura a Fechada, não a Aberta (ARQ-12).
+        detalheDepoisEstorno!.StatusCodigo.Should().Be("FECHADA");
         detalheDepoisEstorno.DataPagamento.Should().BeNull();
         detalheDepoisEstorno.ContaBancariaPagamentoId.Should().BeNull();
         detalheDepoisEstorno.Itens.Should().OnlyContain(item => item.StatusCodigo == "EM_FATURA");

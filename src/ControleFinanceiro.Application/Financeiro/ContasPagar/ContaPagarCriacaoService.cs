@@ -89,7 +89,7 @@ public sealed class ContaPagarCriacaoService(
         dbContext.RateiosContaGerencial.AddRange(contas.SelectMany(x => x.Rateios));
 
         if (contexto.CompraCartao) compraPlanejada?.MarcarComoComprada();
-        else compraPlanejada?.MarcarComoConvertidaEmContaPagar(contas.First().Id);
+        else compraPlanejada?.MarcarComoConvertidaEmContaPagar(contas.First().Id, clock.UtcNow);
 
         if (contexto.LiquidarNaCriacao)
             dbContext.MovimentacoesFinanceiras.AddRange(

@@ -1,13 +1,13 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
-using ControleFinanceiro.Domain.Cadastros.FormasPagamento;
-using ControleFinanceiro.Domain.Identidade;
-using Microsoft.EntityFrameworkCore;
+using ControleFinanceiro.Application.Cadastros.FormasPagamento;
+using ControleFinanceiro.Application.Common.Validation;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Contracts.Cadastros.FormasPagamento;
+using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarFormaPagamentoTool(IAppDbContext db) : IFinanceTool
+/// <summary>Adaptador do agente para formas de pagamento: delega ao <see cref="FormaPagamentoAppService"/> (ARQ-01).</summary>
+public sealed class GerenciarFormaPagamentoTool(FormaPagamentoAppService formas, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_forma_pagamento";
     public string Description => "Gerencia formas de pagamento: criar nova ou atualizar existente. Apenas administradores. Para listar, use listar_meios_pagamento.";
@@ -29,93 +29,47 @@ public sealed class GerenciarFormaPagamentoTool(IAppDbContext db) : IFinanceTool
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        if (context.Papel != PapelFamilia.Administrador)
-            return JsonSerializer.Serialize(new { erro = "Apenas administradores podem gerenciar formas de pagamento." });
-
-        var input = JsonNode.Parse(inputJson);
-        var acao = input?["acao"]?.GetValue<string>();
-
-        try
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        return args.Texto("acao") switch
         {
-            return acao switch
-            {
-                "criar" => await CriarAsync(input!, cancellationToken),
-                "atualizar" => await AtualizarAsync(input!, cancellationToken),
-                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: criar ou atualizar." })
-            };
-        }
-        catch (InvalidOperationException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
+            "criar" => await CriarAsync(args, cancellationToken),
+            "atualizar" => await AtualizarAsync(args, cancellationToken),
+            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar")
+        };
     }
 
-    private async Task<string> CriarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> CriarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        var nome = input["nome"]?.GetValue<string>();
-        if (string.IsNullOrWhiteSpace(nome))
-            return JsonSerializer.Serialize(new { erro = "Nome é obrigatório." });
+        var nome = args.TextoObrigatorio("nome", "Nome da forma de pagamento é obrigatório.");
+        var tipo = args.Opcao<FormaPagamentoTipo>("tipo")
+            ?? throw ValidationExceptionFactory.Create("tipo", "Tipo é obrigatório. Use: dinheiro, pix, boleto, transferencia, debito, credito ou outro.");
 
-        var tipo = MapearTipo(input["tipo"]?.GetValue<string>());
-        if (tipo is null)
-            return JsonSerializer.Serialize(new { erro = "Tipo é obrigatório. Use: dinheiro, pix, boleto, transferencia, debito, credito ou outro." });
+        var forma = await formas.CriarAsync(new CriarFormaPagamentoRequest(
+            nome,
+            tipo,
+            args.Booleano("ehCartao") ?? false,
+            args.Booleano("baixarAutomaticamente") ?? false,
+            args.Booleano("ativo") ?? true), ct);
 
-        var ehCartao = input["ehCartao"]?.GetValue<bool>() ?? false;
-        var baixar = input["baixarAutomaticamente"]?.GetValue<bool>() ?? false;
-        var ativo = input["ativo"]?.GetValue<bool>() ?? true;
-
-        var forma = FormaPagamento.Criar(nome, tipo.Value, ehCartao, baixar, ativo);
-
-        db.FormasPagamento.Add(forma);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            formaPagamentoId = forma.Id,
-            mensagem = $"Forma de pagamento '{nome}' criada com sucesso."
-        });
+        return RespostaFerramenta.Sucesso($"Forma de pagamento '{forma.Nome}' criada com sucesso.", new { formaPagamentoId = forma.Id });
     }
 
-    private async Task<string> AtualizarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> AtualizarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        if (!Guid.TryParse(input["formaPagamentoId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "formaPagamentoId é obrigatório." });
+        var id = args.IdObrigatorio("formaPagamentoId");
+        var atual = await formas.ObterPorIdAsync(id, ct);
+        if (atual is null)
+            return RespostaFerramenta.NaoEncontrado("formaPagamentoId", "Forma de pagamento não encontrada.");
 
-        var forma = await db.FormasPagamento.FirstOrDefaultAsync(f => f.Id == id, ct);
-        if (forma is null)
-            return JsonSerializer.Serialize(new { erro = "Forma de pagamento não encontrada." });
+        var forma = await formas.AtualizarAsync(id, new AtualizarFormaPagamentoRequest(
+            args.Texto("nome") ?? atual.Nome,
+            args.Opcao<FormaPagamentoTipo>("tipo") ?? atual.Tipo,
+            args.Booleano("ehCartao") ?? atual.EhCartao,
+            args.Booleano("baixarAutomaticamente") ?? atual.BaixarAutomaticamente,
+            args.Booleano("ativo") ?? atual.Ativo), ct);
 
-        var nome = input["nome"]?.GetValue<string>() ?? forma.Nome;
-        var tipo = MapearTipo(input["tipo"]?.GetValue<string>()) ?? forma.Tipo;
-        var ehCartao = input["ehCartao"]?.GetValue<bool>() ?? forma.EhCartao;
-        var baixar = input["baixarAutomaticamente"]?.GetValue<bool>() ?? forma.BaixarAutomaticamente;
-        var ativo = input["ativo"]?.GetValue<bool>() ?? forma.Ativo;
-
-        forma.Atualizar(nome, tipo, ehCartao, baixar, ativo);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            formaPagamentoId = forma.Id,
-            mensagem = $"Forma de pagamento '{nome}' atualizada com sucesso."
-        });
+        return forma is null
+            ? RespostaFerramenta.NaoEncontrado("formaPagamentoId", "Forma de pagamento não encontrada.")
+            : RespostaFerramenta.Sucesso($"Forma de pagamento '{forma.Nome}' atualizada com sucesso.", new { formaPagamentoId = forma.Id });
     }
-
-    private static TipoFormaPagamento? MapearTipo(string? tipo) => tipo switch
-    {
-        "dinheiro" => TipoFormaPagamento.Dinheiro,
-        "pix" => TipoFormaPagamento.Pix,
-        "boleto" => TipoFormaPagamento.Boleto,
-        "transferencia" => TipoFormaPagamento.Transferencia,
-        "debito" => TipoFormaPagamento.Debito,
-        "credito" => TipoFormaPagamento.Credito,
-        "outro" => TipoFormaPagamento.Outro,
-        _ => null
-    };
 }

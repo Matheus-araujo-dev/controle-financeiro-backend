@@ -43,8 +43,8 @@ public sealed class InvestimentosControllerTests(CustomWebApplicationFactory fac
         {
             nome = "Tesouro Selic 2029",
             emissor = "Tesouro Nacional",
-            tipo = (int)TipoInvestimento.RendaFixa,
-            liquidez = (int)LiquidezInvestimento.Diaria,
+            tipo = (int)InvestimentoTipo.RendaFixa,
+            liquidez = (int)InvestimentoLiquidez.Diaria,
             valorInvestido = 10000m,
             dataAplicacao = "2026-01-15",
             dataVencimento = "2029-03-01",
@@ -71,8 +71,8 @@ public sealed class InvestimentosControllerTests(CustomWebApplicationFactory fac
         await client.PostAsJsonAsync("/api/v1/investimentos", new
         {
             nome = "CDB Banco X",
-            tipo = (int)TipoInvestimento.RendaFixa,
-            liquidez = (int)LiquidezInvestimento.Vencimento,
+            tipo = (int)InvestimentoTipo.RendaFixa,
+            liquidez = (int)InvestimentoLiquidez.Vencimento,
             valorInvestido = 5000m,
             dataAplicacao = "2026-03-01",
             contaBancariaVinculadaId = contaId
@@ -95,8 +95,8 @@ public sealed class InvestimentosControllerTests(CustomWebApplicationFactory fac
         var createResp = await client.PostAsJsonAsync("/api/v1/investimentos", new
         {
             nome = "LCI Caixa",
-            tipo = (int)TipoInvestimento.RendaFixa,
-            liquidez = (int)LiquidezInvestimento.Vencimento,
+            tipo = (int)InvestimentoTipo.RendaFixa,
+            liquidez = (int)InvestimentoLiquidez.Vencimento,
             valorInvestido = 20000m,
             dataAplicacao = "2026-02-01",
             contaBancariaVinculadaId = contaId
@@ -130,8 +130,8 @@ public sealed class InvestimentosControllerTests(CustomWebApplicationFactory fac
         var createResp = await client.PostAsJsonAsync("/api/v1/investimentos", new
         {
             nome = "Investimento Original",
-            tipo = (int)TipoInvestimento.RendaVariavel,
-            liquidez = (int)LiquidezInvestimento.Diaria,
+            tipo = (int)InvestimentoTipo.RendaVariavel,
+            liquidez = (int)InvestimentoLiquidez.Diaria,
             valorInvestido = 3000m,
             dataAplicacao = "2026-04-01",
             contaBancariaVinculadaId = contaId
@@ -141,8 +141,8 @@ public sealed class InvestimentosControllerTests(CustomWebApplicationFactory fac
         var updateResp = await client.PutAsJsonAsync($"/api/v1/investimentos/{criado!.Id}", new
         {
             nome = "Investimento Atualizado",
-            tipo = (int)TipoInvestimento.RendaVariavel,
-            liquidez = (int)LiquidezInvestimento.Diaria
+            tipo = (int)InvestimentoTipo.RendaVariavel,
+            liquidez = (int)InvestimentoLiquidez.Diaria
         });
 
         updateResp.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -160,8 +160,8 @@ public sealed class InvestimentosControllerTests(CustomWebApplicationFactory fac
         var createResp = await client.PostAsJsonAsync("/api/v1/investimentos", new
         {
             nome = "Ações XPTO",
-            tipo = (int)TipoInvestimento.RendaVariavel,
-            liquidez = (int)LiquidezInvestimento.Diaria,
+            tipo = (int)InvestimentoTipo.RendaVariavel,
+            liquidez = (int)InvestimentoLiquidez.Diaria,
             valorInvestido = 1000m,
             dataAplicacao = "2026-01-01",
             contaBancariaVinculadaId = contaId
@@ -188,8 +188,8 @@ public sealed class InvestimentosControllerTests(CustomWebApplicationFactory fac
         var createResp = await client.PostAsJsonAsync("/api/v1/investimentos", new
         {
             nome = "Poupança Extra",
-            tipo = (int)TipoInvestimento.RendaFixa,
-            liquidez = (int)LiquidezInvestimento.Diaria,
+            tipo = (int)InvestimentoTipo.RendaFixa,
+            liquidez = (int)InvestimentoLiquidez.Diaria,
             valorInvestido = 500m,
             dataAplicacao = "2026-01-01",
             contaBancariaVinculadaId = contaId
@@ -229,8 +229,8 @@ public sealed class InvestimentosControllerTests(CustomWebApplicationFactory fac
         var ativo = await (await client.PostAsJsonAsync("/api/v1/investimentos", new
         {
             nome = "Ativo",
-            tipo = (int)TipoInvestimento.RendaFixa,
-            liquidez = (int)LiquidezInvestimento.Diaria,
+            tipo = (int)InvestimentoTipo.RendaFixa,
+            liquidez = (int)InvestimentoLiquidez.Diaria,
             valorInvestido = 1000m,
             dataAplicacao = "2026-01-01",
             contaBancariaVinculadaId = contaId
@@ -239,8 +239,8 @@ public sealed class InvestimentosControllerTests(CustomWebApplicationFactory fac
         var encerrado = await (await client.PostAsJsonAsync("/api/v1/investimentos", new
         {
             nome = "Encerrado",
-            tipo = (int)TipoInvestimento.RendaFixa,
-            liquidez = (int)LiquidezInvestimento.Diaria,
+            tipo = (int)InvestimentoTipo.RendaFixa,
+            liquidez = (int)InvestimentoLiquidez.Diaria,
             valorInvestido = 2000m,
             dataAplicacao = "2026-01-01",
             contaBancariaVinculadaId = contaId

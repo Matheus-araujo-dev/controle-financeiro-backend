@@ -99,7 +99,8 @@ public sealed class PessoaCpfCnpjPorFamiliaTests(CustomWebApplicationFactory fac
         var saida = await ChamarAsync(scope.ServiceProvider, familia,
             """{"acao":"criar","nome":"Segundo","tipoPessoa":"juridica","cpfCnpj":"12.345.678/0001-90"}""");
 
-        saida["erro"]!.GetValue<string>().Should().Be("Já existe uma pessoa com este CPF/CNPJ nesta família.");
+        saida["erro"]!.GetValue<string>().Should().EndWith("Já existe uma pessoa com este CPF/CNPJ nesta família.");
+        saida["campo"]?.GetValue<string>().Should().Be("CpfCnpj");
         saida["codigo"]?.GetValue<string>().Should().NotBe(CodigoErroFerramenta.ErroInterno);
     }
 
@@ -116,7 +117,8 @@ public sealed class PessoaCpfCnpjPorFamiliaTests(CustomWebApplicationFactory fac
         var saida = await ChamarAsync(scope.ServiceProvider, familia,
             $$"""{"acao":"atualizar","pessoaId":"{{segundo.Id}}","cpfCnpj":"12345678000190"}""");
 
-        saida["erro"]!.GetValue<string>().Should().Be("Já existe uma pessoa com este CPF/CNPJ nesta família.");
+        saida["erro"]!.GetValue<string>().Should().EndWith("Já existe uma pessoa com este CPF/CNPJ nesta família.");
+        saida["campo"]?.GetValue<string>().Should().Be("CpfCnpj");
     }
 
     private static async Task<JsonObject> ChamarAsync(IServiceProvider services, Guid familia, string entrada)

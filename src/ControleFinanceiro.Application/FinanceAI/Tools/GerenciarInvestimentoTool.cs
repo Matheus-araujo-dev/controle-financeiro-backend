@@ -1,15 +1,33 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
-using ControleFinanceiro.Domain.Financeiro;
-using ControleFinanceiro.Domain.Identidade;
+using ControleFinanceiro.Application.Common.Validation;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.Financeiro.Investimentos;
+using ControleFinanceiro.Contracts.Financeiro.Investimentos;
 using ControleFinanceiro.SharedKernel.Abstractions;
-using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarInvestimentoTool(IAppDbContext db, IClock clock) : IFinanceTool
+/// <summary>
+/// Adaptador do agente para investimentos: delega ao <see cref="InvestimentoAppService"/> (ARQ-01),
+/// que valida a conta vinculada e aplica as regras do agregado como na tela.
+/// </summary>
+public sealed class GerenciarInvestimentoTool(InvestimentoAppService investimentos, IClock clock) : IFinanceTool
 {
+    private static readonly Dictionary<string, InvestimentoTipo> Tipos = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["renda_fixa"] = InvestimentoTipo.RendaFixa,
+        ["renda_variavel"] = InvestimentoTipo.RendaVariavel,
+        ["fundo_imobiliario"] = InvestimentoTipo.FundoImobiliario,
+        ["criptomoeda"] = InvestimentoTipo.Criptomoeda,
+        ["outro"] = InvestimentoTipo.Outro
+    };
+
+    private static readonly Dictionary<string, InvestimentoLiquidez> Liquidezes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["diaria"] = InvestimentoLiquidez.Diaria,
+        ["vencimento"] = InvestimentoLiquidez.Vencimento,
+        ["iliquido"] = InvestimentoLiquidez.Iliquido
+    };
+
     public string Name => "gerenciar_investimento";
     public string Description => "Gerencia investimentos: registrar novo investimento, atualizar valor atual ou encerrar (resgatar). Para consultar investimentos, use buscar_investimentos.";
     public string InputSchema => """
@@ -36,152 +54,65 @@ public sealed class GerenciarInvestimentoTool(IAppDbContext db, IClock clock) : 
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        if (context.Papel == PapelFamilia.Visualizador)
-            return JsonSerializer.Serialize(new { erro = "Visualizadores não podem gerenciar investimentos." });
-
-        var input = JsonNode.Parse(inputJson);
-        var acao = input?["acao"]?.GetValue<string>();
-
-        try
+        var hoje = DataReferencia.Hoje(clock);
+        var args = ArgumentosFerramenta.De(inputJson, hoje);
+        return args.Texto("acao") switch
         {
-            return acao switch
-            {
-                "criar" => await CriarAsync(input!, cancellationToken),
-                "atualizar_valor" => await AtualizarValorAsync(input!, cancellationToken),
-                "encerrar" => await EncerrarAsync(input!, cancellationToken),
-                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: criar, atualizar_valor ou encerrar." })
-            };
-        }
-        catch (InvalidOperationException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
+            "criar" => await CriarAsync(args, hoje, cancellationToken),
+            "atualizar_valor" => await AtualizarValorAsync(args, cancellationToken),
+            "encerrar" => await EncerrarAsync(args, cancellationToken),
+            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar_valor", "encerrar")
+        };
     }
 
-    private async Task<string> CriarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> CriarAsync(ArgumentosFerramenta args, DateOnly hoje, CancellationToken ct)
     {
-        var nome = input["nome"]?.GetValue<string>();
-        var emissor = input["emissor"]?.GetValue<string>();
-        var tipoStr = input["tipo"]?.GetValue<string>();
-        var liquidezStr = input["liquidez"]?.GetValue<string>();
-        var valorInvestido = input["valorInvestido"]?.GetValue<decimal>() ?? 0;
-        var dataAplicacaoStr = input["dataAplicacao"]?.GetValue<string>();
-        var dataVencimentoStr = input["dataVencimento"]?.GetValue<string>();
-        var taxaAnual = input["taxaAnual"]?.GetValue<decimal>();
-        var contaBancariaIdStr = input["contaBancariaId"]?.GetValue<string>();
+        var investimento = await investimentos.CriarAsync(new CriarInvestimentoRequest(
+            args.TextoObrigatorio("nome", "Nome do investimento é obrigatório."),
+            args.Texto("emissor"),
+            Mapear(args, "tipo", Tipos),
+            Mapear(args, "liquidez", Liquidezes),
+            args.Decimal("valorInvestido") ?? 0m,
+            args.Data("dataAplicacao") ?? hoje,
+            args.Data("dataVencimento"),
+            args.Decimal("taxaAnual"),
+            args.IdObrigatorio("contaBancariaId")), ct);
 
-        if (string.IsNullOrWhiteSpace(nome))
-            return JsonSerializer.Serialize(new { erro = "Nome do investimento é obrigatório." });
-
-        if (valorInvestido <= 0)
-            return JsonSerializer.Serialize(new { erro = "Valor investido deve ser maior que zero." });
-
-        if (!Guid.TryParse(contaBancariaIdStr, out var contaBancariaId))
-            return JsonSerializer.Serialize(new { erro = "contaBancariaId é obrigatório e deve ser um ID válido." });
-
-        var contaExiste = await db.ContasBancarias.AsNoTracking()
-            .AnyAsync(c => c.Id == contaBancariaId, ct);
-        if (!contaExiste)
-            return JsonSerializer.Serialize(new { erro = "Conta bancária não encontrada." });
-
-        var tipo = MapearTipo(tipoStr);
-        if (tipo is null)
-            return JsonSerializer.Serialize(new { erro = "Tipo inválido. Use: renda_fixa, renda_variavel, fundo_imobiliario, criptomoeda, outro." });
-
-        var liquidez = MapearLiquidez(liquidezStr);
-        if (liquidez is null)
-            return JsonSerializer.Serialize(new { erro = "Liquidez inválida. Use: diaria, vencimento, iliquido." });
-
-        var dataAplicacao = DateOnly.TryParse(dataAplicacaoStr, out var da) ? da : DataReferencia.Hoje(clock);
-        DateOnly? dataVencimento = DateOnly.TryParse(dataVencimentoStr, out var dv) ? dv : null;
-
-        var investimento = Investimento.Criar(
-            nome, emissor, tipo.Value, liquidez.Value,
-            valorInvestido, dataAplicacao, dataVencimento,
-            taxaAnual, contaBancariaId);
-
-        db.Investimentos.Add(investimento);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            investimentoId = investimento.Id,
-            mensagem = $"Investimento '{nome}' registrado: R$ {valorInvestido:N2} aplicado em {dataAplicacao:dd/MM/yyyy}."
-        });
+        return RespostaFerramenta.Sucesso(
+            $"Investimento '{investimento.Nome}' registrado: R$ {investimento.ValorInvestido:N2} aplicado em {investimento.DataAplicacao:dd/MM/yyyy}.",
+            new { investimentoId = investimento.Id });
     }
 
-    private async Task<string> AtualizarValorAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> AtualizarValorAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        if (!Guid.TryParse(input["investimentoId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "investimentoId é obrigatório." });
+        var id = args.IdObrigatorio("investimentoId");
+        var valorAtual = args.Decimal("valorAtual")
+            ?? throw ValidationExceptionFactory.Create("valorAtual", "valorAtual é obrigatório.");
 
-        var valorAtual = input["valorAtual"]?.GetValue<decimal>();
-        if (valorAtual is null)
-            return JsonSerializer.Serialize(new { erro = "valorAtual é obrigatório." });
-
-        var investimento = await db.Investimentos
-            .FirstOrDefaultAsync(i => i.Id == id, ct);
-
-        if (investimento is null)
-            return JsonSerializer.Serialize(new { erro = "Investimento não encontrado." });
-
-        investimento.AtualizarValorAtual(valorAtual.Value);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            mensagem = $"Valor atualizado para R$ {valorAtual.Value:N2}. Rendimento: R$ {investimento.Rendimento:N2} ({investimento.RendimentoPercent:N2}%)."
-        });
+        var investimento = await investimentos.AtualizarValorAtualAsync(id, new AtualizarValorAtualRequest(valorAtual), ct);
+        return RespostaFerramenta.Sucesso(
+            $"Valor atualizado para R$ {investimento.ValorAtual:N2}. Rendimento: R$ {investimento.Rendimento:N2} ({investimento.RendimentoPercent:N2}%).",
+            new { investimentoId = investimento.Id });
     }
 
-    private async Task<string> EncerrarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> EncerrarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        if (!Guid.TryParse(input["investimentoId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "investimentoId é obrigatório." });
+        var id = args.IdObrigatorio("investimentoId");
+        var valorResgate = args.Decimal("valorResgate")
+            ?? throw ValidationExceptionFactory.Create("valorResgate", "valorResgate é obrigatório.");
 
-        var valorResgate = input["valorResgate"]?.GetValue<decimal>();
-        if (valorResgate is null)
-            return JsonSerializer.Serialize(new { erro = "valorResgate é obrigatório." });
-
-        var investimento = await db.Investimentos
-            .FirstOrDefaultAsync(i => i.Id == id, ct);
-
-        if (investimento is null)
-            return JsonSerializer.Serialize(new { erro = "Investimento não encontrado." });
-
-        var valorInvestido = investimento.ValorInvestido;
-        investimento.Encerrar(valorResgate.Value);
-        await db.SaveChangesAsync(ct);
-
-        var rendimento = valorResgate.Value - valorInvestido;
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            mensagem = $"Investimento encerrado. Resgate: R$ {valorResgate.Value:N2}. Rendimento total: R$ {rendimento:N2}."
-        });
+        var investimento = await investimentos.EncerrarAsync(id, new EncerrarInvestimentoRequest(valorResgate), ct);
+        return RespostaFerramenta.Sucesso(
+            $"Investimento encerrado. Resgate: R$ {investimento.ValorAtual:N2}. Rendimento total: R$ {investimento.Rendimento:N2}.",
+            new { investimentoId = investimento.Id });
     }
 
-    private static TipoInvestimento? MapearTipo(string? tipo) => tipo switch
+    private static T Mapear<T>(ArgumentosFerramenta args, string campo, Dictionary<string, T> opcoes)
     {
-        "renda_fixa" => TipoInvestimento.RendaFixa,
-        "renda_variavel" => TipoInvestimento.RendaVariavel,
-        "fundo_imobiliario" => TipoInvestimento.FundoImobiliario,
-        "criptomoeda" => TipoInvestimento.Criptomoeda,
-        "outro" => TipoInvestimento.Outro,
-        _ => null
-    };
+        var texto = args.Texto(campo);
+        if (texto is not null && opcoes.TryGetValue(texto.Trim(), out var valor))
+            return valor;
 
-    private static LiquidezInvestimento? MapearLiquidez(string? liquidez) => liquidez switch
-    {
-        "diaria" => LiquidezInvestimento.Diaria,
-        "vencimento" => LiquidezInvestimento.Vencimento,
-        "iliquido" => LiquidezInvestimento.Iliquido,
-        _ => null
-    };
+        throw ValidationExceptionFactory.Create(campo, $"{campo} inválido. Use: {string.Join(", ", opcoes.Keys)}.");
+    }
 }

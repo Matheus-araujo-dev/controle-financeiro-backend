@@ -236,7 +236,6 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
                 request.ValorEstimado,
                 request.DataDesejada,
                 ParsePrioridade(request.Prioridade),
-                ParseStatus(request.Status),
                 request.Parcelavel,
                 request.QuantidadeParcelasDesejada,
                 request.ContaGerencialId,
@@ -249,6 +248,7 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
             throw ConverterParaValidacao(exception);
         }
 
+        AplicarStatus(compra, ParseStatus(request.Status));
         dbContext.ComprasPlanejadas.Add(compra);
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -282,7 +282,6 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
                 request.ValorEstimado,
                 request.DataDesejada,
                 ParsePrioridade(request.Prioridade),
-                ParseStatus(request.Status),
                 request.Parcelavel,
                 request.QuantidadeParcelasDesejada,
                 request.ContaGerencialId,
@@ -295,6 +294,27 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
             throw ConverterParaValidacao(exception);
         }
 
+        AplicarStatus(compra, ParseStatus(request.Status));
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return await ObterPorIdAsync(id, cancellationToken);
+    }
+
+    /// <summary>
+    /// Muda só o status (comprar, cancelar, reverter) pela transição do agregado — o mesmo caminho
+    /// usado pela edição da tela, sem exigir os demais campos (usado pelo agente; ARQ-01).
+    /// </summary>
+    public async Task<CompraPlanejadaDetalheResponse?> AlterarStatusAsync(
+        Guid id,
+        string status,
+        CancellationToken cancellationToken)
+    {
+        var compra = await dbContext.ComprasPlanejadas.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (compra is null)
+        {
+            return null;
+        }
+
+        AplicarStatus(compra, ParseStatus(status));
         await dbContext.SaveChangesAsync(cancellationToken);
         return await ObterPorIdAsync(id, cancellationToken);
     }
@@ -391,6 +411,38 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
         }
 
         throw ValidationExceptionFactory.Create("Prioridade", "Prioridade inválida.");
+    }
+
+    /// <summary>
+    /// O status pedido pela tela vira a transição correspondente do agregado (ARQ-05): o domínio
+    /// decide se ela é permitida, em vez de gravar qualquer valor recebido.
+    /// </summary>
+    private static void AplicarStatus(PlanejamentoCompra compra, StatusPlanejamentoCompra desejado)
+    {
+        if (compra.Status == desejado)
+        {
+            return;
+        }
+
+        try
+        {
+            switch (desejado)
+            {
+                case StatusPlanejamentoCompra.Cancelada:
+                    compra.CancelarPlanejamento();
+                    break;
+                case StatusPlanejamentoCompra.Comprada:
+                    compra.MarcarComoComprada();
+                    break;
+                default:
+                    compra.ReverterParaPlanejada();
+                    break;
+            }
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw ValidationExceptionFactory.Create("Status", exception.Message);
+        }
     }
 
     private static StatusPlanejamentoCompra ParseStatus(string status)

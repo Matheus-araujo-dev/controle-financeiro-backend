@@ -478,7 +478,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
         try
         {
-            fatura.ReabrirPagamento();
+            fatura.ReabrirPagamento(DataReferencia.Hoje(clock));
         }
         catch (InvalidOperationException exception)
         {

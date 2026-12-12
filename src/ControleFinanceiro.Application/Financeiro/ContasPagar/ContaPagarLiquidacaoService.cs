@@ -166,7 +166,7 @@ public sealed class ContaPagarLiquidacaoService(
         if (conta.FaturaCartaoId.HasValue)
         {
             var fatura = await dbContext.FaturasCartao.SingleAsync(x => x.Id == conta.FaturaCartaoId.Value, cancellationToken);
-            if (fatura.Status == StatusFaturaCartao.Paga) fatura.ReabrirPagamento();
+            if (fatura.Status == StatusFaturaCartao.Paga) fatura.ReabrirPagamento(DataReferencia.Hoje(clock));
 
             foreach (var itemFatura in (await ListarItensDaFaturaAsync(fatura, cancellationToken))
                 .Where(x => x.StatusContaId == StatusConta.LiquidadaId))
@@ -215,11 +215,11 @@ public sealed class ContaPagarLiquidacaoService(
             {
                 if (request?.CancelarPlanejamentoRelacionado == true)
                 {
-                    compraPlanejada.CancelarPlanejamento();
+                    compraPlanejada.CancelarPlanejamento(contaGeradaCancelada: true);
                 }
                 else
                 {
-                    compraPlanejada.ReverterParaPlanejada();
+                    compraPlanejada.ReverterParaPlanejada(contaGeradaCancelada: true);
                 }
             }
         }

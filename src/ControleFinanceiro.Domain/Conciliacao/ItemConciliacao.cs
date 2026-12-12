@@ -57,6 +57,11 @@ public sealed class ItemConciliacao : TenantEntity
         decimal valor,
         string? documento)
     {
+        if (string.IsNullOrWhiteSpace(descricao))
+            throw new ArgumentException("Descrição do item é obrigatória.", nameof(descricao));
+        if (valor == 0)
+            throw new ArgumentException("Valor do item deve ser diferente de zero.", nameof(valor));
+
         return new ItemConciliacao
         {
             Data = data,
@@ -73,15 +78,21 @@ public sealed class ItemConciliacao : TenantEntity
         ScoreSugestao = score;
     }
 
+    /// <summary>Concilia um item pendente; repetir com a mesma movimentação não muda nada.</summary>
     public void Conciliar(Guid? movimentacaoId)
     {
+        if (StatusItem == StatusItemConciliacao.Conciliado && MovimentacaoVinculadaId == movimentacaoId) return;
+        if (StatusItem != StatusItemConciliacao.Pendente) throw new InvalidOperationException("Item já processado.");
         MovimentacaoVinculadaId = movimentacaoId;
         StatusItem = StatusItemConciliacao.Conciliado;
     }
 
+    /// <summary>Ignora um item pendente; ignorar de novo não muda nada.</summary>
     public void Ignorar()
     {
+        if (StatusItem == StatusItemConciliacao.Ignorado) return;
         if (ContaPagarVinculadaId.HasValue) throw new InvalidOperationException("Não é possível ignorar um item já vinculado.");
+        if (StatusItem != StatusItemConciliacao.Pendente) throw new InvalidOperationException("Item já processado.");
         StatusItem = StatusItemConciliacao.Ignorado;
     }
 }

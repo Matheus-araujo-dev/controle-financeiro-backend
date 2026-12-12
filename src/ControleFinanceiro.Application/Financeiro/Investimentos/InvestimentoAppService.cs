@@ -9,21 +9,36 @@ namespace ControleFinanceiro.Application.Financeiro.Investimentos;
 
 public sealed class InvestimentoAppService(IAppDbContext dbContext, IMemoryCache cache)
 {
-    private static readonly Dictionary<TipoInvestimento, string> TipoLabels = new()
+    private static readonly Dictionary<InvestimentoTipo, string> TipoLabels = new()
     {
-        [TipoInvestimento.RendaFixa] = "Renda Fixa",
-        [TipoInvestimento.RendaVariavel] = "Renda Variável",
-        [TipoInvestimento.FundoImobiliario] = "Fundo Imobiliário",
-        [TipoInvestimento.Criptomoeda] = "Criptomoeda",
-        [TipoInvestimento.Outro] = "Outro"
+        [InvestimentoTipo.RendaFixa] = "Renda Fixa",
+        [InvestimentoTipo.RendaVariavel] = "Renda Variável",
+        [InvestimentoTipo.FundoImobiliario] = "Fundo Imobiliário",
+        [InvestimentoTipo.Criptomoeda] = "Criptomoeda",
+        [InvestimentoTipo.Outro] = "Outro"
     };
 
-    private static readonly Dictionary<LiquidezInvestimento, string> LiquidezLabels = new()
+    private static readonly Dictionary<InvestimentoLiquidez, string> LiquidezLabels = new()
     {
-        [LiquidezInvestimento.Diaria] = "Diária",
-        [LiquidezInvestimento.Vencimento] = "No vencimento",
-        [LiquidezInvestimento.Iliquido] = "Ilíquido"
+        [InvestimentoLiquidez.Diaria] = "Diária",
+        [InvestimentoLiquidez.Vencimento] = "No vencimento",
+        [InvestimentoLiquidez.Iliquido] = "Ilíquido"
     };
+
+    // ARQ-17: o contrato tem enums próprios; a conversão para o domínio fica aqui.
+    internal static TipoInvestimento ParaDominio(InvestimentoTipo tipo)
+        => Enum.IsDefined(tipo)
+            ? (TipoInvestimento)(int)tipo
+            : throw ValidationExceptionFactory.Create("Tipo", "Tipo de investimento inválido.");
+
+    internal static LiquidezInvestimento ParaDominio(InvestimentoLiquidez liquidez)
+        => Enum.IsDefined(liquidez)
+            ? (LiquidezInvestimento)(int)liquidez
+            : throw ValidationExceptionFactory.Create("Liquidez", "Liquidez de investimento inválida.");
+
+    private static InvestimentoTipo ParaContrato(TipoInvestimento tipo) => (InvestimentoTipo)(int)tipo;
+
+    private static InvestimentoLiquidez ParaContrato(LiquidezInvestimento liquidez) => (InvestimentoLiquidez)(int)liquidez;
 
     public async Task<InvestimentoResumoResponse> CriarAsync(
         CriarInvestimentoRequest request,
@@ -35,8 +50,8 @@ public sealed class InvestimentoAppService(IAppDbContext dbContext, IMemoryCache
         var investimento = Investimento.Criar(
             request.Nome,
             request.Emissor,
-            request.Tipo,
-            request.Liquidez,
+            ParaDominio(request.Tipo),
+            ParaDominio(request.Liquidez),
             request.ValorInvestido,
             request.DataAplicacao,
             request.DataVencimento,
@@ -61,8 +76,8 @@ public sealed class InvestimentoAppService(IAppDbContext dbContext, IMemoryCache
         investimento.Atualizar(
             request.Nome,
             request.Emissor,
-            request.Tipo,
-            request.Liquidez,
+            ParaDominio(request.Tipo),
+            ParaDominio(request.Liquidez),
             request.DataVencimento,
             request.TaxaAnual);
 
@@ -109,7 +124,10 @@ public sealed class InvestimentoAppService(IAppDbContext dbContext, IMemoryCache
         }
 
         if (query.Tipo.HasValue)
-            q = q.Where(x => x.Tipo == query.Tipo.Value);
+        {
+            var tipo = ParaDominio(query.Tipo.Value);
+            q = q.Where(x => x.Tipo == tipo);
+        }
 
         if (query.Encerrado.HasValue)
             q = q.Where(x => x.Encerrado == query.Encerrado.Value);
@@ -139,7 +157,7 @@ public sealed class InvestimentoAppService(IAppDbContext dbContext, IMemoryCache
             .ToListAsync(cancellationToken);
 
         var items = raw.Select(x => new InvestimentoResumoResponse(
-            x.Id, x.Nome, x.Emissor, x.Tipo, TipoLabels[x.Tipo], x.Liquidez, LiquidezLabels[x.Liquidez],
+            x.Id, x.Nome, x.Emissor, ParaContrato(x.Tipo), TipoLabels[ParaContrato(x.Tipo)], ParaContrato(x.Liquidez), LiquidezLabels[ParaContrato(x.Liquidez)],
             x.ValorInvestido, x.ValorAtual, x.ValorAtual - x.ValorInvestido,
             x.ValorInvestido > 0 ? ((x.ValorAtual - x.ValorInvestido) / x.ValorInvestido) * 100m : 0m,
             x.DataAplicacao, x.DataVencimento, x.TaxaAnual, x.ContaBancariaVinculadaId,
@@ -238,7 +256,7 @@ public sealed class InvestimentoAppService(IAppDbContext dbContext, IMemoryCache
         if (raw is null) return null;
 
         return new InvestimentoResumoResponse(
-            raw.Id, raw.Nome, raw.Emissor, raw.Tipo, TipoLabels[raw.Tipo], raw.Liquidez, LiquidezLabels[raw.Liquidez],
+            raw.Id, raw.Nome, raw.Emissor, ParaContrato(raw.Tipo), TipoLabels[ParaContrato(raw.Tipo)], ParaContrato(raw.Liquidez), LiquidezLabels[ParaContrato(raw.Liquidez)],
             raw.ValorInvestido, raw.ValorAtual, raw.ValorAtual - raw.ValorInvestido,
             raw.ValorInvestido > 0 ? ((raw.ValorAtual - raw.ValorInvestido) / raw.ValorInvestido) * 100m : 0m,
             raw.DataAplicacao, raw.DataVencimento, raw.TaxaAnual, raw.ContaBancariaVinculadaId,

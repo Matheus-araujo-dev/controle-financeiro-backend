@@ -223,6 +223,13 @@ public sealed class OrcamentoAppService(
         return new MetaOrcamentoResponse(meta.Id, meta.ContaGerencialId, meta.Competencia, meta.ValorMeta);
     }
 
+    public async Task<MetaOrcamentoResponse?> ObterMetaAsync(Guid id, CancellationToken cancellationToken) =>
+        await dbContext.MetasOrcamento
+            .AsNoTracking()
+            .Where(m => m.Id == id)
+            .Select(m => new MetaOrcamentoResponse(m.Id, m.ContaGerencialId, m.Competencia, m.ValorMeta))
+            .SingleOrDefaultAsync(cancellationToken);
+
     public async Task<bool> RemoverMetaAsync(Guid id, CancellationToken cancellationToken)
     {
         var meta = await dbContext.MetasOrcamento

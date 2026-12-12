@@ -1,4 +1,3 @@
-using System.Globalization;
 using ControleFinanceiro.SharedKernel.Common;
 
 namespace ControleFinanceiro.Domain.Financeiro;
@@ -49,18 +48,11 @@ public sealed class MetaOrcamento : TenantEntity
             throw new ArgumentException("Competência é obrigatória.", nameof(competencia));
         }
 
-        var valor = competencia.Trim();
-
-        if (!DateOnly.TryParseExact(
-                $"{valor}-01",
-                "yyyy-MM-dd",
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out _))
+        if (!Financeiro.Competencia.TryParse(competencia, out var valor))
         {
             throw new ArgumentException("Competência inválida. Use o formato yyyy-MM.", nameof(competencia));
         }
 
-        return valor;
+        return valor.ToString();
     }
 }

@@ -112,7 +112,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** `app.UseForwardedHeaders()` no início do pipeline (`XForwardedFor | XForwardedProto`, `KnownProxies`/`ForwardLimit` ajustados ao Railway). Política própria e mais folgada para o refresh. Efeito colateral bom: `UseHttpsRedirection` (`Program.cs:258`) passa a ver o esquema real.
 
 ### SEG-06 — Ferramentas de escrita antigas sem confirmação em código, expostas a conteúdo não confiável
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #269 (toda ferramenta de escrita sem protocolo próprio passa pelo `ConfirmacaoEscrita` no `ExecutorFerramentas`: a primeira chamada só devolve resumo e código, que vale apenas para os mesmos argumentos, família e usuário; vale para chat, WhatsApp e MCP. Saídas de documento anexo, importações do WhatsApp e PDF de fatura vêm marcadas como conteúdo de terceiros, e os campos de foto no WhatsApp entram como dado delimitado)
 - **Onde:** regra só no prompt em `App/FinanceAI/FinanceAgentSystemPrompt.cs:35-36`; laço em `App/FinanceAI/FinanceAgentService.cs:99-121`; fontes não confiáveis em `App/FinanceAI/Tools/LerDocumentoAnexoTool.cs` (até 15.000 caracteres sem delimitador), `App/FinanceAI/Tools/BuscarImportacoesWhatsappTool.cs` (`textoBruto`, `payloadSugerido`), `App/FinanceAI/WhatsappMensagemService.cs:145-156`
 - **Problema:** `cancelar_lancamento`, `alterar_lancamento`, `gerenciar_*`, `confirmar_importacao_fatura_cartao`, `criar_reembolso` e as de conciliação gravam na primeira chamada; a única barreira é a frase "peça confirmação" do system prompt. Texto de PDF/planilha anexado, texto bruto de mensagens importadas e campos extraídos de imagem entram no contexto sem marcação de dado não confiável. No WhatsApp, o texto extraído da imagem é concatenado na fala do próprio usuário.
 - **Impacto:** um PDF de terceiros com instruções embutidas pode levar o modelo, em até 15 rodadas, a executar escritas reais sem que o usuário veja um resumo. No MCP o cliente externo decide tudo e não há confirmação alguma.
@@ -126,7 +126,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** exigir `https`, resolver o host e recusar IPs privados/loopback/link-local, opcionalmente allowlist de hosts; não devolver corpo de erro do provedor ao cliente.
 
 ### SEG-08 — Agente sem limite de custo: anexos de 128 MB, todas as ferramentas a cada rodada, sem orçamento por família
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Parcial no PR #269 (anexo limitado a 10 MB imagem/áudio e 20 MB documento na API e no WhatsApp; imagem só na primeira rodada; ferramentas de anexo só vão com anexo; cache do prompt de sistema na Anthropic; orçamento diário de tokens por família em `FinanceAI:Orcamento:TokensDiariosPorFamilia`, com mensagem amigável. Falta: escolher o subconjunto de ferramentas por intenção além do filtro de anexo, e contar no orçamento as chamadas fora do loop do agente — insights, categorização, visão do WhatsApp)
 - **Onde:** `Api/Controllers/AgenteController.cs:45,194` (`RequestSizeLimit(134_217_728)`); `App/FinanceAI/FinanceAgentService.cs:26,58,80-83,170,200`; `Infra/FinanceAI/DocumentReaderService.cs`; `Infra/FinanceAI/AnthropicLlmClient.cs:29` (sem `cache_control`); `Api/Configuration/RateLimitPolicies.cs:11-12`
 - **Problema:** imagem/áudio são lidos inteiros e convertidos para base64 sem teto; as ~60 definições de ferramenta e o system prompt vão em cada uma das até 15 rodadas, sem cache de prompt; com imagem, todas as rodadas usam o modelo mais caro; o único freio é 30 mensagens/minuto. Não há contador de tokens por família/dia.
 - **Impacto:** uma mensagem com imagem pode gerar 15 chamadas ao modelo caro com a imagem reenviada em todas. Upload de 100 MB aloca ~230 MB no container. Em família que usa a chave global, o custo sai do dono do sistema.
@@ -471,21 +471,21 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** um único critério de "não duplicar fatura" em todas as consultas; filtrar `!Materializada` na central e nas projeções, ou eliminar a projeção a partir de itens importados. Muda números exibidos.
 
 ### INT-17 — Ferramenta `gerenciar_fatura` paga/estorna fatura sem movimentação bancária e sem liquidar os itens
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #269 (`gerenciar_fatura` virou operação guiada que delega ao `FaturaCartaoAppService`: pagar gera a saída bancária e liquida os itens; estornar cancela a saída e devolve os itens)
 - **Onde:** `App/FinanceAI/Tools/GerenciarFaturaTool.cs:66-99` (pagar em `:78`; estornar em `:88-92`); comparação com `App/Financeiro/Faturas/FaturaCartaoAppService.cs:292-389` e `:476-537`
 - **Problema:** a ferramenta chama só `fatura.Pagar(...)` e `SaveChanges`. O serviço real sincroniza faturas, bloqueia pagamento duplicado e fatura sem itens, liquida cada compra, liquida a conta da fatura e cria a `MovimentacaoFinanceira`. No estorno, a ferramenta só chama `fatura.ReabrirPagamento()`.
 - **Impacto:** "paga a fatura de junho pela conta X": a fatura fica "Paga", mas o saldo não cai, as compras continuam "Em fatura" e a conta da fatura continua pendente. Estornar pelo agente uma fatura paga pela tela deixa a movimentação efetivada com a fatura reaberta.
 - **Correção recomendada:** delegar para `FaturaCartaoAppService.PagarAsync/FecharAsync/ReabrirAsync/EstornarAsync`, idealmente como operação guiada com confirmação.
 
 ### INT-18 — Ferramenta `cancelar_lancamento` pula as regras do cancelamento real
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #269 (`cancelar_lancamento` virou operação guiada que delega aos command services de contas a pagar/receber: parcial cancela só o restante, parcelas futuras, recorrência e compra planejada como na tela)
 - **Onde:** `App/FinanceAI/Tools/CancelarLancamentoTool.cs:56-90` (`conta.Cancelar` em `:64` e `:82`); comparação com `App/Financeiro/ContasPagar/ContaPagarLiquidacaoService.cs:169-250`
 - **Problema:** a ferramenta só troca o status. O serviço real bloqueia fatura fechada/paga, trata conta parcialmente paga, cancela a movimentação econômica, reverte a compra planejada de origem e cascateia parcelas futuras.
 - **Impacto:** (a) conta com baixa parcial de R$ 300 em R$ 1.000 vira Cancelada (o domínio só impede se Liquidada, `Domain/Financeiro/ContaPagar.cs:607-615`) e as movimentações ficam órfãs no saldo; (b) compra em fatura fechada é cancelada e o total muda depois do fechamento; (c) cancelar a parcela 1 de 10 deixa as outras 9 ativas; (d) compra planejada de origem continua "comprada".
 - **Correção recomendada:** delegar para `IContaPagarCommandService.CancelarAsync` e o equivalente de contas a receber.
 
 ### INT-19 — Ferramenta `alterar_lancamento` destrói rateio múltiplo, ignora data inválida e não respeita fatura fechada
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #269 (`alterar_lancamento` virou operação guiada que delega ao `AtualizarAsync` da tela: rateio múltiplo preservado ou redistribuído na proporção, data inválida vira pergunta, compra em fatura fechada recusada)
 - **Onde:** `App/FinanceAI/Tools/AlterarLancamentoTool.cs:65-117` (rateio único em `:81-89` e `:107`; data em `:78`; `GetValue<decimal>` em `:47`)
 - **Problema:** reconstrói a conta com um único `RateioPlano` na primeira categoria, pelo valor total. `DateOnly.TryParse` falho mantém a data antiga e a resposta diz "alterada". Não há o bloqueio `BloquearSeFaturaFechadaOuPagaAsync`.
 - **Impacto:** conta de R$ 500 rateada em duas categorias; "muda a descrição" → rateio vira R$ 500 na primeira. "Muda o vencimento para 31/02" responde sucesso mantendo a data. Compra em fatura fechada pode ter o valor alterado.
@@ -933,7 +933,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 ## 6. Arquitetura e DDD
 
 ### ARQ-01 — Cerca de 20 ferramentas de escrita do agente não usam o pipeline novo e duplicam regra de negócio
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Parcial no PR #269 (`alterar_lancamento`, `cancelar_lancamento` e `gerenciar_fatura` migradas para o pipeline de operações; `confirmar_importacao_fatura` passa a delegar ao `ImportacaoFaturaService`; `criar_reembolso` já delegava. Todas as escritas restantes ficam sob a confirmação em código. Faltam: `criar_item_conciliacao` e as `gerenciar_*` de cadastro, plano, recorrência, meta, investimento e compra planejada, que ainda gravam direto no domínio; `gerenciar_fechamento` depende de `ICurrentUser`, ausente no WhatsApp)
 - **Onde:** `App/FinanceAI/Tools/*.cs` (ex.: `GerenciarInvestimentoTool`, `GerenciarPlanoTool`, `GerenciarRecorrenciaTool`, `GerenciarFechamentoTool`, `GerenciarCartaoTool`, `GerenciarCategoriaTool`, `GerenciarContaBancariaTool`, `GerenciarFormaPagamentoTool`, `GerenciarMetaOrcamentoTool`, `GerenciarCompraPlaneiadaTool`, `ConfirmarImportacaoFaturaCartaoTool`, `CriarReembolsoTool`); pipeline novo em `App/FinanceAI/Agente/ExecutorFerramentas.cs` e `App/FinanceAI/Agente/Operacoes/OperacaoTool.cs`
 - **Problema:** nenhuma ferramenta em `Tools/` usa `AgenteJson`, `ErroFerramenta` ou `IOperacaoAgente`. Todas fazem `JsonNode.Parse` + `GetValue<T>()` à mão, devolvem `{ erro = "..." }` sem estrutura, chamam entidades de domínio e `SaveChanges` direto. O pipeline novo cobre só 4 operações. INT-17, INT-18 e INT-19 são consequência direta. A documentação afirma o contrário.
 - **Impacto:** cada regra nova nas telas precisa ser lembrada em dois lugares; o modelo recebe dois formatos de erro e dois protocolos de escrita.

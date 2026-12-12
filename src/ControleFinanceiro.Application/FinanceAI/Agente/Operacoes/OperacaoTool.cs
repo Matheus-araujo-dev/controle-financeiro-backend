@@ -15,7 +15,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
 /// 2) com o código correto → executa. Se os dados mudarem, o código muda e um
 ///    novo resumo é exigido.
 /// </summary>
-public sealed class OperacaoTool(IOperacaoAgente operacao, IClock clock) : IFinanceTool, IFerramentaComResolucaoPropria
+public sealed class OperacaoTool(IOperacaoAgente operacao, IClock clock) : IFinanceTool, IFerramentaComResolucaoPropria, IFerramentaComConfirmacaoPropria
 {
     public const string CampoConfirmacao = "confirmacao";
 

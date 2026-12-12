@@ -45,7 +45,8 @@ public sealed class AgenteController(
 
     [HttpPost("perguntar-com-arquivo")]
     [EnableRateLimiting(RateLimitPolicies.AiPolicy)]
-    [RequestSizeLimit(134_217_728)]
+    [RequestSizeLimit(LimitesAnexoAgente.MaximoRequisicaoBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = LimitesAnexoAgente.MaximoRequisicaoBytes)]
     [ProducesResponseType(typeof(AgentePerguntarResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
@@ -57,6 +58,9 @@ public sealed class AgenteController(
     {
         if (string.IsNullOrWhiteSpace(mensagem))
             return BadRequestResponse("Mensagem é obrigatória.", "mensagem");
+
+        if (arquivo is not null && LimitesAnexoAgente.Validar(arquivo.FileName, arquivo.Length) is { } anexoGrande)
+            return BadRequestResponse(anexoGrande, "arquivo");
 
         string? tempPath = null;
         string? fileName = null;
@@ -194,7 +198,8 @@ public sealed class AgenteController(
 
     [HttpPost("perguntar-stream-com-arquivo")]
     [EnableRateLimiting(RateLimitPolicies.AiPolicy)]
-    [RequestSizeLimit(134_217_728)]
+    [RequestSizeLimit(LimitesAnexoAgente.MaximoRequisicaoBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = LimitesAnexoAgente.MaximoRequisicaoBytes)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
@@ -207,6 +212,12 @@ public sealed class AgenteController(
         if (string.IsNullOrWhiteSpace(mensagem))
         {
             Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
+        }
+
+        if (arquivo is not null && LimitesAnexoAgente.Validar(arquivo.FileName, arquivo.Length) is { } anexoGrande)
+        {
+            await BadRequestResponse(anexoGrande, "arquivo").ExecuteResultAsync(ControllerContext);
             return;
         }
 

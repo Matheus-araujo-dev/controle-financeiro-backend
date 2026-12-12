@@ -13,6 +13,7 @@ using FluentAssertions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace ControleFinanceiro.Api.Tests.FinanceAI;
 
@@ -56,7 +57,9 @@ public sealed class FinanceAgentServiceTests : IAsyncLifetime
         await _connection.DisposeAsync();
     }
 
-    private FinanceAgentService Criar(ILlmClient llm, params IFinanceTool[] tools)
+    private FinanceAgentService Criar(ILlmClient llm, params IFinanceTool[] tools) => Criar(llm, 2_000_000, tools);
+
+    private FinanceAgentService Criar(ILlmClient llm, long tokensDiarios, params IFinanceTool[] tools)
     {
         var resolver = new ReferenciaResolver(_db);
         return new FinanceAgentService(
@@ -68,6 +71,9 @@ public sealed class FinanceAgentServiceTests : IAsyncLifetime
             new ResumoCadastroPrompt(resolver, _db),
             new NullAgentFileService(),
             new FakeTranscricao(),
+            new OrcamentoAgenteService(_db, new Relogio(),
+                Options.Create(new OrcamentoAgenteOptions { TokensDiariosPorFamilia = tokensDiarios }),
+                NullLogger<OrcamentoAgenteService>.Instance),
             new Relogio(),
             NullLogger<FinanceAgentService>.Instance);
     }
@@ -245,11 +251,110 @@ public sealed class FinanceAgentServiceTests : IAsyncLifetime
         }
     }
 
+    // ── SEG-08: custo do agente ──────────────────────────────────────────────
+
+    [Fact]
+    public async Task Processar_DeveSomarOConsumoDeTokensDaFamiliaNoDia()
+    {
+        var tool = new ContarPessoasTool(_db);
+        var llm = new LlmGravador(ChamarFerramenta(tool.Name), Texto("ok"));
+
+        await Criar(llm, tool).ProcessarAsync(Pedido("conte"), CancellationToken.None);
+
+        var consumo = await _db.ConsumosLlmDiarios.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        consumo.FamiliaId.Should().Be(_familiaA.Id);
+        consumo.TokensEntrada.Should().Be(2);
+        consumo.TokensSaida.Should().Be(2);
+        consumo.Chamadas.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Processar_OrcamentoDiarioEsgotado_RespondeSemChamarOProvedor()
+    {
+        var primeira = new LlmGravador(Texto("ok"));
+        await Criar(primeira, 2).ProcessarAsync(Pedido("oi"), CancellationToken.None);
+
+        var segunda = new LlmGravador(Texto("não deveria"));
+        var resposta = await Criar(segunda, 2).ProcessarAsync(Pedido("de novo"), CancellationToken.None);
+
+        segunda.Requisicoes.Should().BeEmpty();
+        resposta.Resposta.Should().Be(OrcamentoAgenteService.MensagemExcedido);
+    }
+
+    [Fact]
+    public async Task Processar_OrcamentoEsgotadoNoMeio_ParaAntesDaProximaRodada()
+    {
+        var tool = new ContarPessoasTool(_db);
+        var llm = new LlmGravador(ChamarFerramenta(tool.Name), Texto("não deveria"));
+
+        var resposta = await Criar(llm, 2, tool).ProcessarAsync(Pedido("conte"), CancellationToken.None);
+
+        llm.Requisicoes.Should().HaveCount(1);
+        resposta.Resposta.Should().Be(OrcamentoAgenteService.MensagemExcedido);
+    }
+
+    [Fact]
+    public async Task Processar_ComImagem_EnviaAImagemSoNaPrimeiraRodada()
+    {
+        var caminho = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png");
+        await File.WriteAllBytesAsync(caminho, [1, 2, 3]);
+        try
+        {
+            var tool = new ContarPessoasTool(_db);
+            var llm = new LlmGravador(ChamarFerramenta(tool.Name), Texto("pronto"));
+
+            await Criar(llm, tool).ProcessarAsync(Pedido("lance isso") with { ArquivoAnexoPath = caminho, ArquivoAnexoNome = "foto.png" }, CancellationToken.None);
+
+            llm.Requisicoes[0].Messages[0].ImageBase64.Should().NotBeNull();
+            llm.Requisicoes[1].Messages.Should().OnlyContain(m => m.ImageBase64 == null);
+            llm.Requisicoes[1].Tier.Should().Be(LlmModelTier.Fast);
+        }
+        finally
+        {
+            File.Delete(caminho);
+        }
+    }
+
+    [Fact]
+    public async Task Processar_SemAnexo_NaoEnviaFerramentasQueLeemOAnexo()
+    {
+        var leitura = new FerramentaNomeada("ler_documento_anexo");
+        var outra = new FerramentaNomeada("buscar_saldo_atual");
+        var llm = new LlmGravador(Texto("ok"));
+
+        await Criar(llm, leitura, outra).ProcessarAsync(Pedido("saldo?"), CancellationToken.None);
+
+        llm.Requisicoes[0].Tools!.Select(t => t.Name).Should().Equal("buscar_saldo_atual");
+    }
+
+    [Fact]
+    public async Task Processar_FerramentaDeEscrita_VaiAoModeloComOCampoDeConfirmacao()
+    {
+        var escrita = new FerramentaNomeada("gerenciar_categoria");
+        var llm = new LlmGravador(Texto("ok"));
+
+        await Criar(llm, escrita).ProcessarAsync(Pedido("crie a categoria"), CancellationToken.None);
+
+        var definicao = llm.Requisicoes[0].Tools!.Single();
+        definicao.InputSchema.Should().Contain("\"confirmacao\"");
+        definicao.Description.Should().Contain("aguardando_confirmacao");
+    }
+
+    private sealed class FerramentaNomeada(string nome) : IFinanceTool
+    {
+        public string Name => nome;
+        public string Description => nome;
+        public string InputSchema => """{"type":"object","properties":{}}""";
+        public Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken) =>
+            Task.FromResult("""{"sucesso":true}""");
+    }
+
     private sealed class ContarPessoasTool(IAppDbContext db) : IFinanceTool
     {
         public int TotalPessoasVisiveis { get; private set; }
 
-        public string Name => "contar_pessoas";
+        // Nome de uma ferramenta de leitura: escritas passam pelo protocolo de confirmação.
+        public string Name => "listar_pessoas";
 
         public string Description => "Conta pessoas visiveis no tenant corrente.";
 

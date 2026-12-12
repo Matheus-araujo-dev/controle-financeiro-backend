@@ -1,16 +1,26 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ControleFinanceiro.Application.Cadastros.Pessoas;
+using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Financeiro.Importacao;
-using ControleFinanceiro.Domain.Cadastros.Pessoas;
-using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.Contracts.Cadastros.Pessoas;
+using ControleFinanceiro.Contracts.Financeiro.ImportacaoFatura;
 using ControleFinanceiro.Domain.Identidade;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class ConfirmarImportacaoFaturaCartaoTool(IAppDbContext db) : IFinanceTool
+/// <summary>
+/// Resolve os nomes informados pelo agente e delega a gravação ao <see cref="ImportacaoFaturaService"/>,
+/// o mesmo da tela: chave de importação, deduplicação contra contas já lançadas no cartão (INT-07),
+/// bloqueio de fatura fechada e vencimento por item ficam num lugar só.
+/// </summary>
+public sealed class ConfirmarImportacaoFaturaCartaoTool(
+    IAppDbContext db,
+    ImportacaoFaturaService importacao,
+    PessoaAppService pessoas) : IFinanceTool
 {
     public string Name => "confirmar_importacao_fatura";
     public string Description => "Confirma a importação de lançamentos novos de uma fatura de cartão. Use APÓS o preview (importar_fatura_cartao) e APÓS o usuário confirmar, informando recebedor e conta gerencial. Apenas Administradores podem confirmar.";
@@ -32,7 +42,8 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(IAppDbContext db) : IFin
                   "descricao": { "type": "string", "description": "Descrição do lançamento" },
                   "valor": { "type": "number", "description": "Valor em reais (positivo)" },
                   "numeroParcela": { "type": "integer", "description": "Número da parcela atual (padrão 1)" },
-                  "quantidadeParcelas": { "type": "integer", "description": "Total de parcelas (padrão 1)" }
+                  "quantidadeParcelas": { "type": "integer", "description": "Total de parcelas (padrão 1)" },
+                  "importarMesmoSeDuplicata": { "type": "boolean", "description": "Só quando o usuário confirmar que o item não é a mesma compra já lançada no cartão (padrão false)" }
                 },
                 "required": ["dataTransacao", "descricao", "valor"]
               }
@@ -80,8 +91,6 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(IAppDbContext db) : IFin
         if (cartao is null)
             return JsonSerializer.Serialize(new { erro = $"Cartão '{cartaoNome}' não encontrado." });
 
-        var recebedorId = await ResolverOuCriarRecebedorAsync(recebedorNome, context.FamiliaId, cancellationToken);
-
         var contaGerencialNomeLower = contaGerencialNome.ToLower();
         var contaGerencialId = await db.ContasGerenciais.AsNoTracking()
             .Where(c => c.Ativo && EF.Functions.Like(c.Descricao.ToLower(), $"%{contaGerencialNomeLower}%"))
@@ -98,124 +107,84 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(IAppDbContext db) : IFin
             return JsonSerializer.Serialize(new { erro = $"Conta gerencial '{contaGerencialNome}' não encontrada.", contasDisponiveis = disponiveis });
         }
 
-        var formaPagamentoId = await db.FormasPagamento.AsNoTracking()
-            .Where(f => f.Ativo && f.EhCartao)
-            .Select(f => (Guid?)f.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (formaPagamentoId is null)
+        var itens = new List<ImportacaoFaturaItemConfirmar>();
+        var invalidos = new List<int>();
+        var ocorrencias = new Dictionary<string, int>();
+        for (var indice = 0; indice < itensNode.Count; indice++)
         {
-            formaPagamentoId = await db.FormasPagamento.AsNoTracking()
-                .Where(f => f.Ativo)
-                .OrderBy(f => f.Tipo)
-                .Select(f => (Guid?)f.Id)
-                .FirstOrDefaultAsync(cancellationToken);
-        }
-
-        if (formaPagamentoId is null)
-            return JsonSerializer.Serialize(new { erro = "Nenhuma forma de pagamento encontrada." });
-
-        var faturaItens = new List<CsvFaturaItem>();
-        foreach (var node in itensNode)
-        {
+            var node = itensNode[indice];
             var dataStr = node?["dataTransacao"]?.GetValue<string>();
             var descricao = node?["descricao"]?.GetValue<string>();
             var valor = node?["valor"]?.GetValue<decimal>() ?? 0;
             var numParcela = node?["numeroParcela"]?.GetValue<int>() ?? 1;
             var qtdParcelas = node?["quantidadeParcelas"]?.GetValue<int>() ?? 1;
+            var importarMesmoSeDuplicata = node?["importarMesmoSeDuplicata"]?.GetValue<bool>() ?? false;
 
-            if (!DateOnly.TryParseExact(dataStr, DateFormats, Pt, DateTimeStyles.None, out var dataTransacao))
-                continue;
-            if (string.IsNullOrWhiteSpace(descricao) || valor <= 0)
-                continue;
-
-            faturaItens.Add(new CsvFaturaItem(dataTransacao, descricao, valor, vencimento, numParcela, qtdParcelas));
-        }
-
-        if (faturaItens.Count == 0)
-            return JsonSerializer.Serialize(new { erro = "Nenhum item válido após validação." });
-
-        var occurrences = new Dictionary<string, int>();
-        var keyedItems = faturaItens.Select(item =>
-        {
-            var key = CsvFaturaParser.GerarChave(item);
-            occurrences.TryGetValue(key, out var count);
-            occurrences[key] = ++count;
-            if (count > 1) key += $"-{count}";
-            return (Item: item, Key: key);
-        }).ToArray();
-
-        var chavesCompletas = keyedItems.Select(i => $"{cartao.Id}|{i.Key}").ToHashSet();
-
-        var existentes = (await db.ContasPagar.AsNoTracking()
-            .Where(cp => cp.CartaoId == cartao.Id
-                      && cp.ChaveSerieImportacaoCartao != null
-                      && chavesCompletas.Contains(cp.ChaveSerieImportacaoCartao))
-            .Select(cp => cp.ChaveSerieImportacaoCartao!)
-            .ToListAsync(cancellationToken))
-            .ToHashSet();
-
-        var criadas = 0;
-        var duplicadas = 0;
-
-        foreach (var entry in keyedItems)
-        {
-            var chaveCompleta = $"{cartao.Id}|{entry.Key}";
-            if (existentes.Contains(chaveCompleta))
+            if (!DateOnly.TryParseExact(dataStr, DateFormats, Pt, DateTimeStyles.None, out var dataTransacao)
+                || string.IsNullOrWhiteSpace(descricao) || valor <= 0)
             {
-                duplicadas++;
+                invalidos.Add(indice + 1);
                 continue;
             }
 
-            var item = entry.Item;
-            var rateio = RateioPlano.CreateSigned(contaGerencialId.Value, item.Valor);
-            var conta = ContaPagar.Criar(
-                numeroDocumento: null,
-                dataEmissao: item.DataTransacao,
-                pagadorId: null,
-                recebedorId: recebedorId,
-                dataVencimento: vencimento,
-                formaPagamentoId: formaPagamentoId.Value,
-                cartaoId: cartao.Id,
-                contaBancariaId: null,
-                valorOriginal: item.Valor,
-                valorDesconto: 0m,
-                valorJuros: 0m,
-                valorMulta: 0m,
-                quantidadeParcelas: item.QuantidadeParcelas,
-                numeroParcela: item.NumeroParcela,
-                grupoParcelamentoId: null,
-                origemCompraPlanejadaId: null,
-                descricao: item.Descricao,
-                observacao: "Importação via agente IA",
-                statusContaId: StatusConta.EmFaturaId,
-                ehRecorrente: false,
-                regraRecorrenciaId: null,
-                origem: OrigemLancamento.Importacao,
-                rateios: [rateio],
-                dataCompra: item.DataTransacao);
+            // Mesma chave do preview (CsvFaturaParser): compras iguais na mesma fatura viram ocorrências distintas.
+            var item = new CsvFaturaItem(dataTransacao, descricao, valor, vencimento, numParcela, qtdParcelas);
+            var chave = CsvFaturaParser.GerarChave(item);
+            ocorrencias.TryGetValue(chave, out var vezes);
+            ocorrencias[chave] = ++vezes;
+            if (vezes > 1) chave += $"-{vezes}";
 
-            conta.DefinirChaveSerieImportacaoCartao(chaveCompleta);
-            db.ContasPagar.Add(conta);
-            db.RateiosContaGerencial.AddRange(conta.Rateios);
-            existentes.Add(chaveCompleta);
-            criadas++;
+            itens.Add(new ImportacaoFaturaItemConfirmar(
+                dataTransacao, descricao, valor, chave,
+                DataVencimentoFatura: vencimento,
+                NumeroParcela: numParcela,
+                QuantidadeParcelas: qtdParcelas,
+                ImportarMesmoSeDuplicata: importarMesmoSeDuplicata));
         }
 
-        if (criadas > 0)
-            await db.SaveChangesAsync(cancellationToken);
+        if (invalidos.Count > 0)
+            return JsonSerializer.Serialize(new
+            {
+                erro = $"Itens sem data DD/MM/YYYY, descrição ou valor positivo: {string.Join(", ", invalidos)}. Corrija-os antes de confirmar."
+            });
+
+        var recebedorId = await ResolverOuCriarRecebedorAsync(recebedorNome, cancellationToken);
+
+        ConfirmarImportacaoFaturaResponse resultado;
+        try
+        {
+            resultado = await importacao.ConfirmarAsync(
+                new ConfirmarImportacaoFaturaRequest(cartao.Id, recebedorId, itens, ContaGerencialPadraoId: contaGerencialId),
+                context.FamiliaId,
+                cancellationToken);
+        }
+        catch (ApplicationValidationException ex)
+        {
+            return JsonSerializer.Serialize(new { erro = string.Join(" ", ex.Errors.SelectMany(e => e.Value)) });
+        }
+
+        var avisos = new List<string>();
+        if (resultado.ContasDuplicadas > 0)
+            avisos.Add($"{resultado.ContasDuplicadas} item(ns) já tinham sido importados e foram ignorados.");
+        if (resultado.ContasPossivelmenteDuplicadas > 0)
+            avisos.Add($"{resultado.ContasPossivelmenteDuplicadas} item(ns) batem com compras já lançadas no cartão (mesma data, valor e parcela) e NÃO foram importados. " +
+                       "Se o usuário confirmar que são compras diferentes, repita só esses itens com importarMesmoSeDuplicata=true.");
+        if (resultado.ItensEmFaturaFechada > 0)
+            avisos.Add($"{resultado.ItensEmFaturaFechada} item(ns) caem em fatura fechada ou paga e não foram importados; reabra a fatura antes, se for o caso.");
 
         return JsonSerializer.Serialize(new
         {
             sucesso = true,
-            criadas,
-            duplicadas,
-            mensagem = $"Importação concluída: {criadas} lançamentos criados no cartão {cartao.Nome}, vencimento {vencimento:dd/MM/yyyy}."
-                + (duplicadas > 0 ? $" {duplicadas} itens já existiam e foram ignorados." : "")
+            criadas = resultado.ContasCriadas,
+            duplicadas = resultado.ContasDuplicadas,
+            possivelmenteDuplicadas = resultado.ContasPossivelmenteDuplicadas,
+            emFaturaFechada = resultado.ItensEmFaturaFechada,
+            mensagem = $"Importação concluída: {resultado.ContasCriadas} lançamento(s) criado(s) no cartão {cartao.Nome}, vencimento {vencimento:dd/MM/yyyy}."
+                + (avisos.Count > 0 ? " " + string.Join(" ", avisos) : "")
         });
     }
 
-    private async Task<Guid> ResolverOuCriarRecebedorAsync(string nome, Guid familiaId, CancellationToken ct)
+    private async Task<Guid> ResolverOuCriarRecebedorAsync(string nome, CancellationToken ct)
     {
         var nomeLower = nome.Trim().ToLower();
         var existente = await db.Pessoas.AsNoTracking()
@@ -226,17 +195,12 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(IAppDbContext db) : IFin
         if (existente != Guid.Empty)
             return existente;
 
-        var nova = Pessoa.Criar(
-            nome: nome.Trim(),
-            tipoPessoa: TipoPessoa.Juridica,
-            cpfCnpj: null,
-            email: null,
-            telefone: null,
-            observacao: "Criado automaticamente pela importação via agente IA",
-            chavesPix: [],
-            ativo: true);
-        nova.AtribuirFamilia(familiaId);
-        db.Pessoas.Add(nova);
+        var nova = await pessoas.CriarAsync(
+            new CriarPessoaRequest(
+                nome.Trim(), PessoaTipo.Juridica, null, null, null,
+                "Criado automaticamente pela importação via agente IA", [],
+                EhPagador: false, EhRecebedor: true),
+            ct);
         return nova.Id;
     }
 }

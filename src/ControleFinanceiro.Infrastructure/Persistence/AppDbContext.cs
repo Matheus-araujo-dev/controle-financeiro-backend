@@ -130,6 +130,7 @@ public sealed class AppDbContext(
     public DbSet<ConfiguracaoNotificacao> ConfiguracoesNotificacao => Set<ConfiguracaoNotificacao>();
 
     public DbSet<ConfiguracaoLlm> ConfiguracoesLlm => Set<ConfiguracaoLlm>();
+    public DbSet<ConsumoLlmDiario> ConsumosLlmDiarios => Set<ConsumoLlmDiario>();
 
     public DbSet<MuseLlmSolicitacao> MuseLlmSolicitacoes => Set<MuseLlmSolicitacao>();
 

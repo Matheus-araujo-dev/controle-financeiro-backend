@@ -1183,6 +1183,16 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<bool>("Ativo")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTimeOffset?>("CodigoEnviadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("CodigoExpiraEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CodigoVerificacaoHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -1196,6 +1206,11 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<int>("TentativasCodigo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -1216,6 +1231,10 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasIndex("Telefone");
 
                     b.HasIndex("UsuarioId");
+
+                    b.HasIndex(new[] { "Telefone" }, "IX_whatsapp_usuarios_Telefone_ativo")
+                        .IsUnique()
+                        .HasFilter("\"Ativo\"");
 
                     b.ToTable("whatsapp_usuarios", (string)null);
                 });

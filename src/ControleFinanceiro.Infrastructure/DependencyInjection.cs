@@ -165,6 +165,7 @@ public static class DependencyInjection
         services.AddScoped<FinanceInsightsService>();
         services.AddScoped<FinanceCategorizacaoService>();
         services.AddScoped<IWhatsappMensagemService, WhatsappMensagemService>();
+        services.AddScoped<IWhatsappVinculoService, WhatsappVinculoService>();
         services.AddScoped<IExtracaoImagemFinanceiroService, ClaudeVisionExtracaoService>();
         services.AddScoped<AlertasVencimentoService>();
 

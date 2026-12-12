@@ -53,4 +53,25 @@ public sealed class CalendarioBrasilTests
         resultado.Month.Should().Be(5);
         CalendarioBrasil.EhDiaUtil(resultado).Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData(2024)]
+    [InlineData(2026)]
+    public void EhDiaUtil_ConscienciaNegra_EhFeriadoNacionalDesde2024(int ano)
+    {
+        var data = new DateOnly(ano, 11, 20);
+        if (data.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+        {
+            return;
+        }
+
+        CalendarioBrasil.EhDiaUtil(data).Should().BeFalse();
+    }
+
+    [Fact]
+    public void EhDiaUtil_20DeNovembroAntesDaLei_EhDiaUtil()
+    {
+        // 20/11/2023 foi segunda-feira; o feriado nacional vale a partir de 2024 (Lei 14.759/2023).
+        CalendarioBrasil.EhDiaUtil(new DateOnly(2023, 11, 20)).Should().BeTrue();
+    }
 }

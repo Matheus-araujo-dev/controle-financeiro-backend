@@ -199,4 +199,45 @@ public class PlanoTests
         var acao = () => plano.Atualizar("Plano", null, 500m, 1);
         acao.Should().Throw<ArgumentException>().WithMessage("*menor que as parcelas já pagas*");
     }
+
+    [Fact]
+    public void Atualizar_ValorMensalComParcelasPagas_NaoReescreveOAcumulado()
+    {
+        // INT-24: o acumulado é o que foi aportado de fato, não valor mensal atual × parcelas pagas.
+        var plano = Plano.Criar("Plano", null, 100m, 10, ContaBancariaId);
+        for (var i = 0; i < 5; i++) plano.AdiantarParcela();
+
+        plano.Atualizar("Plano", null, 200m, 10);
+
+        plano.TotalAportado.Should().Be(500m);
+        plano.TotalAcumulado.Should().Be(500m);
+        var retirarDemais = () => plano.RetirarDinheiro(600m);
+        retirarDemais.Should().Throw<InvalidOperationException>();
+
+        plano.AdiantarParcela();
+        plano.TotalAportado.Should().Be(700m);
+    }
+
+    [Fact]
+    public void Atualizar_ReduzirValorMensalComRetiradas_NaoDeixaAcumuladoNegativo()
+    {
+        var plano = Plano.Criar("Plano", null, 100m, 10, ContaBancariaId);
+        for (var i = 0; i < 5; i++) plano.AdiantarParcela();
+        plano.RetirarDinheiro(400m);
+
+        plano.Atualizar("Plano", null, 50m, 10);
+
+        plano.TotalAcumulado.Should().Be(100m);
+    }
+
+    [Fact]
+    public void Atualizar_ComNumParcelasZero_DeveLancarExcecao()
+    {
+        var plano = Plano.Criar("Plano", null, 100m, 10, ContaBancariaId);
+
+        var acao = () => plano.Atualizar("Plano", null, 100m, 0);
+
+        acao.Should().Throw<ArgumentException>();
+        plano.Concluido.Should().BeFalse();
+    }
 }

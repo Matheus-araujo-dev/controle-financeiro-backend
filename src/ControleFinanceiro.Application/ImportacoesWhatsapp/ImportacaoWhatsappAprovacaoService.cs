@@ -63,6 +63,13 @@ public sealed class ImportacaoWhatsappAprovacaoService(
                 // Valida antes de gravar: sem isso, as contas dos itens já confirmados eram
                 // persistidas e só então a aprovação era recusada por haver item pendente.
                 importacao.GarantirRevisaoConcluida();
+                if (await helper.ImportacaoJaPossuiGeracaoFinanceiraAsync(importacao.Id, cancellationToken))
+                {
+                    // Lançamentos de uma aprovação anterior ainda existem: materializar de novo duplicaria as compras.
+                    throw new InvalidOperationException(
+                        "A importação já possui lançamentos gerados. Use \"completar fechamento da fatura\" ou reabra a importação.");
+                }
+
                 await MaterializarFaturaCartaoAprovadaAsync(importacao, request, cancellationToken);
                 importacao.AprovarRevisao();
             }
@@ -210,6 +217,7 @@ public sealed class ImportacaoWhatsappAprovacaoService(
         var contasGeradas = new List<ContaPagar>();
         var chavesAfetadas = new HashSet<FaturaKey>();
         var chavesContaPagarFatura = new HashSet<FaturaKey>();
+        var comprasManuaisAproveitadas = new HashSet<Guid>();
 
         foreach (var item in itens)
         {
@@ -405,9 +413,15 @@ public sealed class ImportacaoWhatsappAprovacaoService(
 
             // Deduplicação com lançamentos manuais: se a compra já foi registrada à mão
             // (mesmo cartão, mesmo valor, data próxima), aproveita o lançamento existente
-            // — rateio, descrição e classificação são preservados — e não duplica.
-            if (await ExisteCompraManualCorrespondenteAsync(cartao.Id, valorItem, dataCompra, cancellationToken))
+            // — rateio, descrição e classificação são preservados — e não duplica. Cada lançamento
+            // manual cobre uma única compra importada (INT-35): dois cafés iguais com um só
+            // lançamento manual geram uma conta para o segundo.
+            var compraManual = await BuscarCompraManualCorrespondenteAsync(
+                importacaoId, cartao.Id, valorItem, dataCompra, comprasManuaisAproveitadas, cancellationToken);
+            item.RegistrarContaPagarAproveitada(compraManual);
+            if (compraManual.HasValue)
             {
+                comprasManuaisAproveitadas.Add(compraManual.Value);
                 continue;
             }
 
@@ -449,24 +463,41 @@ public sealed class ImportacaoWhatsappAprovacaoService(
             chavesContaPagarFatura.ToArray());
     }
 
-    private async Task<bool> ExisteCompraManualCorrespondenteAsync(
+    /// <summary>
+    /// Lançamento manual do cartão com o mesmo valor e data próxima (±3 dias) que ainda não cobre
+    /// outra compra importada — nesta aprovação ou em outra importação. Prefere a data mais próxima.
+    /// </summary>
+    private async Task<Guid?> BuscarCompraManualCorrespondenteAsync(
+        Guid importacaoId,
         Guid cartaoId,
         decimal valor,
         DateOnly dataCompra,
+        IReadOnlySet<Guid> jaAproveitadas,
         CancellationToken cancellationToken)
     {
         var dataInicial = dataCompra.AddDays(-3);
         var dataFinal = dataCompra.AddDays(3);
 
-        return await dbContext.ContasPagar.AnyAsync(
-            x => x.CartaoId == cartaoId &&
-                 x.Origem == OrigemLancamento.Manual &&
-                 x.OrigemImportacaoWhatsappId == null &&
-                 x.ValorLiquido == valor &&
-                 x.DataEmissao >= dataInicial &&
-                 x.DataEmissao <= dataFinal &&
-                 x.StatusContaId != StatusConta.CanceladaId,
-            cancellationToken);
+        var candidatos = await dbContext.ContasPagar
+            .AsNoTracking()
+            .Where(x => x.CartaoId == cartaoId &&
+                        x.Origem == OrigemLancamento.Manual &&
+                        x.OrigemImportacaoWhatsappId == null &&
+                        x.ValorLiquido == valor &&
+                        x.DataEmissao >= dataInicial &&
+                        x.DataEmissao <= dataFinal &&
+                        x.StatusContaId != StatusConta.CanceladaId &&
+                        !dbContext.ItensImportadosWhatsapp.Any(i =>
+                            i.ContaPagarAproveitadaId == x.Id && i.ImportacaoWhatsappId != importacaoId))
+            .Select(x => new { x.Id, x.DataEmissao })
+            .ToListAsync(cancellationToken);
+
+        return candidatos
+            .Where(x => !jaAproveitadas.Contains(x.Id))
+            .OrderBy(x => Math.Abs(x.DataEmissao.DayNumber - dataCompra.DayNumber))
+            .ThenBy(x => x.Id)
+            .Select(x => (Guid?)x.Id)
+            .FirstOrDefault();
     }
 
     private static FaturaCartaoCompetencia.Resultado ResolverCompetenciaAtualImportacao(

@@ -275,6 +275,6 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, IPdfFaturaRead
         var restante = novo - valores.Sum();
         var centavo = Math.Sign(restante) * 0.01m;
         for (var i = 0; restante != 0; i = (i + 1) % valores.Length) { valores[i] += centavo; restante -= centavo; }
-        return ordered.Select((r, i) => new RateioPlano(r.ContaGerencialId, valores[i])).Where(r => r.Valor != 0).ToArray();
+        return ordered.Select((r, i) => (r.ContaGerencialId, Valor: valores[i])).Where(r => r.Valor != 0).Select(r => RateioPlano.CreateSigned(r.ContaGerencialId, r.Valor)).ToArray();
     }
 }

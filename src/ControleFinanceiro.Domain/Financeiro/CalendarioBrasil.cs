@@ -27,6 +27,12 @@ public static class CalendarioBrasil
             return false;
         }
 
+        // Consciência Negra: feriado nacional a partir de 2024 (Lei 14.759/2023).
+        if (data.Month == 11 && data.Day == 20 && data.Year >= 2024)
+        {
+            return false;
+        }
+
         // Feriados móveis (Cálculo da Páscoa)
         var pascoa = CalcularPascoa(data.Year);
         if (data == pascoa.AddDays(-47)) return false; // Carnaval (Terça)

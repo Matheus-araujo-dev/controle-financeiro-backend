@@ -340,6 +340,23 @@ public sealed class FinanceAgentServiceTests : IAsyncLifetime
         definicao.Description.Should().Contain("aguardando_confirmacao");
     }
 
+    // INT-41: falha do modelo numa rodada posterior não apaga o rastro do que já foi executado.
+    [Fact]
+    public async Task Processar_FalhaDoModeloDepoisDeFerramenta_GravaMensagemEChamadaAntesDePropagar()
+    {
+        var tool = new ContarPessoasTool(_db);
+        var llm = new LlmGravador(ChamarFerramenta(tool.Name)); // a segunda rodada falha (fila vazia)
+
+        var processar = () => Criar(llm, tool).ProcessarAsync(Pedido("quantas pessoas?"), CancellationToken.None);
+
+        await processar.Should().ThrowAsync<InvalidOperationException>();
+        var chamadas = await _db.AiToolCalls.AsNoTracking().ToListAsync();
+        chamadas.Should().ContainSingle(c => c.NomeFerramenta == tool.Name);
+        var mensagens = await _db.AiMensagens.AsNoTracking().ToListAsync();
+        mensagens.Should().Contain(m => m.Papel == "user" && m.Conteudo == "quantas pessoas?");
+        mensagens.Should().Contain(m => m.Papel == "assistant" && m.Conteudo.Contains(tool.Name));
+    }
+
     private sealed class FerramentaNomeada(string nome) : IFinanceTool
     {
         public string Name => nome;

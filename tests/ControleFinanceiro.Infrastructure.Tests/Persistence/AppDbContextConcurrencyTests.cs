@@ -50,6 +50,39 @@ public sealed class AppDbContextConcurrencyTests
         await act.Should().ThrowAsync<DbUpdateConcurrencyException>();
     }
 
+    [Fact]
+    public async Task AdiantarParcelaConcorrente_NoMesmoPlano_DeveFalharNaSegunda()
+    {
+        // INT-34: duplo clique em "adiantar parcela" não pode gravar duas vezes a mesma parcela.
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:;Foreign Keys=False");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;
+        var clock = new FakeClock(new DateTime(2026, 4, 3, 20, 30, 0, DateTimeKind.Utc));
+        var currentUser = new FakeCurrentUser("tester");
+
+        Guid planoId;
+        await using (var seed = new AppDbContext(options, clock, currentUser))
+        {
+            await seed.Database.EnsureCreatedAsync();
+            var plano = Plano.Criar("Reserva", null, 100m, 10, Guid.NewGuid());
+            seed.Planos.Add(plano);
+            await seed.SaveChangesAsync();
+            planoId = plano.Id;
+        }
+
+        await using var contextoA = new AppDbContext(options, clock, currentUser);
+        await using var contextoB = new AppDbContext(options, clock, currentUser);
+        var planoA = await contextoA.Planos.SingleAsync(x => x.Id == planoId);
+        var planoB = await contextoB.Planos.SingleAsync(x => x.Id == planoId);
+
+        planoA.AdiantarParcela();
+        planoB.AdiantarParcela();
+        await contextoA.SaveChangesAsync();
+
+        var act = async () => await contextoB.SaveChangesAsync();
+        await act.Should().ThrowAsync<DbUpdateConcurrencyException>();
+    }
+
     private static ContaPagar CriarContaPendente()
     {
         return ContaPagar.Criar(

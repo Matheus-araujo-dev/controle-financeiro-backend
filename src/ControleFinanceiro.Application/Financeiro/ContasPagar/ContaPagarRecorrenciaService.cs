@@ -40,6 +40,7 @@ public sealed class ContaPagarRecorrenciaService(
         var conta = await dbContext.ContasPagar.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (conta is null) return null;
 
+        helper.GarantirQueNaoEhContaDaFatura(conta);
         await BloquearSeFaturaFechadaOuPagaAsync(conta, cancellationToken);
 
         if (request.QuantidadeParcelas != conta.QuantidadeParcelas)
@@ -121,8 +122,7 @@ public sealed class ContaPagarRecorrenciaService(
 
             foreach (var parcela in parcelasFuturas)
             {
-                var requestParcela = request with { DataVencimento = parcela.DataVencimento };
-                helper.AtualizarContaExistente(parcela, requestParcela);
+                helper.AtualizarParcelaDoGrupo(parcela, request);
                 await helper.SincronizarRateiosContaAsync(parcela, cancellationToken);
                 await helper.CancelarMovimentacaoEconomicaAsync(parcela, cancellationToken);
             }

@@ -30,7 +30,7 @@ public sealed class OcorrenciaRecorrenteFaturaTests
             ehRecorrente: regraId.HasValue,
             regraRecorrenciaId: regraId,
             origem: origem,
-            rateios: [new RateioPlano(Guid.NewGuid(), 100m)]);
+            rateios: [RateioPlano.CreateSigned(Guid.NewGuid(), 100m)]);
 
     private static ContaReceber CriarContaReceber(OrigemLancamento origem, Guid? regraId) =>
         ContaReceber.Criar(
@@ -55,7 +55,7 @@ public sealed class OcorrenciaRecorrenteFaturaTests
             ehRecorrente: regraId.HasValue,
             regraRecorrenciaId: regraId,
             origem: origem,
-            rateios: [new RateioPlano(Guid.NewGuid(), 100m)]);
+            rateios: [RateioPlano.CreateSigned(Guid.NewGuid(), 100m)]);
 
     // INT-09: a ocorrência gerada pela regra carrega a competência que a identifica (índice único).
     [Fact]

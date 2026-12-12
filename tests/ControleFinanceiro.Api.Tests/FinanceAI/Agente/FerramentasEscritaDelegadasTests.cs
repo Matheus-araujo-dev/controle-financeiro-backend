@@ -375,6 +375,38 @@ public sealed class FerramentasEscritaDelegadasTests(CustomWebApplicationFactory
         }
     }
 
+    // INT-39: categoria resolvida pelo ReferenciaResolver; nome ambíguo não escolhe uma qualquer.
+    [Fact]
+    public async Task ConfirmarImportacaoFatura_CategoriaAmbigua_NaoCriaEListaCandidatas()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            foreach (var (codigo, descricao) in new[] { ("CASA1", "Casa - Reforma"), ("CASA2", "Casa - Limpeza") })
+                (await client.PostAsJsonAsync("/api/v1/contas-gerenciais", new { codigo, descricao, tipo = "Despesa", contaPaiId = (string?)null, ativo = true }))
+                    .EnsureSuccessStatusCode();
+            var data = DateOnly.Parse(DateTime.UtcNow.AddMonths(2).ToString("yyyy-MM-05"));
+            var vencimento = new DateOnly(data.Year, data.Month, 20).ToString("dd/MM/yyyy");
+            var argumentos = new
+            {
+                cartaoNome = "Cartao Fase 3",
+                dataVencimentoFatura = vencimento,
+                recebedorNome = "Fornecedor Fase 3",
+                contaGerencialNome = "Casa",
+                itens = new[] { new { dataTransacao = data.ToString("dd/MM/yyyy"), descricao = "LOJA CASA", valor = 70m } }
+            };
+
+            var resposta = await ConfirmarLegadaAsync(scope.ServiceProvider, "confirmar_importacao_fatura", argumentos);
+
+            resposta["erro"].Should().NotBeNull(resposta.ToJsonString());
+            resposta.ToJsonString().Should().Contain("Casa - Reforma").And.Contain("Casa - Limpeza");
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasPagar.AsNoTracking().CountAsync(c => c.Descricao == "LOJA CASA")).Should().Be(0);
+        }
+    }
+
     // ── SEG-06: confirmação garantida em código para as escritas antigas ───────
 
     private sealed class EscritaEspia(string nome) : IFinanceTool

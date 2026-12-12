@@ -1,5 +1,6 @@
 using System.Globalization;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Contracts.Financeiro.Fechamentos;
 using ControleFinanceiro.Domain.Conciliacao;
 using ControleFinanceiro.Domain.Financeiro;
@@ -72,10 +73,13 @@ public sealed class FechamentoMensalAppService(IAppDbContext db, ICurrentUser cu
     {
         var contasPagar = db.ContasPagar.AsNoTracking().Where(x => x.DataVencimento >= inicio && x.DataVencimento <= fim && x.StatusContaId != StatusConta.CanceladaId && x.StatusContaId != StatusConta.FuturoId);
         var contasReceber = db.ContasReceber.AsNoTracking().Where(x => x.DataVencimento >= inicio && x.DataVencimento <= fim && x.StatusContaId != StatusConta.CanceladaId && x.StatusContaId != StatusConta.FuturoId);
-        var pendentesPagar = contasPagar.Where(x => x.StatusContaId == StatusConta.PendenteId || x.StatusContaId == StatusConta.ParcialId);
+        // INT-29: a despesa de cartão é a compra; a conta consolidada da fatura é só o pagamento e não
+        // entra nos totais (senão o mês conta o cartão em dobro). Compra em fatura ainda não paga é pendência.
+        var despesas = contasPagar.SemContaConsolidadaDeFatura();
+        var pendentesPagar = despesas.Where(x => x.StatusContaId == StatusConta.PendenteId || x.StatusContaId == StatusConta.ParcialId || x.StatusContaId == StatusConta.EmFaturaId);
         var pendentesReceber = contasReceber.Where(x => x.StatusContaId == StatusConta.PendenteId || x.StatusContaId == StatusConta.ParcialId);
 
-        var totalDespesas = await contasPagar.SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m;
+        var totalDespesas = await despesas.SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m;
         var totalReceitas = await contasReceber.SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m;
         var totalPendente = (await pendentesPagar.SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m)
             + (await pendentesReceber.SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m);
@@ -83,11 +87,11 @@ public sealed class FechamentoMensalAppService(IAppDbContext db, ICurrentUser cu
             + (await contasReceber.Where(x => x.StatusContaId == StatusConta.VencidaId).SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m);
         var qtdPendentes = await pendentesPagar.CountAsync(ct) + await pendentesReceber.CountAsync(ct);
         var qtdVencidos = await contasPagar.CountAsync(x => x.StatusContaId == StatusConta.VencidaId, ct) + await contasReceber.CountAsync(x => x.StatusContaId == StatusConta.VencidaId, ct);
-        var qtdSemCategoria = await contasPagar.CountAsync(x => !db.RateiosContaGerencial.Any(r => r.ContaPagarId == x.Id), ct)
+        var qtdSemCategoria = await despesas.CountAsync(x => !db.RateiosContaGerencial.Any(r => r.ContaPagarId == x.Id), ct)
             + await contasReceber.CountAsync(x => !db.RateiosContaGerencial.Any(r => r.ContaReceberId == x.Id), ct);
-        var qtdSemResponsavel = await contasPagar.CountAsync(x => x.PagadorId == null, ct) + await contasReceber.CountAsync(x => x.RecebedorId == null, ct);
+        var qtdSemResponsavel = await despesas.CountAsync(x => x.PagadorId == null, ct) + await contasReceber.CountAsync(x => x.RecebedorId == null, ct);
         var qtdConciliacoesPendentes = await db.Conciliacoes.AsNoTracking().CountAsync(x => x.DataInicio <= fim && x.DataFim >= inicio && x.Status != StatusConciliacao.Concluida, ct);
-        var qtdLancamentos = await contasPagar.CountAsync(ct) + await contasReceber.CountAsync(ct);
+        var qtdLancamentos = await despesas.CountAsync(ct) + await contasReceber.CountAsync(ct);
 
         var itens = new List<FechamentoMensalItemResponse>
         {

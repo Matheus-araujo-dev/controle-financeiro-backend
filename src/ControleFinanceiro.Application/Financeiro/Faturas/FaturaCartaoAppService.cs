@@ -587,19 +587,14 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             .AsNoTracking()
             .SingleAsync(x => x.Id == cartaoId, cancellationToken);
 
-        var (vencimentoInicial, vencimentoFinal) = FaturaCartaoCompetencia.IntervaloDeVencimentos(
-            competencia, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura);
-
         var contas = await (
             from conta in dbContext.ContasPagar.AsNoTracking()
+                .DaCompetencia(cartaoId, competencia, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura)
             join recebedor in dbContext.Pessoas.AsNoTracking() on conta.RecebedorId equals recebedor.Id
             join status in dbContext.StatusContas.AsNoTracking() on conta.StatusContaId equals status.Id
             join pagador in dbContext.Pessoas.AsNoTracking() on conta.PagadorId equals pagador.Id into pagJoin
             from pagador in pagJoin.DefaultIfEmpty()
-            where conta.CartaoId == cartaoId &&
-                  conta.DataVencimento >= vencimentoInicial &&
-                  conta.DataVencimento <= vencimentoFinal &&
-                  !conta.RemovidaDaFatura
+            where !conta.RemovidaDaFatura
             select new
             {
                 conta.Id,
@@ -619,10 +614,6 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             .ToArrayAsync(cancellationToken);
 
         var filtrados = contas
-            .Where(conta => FaturaCartaoCompetencia.CalcularPorDataVencimento(
-                    conta.DataVencimento,
-                    cartao.DiaFechamentoFatura,
-                    cartao.DiaVencimentoFatura).Competencia == competencia)
             .Where(conta => !pagadorId.HasValue || conta.PagadorId == pagadorId)
             .OrderBy(conta => conta.DataEmissao)
             .ThenBy(conta => conta.NumeroParcela)
@@ -719,31 +710,14 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
     }
 
     /// <summary>
-    /// Compras (rastreadas) que compõem a fatura: as do cartão, não canceladas, cuja competência pelo
-    /// vencimento é a da fatura — a mesma regra da sincronização (<see cref="FaturaCartaoSincronizador"/>).
+    /// Compras (rastreadas) que compõem a fatura, pela regra única de <see cref="ItensDaFatura"/> — a
+    /// mesma da sincronização (<see cref="FaturaCartaoSincronizador"/>).
     /// </summary>
-    private async Task<List<ContaPagar>> CarregarItensDaFaturaAsync(
+    private Task<List<ContaPagar>> CarregarItensDaFaturaAsync(
         FaturaCartao fatura,
         Cartao cartao,
-        CancellationToken cancellationToken)
-    {
-        var (vencimentoInicial, vencimentoFinal) = FaturaCartaoCompetencia.IntervaloDeVencimentos(
-            fatura.Competencia, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura);
-
-        var compras = await dbContext.ContasPagar
-            .Where(x => x.CartaoId == fatura.CartaoId &&
-                        x.StatusContaId != StatusConta.CanceladaId &&
-                        x.DataVencimento >= vencimentoInicial &&
-                        x.DataVencimento <= vencimentoFinal)
-            .ToListAsync(cancellationToken);
-
-        return compras
-            .Where(x => FaturaCartaoCompetencia.CalcularPorDataVencimento(
-                    x.DataVencimento,
-                    cartao.DiaFechamentoFatura,
-                    cartao.DiaVencimentoFatura).Competencia == fatura.Competencia)
-            .ToList();
-    }
+        CancellationToken cancellationToken) =>
+        dbContext.ContasPagar.ItensAtivos(fatura, cartao).ToListAsync(cancellationToken);
 
     private static StatusFaturaCartao NormalizarStatus(string statusCodigo)
     {

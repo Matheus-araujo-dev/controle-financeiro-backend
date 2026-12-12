@@ -44,11 +44,11 @@ public sealed class FechamentoMensal : TenantEntity
             Status = StatusFechamentoMensal.Fechado,
             FechadoPorUsuarioId = responsavelId,
             FechadoEmUtc = fechadoEmUtc,
-            TotalReceitasSnapshot = decimal.Round(totalReceitas, 2),
-            TotalDespesasSnapshot = decimal.Round(totalDespesas, 2),
-            SaldoSnapshot = decimal.Round(totalReceitas - totalDespesas, 2),
-            TotalPendenteSnapshot = decimal.Round(totalPendente, 2),
-            TotalVencidoSnapshot = decimal.Round(totalVencido, 2),
+            TotalReceitasSnapshot = CalculoFinanceiro.Arredondar(totalReceitas),
+            TotalDespesasSnapshot = CalculoFinanceiro.Arredondar(totalDespesas),
+            SaldoSnapshot = CalculoFinanceiro.Arredondar(totalReceitas) - CalculoFinanceiro.Arredondar(totalDespesas),
+            TotalPendenteSnapshot = CalculoFinanceiro.Arredondar(totalPendente),
+            TotalVencidoSnapshot = CalculoFinanceiro.Arredondar(totalVencido),
             QuantidadeLancamentosSnapshot = quantidadeLancamentos,
             QuantidadeBloqueiosSnapshot = quantidadeBloqueios,
         };
@@ -90,11 +90,11 @@ public sealed class FechamentoMensal : TenantEntity
         Status = StatusFechamentoMensal.Fechado;
         FechadoPorUsuarioId = responsavelId;
         FechadoEmUtc = fechadoEmUtc;
-        TotalReceitasSnapshot = decimal.Round(totalReceitas, 2);
-        TotalDespesasSnapshot = decimal.Round(totalDespesas, 2);
-        SaldoSnapshot = decimal.Round(totalReceitas - totalDespesas, 2);
-        TotalPendenteSnapshot = decimal.Round(totalPendente, 2);
-        TotalVencidoSnapshot = decimal.Round(totalVencido, 2);
+        TotalReceitasSnapshot = CalculoFinanceiro.Arredondar(totalReceitas);
+        TotalDespesasSnapshot = CalculoFinanceiro.Arredondar(totalDespesas);
+        SaldoSnapshot = CalculoFinanceiro.Arredondar(totalReceitas) - CalculoFinanceiro.Arredondar(totalDespesas);
+        TotalPendenteSnapshot = CalculoFinanceiro.Arredondar(totalPendente);
+        TotalVencidoSnapshot = CalculoFinanceiro.Arredondar(totalVencido);
         QuantidadeLancamentosSnapshot = quantidadeLancamentos;
         QuantidadeBloqueiosSnapshot = quantidadeBloqueios;
         ReabertoPorUsuarioId = null;

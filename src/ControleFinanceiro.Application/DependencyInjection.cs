@@ -71,6 +71,7 @@ public static class DependencyInjection
         services.AddScopedComInterfaces<ImportacoesWhatsapp.ImportacaoWhatsappRevisaoService>();
         // BootstrapCatalogService e LookupCacheService já são registrados acima;
         // InMemoryFeatureFlagService é Singleton (AddFeatureFlags).
+        services.AddScoped<Common.Persistence.ExecucaoIdempotente>();
         return services;
     }
 

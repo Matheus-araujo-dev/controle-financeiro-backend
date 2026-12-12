@@ -390,4 +390,31 @@ public sealed class ContaPagarTests
 
         conta.FaturaCartaoId.Should().Be(faturaId);
     }
+
+    [Fact]
+    public void AtualizarValorDaFatura_ContaDaFaturaPendente_AcompanhaOTotal()
+    {
+        // INT-28: a conta gerada no fechamento acompanha o total da fatura.
+        var conta = ContaPagar.CriarParaFatura(Guid.NewGuid(), new DateOnly(2026, 8, 10), Guid.NewGuid(), 2000m, "Fatura", new DateOnly(2026, 8, 1));
+        conta.VincularFaturaCartao(Guid.NewGuid());
+
+        conta.AtualizarValorDaFatura(2150.25m);
+
+        conta.EhContaDaFatura.Should().BeTrue();
+        conta.ValorOriginal.Should().Be(2150.25m);
+        conta.ValorLiquido.Should().Be(2150.25m);
+    }
+
+    [Fact]
+    public void AtualizarValorDaFatura_ContaLiquidadaOuQueNaoEhDaFatura_Lanca()
+    {
+        var conta = ContaPagar.CriarParaFatura(Guid.NewGuid(), new DateOnly(2026, 8, 10), Guid.NewGuid(), 2000m, "Fatura", new DateOnly(2026, 8, 1));
+        var semFatura = () => conta.AtualizarValorDaFatura(10m);
+        semFatura.Should().Throw<InvalidOperationException>();
+
+        conta.VincularFaturaCartao(Guid.NewGuid());
+        conta.Liquidar(new DateOnly(2026, 8, 10), Guid.NewGuid());
+        var liquidada = () => conta.AtualizarValorDaFatura(10m);
+        liquidada.Should().Throw<InvalidOperationException>();
+    }
 }

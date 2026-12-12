@@ -11,7 +11,7 @@ public sealed class WhatsappController(IWhatsappMensagemService mensagemService)
 {
     /// <summary>
     /// Endpoint interno chamado exclusivamente pela bridge Node.js (Baileys).
-    /// Autenticado por API key interna + HMAC — não expor publicamente.
+    /// Autenticado por API key interna + assinatura HMAC com timestamp e nonce — não expor publicamente.
     /// </summary>
     [HttpPost("mensagem")]
     [InternalApiKey]
@@ -36,7 +36,7 @@ public sealed class WhatsappController(IWhatsappMensagemService mensagemService)
             return Ok(new WhatsappMensagemInboundResponse([]));
 
         var respostas = resultado.Respostas
-            .Select(r => new WhatsappRespostaDto(r.Tipo, r.Conteudo, r.Opcoes))
+            .Select(r => new WhatsappRespostaDto(r.Tipo, r.Conteudo, r.Opcoes, r.MidiaBase64, r.MimeType, r.NomeArquivo))
             .ToList();
 
         return Ok(new WhatsappMensagemInboundResponse(respostas));

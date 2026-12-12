@@ -14,9 +14,14 @@ public static class ParcelamentoHelper
         var restanteEmCentavos = totalEmCentavos % quantidadeParcelas;
         var valores = new decimal[quantidadeParcelas];
 
+        // O resto é espalhado um centavo por parcela, nas últimas (100,00 em 3x => 33,33; 33,33; 33,34),
+        // em vez de ir todo para a última parcela.
+        var parcelasComCentavoExtra = Math.Abs(restanteEmCentavos);
+        var sinal = Math.Sign(restanteEmCentavos);
         for (var index = 0; index < quantidadeParcelas; index++)
         {
-            var centavos = baseEmCentavos + (index == quantidadeParcelas - 1 ? restanteEmCentavos : 0);
+            var recebeExtra = index >= quantidadeParcelas - parcelasComCentavoExtra;
+            var centavos = baseEmCentavos + (recebeExtra ? sinal : 0);
             valores[index] = centavos / 100m;
         }
 
@@ -28,9 +33,10 @@ public static class ParcelamentoHelper
         decimal valorParcela,
         decimal valorTotal)
     {
+        // CreateSigned: crédito parcelado no cartão tem parcela e rateios negativos.
         if (rateiosOriginais.Count == 1)
         {
-            return [RateioPlano.Create(rateiosOriginais.Single().ContaGerencialId, valorParcela)];
+            return [RateioPlano.CreateSigned(rateiosOriginais.Single().ContaGerencialId, valorParcela)];
         }
 
         var planos = new List<RateioPlano>(rateiosOriginais.Count);
@@ -38,17 +44,24 @@ public static class ParcelamentoHelper
 
         foreach (var rateio in rateiosOriginais.Take(rateiosOriginais.Count - 1))
         {
-            var valorDistribuido = decimal.Round(
-                valorParcela * (rateio.Valor / valorTotal),
-                2,
-                MidpointRounding.AwayFromZero);
+            var valorDistribuido = valorTotal == 0
+                ? 0m
+                : CalculoFinanceiro.Arredondar(valorParcela * (rateio.Valor / valorTotal));
 
             acumulado += valorDistribuido;
-            planos.Add(RateioPlano.Create(rateio.ContaGerencialId, valorDistribuido));
+            // Rateio pequeno demais para a parcela (0,01 dividido em 3x) fica fora dela.
+            if (valorDistribuido != 0)
+            {
+                planos.Add(RateioPlano.CreateSigned(rateio.ContaGerencialId, valorDistribuido));
+            }
         }
 
         var ultimo = rateiosOriginais.Last();
-        planos.Add(RateioPlano.Create(ultimo.ContaGerencialId, valorParcela - acumulado));
+        var restante = valorParcela - acumulado;
+        if (restante != 0)
+        {
+            planos.Add(RateioPlano.CreateSigned(ultimo.ContaGerencialId, restante));
+        }
 
         return planos;
     }

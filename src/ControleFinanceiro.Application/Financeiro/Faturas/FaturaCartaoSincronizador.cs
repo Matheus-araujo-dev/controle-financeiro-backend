@@ -121,12 +121,14 @@ public static class FaturaCartaoSincronizador
             .GroupBy(x => (x.CartaoId, x.Competencia))
             .ToDictionary(g => g.Key, g => g.First());
 
+        var recalculadas = new List<FaturaCartao>();
         foreach (var (chave, grupo) in grupos)
         {
             var valores = grupo.Select(x => x.Item.ValorLiquido).ToArray();
             var primeiro = grupo[0].Calculo;
             if (faturas.TryGetValue(chave, out var existente))
             {
+                recalculadas.Add(existente);
                 // Fatura já fechada: alteração nos dias do cartão não re-data competências passadas.
                 if (existente.EstaFechada(hoje))
                 {
@@ -167,6 +169,8 @@ public static class FaturaCartaoSincronizador
             }
         }
 
+        await AtualizarContasDasFaturasFechadasAsync(db, recalculadas, cancellationToken);
+
         void AdicionarMes(Guid? cartaoId, DateOnly vencimento)
         {
             if (!cartaoId.HasValue || !cartoes.ContainsKey(cartaoId.Value) || completos.Contains(cartaoId.Value))
@@ -181,6 +185,43 @@ public static class FaturaCartaoSincronizador
             }
 
             meses.Add(new DateOnly(vencimento.Year, vencimento.Month, 1));
+        }
+    }
+
+    /// <summary>
+    /// INT-28: a conta a pagar gerada no fechamento nasce com o total do momento; compras lançadas,
+    /// editadas ou estornadas depois mudam o total da fatura fechada e a conta (ainda não paga)
+    /// acompanha, para que fatura e conta não fiquem com valores diferentes.
+    /// </summary>
+    private static async Task AtualizarContasDasFaturasFechadasAsync(
+        IAppDbContext db,
+        IReadOnlyCollection<FaturaCartao> recalculadas,
+        CancellationToken cancellationToken)
+    {
+        var fechadas = recalculadas
+            .Where(x => x.Status == StatusFaturaCartao.Fechada && x.ValorTotal > 0)
+            .GroupBy(x => x.Id)
+            .ToDictionary(g => g.Key, g => g.First());
+        if (fechadas.Count == 0)
+        {
+            return;
+        }
+
+        var ids = fechadas.Keys.ToArray();
+        var contas = await db.ContasPagar
+            .Where(x => x.FaturaCartaoId.HasValue && ids.Contains(x.FaturaCartaoId.Value) && x.CartaoId == null &&
+                        x.StatusContaId != StatusConta.LiquidadaId &&
+                        x.StatusContaId != StatusConta.ParcialId &&
+                        x.StatusContaId != StatusConta.CanceladaId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var conta in contas)
+        {
+            var total = fechadas[conta.FaturaCartaoId!.Value].ValorTotal;
+            if (conta.ValorLiquido != total)
+            {
+                conta.AtualizarValorDaFatura(total);
+            }
         }
     }
 

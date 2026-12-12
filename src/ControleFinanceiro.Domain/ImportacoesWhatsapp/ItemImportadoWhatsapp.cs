@@ -26,6 +26,12 @@ public sealed class ItemImportadoWhatsapp : TenantEntity
 
     public Guid? ContaReceberId { get; private set; }
 
+    /// <summary>
+    /// Lançamento manual já existente que a aprovação aproveitou no lugar desta compra (INT-35):
+    /// cada lançamento manual cobre uma única compra importada.
+    /// </summary>
+    public Guid? ContaPagarAproveitadaId { get; private set; }
+
     public StatusItemImportadoWhatsapp Status { get; private set; }
 
     public string? Observacao { get; private set; }
@@ -105,6 +111,12 @@ public sealed class ItemImportadoWhatsapp : TenantEntity
         ContaReceberId = contaReceberId;
     }
 
+    /// <summary>Registra (ou limpa) o lançamento manual aproveitado na aprovação no lugar desta compra.</summary>
+    public void RegistrarContaPagarAproveitada(Guid? contaPagarId)
+    {
+        ContaPagarAproveitadaId = contaPagarId;
+    }
+
     public void ReabrirParaEdicao()
     {
         if (Status == StatusItemImportadoWhatsapp.Sugerido)
@@ -126,6 +138,9 @@ public sealed class ItemImportadoWhatsapp : TenantEntity
 
         Status = StatusItemImportadoWhatsapp.Rejeitado;
         Observacao = string.IsNullOrWhiteSpace(observacao) ? null : observacao.Trim();
+        // A conta a receber gerada na confirmação é removida junto com a rejeição (INT-37).
+        ContaReceberId = null;
+        ContaPagarAproveitadaId = null;
         RejeitadoEmUtc = DateTime.UtcNow;
         ConfirmadoEmUtc = null;
     }

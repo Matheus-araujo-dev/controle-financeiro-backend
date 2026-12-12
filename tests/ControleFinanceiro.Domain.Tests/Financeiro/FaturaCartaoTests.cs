@@ -54,7 +54,7 @@ public sealed class FaturaCartaoTests
             ehRecorrente: false,
             regraRecorrenciaId: null,
             origem: OrigemLancamento.Manual,
-            rateios: [new RateioPlano(Guid.NewGuid(), 100m)]);
+            rateios: [RateioPlano.CreateSigned(Guid.NewGuid(), 100m)]);
 
         contaPagar.VincularFaturaCartao(faturaId);
         contaPagar.FaturaCartaoId.Should().Be(faturaId);

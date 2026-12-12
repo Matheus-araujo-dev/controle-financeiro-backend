@@ -506,6 +506,50 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.ToTable("pessoas_chaves_pix", (string)null);
                 });
 
+            modelBuilder.Entity("ControleFinanceiro.Domain.Common.ChaveIdempotencia", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Chave")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("FamiliaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Operacao")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid>("RecursoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FamiliaId");
+
+                    b.HasIndex("FamiliaId", "Operacao", "Chave")
+                        .IsUnique();
+
+                    b.ToTable("chaves_idempotencia", (string)null);
+                });
+
             modelBuilder.Entity("ControleFinanceiro.Domain.Conciliacao.Conciliacao", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1259,6 +1303,42 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.ToTable("whatsapp_config_alertas", (string)null);
                 });
 
+            modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.WhatsappMensagemRecebida", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ExternalMessageId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<Guid>("FamiliaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExternalMessageId")
+                        .IsUnique();
+
+                    b.HasIndex("FamiliaId");
+
+                    b.ToTable("whatsapp_mensagens_recebidas", (string)null);
+                });
+
             modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.WhatsappUsuario", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1517,6 +1597,7 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("CartaoId", "ChaveSerieImportacaoCartao", "NumeroParcela", "QuantidadeParcelas", "DataVencimento")
                         .IsUnique()
+                        .HasDatabaseName("UX_contas_pagar_chave_importacao_cartao")
                         .HasFilter("\"CartaoId\" IS NOT NULL AND \"ChaveSerieImportacaoCartao\" IS NOT NULL");
 
                     b.ToTable("contas_pagar", (string)null);
@@ -2050,6 +2131,10 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<bool>("Cancelado")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("ContaBancariaCaixaId")
                         .HasColumnType("uuid");
 
@@ -2085,6 +2170,10 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<Guid?>("RecebedorId")
                         .HasColumnType("uuid");
+
+                    b.Property<decimal>("TotalAportado")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
 
                     b.Property<decimal>("TotalRetirado")
                         .HasPrecision(18, 2)
@@ -2797,6 +2886,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<Guid?>("ContaGerencialId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ContaPagarAproveitadaId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("ContaReceberId")
                         .HasColumnType("uuid");
 
@@ -2854,6 +2946,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasIndex("ChaveAprendizado");
 
                     b.HasIndex("ContaGerencialId");
+
+                    b.HasIndex("ContaPagarAproveitadaId");
 
                     b.HasIndex("ContaReceberId");
 

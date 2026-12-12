@@ -38,9 +38,10 @@ public sealed class ContasReceberController(ContaReceberAppService service) : Ap
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ContaReceberDetalheResponse>> Criar(
         [FromBody] CriarContaReceberRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         CancellationToken cancellationToken)
     {
-        var response = await service.CriarAsync(request, cancellationToken);
+        var response = await service.CriarAsync(request, idempotencyKey, cancellationToken);
         return CreatedAtAction(nameof(ObterPorId), new { id = response.Id }, response);
     }
 

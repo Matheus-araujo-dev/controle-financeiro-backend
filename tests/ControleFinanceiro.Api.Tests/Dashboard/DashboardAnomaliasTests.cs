@@ -35,7 +35,7 @@ public sealed class DashboardAnomaliasTests(CustomWebApplicationFactory factory)
             db.ContasPagar.Add(ContaPagar.Criar(null, dia, fixture.MembroId, fixture.RecebedorId,
                 dia, fixture.FormaPagamentoManualId, null, null, 100, 0, 0, 0, 1, 1, null, null,
                 "Internet", null, StatusConta.PendenteId, false, null, OrigemLancamento.Manual,
-                [new RateioPlano(fixture.ContaGerencialDespesaId, 100)]));
+                [RateioPlano.CreateSigned(fixture.ContaGerencialDespesaId, 100)]));
         await db.SaveChangesAsync(CancellationToken.None);
         var result = await scope.ServiceProvider.GetRequiredService<DashboardAnomaliasService>()
             .ObterAsync("2027-01", CancellationToken.None);
@@ -98,7 +98,7 @@ public sealed class DashboardAnomaliasTests(CustomWebApplicationFactory factory)
                 dia, valor < 0 ? fixture.FormaPagamentoCartaoId : fixture.FormaPagamentoManualId,
                 valor < 0 ? fixture.CartaoId : null, null, valor, 0, 0, 0, parcelas, 1,
                 parcelas > 1 ? Guid.NewGuid() : null, null, "Internet", null, status, false, null,
-                OrigemLancamento.Manual, [new RateioPlano(fixture.ContaGerencialDespesaId, valor)]));
+                OrigemLancamento.Manual, [RateioPlano.CreateSigned(fixture.ContaGerencialDespesaId, valor)]));
         }
         await db.SaveChangesAsync(CancellationToken.None);
         var result = await scope.ServiceProvider.GetRequiredService<DashboardAnomaliasService>()

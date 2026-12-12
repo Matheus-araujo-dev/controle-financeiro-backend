@@ -107,13 +107,15 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
     internal async Task<IReadOnlyCollection<RateioPlano>> RecalcularRateiosAsync(
         Guid contaId, decimal novoValorLiquido, CancellationToken cancellationToken)
     {
-        var rateiosOriginais = await (
+        var rateiosOriginais = (await (
             from rateio in dbContext.RateiosContaGerencial.AsNoTracking()
             join cg in dbContext.ContasGerenciais.AsNoTracking() on rateio.ContaGerencialId equals cg.Id
             where rateio.ContaReceberId == contaId
             orderby cg.Descricao
-            select new RateioPlano(rateio.ContaGerencialId, rateio.Valor))
-            .ToArrayAsync(cancellationToken);
+            select new { rateio.ContaGerencialId, rateio.Valor })
+            .ToArrayAsync(cancellationToken))
+            .Select(r => RateioPlano.CreateSigned(r.ContaGerencialId, r.Valor))
+            .ToArray();
 
         if (rateiosOriginais.Length == 0)
             throw ValidationExceptionFactory.Create("Rateios", "Ao menos um rateio é obrigatório.");
@@ -349,7 +351,8 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
                 request.PagadorId, request.DataVencimento, request.FormaPagamentoId,
                 request.CartaoId, request.ContaBancariaId, request.ValorOriginal,
                 request.ValorDesconto, request.ValorJuros, request.ValorMulta,
-                request.Descricao, request.Observacao, StatusConta.PendenteId,
+                // INT-33: editar não redefine o status (PARCIAL, VENCIDA e FUTURO continuam como estão).
+                request.Descricao, request.Observacao, conta.StatusContaId,
                 ConverterRateios(request.Rateios));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)

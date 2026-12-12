@@ -48,11 +48,68 @@ public sealed class WhatsappMensagemService(
             .AsNoTracking()
             .AnyAsync(m => m.ExternalMessageId == request.MessageId, cancellationToken);
 
-        if (jaProcessado)
+        if (jaProcessado || !await RegistrarRecebimentoAsync(request.MessageId, cancellationToken))
         {
             logger.LogDebug("MessageId {MessageId} já processado — ignorando.", request.MessageId);
             return null;
         }
+
+        try
+        {
+            return await ProcessarRegistradaAsync(request, wup, cancellationToken);
+        }
+        catch
+        {
+            // A entrega falhou: libera o id para que o reenvio do bridge seja processado.
+            await LiberarRecebimentoAsync(request.MessageId);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// INT-40: grava o id da mensagem antes de processar. Se outra entrega do mesmo webhook já o
+    /// gravou (índice único), esta é duplicata e não deve gerar lançamento nem resposta.
+    /// </summary>
+    private async Task<bool> RegistrarRecebimentoAsync(string? messageId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(messageId))
+            return true;
+
+        var registro = WhatsappMensagemRecebida.Registrar(messageId);
+        db.WhatsappMensagensRecebidas.Add(registro);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateException ex) when (ViolacaoDeUnicidade.Eh(ex))
+        {
+            // Remover uma entidade ainda "Added" só a desanexa: o próximo SaveChanges não a reenvia.
+            db.WhatsappMensagensRecebidas.Remove(registro);
+            return false;
+        }
+    }
+
+    private async Task LiberarRecebimentoAsync(string? messageId)
+    {
+        if (string.IsNullOrWhiteSpace(messageId))
+            return;
+
+        try
+        {
+            await db.WhatsappMensagensRecebidas
+                .Where(x => x.ExternalMessageId == messageId)
+                .ExecuteDeleteAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Não foi possível liberar o MessageId {MessageId} após falha.", messageId);
+        }
+    }
+
+    private async Task<WhatsappMensagemResponse?> ProcessarRegistradaAsync(
+        WhatsappMensagemRequest request, WhatsappUsuario wup, CancellationToken cancellationToken)
+    {
 
         if (request.Tipo is "audio" or "imagem"
             && LimitesAnexoAgente.TamanhoBase64(request.MidiaBase64) > LimitesAnexoAgente.MaximoImagemOuAudioBytes)

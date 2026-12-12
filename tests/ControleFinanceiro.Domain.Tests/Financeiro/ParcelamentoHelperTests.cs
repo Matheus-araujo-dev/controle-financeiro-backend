@@ -87,4 +87,54 @@ public sealed class ParcelamentoHelperTests
         resultado.Should().HaveCount(3);
         resultado.Sum(r => r.Valor).Should().Be(50m);
     }
+
+    [Fact]
+    public void Distribuir_RestoMaiorQueUmCentavo_EspalhaUmCentavoPorParcela()
+    {
+        // INT-26: 0,05 em 3x => 0,01; 0,02; 0,02 (e não 0,01; 0,01; 0,03).
+        var resultado = ParcelamentoHelper.Distribuir(0.05m, 3);
+
+        resultado.Should().Equal(0.01m, 0.02m, 0.02m);
+        ParcelamentoHelper.Distribuir(10.00m, 7).Max().Should().BeLessThanOrEqualTo(1.43m);
+        ParcelamentoHelper.Distribuir(10.00m, 7).Sum().Should().Be(10.00m);
+    }
+
+    [Fact]
+    public void Distribuir_ValorNegativo_EspalhaResto()
+    {
+        var resultado = ParcelamentoHelper.Distribuir(-0.05m, 3);
+
+        resultado.Should().Equal(-0.01m, -0.02m, -0.02m);
+    }
+
+    [Fact]
+    public void DistribuirRateios_RateioMenorQueAsParcelas_NaoLancaEFechaNaParcela()
+    {
+        // INT-26: rateios [99,99; 0,01] em 3x lançavam por rateio de 0,00.
+        var contaA = Guid.NewGuid();
+        var contaB = Guid.NewGuid();
+        var rateios = new[] { RateioPlano.Create(contaA, 99.99m), RateioPlano.Create(contaB, 0.01m) };
+        var parcelas = ParcelamentoHelper.Distribuir(100.00m, 3);
+
+        var distribuidos = parcelas.Select(p => ParcelamentoHelper.DistribuirRateios(rateios, p, 100.00m)).ToList();
+
+        distribuidos.Zip(parcelas).Should().OnlyContain(x => x.First.Sum(r => r.Valor) == x.Second);
+        distribuidos.SelectMany(x => x).Should().OnlyContain(r => r.Valor != 0);
+    }
+
+    [Fact]
+    public void DistribuirRateios_Credito_AceitaValoresNegativos()
+    {
+        // INT-26: crédito parcelado no cartão (valor negativo) lançava em RateioPlano.Create.
+        var contaA = Guid.NewGuid();
+        var contaB = Guid.NewGuid();
+        var rateios = new[] { RateioPlano.CreateSigned(contaA, -200m), RateioPlano.CreateSigned(contaB, -100m) };
+
+        var unico = ParcelamentoHelper.DistribuirRateios([RateioPlano.CreateSigned(contaA, -300m)], -100m, -300m);
+        var multiplo = ParcelamentoHelper.DistribuirRateios(rateios, -100m, -300m);
+
+        unico.Single().Valor.Should().Be(-100m);
+        multiplo.Sum(r => r.Valor).Should().Be(-100m);
+        multiplo.First().Valor.Should().Be(-66.67m);
+    }
 }

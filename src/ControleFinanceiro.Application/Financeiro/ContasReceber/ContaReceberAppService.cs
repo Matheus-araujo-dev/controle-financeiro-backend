@@ -18,6 +18,9 @@ public sealed class ContaReceberAppService(
     public Task<ContaReceberDetalheResponse> CriarAsync(CriarContaReceberRequest request, CancellationToken cancellationToken) =>
         commandService.CriarAsync(request, cancellationToken);
 
+    public Task<ContaReceberDetalheResponse> CriarAsync(CriarContaReceberRequest request, string? chaveIdempotencia, CancellationToken cancellationToken) =>
+        commandService.CriarAsync(request, chaveIdempotencia, cancellationToken);
+
     public Task<ContaReceberDetalheResponse?> AtualizarAsync(Guid id, AtualizarContaReceberRequest request, CancellationToken cancellationToken) =>
         commandService.AtualizarAsync(id, request, cancellationToken);
 

@@ -157,4 +157,17 @@ public class InvestimentoTests
         inv.AtualizarValorAtual(10_000m);
         inv.RendimentoPercent.Should().Be(0m);
     }
+
+    [Fact]
+    public void Criar_ValorComMeioCentavo_ArredondaAwayFromZero()
+    {
+        // INT-45: 10,005 vira 10,01 (e não 10,00 do arredondamento bancário).
+        var inv = Investimento.Criar("CDB", null, TipoInvestimento.RendaFixa,
+            LiquidezInvestimento.Vencimento, 10.005m, new DateOnly(2026, 1, 1), null, null, ContaBancariaId);
+
+        inv.ValorInvestido.Should().Be(10.01m);
+        inv.ValorAtual.Should().Be(10.01m);
+        inv.AtualizarValorAtual(20.125m);
+        inv.ValorAtual.Should().Be(20.13m);
+    }
 }

@@ -17,8 +17,11 @@ public static class FaturaCartaoCompetencia
         // Regra de fechamento: compras ANTES do dia de fechamento entram na fatura
         // corrente; compras no dia de fechamento em diante entram na próxima.
         // Ex.: fecha dia 10 → compra dia 09 entra na fatura do mês; compra dia 10 vai para a próxima.
+        // O dia comparado é o fechamento efetivo do mês da compra: cartão que fecha dia 30 fecha em
+        // 28/02, e a compra de 28/02 segue a mesma regra de qualquer outro mês (vai para a próxima).
         var competenciaBase = new DateOnly(dataCompra.Year, dataCompra.Month, 1);
-        if (dataCompra.Day >= diaFechamento)
+        var diaFechamentoEfetivo = Math.Min(diaFechamento, DateTime.DaysInMonth(dataCompra.Year, dataCompra.Month));
+        if (dataCompra.Day >= diaFechamentoEfetivo)
         {
             competenciaBase = competenciaBase.AddMonths(1);
         }
@@ -71,7 +74,10 @@ public static class FaturaCartaoCompetencia
         var dataFechamento = CriarDataSegura(competenciaBase.Year, competenciaBase.Month, diaFechamento);
         var dataVencimento = CriarDataSegura(competenciaBase.Year, competenciaBase.Month, diaVencimento);
 
-        if (dataVencimento <= dataFechamento)
+        // "Vence no mês seguinte" é decidido pelos dias configurados (a mesma regra de
+        // CalcularPorDataVencimento), não pelas datas truncadas: cartão que fecha dia 28 e vence dia 30
+        // tem a fatura de fevereiro vencendo em 28/02, e não em 30/03 junto com a de março.
+        if (diaVencimento <= diaFechamento)
         {
             var proximoMes = competenciaBase.AddMonths(1);
             dataVencimento = CriarDataSegura(proximoMes.Year, proximoMes.Month, diaVencimento);

@@ -42,6 +42,7 @@ public sealed class ItemImportadoWhatsappConfiguration : IEntityTypeConfiguratio
         builder.HasIndex(x => x.ContaGerencialId);
         builder.HasIndex(x => x.PagadorId);
         builder.HasIndex(x => x.ContaReceberId);
+        builder.HasIndex(x => x.ContaPagarAproveitadaId);
 
         builder.HasOne<ContaGerencial>()
             .WithMany()

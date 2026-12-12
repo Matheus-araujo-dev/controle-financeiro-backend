@@ -46,15 +46,36 @@ public sealed partial record ImportacaoWhatsappSuggestionPayload(
         return NormalizeKey([Descricao]);
     }
 
+    /// <summary>
+    /// Parcelamento da compra. O campo <c>parcela</c> do extrator é a fonte preferida. Na falta dele, a
+    /// descrição só indica parcelamento com marcador explícito ("PARC 03/12", "PARCELA 2 DE 5") ou com
+    /// o "x/y" no fim da descrição que não seja a própria data da compra (INT-36): "PAG*LOJA 03/12"
+    /// de uma compra feita em 03/12 é data, não "parcela 3 de 12", e "x/y" no meio do texto é ignorado.
+    /// </summary>
     public ParcelamentoCompraCartaoInfo? GetParcelamentoCompraCartaoInfo()
     {
-        var source = !string.IsNullOrWhiteSpace(Parcela) ? Parcela : Descricao;
-        if (string.IsNullOrWhiteSpace(source))
+        Match match;
+        if (!string.IsNullOrWhiteSpace(Parcela))
+        {
+            match = ParcelaRegex().Match(Parcela);
+        }
+        else if (!string.IsNullOrWhiteSpace(Descricao))
+        {
+            match = ParcelaComMarcadorRegex().Match(Descricao);
+            if (!match.Success)
+            {
+                match = ParcelaNoFimRegex().Match(Descricao);
+                if (match.Success && EhDataDaCompra(match))
+                {
+                    return null;
+                }
+            }
+        }
+        else
         {
             return null;
         }
 
-        var match = ParcelaRegex().Match(source);
         if (!match.Success)
         {
             return null;
@@ -181,6 +202,11 @@ public sealed partial record ImportacaoWhatsappSuggestionPayload(
         return normalized.Length <= 180 ? normalized : normalized[..180];
     }
 
+    private bool EhDataDaCompra(Match match) =>
+        DataIdentificada.HasValue &&
+        int.Parse(match.Groups["atual"].Value, CultureInfo.InvariantCulture) == DataIdentificada.Value.Day &&
+        int.Parse(match.Groups["total"].Value, CultureInfo.InvariantCulture) == DataIdentificada.Value.Month;
+
     private static string? StripInstallmentMarker(string? descricao)
     {
         if (string.IsNullOrWhiteSpace(descricao))
@@ -195,6 +221,12 @@ public sealed partial record ImportacaoWhatsappSuggestionPayload(
 
     [GeneratedRegex(@"(?<!\d)(?<atual>\d{1,2})\s*/\s*(?<total>\d{1,2})(?!\d)")]
     private static partial Regex ParcelaRegex();
+
+    [GeneratedRegex(@"\bPARC(?:ELA|ELADO)?\.?\s*(?<atual>\d{1,2})\s*(?:/|DE)\s*(?<total>\d{1,2})(?!\d)", RegexOptions.IgnoreCase)]
+    private static partial Regex ParcelaComMarcadorRegex();
+
+    [GeneratedRegex(@"(?<![\d/])(?<atual>\d{1,2})\s*/\s*(?<total>\d{1,2})\s*$")]
+    private static partial Regex ParcelaNoFimRegex();
 }
 
 public sealed record ParcelamentoCompraCartaoInfo(int NumeroParcela, int QuantidadeParcelas);

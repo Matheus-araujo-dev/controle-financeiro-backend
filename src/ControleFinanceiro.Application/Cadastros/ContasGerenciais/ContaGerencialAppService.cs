@@ -256,11 +256,13 @@ public sealed class ContaGerencialAppService(
         CancellationToken cancellationToken)
     {
         await ValidarHierarquiaAsync(null, request.ContaPaiId, cancellationToken);
+        await ValidarNovoPaiSemLancamentosAsync(request.ContaPaiId, cancellationToken);
         var tipoEfetivo = await ResolverTipoEfetivoAsync(request.Tipo, request.ContaPaiId, cancellationToken);
         await ValidarPadraoRecebimentoFaturaAsync(null, tipoEfetivo, request.EhPadraoRecebimentoFaturaCartao, cancellationToken);
         await ValidarMembroPadraoAsync(request.MembroPadraoId, cancellationToken);
         await ValidarContaContrariaAsync(null, request.ContaGerencialContrariaId, MapearTipo(tipoEfetivo), cancellationToken);
         var codigo = await ResolverCodigoAsync(request.Codigo, request.ContaPaiId, cancellationToken);
+        await ValidarCodigoUnicoAsync(codigo, null, cancellationToken);
 
         ContaGerencial conta;
 
@@ -301,11 +303,23 @@ public sealed class ContaGerencialAppService(
         }
 
         await ValidarHierarquiaAsync(id, request.ContaPaiId, cancellationToken);
+        if (request.ContaPaiId != conta.ContaPaiId)
+            await ValidarNovoPaiSemLancamentosAsync(request.ContaPaiId, cancellationToken);
         var tipoEfetivo = await ResolverTipoEfetivoAsync(request.Tipo, request.ContaPaiId, cancellationToken);
+        // INT-43: o tipo das subcontas é herdado; mudar o tipo de uma conta-pai deixaria filhos com
+        // o tipo antigo (DRE e orçamento distorcidos).
+        if (MapearTipo(tipoEfetivo) != conta.Tipo &&
+            await dbContext.ContasGerenciais.AnyAsync(x => x.ContaPaiId == id, cancellationToken))
+            throw ValidationExceptionFactory.Create("Tipo",
+                "Esta conta tem subcontas: não é possível mudar o tipo dela. Mova ou altere as subcontas antes.");
         await ValidarPadraoRecebimentoFaturaAsync(id, tipoEfetivo, request.EhPadraoRecebimentoFaturaCartao, cancellationToken);
         await ValidarMembroPadraoAsync(request.MembroPadraoId, cancellationToken);
         await ValidarContaContrariaAsync(id, request.ContaGerencialContrariaId, MapearTipo(tipoEfetivo), cancellationToken);
-        var codigo = await ResolverCodigoAsync(request.Codigo, request.ContaPaiId, cancellationToken, id);
+        // INT-44: sem código informado, mantém o atual (só gera se a conta ainda não tem).
+        var codigo = string.IsNullOrWhiteSpace(request.Codigo) && !string.IsNullOrWhiteSpace(conta.Codigo)
+            ? conta.Codigo
+            : await ResolverCodigoAsync(request.Codigo, request.ContaPaiId, cancellationToken, id);
+        await ValidarCodigoUnicoAsync(codigo, id, cancellationToken);
 
         try
         {
@@ -361,7 +375,8 @@ public sealed class ContaGerencialAppService(
                 .Select(x => int.TryParse(x, out var numero) ? numero : (int?)null)
                 .Max();
 
-            return ((maiorCodigoRaiz ?? 0) + 1).ToString("00");
+            // INT-44: mesmo formato do plano padrão (1, 2, 2.10), sem zero à esquerda.
+            return ((maiorCodigoRaiz ?? 0) + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         var codigoPai = await dbContext.ContasGerenciais.AsNoTracking()
@@ -388,7 +403,41 @@ public sealed class ContaGerencialAppService(
             .Select(x => int.TryParse(x, out var numero) ? numero : (int?)null)
             .Max();
 
-        return $"{codigoPai}.{((maiorSufixo ?? 0) + 1).ToString("00")}";
+        return $"{codigoPai}.{((maiorSufixo ?? 0) + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+    }
+
+    /// <summary>INT-44: código repetido vira erro de validação (400), não violação do índice único (500).</summary>
+    private async Task ValidarCodigoUnicoAsync(string? codigo, Guid? contaIdAtual, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(codigo))
+        {
+            return;
+        }
+
+        var normalizado = codigo.Trim();
+        if (await dbContext.ContasGerenciais.AnyAsync(
+                x => x.Codigo == normalizado && (!contaIdAtual.HasValue || x.Id != contaIdAtual.Value), cancellationToken))
+        {
+            throw ValidationExceptionFactory.Create("Codigo", $"Já existe uma conta gerencial com o código '{normalizado}'.");
+        }
+    }
+
+    /// <summary>
+    /// INT-43: conta-pai não aceita lançamento. Uma conta que já tem rateios não pode virar pai:
+    /// os lançamentos ficariam numa conta não lançável e não poderiam mais ser editados.
+    /// </summary>
+    private async Task ValidarNovoPaiSemLancamentosAsync(Guid? contaPaiId, CancellationToken cancellationToken)
+    {
+        if (!contaPaiId.HasValue)
+        {
+            return;
+        }
+
+        if (await dbContext.RateiosContaGerencial.AnyAsync(x => x.ContaGerencialId == contaPaiId.Value, cancellationToken))
+        {
+            throw ValidationExceptionFactory.Create("ContaPaiId",
+                "A conta escolhida como pai já tem lançamentos. Escolha outra conta ou mova os lançamentos antes.");
+        }
     }
 
     private async Task ValidarHierarquiaAsync(Guid? contaId, Guid? contaPaiId, CancellationToken cancellationToken)

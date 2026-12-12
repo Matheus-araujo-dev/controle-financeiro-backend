@@ -3,12 +3,11 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Cadastros.Pessoas;
 using ControleFinanceiro.Application.Common.Exceptions;
-using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
 using ControleFinanceiro.Application.Financeiro.Importacao;
 using ControleFinanceiro.Contracts.Cadastros.Pessoas;
 using ControleFinanceiro.Contracts.Financeiro.ImportacaoFatura;
 using ControleFinanceiro.Domain.Identidade;
-using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
@@ -18,9 +17,9 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// bloqueio de fatura fechada e vencimento por item ficam num lugar só.
 /// </summary>
 public sealed class ConfirmarImportacaoFaturaCartaoTool(
-    IAppDbContext db,
     ImportacaoFaturaService importacao,
-    PessoaAppService pessoas) : IFinanceTool
+    PessoaAppService pessoas,
+    IReferenciaResolver referencias) : IFinanceTool
 {
     public string Name => "confirmar_importacao_fatura";
     public string Description => "Confirma a importação de lançamentos novos de uma fatura de cartão. Use APÓS o preview (importar_fatura_cartao) e APÓS o usuário confirmar, informando recebedor e conta gerencial. Apenas Administradores podem confirmar.";
@@ -79,33 +78,16 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
         if (itensNode is null || itensNode.Count == 0)
             return JsonSerializer.Serialize(new { erro = "Nenhum item informado para importar." });
 
-        var cartao = await db.Cartoes.AsNoTracking()
-            .Where(c => c.Ativo)
-            .Select(c => new { c.Id, c.Nome })
-            .ToListAsync(cancellationToken)
-            .ContinueWith(t => t.Result
-                .FirstOrDefault(c => c.Nome.Contains(cartaoNome, StringComparison.OrdinalIgnoreCase))
-                ?? t.Result.FirstOrDefault(c => cartaoNome.Contains(c.Nome, StringComparison.OrdinalIgnoreCase)),
-                cancellationToken);
+        // INT-39: nomes resolvidos pelo mesmo resolvedor das outras ferramentas (determinístico, só
+        // contas lançáveis de despesa); nome ambíguo devolve as candidatas em vez de escolher uma.
+        var cartaoResolvido = await referencias.ResolverAsync(TipoReferencia.Cartao, cartaoNome, cancellationToken);
+        if (cartaoResolvido.Item is not { } cartao)
+            return ErroDeResolucao("Cartão", cartaoNome, cartaoResolvido);
 
-        if (cartao is null)
-            return JsonSerializer.Serialize(new { erro = $"Cartão '{cartaoNome}' não encontrado." });
-
-        var contaGerencialNomeLower = contaGerencialNome.ToLower();
-        var contaGerencialId = await db.ContasGerenciais.AsNoTracking()
-            .Where(c => c.Ativo && EF.Functions.Like(c.Descricao.ToLower(), $"%{contaGerencialNomeLower}%"))
-            .Select(c => (Guid?)c.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (contaGerencialId is null)
-        {
-            var disponiveis = await db.ContasGerenciais.AsNoTracking()
-                .Where(c => c.Ativo && !db.ContasGerenciais.Any(child => child.ContaPaiId == c.Id))
-                .Select(c => c.Descricao)
-                .Take(20)
-                .ToListAsync(cancellationToken);
-            return JsonSerializer.Serialize(new { erro = $"Conta gerencial '{contaGerencialNome}' não encontrada.", contasDisponiveis = disponiveis });
-        }
+        var categoria = await referencias.ResolverAsync(TipoReferencia.CategoriaDespesa, contaGerencialNome, cancellationToken);
+        if (categoria.Item is null)
+            return ErroDeResolucao("Conta gerencial", contaGerencialNome, categoria);
+        var contaGerencialId = categoria.Item.Id;
 
         var itens = new List<ImportacaoFaturaItemConfirmar>();
         var invalidos = new List<int>();
@@ -148,7 +130,10 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
                 erro = $"Itens sem data DD/MM/YYYY, descrição ou valor positivo: {string.Join(", ", invalidos)}. Corrija-os antes de confirmar."
             });
 
-        var recebedorId = await ResolverOuCriarRecebedorAsync(recebedorNome, cancellationToken);
+        var recebedor = await referencias.ResolverAsync(TipoReferencia.Pessoa, recebedorNome, cancellationToken);
+        if (recebedor.Status == StatusResolucao.Ambigua)
+            return ErroDeResolucao("Recebedor", recebedorNome, recebedor);
+        var recebedorId = recebedor.Item?.Id ?? await CriarRecebedorAsync(recebedorNome, cancellationToken);
 
         ConfirmarImportacaoFaturaResponse resultado;
         try
@@ -184,23 +169,24 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
         });
     }
 
-    private async Task<Guid> ResolverOuCriarRecebedorAsync(string nome, CancellationToken ct)
+    private static string ErroDeResolucao(string tipo, string termo, ResolucaoReferencia resolucao) =>
+        JsonSerializer.Serialize(new
+        {
+            erro = resolucao.Status == StatusResolucao.Ambigua
+                ? $"{tipo} '{termo}' é ambíguo. Pergunte ao usuário qual das opções usar."
+                : $"{tipo} '{termo}' não encontrado.",
+            candidatos = resolucao.Candidatos.Select(c => c.Nome).ToArray()
+        });
+
+    private async Task<Guid> CriarRecebedorAsync(string nome, CancellationToken ct)
     {
-        var nomeLower = nome.Trim().ToLower();
-        var existente = await db.Pessoas.AsNoTracking()
-            .Where(p => p.Ativo && EF.Functions.Like(p.Nome.ToLower(), nomeLower))
-            .Select(p => p.Id)
-            .FirstOrDefaultAsync(ct);
-
-        if (existente != Guid.Empty)
-            return existente;
-
         var nova = await pessoas.CriarAsync(
             new CriarPessoaRequest(
                 nome.Trim(), PessoaTipo.Juridica, null, null, null,
                 "Criado automaticamente pela importação via agente IA", [],
                 EhPagador: false, EhRecebedor: true),
             ct);
+        referencias.Invalidar(TipoReferencia.Pessoa);
         return nova.Id;
     }
 }

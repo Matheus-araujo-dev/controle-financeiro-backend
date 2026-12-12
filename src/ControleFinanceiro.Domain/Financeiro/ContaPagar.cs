@@ -685,6 +685,40 @@ public sealed class ContaPagar : TenantEntity
         FaturaCartaoId = faturaCartaoId;
     }
 
+    /// <summary>
+    /// Conta a pagar consolidada da fatura (gerada no fechamento ou na aprovação de importação): é só o
+    /// instrumento de pagamento da fatura, sem cartão próprio.
+    /// </summary>
+    public bool EhContaDaFatura => FaturaCartaoId.HasValue && !CartaoId.HasValue;
+
+    /// <summary>
+    /// INT-28: a conta da fatura acompanha o total da fatura enquanto não foi paga — compras
+    /// lançadas, editadas ou estornadas depois do fechamento mudam o total e a conta junto.
+    /// </summary>
+    public void AtualizarValorDaFatura(decimal valorTotalFatura)
+    {
+        if (!EhContaDaFatura)
+        {
+            throw new InvalidOperationException("Somente a conta da fatura acompanha o total da fatura.");
+        }
+
+        if (StatusContaId == StatusConta.LiquidadaId || StatusContaId == StatusConta.ParcialId || StatusContaId == StatusConta.CanceladaId)
+        {
+            throw new InvalidOperationException("Conta da fatura já paga ou cancelada não tem o valor alterado.");
+        }
+
+        if (valorTotalFatura <= 0)
+        {
+            throw new ArgumentException("Valor da fatura deve ser maior que zero.", nameof(valorTotalFatura));
+        }
+
+        ValorOriginal = CalculoFinanceiro.Arredondar(valorTotalFatura);
+        ValorDesconto = 0m;
+        ValorJuros = 0m;
+        ValorMulta = 0m;
+        ValorLiquido = ValorOriginal;
+    }
+
     public void ReatribuirFaturaCartao(Guid? novaFaturaCartaoId)
     {
         FaturaCartaoId = novaFaturaCartaoId;

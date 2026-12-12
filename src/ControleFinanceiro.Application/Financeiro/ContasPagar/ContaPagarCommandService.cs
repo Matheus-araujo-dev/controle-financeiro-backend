@@ -15,6 +15,9 @@ public sealed class ContaPagarCommandService(
     public Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, CancellationToken cancellationToken) =>
         criacao.CriarAsync(request, cancellationToken);
 
+    public Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, string? chaveIdempotencia, CancellationToken cancellationToken) =>
+        criacao.CriarAsync(request, chaveIdempotencia, cancellationToken);
+
     public Task<ContaPagarDetalheResponse?> AtualizarAsync(Guid id, AtualizarContaPagarRequest request, CancellationToken cancellationToken) =>
         recorrencia.AtualizarAsync(id, request, cancellationToken);
 

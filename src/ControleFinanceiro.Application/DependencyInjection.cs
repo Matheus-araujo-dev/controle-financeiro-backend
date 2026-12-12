@@ -23,6 +23,7 @@ public static class DependencyInjection
         services.AddScoped<Financeiro.ContasPagar.ContaPagarSharedHelper>();
         services.AddScoped<Financeiro.ContasReceber.ContaReceberSharedHelper>();
         services.AddScoped<ImportacoesWhatsapp.ImportacaoWhatsappSharedHelper>();
+        services.AddScoped<Common.Persistence.ExecucaoIdempotente>();
         return services;
     }
 

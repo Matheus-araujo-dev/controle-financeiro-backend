@@ -57,4 +57,38 @@ public sealed class FaturaCartaoCompetenciaTests
         resultado.DataFechamento.Should().Be(new DateOnly(anoFechamento, mesFechamento, diaFechamentoEsperado));
         resultado.DataVencimento.Should().Be(new DateOnly(anoVencimento, mesVencimento, diaVencimentoReal));
     }
+
+    [Fact]
+    public void Calcular_FechamentoDia30EmFevereiro_CompraNoDiaDoFechamentoEfetivoVaiParaProximaFatura()
+    {
+        // INT-23: em fevereiro o fechamento efetivo é 28/02; a compra no dia do fechamento segue a regra
+        // de qualquer outro mês e vai para a fatura seguinte.
+        var resultado = FaturaCartaoCompetencia.Calcular(new DateOnly(2026, 2, 28), 30, 10);
+
+        resultado.Competencia.Should().Be("2026-03");
+        resultado.DataFechamento.Should().Be(new DateOnly(2026, 3, 30));
+    }
+
+    [Fact]
+    public void Calcular_FechamentoDia30EmFevereiro_CompraAntesDoFechamentoEfetivoFicaNaFaturaDoMes()
+    {
+        var resultado = FaturaCartaoCompetencia.Calcular(new DateOnly(2026, 2, 27), 30, 10);
+
+        resultado.Competencia.Should().Be("2026-02");
+        resultado.DataFechamento.Should().Be(new DateOnly(2026, 2, 28));
+    }
+
+    [Fact]
+    public void Calcular_Fechamento28Vencimento30_FaturaDeFevereiroVenceEmMarcoSemColidirComAFaturaDeMarco()
+    {
+        // INT-23: vencimento (30) maior que fechamento (28) => vence no próprio mês da competência,
+        // mesmo quando o dia 30 não existe (fevereiro): 28/02, e não 30/03 (que é da fatura de março).
+        var fevereiro = FaturaCartaoCompetencia.Calcular(new DateOnly(2026, 2, 10), 28, 30);
+        var marco = FaturaCartaoCompetencia.Calcular(new DateOnly(2026, 3, 10), 28, 30);
+
+        fevereiro.Competencia.Should().Be("2026-02");
+        fevereiro.DataVencimento.Should().Be(new DateOnly(2026, 2, 28));
+        marco.DataVencimento.Should().Be(new DateOnly(2026, 3, 30));
+        FaturaCartaoCompetencia.CalcularPorDataVencimento(fevereiro.DataVencimento, 28, 30).Competencia.Should().Be("2026-02");
+    }
 }

@@ -31,6 +31,10 @@ public sealed class PlanoConfiguration : IEntityTypeConfiguration<Plano>
             .HasPrecision(18, 2)
             .IsRequired();
 
+        builder.Property(x => x.TotalAportado)
+            .HasPrecision(18, 2)
+            .IsRequired();
+
         builder.Ignore(x => x.ValorTotal);
         builder.Ignore(x => x.TotalAcumulado);
         builder.Ignore(x => x.Concluido);

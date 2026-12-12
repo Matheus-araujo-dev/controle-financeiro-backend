@@ -24,7 +24,12 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
         }
         catch (DbUpdateException ex) when (ViolacaoDeUnicidade.Eh(ex))
         {
-            return true;
+            // INT-38: a transação foi revertida. Só é sucesso se outra requisição já conciliou este
+            // item (duplo clique); qualquer outra colisão de unicidade é um erro real.
+            var conciliado = await db.ItensConciliacao.AsNoTracking()
+                .AnyAsync(x => x.Id == itemId && x.ConciliacaoId == sessionId && x.StatusItem == StatusItemConciliacao.Conciliado, ct);
+            if (conciliado) return true;
+            throw Erro("Já existe uma conta com os mesmos dados deste item. Use o vínculo com o lançamento existente.");
         }
     }
 
@@ -78,9 +83,8 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
 
             var baseRateios = request.Rateios.Select(x => RateioPlano.CreateSigned(x.ContaGerencialId, x.Valor)).ToArray();
             var grupoResponsaveisId = responsaveisIds.Length > 1 ? Guid.NewGuid() : (Guid?)null;
-            var valoresPorPagador = (request.ValoresPorPagador?.Count == responsaveisIds.Length)
-                ? request.ValoresPorPagador.ToArray()
-                : ParcelamentoHelper.Distribuir(item.Valor, responsaveisIds.Length).ToArray();
+            // INT-38: valores informados têm de fechar o valor do item, com o mesmo sinal.
+            var valoresPorPagador = ContaPagarCriacaoService.ValoresPorPagador(request.ValoresPorPagador, item.Valor, responsaveisIds.Length);
 
             ContaPagar? conta = null;
             var todasContas = new List<ContaPagar>();

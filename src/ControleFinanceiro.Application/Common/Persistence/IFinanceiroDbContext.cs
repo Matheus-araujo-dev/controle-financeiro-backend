@@ -1,3 +1,4 @@
+using ControleFinanceiro.Domain.Common;
 using ControleFinanceiro.Domain.Financeiro;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,6 +17,7 @@ public interface IFinanceiroDbContext
     DbSet<Plano> Planos { get; }
     DbSet<Investimento> Investimentos { get; }
     DbSet<FechamentoMensal> FechamentosMensais { get; }
+    DbSet<ChaveIdempotencia> ChavesIdempotencia { get; }
 }
 
 public interface IReadOnlyFinanceiroDbContext

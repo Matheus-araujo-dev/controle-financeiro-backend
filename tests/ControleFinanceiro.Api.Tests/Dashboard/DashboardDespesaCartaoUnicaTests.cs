@@ -56,7 +56,7 @@ public sealed class DashboardDespesaCartaoUnicaTests(CustomWebApplicationFactory
         {
             var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
             var consolidada = await db.ContasPagar.SingleAsync(x => x.FaturaCartaoId == faturaId && x.CartaoId == null);
-            consolidada.AtualizarValorLiquido(300m, [new RateioPlano(fixture.ContaGerencialDespesaId, 300m)]);
+            consolidada.AtualizarValorLiquido(300m, [RateioPlano.CreateSigned(fixture.ContaGerencialDespesaId, 300m)]);
             db.RateiosContaGerencial.AddRange(consolidada.Rateios);
             await db.SaveChangesAsync(CancellationToken.None);
         }

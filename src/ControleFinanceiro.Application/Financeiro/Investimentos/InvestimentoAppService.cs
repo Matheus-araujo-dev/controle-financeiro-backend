@@ -2,6 +2,10 @@ using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Financeiro.Investimentos;
 using ControleFinanceiro.Domain.Financeiro;
+using TipoInvestimentoContrato = ControleFinanceiro.Contracts.Financeiro.Investimentos.TipoInvestimento;
+using LiquidezInvestimentoContrato = ControleFinanceiro.Contracts.Financeiro.Investimentos.LiquidezInvestimento;
+using TipoInvestimento = ControleFinanceiro.Domain.Financeiro.TipoInvestimento;
+using LiquidezInvestimento = ControleFinanceiro.Domain.Financeiro.LiquidezInvestimento;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -9,36 +13,36 @@ namespace ControleFinanceiro.Application.Financeiro.Investimentos;
 
 public sealed class InvestimentoAppService(IAppDbContext dbContext, IMemoryCache cache)
 {
-    private static readonly Dictionary<InvestimentoTipo, string> TipoLabels = new()
+    private static readonly Dictionary<TipoInvestimentoContrato, string> TipoLabels = new()
     {
-        [InvestimentoTipo.RendaFixa] = "Renda Fixa",
-        [InvestimentoTipo.RendaVariavel] = "Renda Variável",
-        [InvestimentoTipo.FundoImobiliario] = "Fundo Imobiliário",
-        [InvestimentoTipo.Criptomoeda] = "Criptomoeda",
-        [InvestimentoTipo.Outro] = "Outro"
+        [TipoInvestimentoContrato.RendaFixa] = "Renda Fixa",
+        [TipoInvestimentoContrato.RendaVariavel] = "Renda Variável",
+        [TipoInvestimentoContrato.FundoImobiliario] = "Fundo Imobiliário",
+        [TipoInvestimentoContrato.Criptomoeda] = "Criptomoeda",
+        [TipoInvestimentoContrato.Outro] = "Outro"
     };
 
-    private static readonly Dictionary<InvestimentoLiquidez, string> LiquidezLabels = new()
+    private static readonly Dictionary<LiquidezInvestimentoContrato, string> LiquidezLabels = new()
     {
-        [InvestimentoLiquidez.Diaria] = "Diária",
-        [InvestimentoLiquidez.Vencimento] = "No vencimento",
-        [InvestimentoLiquidez.Iliquido] = "Ilíquido"
+        [LiquidezInvestimentoContrato.Diaria] = "Diária",
+        [LiquidezInvestimentoContrato.Vencimento] = "No vencimento",
+        [LiquidezInvestimentoContrato.Iliquido] = "Ilíquido"
     };
 
     // ARQ-17: o contrato tem enums próprios; a conversão para o domínio fica aqui.
-    internal static TipoInvestimento ParaDominio(InvestimentoTipo tipo)
+    internal static TipoInvestimento ParaDominio(TipoInvestimentoContrato tipo)
         => Enum.IsDefined(tipo)
             ? (TipoInvestimento)(int)tipo
             : throw ValidationExceptionFactory.Create("Tipo", "Tipo de investimento inválido.");
 
-    internal static LiquidezInvestimento ParaDominio(InvestimentoLiquidez liquidez)
+    internal static LiquidezInvestimento ParaDominio(LiquidezInvestimentoContrato liquidez)
         => Enum.IsDefined(liquidez)
             ? (LiquidezInvestimento)(int)liquidez
             : throw ValidationExceptionFactory.Create("Liquidez", "Liquidez de investimento inválida.");
 
-    private static InvestimentoTipo ParaContrato(TipoInvestimento tipo) => (InvestimentoTipo)(int)tipo;
+    private static TipoInvestimentoContrato ParaContrato(TipoInvestimento tipo) => (TipoInvestimentoContrato)(int)tipo;
 
-    private static InvestimentoLiquidez ParaContrato(LiquidezInvestimento liquidez) => (InvestimentoLiquidez)(int)liquidez;
+    private static LiquidezInvestimentoContrato ParaContrato(LiquidezInvestimento liquidez) => (LiquidezInvestimentoContrato)(int)liquidez;
 
     public async Task<InvestimentoResumoResponse> CriarAsync(
         CriarInvestimentoRequest request,

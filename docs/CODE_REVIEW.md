@@ -1045,7 +1045,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** restringir a `*AppService`/`*QueryService`/`*CommandService` e registrar o resto explicitamente; teste que resolve todos os controllers.
 
 ### ARQ-17 — Contracts referencia Domain e mistura dois padrões de enum
-- **Severidade:** BAIXO · **Status:** Corrigido no PR #PRNUM (Contracts não referencia mais Domain; `InvestimentoTipo`/`InvestimentoLiquidez` próprios do contrato, mapeados no `InvestimentoAppService`)
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #PRNUM (Contracts não referencia mais Domain; `TipoInvestimento`/`LiquidezInvestimento` próprios do contrato — mesmos nomes e valores no OpenAPI —, mapeados no `InvestimentoAppService`)
 - **Onde:** `Contracts/ControleFinanceiro.Contracts.csproj:8`; único uso em `Contracts/Financeiro/Investimentos/InvestimentosContracts.cs:1`
 - **Problema:** Cadastros duplica enums no contrato e mapeia à mão (ex.: ~30 linhas em `FormaPagamentoAppService.cs:205-233`), enquanto Investimentos expõe enums do domínio.
 - **Impacto:** dependência indevida de Contracts em Domain.

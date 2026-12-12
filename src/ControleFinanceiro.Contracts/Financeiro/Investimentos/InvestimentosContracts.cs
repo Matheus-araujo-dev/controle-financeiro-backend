@@ -1,7 +1,7 @@
 namespace ControleFinanceiro.Contracts.Financeiro.Investimentos;
 
 /// <summary>Tipo do investimento no contrato da API (mesmos valores do domínio; ARQ-17).</summary>
-public enum InvestimentoTipo
+public enum TipoInvestimento
 {
     RendaFixa = 1,
     RendaVariavel = 2,
@@ -11,7 +11,7 @@ public enum InvestimentoTipo
 }
 
 /// <summary>Liquidez do investimento no contrato da API (mesmos valores do domínio; ARQ-17).</summary>
-public enum InvestimentoLiquidez
+public enum LiquidezInvestimento
 {
     Diaria = 1,
     Vencimento = 2,
@@ -21,8 +21,8 @@ public enum InvestimentoLiquidez
 public record CriarInvestimentoRequest(
     string Nome,
     string? Emissor,
-    InvestimentoTipo Tipo,
-    InvestimentoLiquidez Liquidez,
+    TipoInvestimento Tipo,
+    LiquidezInvestimento Liquidez,
     decimal ValorInvestido,
     DateOnly DataAplicacao,
     DateOnly? DataVencimento,
@@ -32,8 +32,8 @@ public record CriarInvestimentoRequest(
 public record AtualizarInvestimentoRequest(
     string Nome,
     string? Emissor,
-    InvestimentoTipo Tipo,
-    InvestimentoLiquidez Liquidez,
+    TipoInvestimento Tipo,
+    LiquidezInvestimento Liquidez,
     DateOnly? DataVencimento,
     decimal? TaxaAnual);
 
@@ -45,9 +45,9 @@ public record InvestimentoResumoResponse(
     Guid Id,
     string Nome,
     string? Emissor,
-    InvestimentoTipo Tipo,
+    TipoInvestimento Tipo,
     string TipoLabel,
-    InvestimentoLiquidez Liquidez,
+    LiquidezInvestimento Liquidez,
     string LiquidezLabel,
     decimal ValorInvestido,
     decimal ValorAtual,
@@ -65,7 +65,7 @@ public record InvestimentoListQuery(
     int Page = 1,
     int PageSize = 20,
     string? Search = null,
-    InvestimentoTipo? Tipo = null,
+    TipoInvestimento? Tipo = null,
     bool? Encerrado = null,
     Guid? ContaBancariaVinculadaId = null);
 

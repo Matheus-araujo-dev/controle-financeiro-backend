@@ -12,20 +12,20 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// </summary>
 public sealed class GerenciarInvestimentoTool(InvestimentoAppService investimentos, IClock clock) : IFinanceTool
 {
-    private static readonly Dictionary<string, InvestimentoTipo> Tipos = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, TipoInvestimento> Tipos = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["renda_fixa"] = InvestimentoTipo.RendaFixa,
-        ["renda_variavel"] = InvestimentoTipo.RendaVariavel,
-        ["fundo_imobiliario"] = InvestimentoTipo.FundoImobiliario,
-        ["criptomoeda"] = InvestimentoTipo.Criptomoeda,
-        ["outro"] = InvestimentoTipo.Outro
+        ["renda_fixa"] = TipoInvestimento.RendaFixa,
+        ["renda_variavel"] = TipoInvestimento.RendaVariavel,
+        ["fundo_imobiliario"] = TipoInvestimento.FundoImobiliario,
+        ["criptomoeda"] = TipoInvestimento.Criptomoeda,
+        ["outro"] = TipoInvestimento.Outro
     };
 
-    private static readonly Dictionary<string, InvestimentoLiquidez> Liquidezes = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, LiquidezInvestimento> Liquidezes = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["diaria"] = InvestimentoLiquidez.Diaria,
-        ["vencimento"] = InvestimentoLiquidez.Vencimento,
-        ["iliquido"] = InvestimentoLiquidez.Iliquido
+        ["diaria"] = LiquidezInvestimento.Diaria,
+        ["vencimento"] = LiquidezInvestimento.Vencimento,
+        ["iliquido"] = LiquidezInvestimento.Iliquido
     };
 
     public string Name => "gerenciar_investimento";

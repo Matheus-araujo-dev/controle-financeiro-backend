@@ -24,6 +24,9 @@ public sealed class ImportacaoWhatsappQueryService(
     IAppDbContext dbContext,
     IHeuristicPredictionService heuristicPredictionService) : IImportacaoWhatsappQueryService
 {
+    /// <summary>A listagem mostra só o começo da mensagem; o texto completo fica no detalhe (SEG-35).</summary>
+    public const int TamanhoTextoNaListagem = 280;
+
     public async Task<PagedResult<ImportacaoWhatsappResumoResponse>> ListarAsync(
         ImportacaoWhatsappListQueryRequest query,
         CancellationToken cancellationToken)
@@ -32,11 +35,11 @@ public sealed class ImportacaoWhatsappQueryService(
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
+            var termo = PadraoLike.Contem(query.Search);
             consulta = consulta.Where(x =>
-                EF.Functions.Like(x.Remetente.ToLower(), termo) ||
-                (x.TextoBruto != null && EF.Functions.Like(x.TextoBruto.ToLower(), termo)) ||
-                (x.NomeArquivo != null && EF.Functions.Like(x.NomeArquivo.ToLower(), termo)));
+                EF.Functions.Like(x.Remetente.ToLower(), termo, PadraoLike.Escape) ||
+                (x.TextoBruto != null && EF.Functions.Like(x.TextoBruto.ToLower(), termo, PadraoLike.Escape)) ||
+                (x.NomeArquivo != null && EF.Functions.Like(x.NomeArquivo.ToLower(), termo, PadraoLike.Escape)));
         }
 
         if (!string.IsNullOrWhiteSpace(query.TipoOrigemCodigo))
@@ -144,7 +147,9 @@ public sealed class ImportacaoWhatsappQueryService(
                 MapearTipoOrigemCodigo(x.TipoOrigem),
                 MapearTipoOrigemNome(x.TipoOrigem),
                 x.Remetente,
-                x.TextoBruto,
+                x.TextoBruto != null && x.TextoBruto.Length > TamanhoTextoNaListagem
+                    ? x.TextoBruto.Substring(0, TamanhoTextoNaListagem)
+                    : x.TextoBruto,
                 x.NomeArquivo,
                 x.MimeType,
                 MapearStatusCodigo(x.Status),
@@ -227,7 +232,8 @@ public sealed class ImportacaoWhatsappQueryService(
             importacao.Remetente,
             importacao.TextoBruto,
             importacao.NomeArquivo,
-            importacao.CaminhoArquivo,
+            // SEG-35: o caminho interno no storage não sai da API; só indica que há arquivo salvo.
+            string.IsNullOrWhiteSpace(importacao.CaminhoArquivo) ? null : importacao.NomeArquivo ?? "arquivo",
             importacao.MimeType,
             MapearStatusCodigo(importacao.Status),
             MapearStatusNome(importacao.Status),

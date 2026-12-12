@@ -20,13 +20,17 @@ public sealed class TenantAndRefreshSecurityTests
         await using (var seed = new AppDbContext(options))
         {
             await seed.Database.EnsureCreatedAsync();
-            foreach (var familia in new[] { familiaA, familiaB, Guid.Empty })
+            var legada = Guid.NewGuid();
+            foreach (var familia in new[] { familiaA, familiaB, legada })
             {
                 var pessoa = Pessoa.Criar("Pessoa", TipoPessoa.Fisica, null, null, null, null, [], true);
-                if (familia != Guid.Empty) pessoa.AtribuirFamilia(familia);
+                pessoa.AtribuirFamilia(familia);
                 seed.Pessoas.Add(pessoa);
             }
             await seed.SaveChangesAsync();
+            // Linha legada com FamiliaId vazio: o SaveChanges recusa (SEG-30), então vem por SQL.
+            await seed.Pessoas.IgnoreQueryFilters().Where(p => p.FamiliaId == legada)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.FamiliaId, Guid.Empty));
         }
         await using var db = new AppDbContext(options);
         (await db.Pessoas.CountAsync()).Should().Be(0);

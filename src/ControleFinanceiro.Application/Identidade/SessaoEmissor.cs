@@ -18,13 +18,15 @@ public sealed class SessaoEmissor(IAppDbContext dbContext, ITokenService tokenSe
         CancellationToken cancellationToken,
         bool persistir = true)
     {
-        var accessToken = tokenService.CreateAccessToken(usuario, familia.Id, papel);
+        // A sessão nasce antes do access token: o Id dela vai no token para a revogação valer
+        // também para o access token em uso (SEG-21/SEG-25).
         var refreshTokenValue = tokenService.GenerateOpaqueToken();
-
-        dbContext.RefreshTokens.Add(RefreshToken.Criar(
+        var sessao = RefreshToken.Criar(
             usuario.Id,
             tokenService.HashToken(refreshTokenValue),
-            clock.UtcNow.Add(tokenService.RefreshTokenLifetime)));
+            clock.UtcNow.Add(tokenService.RefreshTokenLifetime));
+        dbContext.RefreshTokens.Add(sessao);
+        var accessToken = tokenService.CreateAccessToken(usuario, familia.Id, papel, sessao.Id);
 
         if (persistir)
         {

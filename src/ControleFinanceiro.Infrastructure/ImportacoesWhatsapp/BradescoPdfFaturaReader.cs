@@ -8,7 +8,13 @@ namespace ControleFinanceiro.Infrastructure.ImportacoesWhatsapp;
 
 public sealed class BradescoPdfFaturaReader(IInvoiceImageOcr? ocr = null, IInvoicePdfTextReader? textReader = null) : IPdfFaturaReader
 {
-    private static readonly SemaphoreSlim ImageReadLock = new(1, 1);
+    /// <summary>
+    /// Limita só o OCR (CPU pesado, até minutos por página): PDFs com texto não esperam na fila de
+    /// quem está em OCR, e mais de um OCR roda em paralelo quando há núcleos (SEG-38).
+    /// </summary>
+    internal static readonly int OcrSimultaneos = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+
+    private static readonly SemaphoreSlim OcrLock = new(OcrSimultaneos, OcrSimultaneos);
 
     public async Task<CsvFaturaParser.ParseResult> ParseAsync(Stream stream, CancellationToken cancellationToken, DateOnly? vencimentoSelecionado = null, string? senha = null)
     {
@@ -72,14 +78,15 @@ public sealed class BradescoPdfFaturaReader(IInvoiceImageOcr? ocr = null, IInvoi
 
     private async Task<CsvFaturaParser.ParseResult?> ReadImagesAsync(Stream stream, DateOnly? due, string? senha, CancellationToken ct)
     {
-        await ImageReadLock.WaitAsync(ct);
+        stream.Position = 0;
+        using var document = PdfDocument.Open(stream, new ParsingOptions { Password = senha ?? string.Empty });
+        if (document.NumberOfPages > 20) return new([], "O PDF deve ter no máximo 20 páginas.");
+        if (document.GetPages().Any(p => p.Text.Any(char.IsLetterOrDigit))) return MultiBankPdfParser.Parse(document);
+        if (ocr is null) return new([], "Este PDF contém imagens. O serviço de OCR não está disponível.");
+
+        await OcrLock.WaitAsync(ct);
         try
         {
-            stream.Position = 0;
-            using var document = PdfDocument.Open(stream, new ParsingOptions { Password = senha ?? string.Empty });
-            if (document.NumberOfPages > 20) return new([], "O PDF deve ter no máximo 20 páginas.");
-            if (document.GetPages().Any(p => p.Text.Any(char.IsLetterOrDigit))) return MultiBankPdfParser.Parse(document);
-            if (ocr is null) return new([], "Este PDF contém imagens. O serviço de OCR não está disponível.");
             var text = new StringBuilder();
             var tallImages = new HashSet<string>();
             foreach (var page in document.GetPages())
@@ -102,7 +109,7 @@ public sealed class BradescoPdfFaturaReader(IInvoiceImageOcr? ocr = null, IInvoi
             }
             return BradescoAbertoOcrParser.Parse(text.ToString(), due);
         }
-        finally { ImageReadLock.Release(); }
+        finally { OcrLock.Release(); }
     }
 
     internal static CsvFaturaParser.ParseResult ParseNormalized(string normalized)

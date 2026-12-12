@@ -1,9 +1,9 @@
+using ControleFinanceiro.Api.Authentication;
 using ControleFinanceiro.Application.Identidade;
 using ControleFinanceiro.Contracts.Auth;
 using ControleFinanceiro.Contracts.Errors;
 using ControleFinanceiro.Contracts.Familias;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -14,10 +14,8 @@ namespace ControleFinanceiro.Api.Controllers;
 [Authorize]
 [EnableRateLimiting("Standard")]
 [Route("api/v1/familias")]
-public sealed class FamiliasController(FamiliaAppService familiaAppService, IWebHostEnvironment env) : ApiControllerBase
+public sealed class FamiliasController(FamiliaAppService familiaAppService, RefreshTokenCookie refreshTokenCookie) : ApiControllerBase
 {
-    private const string RefreshTokenCookieName = "refreshToken";
-
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<ParticipacaoFamiliaResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<ParticipacaoFamiliaResponse>>> ListarMinhasFamilias(CancellationToken cancellationToken)
@@ -34,7 +32,7 @@ public sealed class FamiliasController(FamiliaAppService familiaAppService, IWeb
         CancellationToken cancellationToken)
     {
         var response = await familiaAppService.CriarWorkspaceAsync(request.Nome, cancellationToken);
-        SetRefreshTokenCookie(response.RefreshToken);
+        refreshTokenCookie.Definir(Response, response.RefreshToken);
         return StatusCode(StatusCodes.Status201Created, new SelecionarFamiliaResponse(response with { RefreshToken = string.Empty }));
     }
 
@@ -69,7 +67,7 @@ public sealed class FamiliasController(FamiliaAppService familiaAppService, IWeb
             return NotFoundResponse("Participação não encontrada.");
         }
 
-        SetRefreshTokenCookie(response.RefreshToken);
+        refreshTokenCookie.Definir(Response, response.RefreshToken);
         return Ok(new SelecionarFamiliaResponse(response with { RefreshToken = string.Empty }));
     }
 
@@ -118,6 +116,25 @@ public sealed class FamiliasController(FamiliaAppService familiaAppService, IWeb
             : Ok(response);
     }
 
+    /// <summary>Convites pendentes para o e-mail do usuário logado (aceite explícito, SEG-22).</summary>
+    [HttpGet("convites-recebidos")]
+    [ProducesResponseType(typeof(IReadOnlyList<ConviteRecebidoResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<ConviteRecebidoResponse>>> ListarConvitesRecebidos(CancellationToken cancellationToken)
+    {
+        return Ok(await familiaAppService.ListarConvitesRecebidosAsync(cancellationToken));
+    }
+
+    [HttpPost("convites-recebidos/{id:guid}/aceitar")]
+    [ProducesResponseType(typeof(FamiliaDetalheResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<FamiliaDetalheResponse>> AceitarConviteRecebido(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await familiaAppService.AceitarConviteRecebidoAsync(id, cancellationToken);
+        return response is null
+            ? NotFoundResponse("Convite inválido ou expirado.")
+            : Ok(response);
+    }
+
     [HttpPost("minha/seed-contas-gerenciais")]
     [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
@@ -146,17 +163,5 @@ public sealed class FamiliasController(FamiliaAppService familiaAppService, IWeb
     {
         var removido = await familiaAppService.RemoverMembroAsync(id, cancellationToken);
         return removido ? NoContent() : NotFoundResponse("Membro não encontrado.");
-    }
-
-    private void SetRefreshTokenCookie(string token)
-    {
-        Response.Cookies.Append(RefreshTokenCookieName, token, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = env.IsProduction(),
-            SameSite = SameSiteMode.Strict,
-            Expires = DateTimeOffset.UtcNow.AddDays(30),
-            Path = "/api/v1/auth"
-        });
     }
 }

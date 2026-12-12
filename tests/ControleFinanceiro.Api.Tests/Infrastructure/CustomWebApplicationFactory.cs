@@ -22,7 +22,7 @@ public sealed class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     // Provider preferido: PostgreSQL real (via CF_TEST_POSTGRES ou localhost padrão).
     // Sem ele (ou com CF_TEST_FORCE_SQLITE=1), cai para SQLite in-memory — e os testes marcados com
-    // [PostgresFactAttribute] são pulados.
+    // [PostgresFact] são pulados.
     private static readonly Lazy<string?> PostgresTemplate = new(DetectarPostgres);
 
     /// <summary>True quando os testes rodam contra PostgreSQL real; false em SQLite.</summary>

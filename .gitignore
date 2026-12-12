@@ -5,28 +5,22 @@ obj/
 TestResults/
 coverage/
 coverage-results/
-.sonarqube/
-build.log
 *.user
 *.suo
 *.cache
 *.db
 *.db-shm
 *.db-wal
-coverage.opencover.xml
-src/ControleFinanceiro.Api/appsettings.Local.json
-src/ControleFinanceiro.Api/appsettings.Development.json
-gitleaks.toml
+msbuild.binlog
 
+# Configuração local de cada máquina. O appsettings.Development.json é versionado de propósito:
+# só tem valores de desenvolvimento (Postgres local, origens do Vite) e nenhum segredo real.
+src/ControleFinanceiro.Api/appsettings.Local.json
+
+# Dados e logs gerados em execução.
 src/ControleFinanceiro.Api/App_Data/
 src/ControleFinanceiro.Api/logs/
 *.log
-backend-dev.log
-backend-dev.err.log
-backend-live.log
-backend-live.err.log
-api-run.log
-startup-error.log
-temp-dashboard-debug.log
-temp-dashboard-debug.err.log
-msbuild.binlog
+
+# Arquivo temporário do teste de snapshot do contrato OpenAPI.
+contracts/*.tmp

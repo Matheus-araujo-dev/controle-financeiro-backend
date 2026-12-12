@@ -20,9 +20,13 @@ public sealed class ApiKeyAppService(
     /// </summary>
     private const int ValidadePadraoDias = 90;
 
+    /// <summary>Validade máxima de uma chave (SEG-24): "nunca expira" não é opção.</summary>
+    private const int ValidadeMaximaDias = 366;
+
     public async Task<ApiKeyCriadaResponse> CriarAsync(CriarApiKeyRequest request, CancellationToken ct)
     {
         var familiaId = ExigirFamiliaAdministrada();
+        var expiraEm = ValidarExpiracao(request.ExpiraEmUtc);
 
         var rawKey = GenerateRawKey();
         var keyHash = HashKey(rawKey);
@@ -33,7 +37,7 @@ public sealed class ApiKeyAppService(
             keyHash,
             keyPrefix,
             familiaId,
-            expiraEmUtc: request.ExpiraEmUtc ?? clock.UtcNow.AddDays(ValidadePadraoDias));
+            expiraEmUtc: expiraEm);
 
         dbContext.ApiKeys.Add(apiKey);
         await dbContext.SaveChangesAsync(ct);
@@ -82,6 +86,26 @@ public sealed class ApiKeyAppService(
         apiKey.Revogar();
         await dbContext.SaveChangesAsync(ct);
         return true;
+    }
+
+    private DateTime ValidarExpiracao(DateTime? solicitada)
+    {
+        var agora = clock.UtcNow;
+        if (solicitada is null)
+            return agora.AddDays(ValidadePadraoDias);
+
+        var expiraEm = solicitada.Value.Kind == DateTimeKind.Local ? solicitada.Value.ToUniversalTime() : solicitada.Value;
+        if (expiraEm <= agora || expiraEm > agora.AddDays(ValidadeMaximaDias))
+        {
+            throw new ApplicationValidationException(
+                "Validade da chave inválida.",
+                new Dictionary<string, string[]>
+                {
+                    ["expiraEmUtc"] = [$"Informe uma data futura de até {ValidadeMaximaDias} dias."]
+                });
+        }
+
+        return DateTime.SpecifyKind(expiraEm, DateTimeKind.Utc);
     }
 
     /// <summary>

@@ -9,7 +9,9 @@ using ControleFinanceiro.Contracts.Familias;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using ControleFinanceiro.Infrastructure.Persistence;
 
 namespace ControleFinanceiro.Api.Tests.Identidade;
 
@@ -172,23 +174,151 @@ public sealed class AuthFlowTests : IDisposable
     [Fact]
     public async Task Convite_FluxoCompleto_DeveAdicionarSegundoUsuarioNaFamilia()
     {
-        // O login já aceita o convite automaticamente — não é necessário chamar /aceitar explicitamente.
+        // SEG-22: o login não aceita convite sozinho; o convidado vê o convite e aceita explicitamente.
         using var client = _selfJwtFactory.CreateClient();
         var loginMaria = await LoginAsync(client, "token-maria");
 
         await CriarConviteAsync(client, loginMaria.AccessToken, "joao@example.com");
 
-        // Ao fazer login com convite pendente, o convite é aceito automaticamente.
         var loginJoao = await LoginAsync(client, "token-joao");
-        loginJoao.Usuario.Familia.Id.Should().Be(loginMaria.Usuario.Familia.Id);
-        loginJoao.Usuario.Familia.Papel.Should().Be("Membro");
+        loginJoao.Usuario.Familia.Id.Should().NotBe(loginMaria.Usuario.Familia.Id);
+        loginJoao.Usuario.Familia.Papel.Should().Be("Administrador");
 
-        using var familiaRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/familias/minha");
-        familiaRequest.Headers.Authorization =
-            new AuthenticationHeaderValue("Bearer", loginJoao.AccessToken);
-        var familiaResponse = await client.SendAsync(familiaRequest);
-        var familia = await familiaResponse.Content.ReadFromJsonAsync<FamiliaDetalheResponse>();
-        familia!.Membros.Should().HaveCount(2);
+        var recebidosResponse = await SendJsonAsync(client, HttpMethod.Get, "/api/v1/familias/convites-recebidos", (object?)null, loginJoao.AccessToken);
+        recebidosResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var recebidos = await recebidosResponse.Content.ReadFromJsonAsync<List<ConviteRecebidoResponse>>();
+        var recebido = recebidos.Should().ContainSingle().Subject;
+        recebido.FamiliaId.Should().Be(loginMaria.Usuario.Familia.Id);
+        recebido.Papel.Should().Be("Membro");
+
+        var aceitar = await SendJsonAsync(client, HttpMethod.Post, $"/api/v1/familias/convites-recebidos/{recebido.Id}/aceitar",
+            (object?)null, loginJoao.AccessToken);
+        aceitar.StatusCode.Should().Be(HttpStatusCode.OK);
+        var familia = await aceitar.Content.ReadFromJsonAsync<FamiliaDetalheResponse>();
+        familia!.Id.Should().Be(loginMaria.Usuario.Familia.Id);
+
+        var daMaria = await SendJsonAsync(client, HttpMethod.Get, "/api/v1/familias/minha", (object?)null, loginMaria.AccessToken);
+        (await daMaria.Content.ReadFromJsonAsync<FamiliaDetalheResponse>())!.Membros.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task AceitarConvite_ComContaDeOutroEmail_DeveSerRecusado()
+    {
+        using var client = _selfJwtFactory.CreateClient();
+        var maria = await LoginAsync(client, "token-maria");
+        var ana = await LoginAsync(client, "token-ana");
+        var convite = await CriarConviteAsync(client, maria.AccessToken, "joao@example.com");
+
+        var resposta = await AceitarConviteAsync(client, ana.AccessToken, convite.Token);
+
+        resposta.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await resposta.Content.ReadAsStringAsync()).Should().Contain("outro e-mail");
+    }
+
+    [Fact]
+    public async Task CriarConvite_ComPapelNumericoForaDoEnum_DeveRetornar400()
+    {
+        using var client = _selfJwtFactory.CreateClient();
+        var maria = await LoginAsync(client, "token-maria");
+
+        var resposta = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/familias/convites",
+            new CriarConviteFamiliaRequest("joao@example.com", "7"), maria.AccessToken);
+
+        resposta.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task LoginGoogle_ComNonce_ValidaEAceitaUmaUnicaVez()
+    {
+        using var client = _selfJwtFactory.CreateClient();
+
+        var divergente = await client.PostAsJsonAsync("/api/v1/auth/google", new GoogleLoginRequest("token-nonce", "outro-nonce"));
+        divergente.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var valido = await client.PostAsJsonAsync("/api/v1/auth/google", new GoogleLoginRequest("token-nonce", "nonce-123"));
+        valido.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // O mesmo id_token (mesmo nonce) reapresentado é replay.
+        var repetido = await client.PostAsJsonAsync("/api/v1/auth/google", new GoogleLoginRequest("token-nonce", "nonce-123"));
+        repetido.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task LoginGoogle_EmailNaoVerificado_DeveRetornar401()
+    {
+        using var client = _selfJwtFactory.CreateClient();
+
+        var resposta = await client.PostAsJsonAsync("/api/v1/auth/google", new GoogleLoginRequest("token-nao-verificado"));
+
+        resposta.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Refresh_ReusoDeTokenJaTrocado_RevogaTodasAsSessoes()
+    {
+        using var client = _selfJwtFactory.CreateClient();
+        var login = await client.PostAsJsonAsync("/api/v1/auth/google", new GoogleLoginRequest("token-maria"));
+        var antigo = GetRefreshTokenFromSetCookie(login)!;
+        var rotacao = await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokenRequest(null));
+        var atual = GetRefreshTokenFromSetCookie(rotacao)!;
+
+        // Fora da janela de corrida entre abas: o token trocado há minutos reaparece.
+        using (var scope = _selfJwtFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.RefreshTokens.Where(t => t.RevogadoEmUtc != null)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevogadoEmUtc, DateTime.UtcNow.AddMinutes(-5)));
+        }
+
+        using var atacante = _selfJwtFactory.CreateClient();
+        (await atacante.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokenRequest(antigo)))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        using var dono = _selfJwtFactory.CreateClient();
+        (await dono.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokenRequest(atual)))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized, "o reuso revoga a família de sessões inteira");
+    }
+
+    [Fact]
+    public async Task MembroRemovido_AccessTokenAntigoDeixaDeValer()
+    {
+        using var client = _selfJwtFactory.CreateClient();
+        var maria = await LoginAsync(client, "token-maria");
+        var joao = await LoginAsync(client, "token-joao");
+        var convite = await CriarConviteAsync(client, maria.AccessToken, "joao@example.com");
+        (await AceitarConviteAsync(client, joao.AccessToken, convite.Token)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var familiaDaMaria = await SendJsonAsync(client, HttpMethod.Get, "/api/v1/familias/minha", (object?)null, maria.AccessToken);
+        var membroJoao = (await familiaDaMaria.Content.ReadFromJsonAsync<FamiliaDetalheResponse>())!.Membros
+            .Single(m => m.UsuarioId == joao.Usuario.Id);
+        var selecionar = await SendJsonAsync(client, HttpMethod.Post, $"/api/v1/familias/{maria.Usuario.Familia.Id}/selecionar",
+            (object?)null, joao.AccessToken);
+        var sessaoJoao = (await selecionar.Content.ReadFromJsonAsync<SelecionarFamiliaResponse>())!.Sessao;
+
+        (await SendJsonAsync(client, HttpMethod.Get, "/api/v1/familias/minha", (object?)null, sessaoJoao.AccessToken))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SendJsonAsync(client, HttpMethod.Delete, $"/api/v1/familias/membros/{membroJoao.Id}", (object?)null, maria.AccessToken))
+            .IsSuccessStatusCode.Should().BeTrue();
+
+        (await SendJsonAsync(client, HttpMethod.Get, "/api/v1/familias/minha", (object?)null, sessaoJoao.AccessToken))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Logout_ComOrigemDeOutroSite_DeveSerRecusado()
+    {
+        using var client = _selfJwtFactory.CreateClient();
+        await LoginAsync(client, "token-maria");
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout")
+        {
+            Content = JsonContent.Create(new LogoutRequest(null))
+        };
+        request.Headers.Add("Origin", "https://site-malicioso.example");
+        var resposta = await client.SendAsync(request);
+
+        resposta.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokenRequest(null)))
+            .StatusCode.Should().Be(HttpStatusCode.OK, "a sessão continua ativa");
     }
 
     [Fact]
@@ -230,7 +360,9 @@ public sealed class AuthFlowTests : IDisposable
         (await AceitarConviteAsync(client, joao.AccessToken, conviteMaria.Token)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await AceitarConviteAsync(client, joao.AccessToken, conviteAna.Token)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var joaoAtualizado = await LoginAsync(client, "token-joao");
+        var loginJoaoResponse = await client.PostAsJsonAsync("/api/v1/auth/google", new GoogleLoginRequest("token-joao"));
+        var refreshAntesDeSelecionar = GetRefreshTokenFromSetCookie(loginJoaoResponse);
+        var joaoAtualizado = (await loginJoaoResponse.Content.ReadFromJsonAsync<AuthTokenResponse>())!;
 
         using var listarRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/familias");
         listarRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", joaoAtualizado.AccessToken);
@@ -263,6 +395,11 @@ public sealed class AuthFlowTests : IDisposable
         minhaFamiliaResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var familiaAtiva = await minhaFamiliaResponse.Content.ReadFromJsonAsync<FamiliaDetalheResponse>();
         familiaAtiva!.Id.Should().Be(maria.Usuario.Familia.Id);
+
+        // SEG-25: trocar de workspace encerra a sessão anterior.
+        using var outroCliente = _selfJwtFactory.CreateClient();
+        (await outroCliente.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokenRequest(refreshAntesDeSelecionar)))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
@@ -374,6 +511,11 @@ public sealed class AuthFlowTests : IDisposable
                     new GoogleUserInfo("google-sub-ana", "ana@example.com", "Ana", null)),
                 "token-carla" => Task.FromResult(
                     new GoogleUserInfo("google-sub-carla", "carla@example.com", "Carla", null)),
+                "token-nonce" => Task.FromResult(
+                    new GoogleUserInfo("google-sub-nonce", "nonce@example.com", "Nonce", null,
+                        Nonce: "nonce-123", ExpiraEmUtc: DateTime.UtcNow.AddHours(1))),
+                "token-nao-verificado" => Task.FromResult(
+                    new GoogleUserInfo("google-sub-nv", "nv@example.com", "Nao Verificado", null, EmailVerificado: false)),
                 _ => throw new AuthenticationFailedException("Token Google inválido.")
             };
         }

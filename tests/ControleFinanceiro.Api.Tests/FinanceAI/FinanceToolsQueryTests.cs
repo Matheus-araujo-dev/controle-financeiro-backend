@@ -13,7 +13,7 @@ public sealed class FinanceToolsQueryTests(CustomWebApplicationFactory factory)
 {
     private readonly CustomWebApplicationFactory _factory = factory;
 
-    [SqlServerFact]
+    [PostgresFact]
     public async Task FerramentasDeConsulta_DeveExecutarERetornarJsonValido()
     {
         await _factory.ResetDatabaseAsync();

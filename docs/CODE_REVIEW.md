@@ -68,7 +68,7 @@ O backend tem base sólida (ver seção 12): filtro global de tenant em todas as
 
 Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo problema. Além dos 186 itens acima, a seção 10 lista 67 itens de código morto e 43 de documentação desatualizada, que os relatórios trouxeram sem severidade (aqui tratados como BAIXO).
 
-**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais no PR #256 (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial no PR #258 (liquidar/estornar a conta da fatura passa a usar a competência por vencimento; falta persistir a competência/`FaturaCartaoId` no item). No PR #268 (plataforma): **SEG-09**, **SEG-10**, **INT-21**, **LOG-03**, **LOG-04** e **LOG-06** corrigidos, **LOG-05** e **LOG-07** concluídos (iniciados no #251) e **INT-08** parcial. No PR #266: **INT-07**, **INT-12**, **INT-14**, **LOG-01** e **LOG-02** corrigidos (e **INT-13** concluído). **INT-09**, **INT-10**, **INT-11**, **INT-15**, **INT-16** e **PERF-01** corrigidos no PR #267. Na limpeza da branch `claude/limpeza-backend`: **LIM-01** corrigido, **LIM-06** e **LIM-C67** parciais, **LIM-C62** a **LIM-C65** removidos. No PR #275 (integridade): **INT-06**, **INT-08**, **INT-13** e **INT-23** a **INT-41**, **INT-43** a **INT-46** corrigidos; **INT-01** continua parcial (falta só apurar o dano em produção). Os demais estão **Aberto**.
+**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais no PR #256 (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial no PR #258 (liquidar/estornar a conta da fatura passa a usar a competência por vencimento; falta persistir a competência/`FaturaCartaoId` no item). No PR #268 (plataforma): **SEG-09**, **SEG-10**, **INT-21**, **LOG-03**, **LOG-04** e **LOG-06** corrigidos, **LOG-05** e **LOG-07** concluídos (iniciados no #251) e **INT-08** parcial. No PR #266: **INT-07**, **INT-12**, **INT-14**, **LOG-01** e **LOG-02** corrigidos (e **INT-13** concluído). **INT-09**, **INT-10**, **INT-11**, **INT-15**, **INT-16** e **PERF-01** corrigidos no PR #267. Na limpeza da branch `claude/limpeza-backend`: **LIM-01** corrigido, **LIM-06** e **LIM-C67** parciais, **LIM-C62** a **LIM-C65** removidos. No PR #276 (segurança 2): **SEG-08**, **SEG-12** a **SEG-18**, **SEG-20** a **SEG-26**, **SEG-28** a **SEG-30**, **SEG-32**, **SEG-34** a **SEG-36**, **LOG-32** e **LIM-02** a **LIM-07** corrigidos; **SEG-11**, **SEG-37** e **SEG-38** parciais; validação do `nonce` do login Google no backend (opcional até o frontend enviar). No PR #275 (integridade): **INT-06**, **INT-08**, **INT-13** e **INT-23** a **INT-41**, **INT-43** a **INT-46** corrigidos; **INT-01** continua parcial (falta só apurar o dano em produção). Os demais estão **Aberto**.
 
 **Contrato de liquidação (achado API-02 da revisão do frontend):** a tela de liquidação permite dividir o pagamento em mais de um meio/conta, mas o contrato não tinha campo para isso e a divisão era descartada. No PR #258, `LiquidarContaPagarRequest` e `LiquidarContaReceberRequest` ganharam o campo opcional `meiosPagamento` (`[{ contaBancariaId, valor, formaPagamentoId? }]`): cada item gera uma movimentação realizada na sua conta bancária, a soma precisa ser igual a `valorLiquidacao` (e ao valor efetivamente movimentado, no caso da conta gerada pela fatura) e `contaBancariaId` do request precisa ser uma das contas da lista. Sem o campo (ou com lista vazia) o comportamento é o anterior. Não houve migration: o domínio já aceitava várias movimentações realizadas por conta (liquidação parcial). Limite conhecido: a forma de pagamento por meio é só validada, não persistida — `MovimentacaoFinanceira` não tem `FormaPagamentoId`, como já acontecia com `formaPagamentoId` do request.
 
@@ -126,7 +126,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** exigir `https`, resolver o host e recusar IPs privados/loopback/link-local, opcionalmente allowlist de hosts; não devolver corpo de erro do provedor ao cliente.
 
 ### SEG-08 — Agente sem limite de custo: anexos de 128 MB, todas as ferramentas a cada rodada, sem orçamento por família
-- **Severidade:** ALTO · **Status:** Parcial no PR #269 (anexo limitado a 10 MB imagem/áudio e 20 MB documento na API e no WhatsApp; imagem só na primeira rodada; ferramentas de anexo só vão com anexo; cache do prompt de sistema na Anthropic; orçamento diário de tokens por família em `FinanceAI:Orcamento:TokensDiariosPorFamilia`, com mensagem amigável. Falta: escolher o subconjunto de ferramentas por intenção além do filtro de anexo, e contar no orçamento as chamadas fora do loop do agente — insights, categorização, visão do WhatsApp)
+- **Severidade:** ALTO · **Status:** Corrigido nos PRs #269 e #276 (#269: anexos de 10/20 MB, imagem só na primeira rodada, ferramentas de anexo só com anexo, cache do prompt e orçamento diário por família; #276: o decorator `LlmComOrcamento` envolve todo cliente de LLM e de visão, então insights, categorização, leitura de documento e visão do WhatsApp contam e param no teto; `SelecaoFerramentas` envia por rodada só as consultas básicas e os grupos pedidos pela mensagem, pelo anexo ou já usados na conversa. A escolha do subconjunto é por palavras-chave, não por classificação de intenção)
 - **Onde:** `Api/Controllers/AgenteController.cs:45,194` (`RequestSizeLimit(134_217_728)`); `App/FinanceAI/FinanceAgentService.cs:26,58,80-83,170,200`; `Infra/FinanceAI/DocumentReaderService.cs`; `Infra/FinanceAI/AnthropicLlmClient.cs:29` (sem `cache_control`); `Api/Configuration/RateLimitPolicies.cs:11-12`
 - **Problema:** imagem/áudio são lidos inteiros e convertidos para base64 sem teto; as ~60 definições de ferramenta e o system prompt vão em cada uma das até 15 rodadas, sem cache de prompt; com imagem, todas as rodadas usam o modelo mais caro; o único freio é 30 mensagens/minuto. Não há contador de tokens por família/dia.
 - **Impacto:** uma mensagem com imagem pode gerar 15 chamadas ao modelo caro com a imagem reenviada em todas. Upload de 100 MB aloca ~230 MB no container. Em família que usa a chave global, o custo sai do dono do sistema.
@@ -147,56 +147,56 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** ligar de fato (action filter que resolve `IValidator<T>` e devolve o `ApiErrorResponse` padrão; regras hoje dormentes passam a rejeitar requests) — recomendado — ou apagar validators, testes e os dois pacotes.
 
 ### SEG-11 — Auditoria e logs gravam segredos e payloads grandes, sem retenção
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Parcial no PR #276 (redação por nome e por sufixo — `Hash`, `Secret`, `Senha`/`Password` — mais os campos citados e dados pessoais por entidade; textos acima de 1.000 caracteres omitidos; `AiMensagem`, `AiToolCall`, `RefreshToken`, `MuseLlmSolicitacao`, `ConfirmacaoAgente` e `ConsumoLlmDiario` fora da auditoria; `Modified` grava só as propriedades alteradas; o enricher de log mascara em profundidade. Falta: prazo de retenção da tabela de auditoria, que depende de decisão do dono; a exclusão de entidades é por lista negativa, não allowlist)
 - **Onde:** `SharedKernel/Common/AuditTrailEntry.cs:43-84, 100-107`; `SharedKernel/Logging/SensitiveDataEnricher.cs:10-28, 34-40`; `Infra/Persistence/AppDbContext.cs:312-395`
 - **Problema:** toda `AuditableEntity` gera linha com o objeto inteiro antes e depois; a redação casa nome exato de propriedade. Ficam em claro: `ApiKey.KeyHash`/`KeyPrefix`, `RefreshToken.TokenHash`/`SubstituidoPorTokenHash`, `ConviteFamilia.TokenHash`/`EmailConvidado`, `ConfiguracaoLlm.ChaveProtegida`, `PushSubscription.Endpoint`/`P256dh`/`Auth`, `WhatsappUsuario.Telefone`, `Usuario.Email`/`GoogleSubject`, `ImportacaoWhatsapp.Remetente`/`TextoBruto`, `AiMensagem.Conteudo`. `MuseLlmSolicitacao.RequestJson/ResponseJson` e `ItemImportadoWhatsapp.PayloadSugeridoJson` são copiados duas vezes a cada mudança de status. O enricher de log só mascara escalares de primeiro nível com nome exato ("Email", "Telefone", "Cpf", "TokenHash" passam).
 - **Impacto:** quem lê a tabela de auditoria ou um dump obtém hashes de refresh token e API key, o segredo do push e o ciphertext da chave de LLM, mesmo depois de apagados na origem. A tabela cresce sem limite.
 - **Correção recomendada:** auditar por allowlist (entidades financeiras e cadastros), excluindo entidades de volume (`AiMensagem`, `AiToolCall`, `RefreshToken`, `MuseLlmSolicitacao`); gravar só propriedades alteradas em `Modified`; incluir na redação `TokenHash`, `KeyHash`, `KeyPrefix`, `SubstituidoPorTokenHash`, `ChaveProtegida`, `Auth`, `P256dh`, `Endpoint`, `GoogleSubject`.
 
 ### SEG-12 — Código de confirmação determinístico: o modelo se autoconfirma e chamadas repetidas duplicam lançamentos
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (código aleatório guardado só como hash em `confirmacoes_agente`, com validade de 15 minutos, preso a ferramenta, família, usuário e impressão SHA-256 dos dados; só vale num turno posterior ao da emissão e é consumido uma vez com `ExecuteUpdate` atômico — repetir devolve `ja_executado`)
 - **Onde:** `App/FinanceAI/Agente/Operacoes/OperacaoTool.cs:74,105-110`; `App/FinanceAI/FinanceAgentService.cs:99-121`; `App/FinanceAI/Agente/HistoricoConversa.cs`
 - **Problema:** o código é `cf-` + 10 hex de SHA-256(operação|família|usuário|dados), sem nonce, validade, estado no servidor ou vínculo com um turno do usuário. A resposta `aguardando_confirmacao` entrega o código ao próprio modelo; depois de `concluido`, a mesma chamada continua válida.
 - **Impacto:** (a) o modelo repete a chamada com `confirmacao` e grava sem o "sim" do usuário; (b) "sim" duas vezes ou reenvio do cliente MCP gera dois lançamentos idênticos.
 - **Correção recomendada:** gravar a confirmação pendente (código aleatório, hash dos dados, conversa, expiração ~15 min, uso único), aceitar só código emitido em turno anterior e marcar como consumido ao concluir.
 
 ### SEG-13 — Papéis inconsistentes entre ferramentas do agente; escopo de Membro prometido no prompt não existe
-- **Severidade:** MÉDIO · **Status:** Parcial nos PRs #253 e #261 (#253: o `ExecutorFerramentas` nega ao Visualizador toda ferramenta fora de `FerramentasSomenteLeitura`, cobrindo as 8 sem checagem; #261: o mesmo despacho nega ao Membro as ferramentas de `FerramentasApenasAdministrador` e a frase do prompt sobre o escopo de Membro foi corrigida). Abertos: `saldoInicial` em `GerenciarContaBancariaTool` e as checagens de papel ainda repetidas dentro de cada ferramenta
+- **Severidade:** MÉDIO · **Status:** Corrigido nos PRs #253, #261 e #276 (#276: `saldoInicial`/`dataSaldoInicial` em `GerenciarContaBancariaTool` só com Administrador; as checagens de papel repetidas nas ferramentas `gerenciar_*` e de importação saíram, ficando o `ExecutorFerramentas` como ponto único)
 - **Onde:** sem checagem de papel: `App/FinanceAI/Tools/CriarItemConciliacaoTool.cs`, `GerenciarImportacaoWhatsappTool.cs`, `GerenciarItemConciliacaoBancariaTool.cs`, `GerenciarItemImportacaoWhatsappTool.cs`, `IgnorarItemConciliacaoTool.cs`, `VincularItemConciliacaoTool.cs`, `IniciarConciliacaoBancariaTool.cs`, `IniciarConciliacaoFaturaTool.cs`; `App/FinanceAI/FinanceAgentSystemPrompt.cs:17`; `App/FinanceAI/Tools/BuscarGastosPorMembroTool.cs:35`; `App/FinanceAI/Agente/Operacoes/OperacaoTool.cs:40`
 - **Problema:** três padrões convivem (sem checagem, só bloqueia Visualizador, só Administrador). Um Visualizador cria lançamentos por `criar_item_conciliacao` e confirma importações de WhatsApp. O prompt diz "Membro consulta os próprios dados", mas `ToolContext` nem carrega a pessoa do usuário. `GerenciarContaBancariaTool` permite a Membro alterar `saldoInicial`.
 - **Impacto:** o papel Visualizador não protege nada nessas 8 ferramentas; como o REST também não valida papel (SEG-02), o agente é hoje o único lugar com alguma regra, e ela é inconsistente.
 - **Correção recomendada:** declarar o papel mínimo na interface (`PapelMinimo` em `IFinanceTool`) e validar uma vez no `ExecutorFerramentas`; remover checagens espalhadas; corrigir a frase do prompt ou implementar o filtro.
 
 ### SEG-14 — Chamada por API key continua conversa de qualquer usuário da família e usa papel diferente do MCP
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (credencial sem usuário só continua conversas com `UsuarioId` vazio; `PapelAgente` resolve o papel igual no chat, WhatsApp e MCP: papel do membro ou, para API key, o gravado na chave)
 - **Onde:** `App/FinanceAI/FinanceAgentService.cs:223`, `:304-326`; `Api/Controllers/AgenteController.cs:91,123`; `Api/Mcp/McpServidor.cs:220-223`
 - **Problema:** com API key, `UserId` não é GUID, vira `Guid.Empty`, e a checagem de dono da conversa é pulada. O papel no chat é `membro?.Papel ?? Membro`, enquanto no MCP é o papel gravado na chave.
 - **Impacto:** uma API key chamando `POST /agente/perguntar` com o `conversaId` de outra pessoa recebe o histórico dela e grava mensagens nela. Chave "Administrador" é admin no MCP e Membro no chat.
 - **Correção recomendada:** para credencial sem usuário, só permitir conversas com `UsuarioId == Guid.Empty`; um único serviço de resolução de papel para chat e MCP.
 
 ### SEG-15 — MCP: lote JSON-RPC sem limite e rate limit padrão em vez do de IA
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (lote limitado a 20 mensagens; política própria `Mcp`; cada `tools/call` conta em 60/min por credencial, com erro JSON-RPC `-32029`)
 - **Onde:** `Api/Mcp/McpServidor.cs:52-65`; `Api/Controllers/McpController.cs:25-26`
 - **Problema:** um único POST pode trazer um array com quantas `tools/call` couberem em 1 MB, executadas em sequência; a política aplicada é `StandardPolicy` (100/min).
 - **Impacto:** um cliente com API key executa centenas de escritas ou gerações de PDF/Excel em uma requisição, contando como 1 no rate limit.
 - **Correção recomendada:** limitar o lote (ex.: 20 itens), contar cada `tools/call` e usar política própria.
 
 ### SEG-16 — Arquivos gerados pelo agente nunca são apagados; geradores sem limites
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (limpeza diária remove arquivos gerados com mais de 7 dias; limites de 4000 px e 1.000 pontos no gráfico, 50 mil linhas/100 colunas/20 abas no Excel, 50 slides e 200 mil caracteres no PDF; datas do Excel só em formatos explícitos (ISO e dd/MM/aaaa). O armazenamento ainda é o disco do container — volume/bucket fica com ARQ-02)
 - **Onde:** `Infra/FinanceAI/LocalAgentFileService.cs:7,15`; `App/FinanceAI/Tools/GerarGraficoTool.cs`, `GerarExcelTool.cs`, `GerarPdfTool.cs`, `GerarApresentacaoTool.cs`; `Infra/FinanceAI/ContentGenerationService.cs:129`
 - **Problema:** `App_Data/agente-gerados` é caminho relativo no container e não há limpeza; `largura`/`altura` do gráfico, número de linhas e de slides não têm teto; `DateTime.TryParse` dependente de cultura converte textos em data no Excel.
 - **Impacto:** link de relatório quebra após redeploy (ver ARQ-02); um pedido de gráfico 20000x20000 aloca memória suficiente para derrubar o container.
 - **Correção recomendada:** bucket/volume com expiração (ex.: 7 dias) e job de limpeza; limites nos geradores (ex.: 4000 px, 50 mil linhas, 50 slides).
 
 ### SEG-17 — Confirmação de importação de fatura não valida ids e valores por item
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (valor zero recusado — negativo segue como estorno; forma de pagamento precisa ser cartão da família; recebedor precisa ser `EhRecebedor`; contas gerenciais dos itens e a padrão passam pelo `ContaGerencialLancamentoValidator` como Despesa)
 - **Onde:** `App/Financeiro/Importacao/ImportacaoFaturaService.cs:115,186,188-221`
 - **Problema:** `request.FormaPagamentoId` e `item.ContaGerencialId` são usados sem checar existência no workspace, tipo Despesa/folha ou `EhCartao`; `item.Valor` não é validado (negativo é aceito via `RateioPlano.CreateSigned`); recebedor não exige `EhRecebedor`. Todo o conteúdo dos itens vem do cliente, não do preview.
 - **Impacto:** conta de cartão com forma de pagamento não-cartão ou rateio em conta gerencial de receita/sintética/de outro workspace (a FK aceita), distorcendo orçamento; valores arbitrários.
 - **Correção recomendada:** reutilizar `ContaGerencialLancamentoValidator` e a validação de forma de pagamento do helper; exigir valor > 0 ou tratar crédito explicitamente.
 
 ### SEG-18 — Webhook de importação: remetente desconhecido cai na família padrão; erros engolidos sem log
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (remetente sem vínculo é recusado; o fallback para a família padrão só com `Identidade:AceitarRemetenteDesconhecidoNaFamiliaPadrao=true`, ligado apenas no `appsettings.Development.json`; a falha é logada e o cancelamento não é capturado)
 - **Onde:** `App/ImportacoesWhatsapp/ImportacaoWhatsappProcessamentoService.cs:116-143` e `190-193`
 - **Problema:** se o telefone não está em `WhatsappUsuarios`, a importação é gravada em `IdentidadeOptions.FamiliaPadraoId`. O `catch (Exception)` da linha 190 transforma qualquer falha (inclusive cancelamento e bugs) em "Falha ao integrar..." sem logar a exceção.
 - **Impacto:** qualquer número que escreva para o bridge injeta documentos na fila de revisão da família padrão. Falhas reais do extrator ficam sem diagnóstico.
@@ -210,49 +210,49 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** aceitar apenas `http`/`https` no domínio; `Enum.IsDefined` nos dois pontos.
 
 ### SEG-20 — Upload de PDF de fatura aceita até 128 MB
-- **Severidade:** MÉDIO (um relatório classificou como BAIXO) · **Status:** Aberto
+- **Severidade:** MÉDIO (um relatório classificou como BAIXO) · **Status:** Corrigido no PR #276 (limite de 20 MB, igual ao documento anexado ao agente, e assinatura `%PDF-` conferida no primeiro KB antes do parser)
 - **Onde:** `App/Financeiro/Importacao/PdfFaturaUpload.cs:5-6`; `App/Conciliacao/ConciliacaoFaturaAppService.cs:26-38`
 - **Problema:** o limite é checado em streaming, mas 128 MB é duas ordens de grandeza acima do necessário, e o arquivo é hasheado e entregue ao parser de PDF. A extensão `.pdf` é a única validação de tipo. Os outros limites do sistema são 5 MB (extrato) e 10 MB (anexos e webhook).
 - **Impacto:** usuário autenticado consegue ocupar CPU/memória/disco temporário do container com poucos uploads simultâneos.
 - **Correção recomendada:** reduzir para 10–20 MB e checar a assinatura `%PDF-`; alinhar e documentar um limite único.
 
 ### SEG-21 — Papel e participação ficam congelados no JWT; sessões não são revogadas ao remover/rebaixar membro
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (a cada requisição JWT o servidor confere usuário ativo, participação e papel no banco e recusa a sessão desatualizada; ações administrativas validam o papel no banco; remover membro revoga os refresh tokens dele)
 - **Onde:** `App/Identidade/FamiliaAppService.cs:289-329` e `378-391`; `App/Identidade/ApiKeyAppService.cs:93-106`; `Infra/Identity/HttpCurrentUser.cs:29-42`
 - **Problema:** `ExigirFamiliaAdministrada` e o tenant corrente vêm só das claims. `RemoverMembroAsync`/`AlterarPapelMembroAsync` não revogam refresh tokens nem há revalidação de participação por requisição.
 - **Impacto:** por até 30 minutos o JWT antigo continua lendo/escrevendo no workspace; se era admin, continua criando convites e API keys (que sobrevivem à remoção).
 - **Correção recomendada:** nas ações administrativas, validar o papel no banco em vez da claim; ao remover membro, revogar os refresh tokens dele.
 
 ### SEG-22 — Convite aceito automaticamente no login por e-mail, sem `email_verified` e sem consentimento
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (exige `email_verified`; o primeiro login cria o workspace próprio e o convite aparece em `GET /familias/convites-recebidos` para aceite explícito; o aceite por token compara o e-mail. Falta a tela de convites recebidos no frontend)
 - **Onde:** `App/Identidade/AuthAppService.cs:123-139`; `Infra/Identity/GoogleTokenValidator.cs:21-32`; `App/Identidade/FamiliaAppService.cs:229-254`
 - **Problema:** no primeiro login, se existir convite pendente para o e-mail, o usuário entra direto na família de quem convidou e não ganha workspace próprio. `EmailVerified` não é lido. O aceite por token não confere o e-mail do convidado.
 - **Impacto:** quem souber o e-mail de alguém ainda não cadastrado cria um convite; no primeiro acesso a vítima cai dentro do workspace do terceiro e passa a lançar dados lá. No sentido inverso, o link funciona para qualquer conta logada que tenha o token.
 - **Correção recomendada:** exigir `EmailVerified == true`; criar o workspace próprio e mostrar o convite para aceite explícito; no aceite por token, comparar e-mail sem diferenciar maiúsculas. Muda o onboarding de convidados.
 
 ### SEG-23 — `ConverterPapel` aceita valores numéricos fora do enum
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (`Enum.IsDefined` em `ConverterPapel`)
 - **Onde:** `App/Identidade/FamiliaAppService.cs:450-460`
 - **Problema:** `Enum.TryParse<PapelFamilia>("7", …)` retorna true; não há `Enum.IsDefined` (o `McpServidor.cs:221` faz essa checagem).
 - **Impacto:** `PUT membros/{id}/papel` com `{"papel":"7"}` grava papel "7" (coluna string); nenhuma comparação de papel reconhece o membro. O mesmo vale para convites.
 - **Correção recomendada:** acrescentar `&& Enum.IsDefined(resultado)`.
 
 ### SEG-24 — Contracts quase sem validação declarativa de tamanho/intervalo
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (`StringLength`/`Range`/`EmailAddress` nos requests citados e teto nos campos base64; validade de API key entre agora e 1 ano)
 - **Onde:** só 6 arquivos de Contracts usam DataAnnotations. Exemplos sem limite: `Contracts/Familias/FamiliaContracts.cs:43-44`; `Contracts/Auth/ApiKeyContracts.cs:4-5` (`ExpiraEmUtc` aceita data passada ou ano 9999, anulando o padrão de 90 dias de `ApiKeyAppService.cs:36`); `Contracts/Alertas/AlertasContracts.cs:12-21`; `Contracts/Agente/WhatsappContracts.cs:6` e ImportacoesWhatsappContracts (`MidiaBase64`/`ArquivoBase64` sem teto)
 - **Problema:** requests de escrita sem `[StringLength]`/`[Range]`/`[EmailAddress]`.
 - **Impacto:** `PUT familias/minha` com nome de 300 caracteres passa pelo domínio e estoura no banco → 500. Administrador cria API key que nunca expira.
 - **Correção recomendada:** anotações nos requests de escrita citados e limite de validade (máx. 1 ano, mínimo "agora") em `CriarAsync`.
 
 ### SEG-25 — Sem limpeza de refresh tokens e sem detecção de reuso; troca de workspace acumula sessões
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (token já trocado que reaparece revoga todas as sessões ativas do usuário; trocar ou criar workspace revoga o refresh token atual; job diário apaga tokens vencidos; claim `sid` liga o access token à sessão)
 - **Onde:** `App/Identidade/AuthAppService.cs:55-91, 182-200`; `App/Identidade/FamiliaAppService.cs:117, 286, 421-435`
 - **Problema:** tokens expirados/revogados nunca são apagados. Apresentar um token já rotacionado apenas devolve 401 — a cadeia (`SubstituidoPorTokenHash`) não é revogada. `CriarWorkspaceAsync` e `SelecionarFamiliaAtivaAsync` emitem novo refresh token sem revogar o atual.
 - **Impacto:** tabela cresce indefinidamente; token roubado e usado antes da vítima continua válido para o atacante; cada troca de família deixa um token órfão válido por 30 dias (ver LOG-32).
 - **Correção recomendada:** no refresh com token revogado que tenha sucessor, revogar todos os tokens ativos do usuário; revogar o token do cookie ao trocar/criar workspace; job diário apagando tokens expirados.
 
 ### SEG-26 — Família padrão é entregue ao primeiro login de qualquer conta Google
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (a família padrão só é entregue ao e-mail de `Identidade:FamiliaPadraoEmailDono`; sem ele, ninguém a recebe)
 - **Onde:** `App/Identidade/AuthAppService.cs:141-154`; `App/Identidade/IdentidadeOptions.cs:7-11`
 - **Problema:** se `Identidade:FamiliaPadraoId` estiver configurado e a família não tiver membros, o primeiro usuário a logar vira administrador dela com todo o histórico.
 - **Impacto:** a janela existe enquanto a família padrão está sem membros (deploy inicial, restore de banco, ou após o dono pedir esquecimento caso SEG-09 passe a remover a participação). O valor em produção não foi verificado.
@@ -266,21 +266,21 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** restringir a um administrador da instalação (lista em configuração) e bloquear `auth_method=api_key`.
 
 ### SEG-28 — Webhook de importação aceito sem assinatura em ambiente que não se chame "Production"
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (sem segredo, o webhook só é aceito em Development e Testing)
 - **Onde:** `Api/Filters/ValidateWebhookSignatureAttribute.cs:39-50`
 - **Problema:** com `Whatsapp:WebhookSecret` vazio, o filtro só rejeita se `IsProduction()`. Um ambiente "Staging" exposto aceita o webhook anônimo, que grava arquivo e dispara extração por LLM.
 - **Impacto:** latente hoje (o Dockerfile fixa `Production`); aparece ao subir um segundo ambiente.
 - **Correção recomendada:** inverter a condição para `!(IsDevelopment() || IsEnvironment("Testing"))`.
 
 ### SEG-29 — Metade dos controllers não tem rate limit; não há limitador global
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (`GlobalLimiter` particionado pela mesma chave com o limite Relaxed, exceto health; política `Upload` nos uploads de PDF e extrato; 429 com `Retry-After` e `ApiErrorResponse`)
 - **Onde:** `Api/Program.cs:80-97` (sem `GlobalLimiter`); sem `[EnableRateLimiting]`: `Cartoes`, `ComprasPlanejadas`, `Conciliacoes`, `ConciliacoesFatura`, `ContasBancarias`, `ContasGerenciais`, `Dashboard`, `Faturas`, `Fechamentos`, `FormasPagamento`, `Movimentacoes`, `Orcamentos`, `PerfilWhatsapp`, `Pessoas`, `Recorrencias`, `Bootstrap`, `Whatsapp`
 - **Problema:** a política só vale onde o atributo foi lembrado. Ficam de fora endpoints caros: upload + parsing de PDF (`ConciliacoesFaturaController.cs:14-24`, `FaturasController.cs:97-118`), upload de extrato (`ConciliacoesController.cs:14-27`), dashboards e `POST /recorrencias/gerar-ocorrencias`.
 - **Impacto:** API key vazada ou loop no frontend martela o parsing de PDF (processo Python/OCR) sem freio.
 - **Correção recomendada:** `options.GlobalLimiter` particionado pela mesma `GetPartitionKey` com o limite Relaxed; atributos só para casos mais restritos; política própria para uploads; 429 com `Retry-After` e `ApiErrorResponse`.
 
 ### SEG-30 — Gravação de entidade de tenant sem validar o workspace
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (entidade de tenant nova sem workspace recebe o corrente; se continuar vazia ou for de outro workspace, o `SaveChanges` lança)
 - **Onde:** `Infra/Persistence/AppDbContext.cs:329-339`
 - **Problema:** no `Added`, se `FamiliaId` está vazio e não há workspace corrente, a entidade é salva com `FamiliaId = Guid.Empty` em silêncio; não há checagem de que entidades Added/Modified/Deleted pertencem ao workspace corrente.
 - **Impacto:** já aconteceu — a migration `20260909000100_RepairLegacyImportedItemWorkspace` existe para consertar itens gravados com `FamiliaId` zerado. Linhas assim ficam invisíveis para todos os tenants.
@@ -294,7 +294,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** aceitar apenas `https` e hosts de push conhecidos (`fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.notify.windows.com`, `*.push.apple.com`).
 
 ### SEG-32 — Dockerfile roda como root, sem pin de imagem e com contexto de build largo
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (imagens fixadas por tag e digest; `/app/App_Data` e `/app/logs` com dono `$APP_UID` e `USER $APP_UID`; `.dockerignore` completo; sem `ENV TZ`, conforme INT-22. A imagem não foi construída localmente — conferir o primeiro deploy, principalmente a permissão de um volume montado)
 - **Onde:** `Dockerfile:1,9` (tags flutuantes), `:29-36` (sem `USER`), `:2`; `.dockerignore:1-9`
 - **Problema:** (a) o processo que recebe uploads e executa Python/Tesseract/pypdf sobre PDFs do usuário roda como root; (b) a aplicação grava em `/app/App_Data` no filesystem do container (ver ARQ-02); (c) `.dockerignore` não exclui `docs/`, `coverage-results/`, `TestResults/`, `contracts/`, `*.md`, `.github/` — não entram na imagem, mas são enviados no contexto.
 - **Impacto:** uma falha em parser de PDF/imagem vira root no container.
@@ -308,28 +308,28 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** mensagem genérica + ID de correlação; truncar o corpo logado.
 
 ### SEG-34 — HTML de e-mail de alerta sem escape
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #276
 - **Onde:** `App/FinanceAI/AlertasEmailPushService.cs:175,238`
 - **Problema:** `Descricao`, nome de categoria e de recebedor são interpolados no HTML sem `WebUtility.HtmlEncode`.
 - **Impacto:** descrição importada com `<a href=...>` vira link ativo no e-mail de alerta.
 - **Correção recomendada:** codificar todos os campos dinâmicos.
 
 ### SEG-35 — Detalhe da importação expõe caminho interno do arquivo; busca não escapa curingas
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #276 (`CaminhoArquivo` devolve só o nome do arquivo; `%`, `_` e `\` escapados na busca; `TextoBruto` cortado em 280 caracteres na listagem)
 - **Onde:** `App/ImportacoesWhatsapp/ImportacaoWhatsappQueryService.cs:230, 35-39, 147`
 - **Problema:** `CaminhoArquivo` (`App_Data/importacoes-whatsapp/...`) vai na resposta; `%`/`_` digitados na busca funcionam como curinga; a listagem devolve `TextoBruto` inteiro por linha.
 - **Impacto:** exposição de detalhe interno e respostas maiores que o necessário.
 - **Correção recomendada:** remover o caminho do contrato (ou trocar por URL de download) e truncar o texto na listagem.
 
 ### SEG-36 — Mensagem de erro do Google repassada ao cliente e criação concorrente de usuário
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #276 (mensagem genérica com log; conflito de criação concorrente relê o usuário)
 - **Onde:** `Infra/Identity/GoogleTokenValidator.cs:36`; `App/Identidade/AuthAppService.cs:23-30`
 - **Problema:** `exception.Message` da biblioteca vai na resposta 401. Dois logins simultâneos do mesmo usuário novo inserem dois `Usuario` → violação do índice único → 500.
 - **Impacto:** vazamento de detalhe interno; erro 500 em corrida de primeiro login.
 - **Correção recomendada:** mensagem genérica + log; capturar `DbUpdateException` no login e reler o usuário.
 
 ### SEG-37 — Itens menores de hardening da API
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Parcial no PR #276 (correlation id limitado a 64 caracteres `[A-Za-z0-9-]`; um único HSTS; `UltimoUso` gravado no máximo uma vez por minuto, sem `Task.Run`; logout exige origem do próprio site; startup falha fora de Development/Testing sem `Cors:AllowedOrigins`. Falta: `AllowedHosts`, que depende dos hostnames de produção)
 - **Onde e problema:**
   - `Api/Program.cs:187-198`: `X-Correlation-ID` do cliente aceito sem limite de tamanho/charset, gravado em log e devolvido.
   - `Api/Program.cs:259-264`: `UseHsts()` mais `Append` manual → `Strict-Transport-Security` duplicado.
@@ -341,7 +341,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** limitar o correlation id a ~64 caracteres `[A-Za-z0-9-]`; manter só um HSTS; atualizar `UltimoUso` no máximo uma vez por minuto por chave; exigir header customizado ou checar `Origin` no logout; falhar o startup fora de Development se CORS estiver vazio.
 
 ### SEG-38 — Detalhes menores de infraestrutura
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Parcial no PR #276 (connection string pelo `NpgsqlConnectionStringBuilder` com porta padrão, unescape e `sslmode` da URL, sem `Trust Server Certificate`; circuit breaker próprio do cliente compatível; mensagem do Google genérica e `email_verified`; contenção de caminho no extrator e no armazenamento; OCR com concorrência limitada; regex do final do cartão aceita os formatos comuns; handlers não logam descrição e valor. Falta: retenção e limpeza dos arquivos de importação, que depende de decisão do dono)
 - **Onde e problema:**
   - `Infra/DependencyInjection.cs:269`: `Trust Server Certificate=true` fixo; `uri.Port` vira `-1` se a URL não trouxer porta; usuário não passa por `UnescapeDataString`.
   - `Infra/DependencyInjection.cs:214-216`: o cliente compatível compartilha o circuit breaker do outro provedor; nenhum dos dois define timeout.
@@ -908,7 +908,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** `Enum.IsDefined` com 400; helper único de busca que escape curingas.
 
 ### LOG-32 — Cookie de refresh com `SameSite` diferente em `FamiliasController` e `AuthController`
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #276 (`RefreshTokenCookie` único para `AuthController` e `FamiliasController`)
 - **Onde:** `Api/Controllers/FamiliasController.cs:150-160` (`Strict` sempre) vs `Api/Controllers/AuthController.cs:54-64` (`None` em produção)
 - **Problema:** lógica duplicada que divergiu. Se frontend e API forem cross-site, o navegador descarta o `Set-Cookie` Strict de `POST /familias` e `/familias/{id}/selecionar`.
 - **Impacto:** a troca de workspace funciona por acaso — o cookie antigo permanece e o refresh antigo não é revogado (`FamiliaAppService.cs:421-435`) —, mas cada troca deixa um refresh token órfão válido por 30 dias (ver SEG-25). Se a troca passar a revogar o anterior, o usuário é deslogado no próximo refresh.
@@ -1330,42 +1330,42 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** `git rm -r coverage-results` e adicionar `coverage-results/` ao `.gitignore`.
 
 ### LIM-02 — `README.md` desatualizado em quase todos os pontos factuais
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276
 - **Onde:** `README.md:3-4` (badges de outro repositório/workflow e serviço de cobertura inexistente); `:10-12` (ASP.NET Core 9 / EF Core 9 / SQL Server — o código é .NET 10 + PostgreSQL); `:23`; `:36` ("kontratos"); `:57` (connection string `CFLocalDB` não existe); `:61` (`/swagger/v1` não é rota; `Api/Program.cs:251-254`); `:67` ("SonarQube integrado")
 - **Problema:** quem seguir o README configura SQL Server e procura um pipeline que não existe. Faltam as variáveis `CF_TEST_POSTGRES`/`CF_TEST_FORCE_SQLITE`/`CF_UPDATE_OPENAPI`, a dependência de Python/Tesseract/pypdf, `Auth:Mode` e o deploy.
 - **Impacto:** onboarding (humano ou automatizado) com premissas erradas.
 - **Correção recomendada:** reescrever em 1 página com stack real, como rodar local, variáveis de teste, atualização de `contracts/openapi.json`, gate de cobertura e deploy.
 
 ### LIM-03 — Sonar documentado e configurado, mas não existe no pipeline
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (`SONARQUBE.md`, `sonar-project.properties` e o formato `opencover` removidos; as menções restantes estão só em `docs/archive/`)
 - **Onde:** `SONARQUBE.md`; `sonar-project.properties`; `README.md:67`; `docs/02_MVP_FECHAMENTO.md:14,30,34`; `docs/00_PROGRESS.md`; `docs/00_BOOTSTRAP_BACKEND.md:30`; `coverlet.runsettings:10-11`
 - **Problema:** `ci.yml` não tem nenhum passo de Sonar. O `SONARQUBE.md` mostra workflow com .NET 9, um step YAML inválido com dois `run:` (`:63-65`) e conteúdo diferente do arquivo real.
 - **Impacto:** documentação e configuração de algo que não roda; o formato `opencover` dobra o I/O do coverage sem uso.
 - **Correção recomendada:** decidir; para dev solo com gate local + CI, remover `SONARQUBE.md`, `sonar-project.properties`, o formato `opencover` e as menções.
 
 ### LIM-04 — `docs/` é log de execução, com estados "em implementação/pendente" já superados
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (ver LIM-D30 a LIM-D43)
 - **Onde:** `docs/IMPLEMENTATION_PLAN_2026_09.md:23-38`; `docs/00_PROGRESS.md:7,9,11,12,16`; `docs/02_MVP_FECHAMENTO.md:20,35`; `docs/PLATFORM_IMPLEMENTATION.md:4,28-31`; `docs/CONCILIACAO_FATURA_20260915.md:3`; `docs/RECORRENCIA_CICLO_20260912.md`; `docs/NEG07_CASH_HEALTH.md`; `docs/NEG08_ANOMALIES.md`; `docs/BRADESCO_OCR_IMAGEM_20260925.md`; `docs/FATURAS_MULTIBANCO_20260925.md`; `docs/01_ESTRATEGIA_DE_TESTES_BACKEND.md:5-13,23-24`; `docs/00_BOOTSTRAP_BACKEND.md:25`; `docs/99_PROGRESS_TEMPLATE.md`
 - **Problema:** tabelas de estado defasadas (itens "pendentes" que já estão no código), stack antiga (.NET 9, SQLite como banco de integração, `X-Debug-User`, Auth0, `-m:1`), branches de trabalho antigas, SHAs de baseline e contagens de testes da época (792…931; hoje 1.167). A estratégia de testes documentada contradiz a suíte real (521 testes de API, 378 de domínio, 172 de aplicação, 96 de infra). A parte de comportamento/regra desses docs confere com os testes e tem valor.
 - **Impacto:** quem lê esses arquivos como verdade herda premissas erradas.
 - **Correção recomendada:** manter em `docs/` só o que descreve comportamento atual; extrair as seções de regra para 3–4 docs por tema (sem SHAs/contagens); mover o resto para `docs/archive/` ou apagar. Ação por arquivo na tabela 10.2.
 
 ### LIM-05 — Código morto e nomes enganosos no projeto de testes
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #276
 - **Onde:** `tests/ControleFinanceiro.Api.Tests/Infrastructure/SqlServerFactAttribute.cs:10`; `CustomWebApplicationFactory.cs:25`; `tests/ControleFinanceiro.Api.Tests/AssemblyInfo.cs:3-5`; `WhatsappUsuarioDomainTests`/`WhatsappConfigAlertaDomainTests` em `Application.Tests`
 - **Problema:** `SqlServerFactAttribute` significa "requer PostgreSQL" e o comentário da factory o chama de `PostgresFactAttribute`, que não existe; comentários falam em SQL Server LocalDB; dois testes de domínio estão em `Application.Tests`.
 - **Impacto:** confusão para quem mantém a suíte.
 - **Correção recomendada:** renomear para `PostgresFactAttribute`, corrigir comentários, mover os dois testes para `Domain.Tests`. Demais itens na tabela 10.1.
 
 ### LIM-06 — `.gitignore` inconsistente com o que está versionado
-- **Severidade:** BAIXO · **Status:** Parcial (branch `claude/limpeza-backend`) — `coverage-results/` entrou no ignore; os demais pontos (`appsettings.Development.json`, `gitleaks.toml`, nomes de log duplicados, `contracts/*.tmp`) continuam abertos
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #276 (`appsettings.Development.json` fica versionado — só valores locais — e saiu do ignore; `gitleaks.toml` saiu do ignore; logs duplicados removidos; `contracts/*.tmp` incluído)
 - **Onde:** `.gitignore:17`, `:18`, `:22`, `:23-30`
 - **Problema:** ignora `src/ControleFinanceiro.Api/appsettings.Development.json`, mas o arquivo está versionado (com `Password=postgres` local); ignora `gitleaks.toml`; lista 8 nomes de log já cobertos por `*.log`; falta `coverage-results/` e `contracts/*.tmp`.
 - **Impacto:** o ignore não vale para o arquivo já rastreado.
 - **Correção recomendada:** decidir se `appsettings.Development.json` é versionado (tirar do ignore) ou local (`git rm --cached`); limpar duplicatas.
 
 ### LIM-07 — `AGENTS.md` genérico e sem os fatos operacionais
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #276
 - **Onde:** `AGENTS.md:1-29`
 - **Problema:** não diz como rodar testes, que o contrato OpenAPI é travado por snapshot (`CF_UPDATE_OPENAPI=1`), que o gate é `coverage-gate.ps1`, que o banco é Postgres, nem as regras de tenant.
 - **Impacto:** não orienta quem chega ao repositório.
@@ -1458,10 +1458,10 @@ Todos tratados como **BAIXO**, status **Aberto**. Documentos do repositório de 
 | LIM-D05 | `Api/BackgroundServices/RecorrenciaMensalWorker.cs:15-17`; `docs/07_REGRAS_DE_NEGOCIO_DETALHADAS.md` (§ "Ciclo mensal de recorrência", linha 226 em diante) | Descrevem a geração como idempotente; só vale para cartão (INT-03). O arquivo `docs/07_…` não existe em `docs/` deste repositório | Corrigir após INT-03 |
 | LIM-D06 | `docs/06_MODELO_DE_DOMINIO_E_DADOS.md:272` | Lista a natureza `Economica`; o código nunca cria. O arquivo não existe em `docs/` deste repositório | Corrigir onde o documento estiver |
 | LIM-D07 | `docs/AGENTE_IA_E_MCP.md:20-22` | "Regras de negócio não são duplicadas" — vale só para as 4 operações guiadas | Corrigir (ARQ-01) |
-| LIM-D08 | `docs/AGENTE_IA_E_MCP.md:39-42` | "nada é gravado sem confirmação" — vale só para as guiadas; o código de confirmação pode ser reutilizado pelo modelo | Corrigir (SEG-06, SEG-12) |
-| LIM-D09 | `docs/AGENTE_IA_E_MCP.md:59`; `controle-financeiro-infra/docs/14_ROADMAP_MVP_E_FUTURO.md:44` | "Visualizadores não executam operações de escrita" / controle de acesso por papel como entregue — falso para 8 ferramentas e para toda a API REST | Corrigir (SEG-02, SEG-13) |
+| LIM-D08 | `docs/AGENTE_IA_E_MCP.md:39-42` | "nada é gravado sem confirmação" — vale só para as guiadas; o código de confirmação pode ser reutilizado pelo modelo | **Corrigido** no PR #276 |
+| LIM-D09 | `docs/AGENTE_IA_E_MCP.md:59`; `controle-financeiro-infra/docs/14_ROADMAP_MVP_E_FUTURO.md:44` | "Visualizadores não executam operações de escrita" / controle de acesso por papel como entregue — falso para 8 ferramentas e para toda a API REST | **Corrigido** no PR #276 |
 | LIM-D10 | `docs/AGENTE_IA_E_MCP.md:51-54` | "só cadastra com cadastrarRecebedor=true" — `PlanejadorLancamento` propõe cadastro novo sem a flag quando não há parecido | Corrigir |
-| LIM-D11 | `docs/AGENTE_IA_E_MCP.md:74` | "rate limit padrão da API" — omite que lotes não têm limite de itens | Corrigir (SEG-15) |
+| LIM-D11 | `docs/AGENTE_IA_E_MCP.md:74` | "rate limit padrão da API" — omite que lotes não têm limite de itens | **Corrigido** no PR #276 |
 | LIM-D12 | `docs/AGENTE_IA_E_MCP.md:75-77` | Não menciona que as anotações são inferidas por prefixo de nome e erram | Corrigir (CC-04) |
 | LIM-D13 | `docs/AGENTE_IA_E_MCP.md` | Sem seção sobre provedores, configuração por família, limitação do Data Protection, rota de arquivos gerados, canal WhatsApp e alertas | Acrescentar |
 | LIM-D14 | `App/FinanceAI/FinanceAgentSystemPrompt.cs:17` | "Membro consulta os próprios dados; Administrador, os de todos" — regra não implementada | Corrigir ou implementar (SEG-13) |
@@ -1474,26 +1474,26 @@ Todos tratados como **BAIXO**, status **Aberto**. Documentos do repositório de 
 | LIM-D21 | `Api/Program.cs:145`, `:155` | Descrição do Swagger "Bootstrap inicial…"; descrição do Bearer cita modo que produção não usa | Corrigir |
 | LIM-D22 | `Api/Program.cs:246` | Comentário diz que a CSP permite comunicação com o provedor de LLM; a política (linhas 230-236) não tem essa origem | Corrigir |
 | LIM-D23 | `Api/Filters/RequireFamiliaIdAttribute.cs:10` | Transição familia→workspace pela metade (claims duplicadas em `ApiKeyAuthenticationHandler.cs:111-112`; o handler Development só emite `familiaId`) | Concluir a transição (LIM-C45) |
-| LIM-D24 | `Api/Configuration/RateLimitPolicies.cs:11` | "30 mensagens por minuto" correto, mas `PerfilWhatsappController`/`WhatsappController` não usam a política | Corrigir (SEG-29) |
+| LIM-D24 | `Api/Configuration/RateLimitPolicies.cs:11` | "30 mensagens por minuto" correto, mas `PerfilWhatsappController`/`WhatsappController` não usam a política | **Corrigido** no PR #276 (limitador global) |
 | LIM-D25 | `Api/Controllers/WhatsappController.cs:14` | "não expor publicamente" — a rota está no host público; a proteção é só a API key interna | Corrigir |
 | LIM-D26 | `controle-financeiro-infra/docs/RUNBOOKS/api-down.md` | Cita `bootstrap/status`; o healthcheck real é `/health/live` (`railway.toml:5`) | Corrigir |
 | LIM-D27 | `Infra/Persistence/AppDbContext.cs:244-250` | Diz que a concorrência otimista é pelo `ConcurrencyStamp`; `ContaPagar` e `FaturaCartao` também usam `UpdatedAtUtc` | Corrigir com CC-11 |
 | LIM-D28 | `Infra/Alertas/WebPushService.cs:38`, `:89,109` | Comentários afirmam RFC 8291 e `aes128gcm`; o código implementa (incompleto) o esquema antigo | **Corrigido** no PR #268 (LOG-06: serviço reescrito com biblioteca) |
 | LIM-D29 | `Infra/Migrations/20261109120000…:13-14` | Comentário diz "smallest Id"; a ordenação é por `CreatedAtUtc`, depois `Id` | Corrigir |
-| LIM-D30 | `docs/00_BOOTSTRAP_BACKEND.md` | Checklist inicial; cita SQL Server | Remover |
-| LIM-D31 | `docs/99_PROGRESS_TEMPLATE.md` | Template vazio | Remover |
-| LIM-D32 | `docs/02_MVP_FECHAMENTO.md` | Fechamento de MVP; Sonar e `-m:1` | Arquivar/remover |
-| LIM-D33 | `docs/00_PROGRESS.md` | Log de 191 linhas com stack antiga e "não publicado" | Arquivar; extrair decisões de negócio ainda válidas para doc por tema |
-| LIM-D34 | `docs/IMPLEMENTATION_PLAN_2026_09.md` | Tabela de estados defasada | Arquivar |
-| LIM-D35 | `docs/PLATFORM_IMPLEMENTATION.md` | Migração .NET 10 concluída; versões defasadas | Arquivar |
-| LIM-D36 | `docs/SECURITY_IMPLEMENTATION.md` | Conteúdo técnico válido; seção "Validação" é histórico | Manter "Implementação/Compatibilidade"; cortar o resto |
-| LIM-D37 | `docs/FINANCIAL_IMPLEMENTATION.md` | Regra do resumo válida; validação é histórico | Fundir em doc "Faturas e dashboard" |
-| LIM-D38 | `docs/NEG07_CASH_HEALTH.md`; `docs/NEG08_ANOMALIES.md` | Regras válidas; SHAs, contagens e "pendente" defasados | Manter regras; cortar validação/rollback |
-| LIM-D39 | `docs/RECORRENCIA_CICLO_20260912.md` | Regra válida; "não houve deploy" defasado | Fundir em doc "Recorrência" |
-| LIM-D40 | `docs/CONCILIACAO_FATURA_20260915.md`; `docs/FATURAS_MULTIBANCO_20260925.md`; `docs/BRADESCO_OCR_IMAGEM_20260925.md` | Comportamento e limites válidos; histórico de publicação defasado; os três se sobrepõem | Fundir em "Importação e conciliação de faturas" |
-| LIM-D41 | `docs/01_ESTRATEGIA_DE_TESTES_BACKEND.md` | Contradiz a suíte real | Reescrever com a estratégia real e as variáveis `CF_TEST_*` |
-| LIM-D42 | `docs/AGENTE_IA_E_MCP.md` | Avaliado como atual pela área de testes (que conferiu só os pontos cobertos por testes); a área do agente aponta as divergências LIM-D07 a LIM-D13 | Manter e corrigir |
-| LIM-D43 | Comentários em `tests/…/AssemblyInfo.cs:3-5`, `SqlServerFactAttribute.cs`, `CustomWebApplicationFactory.cs:25`, `Directory.Build.props:24`, `scripts/coverage-gate.ps1:8` | Resquícios de SQL Server e de quando o repositório tinha pasta `backend/` | Corrigir |
+| LIM-D30 | `docs/00_BOOTSTRAP_BACKEND.md` | Checklist inicial; cita SQL Server | **Corrigido** no PR #276 |
+| LIM-D31 | `docs/99_PROGRESS_TEMPLATE.md` | Template vazio | **Corrigido** no PR #276 |
+| LIM-D32 | `docs/02_MVP_FECHAMENTO.md` | Fechamento de MVP; Sonar e `-m:1` | **Corrigido** no PR #276 |
+| LIM-D33 | `docs/00_PROGRESS.md` | Log de 191 linhas com stack antiga e "não publicado" | **Corrigido** no PR #276 |
+| LIM-D34 | `docs/IMPLEMENTATION_PLAN_2026_09.md` | Tabela de estados defasada | **Corrigido** no PR #276 |
+| LIM-D35 | `docs/PLATFORM_IMPLEMENTATION.md` | Migração .NET 10 concluída; versões defasadas | **Corrigido** no PR #276 |
+| LIM-D36 | `docs/SECURITY_IMPLEMENTATION.md` | Conteúdo técnico válido; seção "Validação" é histórico | **Corrigido** no PR #276 |
+| LIM-D37 | `docs/FINANCIAL_IMPLEMENTATION.md` | Regra do resumo válida; validação é histórico | **Corrigido** no PR #276 |
+| LIM-D38 | `docs/NEG07_CASH_HEALTH.md`; `docs/NEG08_ANOMALIES.md` | Regras válidas; SHAs, contagens e "pendente" defasados | **Corrigido** no PR #276 |
+| LIM-D39 | `docs/RECORRENCIA_CICLO_20260912.md` | Regra válida; "não houve deploy" defasado | **Corrigido** no PR #276 |
+| LIM-D40 | `docs/CONCILIACAO_FATURA_20260915.md`; `docs/FATURAS_MULTIBANCO_20260925.md`; `docs/BRADESCO_OCR_IMAGEM_20260925.md` | Comportamento e limites válidos; histórico de publicação defasado; os três se sobrepõem | **Corrigido** no PR #276 |
+| LIM-D41 | `docs/01_ESTRATEGIA_DE_TESTES_BACKEND.md` | Contradiz a suíte real | **Corrigido** no PR #276 |
+| LIM-D42 | `docs/AGENTE_IA_E_MCP.md` | Avaliado como atual pela área de testes (que conferiu só os pontos cobertos por testes); a área do agente aponta as divergências LIM-D07 a LIM-D13 | Parcial no PR #276 (D08, D09 e D11 corrigidos; seções de confirmação, papel, seleção de ferramentas e limites do MCP atualizadas) |
+| LIM-D43 | Comentários em `tests/…/AssemblyInfo.cs:3-5`, `SqlServerFactAttribute.cs`, `CustomWebApplicationFactory.cs:25`, `Directory.Build.props:24`, `scripts/coverage-gate.ps1:8` | Resquícios de SQL Server e de quando o repositório tinha pasta `backend/` | **Corrigido** no PR #276 |
 
 ---
 

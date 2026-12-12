@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using ControleFinanceiro.Application.Common.Alertas;
 using ControleFinanceiro.Application.Common.Persistence;
@@ -147,7 +148,7 @@ public sealed class AlertasEmailPushService(
                     if (await JaEnviouAsync(u.UsuarioId, AlertaDigitalEnviado.CanalEmail, AlertaDigitalEnviado.TipoLimiteCategoria, chave, hoje, ct))
                         continue;
 
-                    var html = $"<p>{emoji} <strong>Alerta de orçamento — {meta.CategoriaNome}</strong></p>" +
+                    var html = $"<p>{emoji} <strong>Alerta de orçamento — {WebUtility.HtmlEncode(meta.CategoriaNome)}</strong></p>" +
                                $"<p>Realizado: R$ {realizado:N2} de R$ {meta.ValorMeta:N2} ({pct}%)</p>" +
                                $"<p>Competência: {competencia}</p>";
 
@@ -196,7 +197,7 @@ public sealed class AlertasEmailPushService(
         return result.Select(r => (r.Descricao, r.ValorLiquido, (string?)r.RecebedorNome)).ToList();
     }
 
-    private static string ConstruirHtmlVencimento(
+    internal static string ConstruirHtmlVencimento(
         List<(string Descricao, decimal ValorLiquido, string? RecebedorNome)> contas,
         DateOnly dataAlvo,
         int diasAntecedencia)
@@ -208,8 +209,8 @@ public sealed class AlertasEmailPushService(
         sb.Append($"<h2>🔔 Lembrete de vencimento — {dataAlvo:dd/MM/yyyy} ({diasTexto})</h2><ul>");
         foreach (var c in contas)
         {
-            var recebedor = c.RecebedorNome is not null ? $" → {c.RecebedorNome}" : string.Empty;
-            sb.Append($"<li>{c.Descricao}{recebedor}: <strong>R$ {c.ValorLiquido:N2}</strong></li>");
+            var recebedor = c.RecebedorNome is not null ? $" → {WebUtility.HtmlEncode(c.RecebedorNome)}" : string.Empty;
+            sb.Append($"<li>{WebUtility.HtmlEncode(c.Descricao)}{recebedor}: <strong>R$ {c.ValorLiquido:N2}</strong></li>");
         }
         sb.Append($"</ul><p><strong>Total: R$ {total:N2}</strong></p>");
         return sb.ToString();

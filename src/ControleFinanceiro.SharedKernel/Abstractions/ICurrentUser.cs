@@ -14,4 +14,7 @@ public interface ICurrentUser
     /// da chave, não de um usuário — preferências pessoais não se aplicam (ARQ-10).
     /// </summary>
     bool AutenticadoPorApiKey => false;
+
+    /// <summary>Sessão (refresh token) que emitiu o access token corrente, quando houver.</summary>
+    Guid? SessaoId => null;
 }

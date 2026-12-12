@@ -95,6 +95,7 @@ public sealed class FaturasController(
     // ── Importação de fatura CSV ──────────────────────────────────────────────
 
     [HttpPost("importar/preview")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(ControleFinanceiro.Api.Configuration.RateLimitPolicies.UploadPolicy)]
     [ControleFinanceiro.Api.Filters.PermiteVisualizador]
     [RequireFamiliaId]
     [Consumes("multipart/form-data")]

@@ -21,6 +21,8 @@ public interface IFerramentaComConfirmacaoPropria;
 /// código executa. É o mesmo protocolo das operações guiadas, aplicado no
 /// despacho (chat, WhatsApp e MCP) — texto de anexo ou de mensagem importada
 /// não consegue, sozinho, disparar uma escrita sem um resumo exibido ao usuário.
+/// O código é aleatório e guardado no servidor (<see cref="IRegistroConfirmacoes"/>):
+/// expira, é de uso único e não vale no mesmo turno em que foi emitido (SEG-12).
 /// </summary>
 public static class ConfirmacaoEscrita
 {
@@ -80,11 +82,11 @@ public static class ConfirmacaoEscrita
         return string.IsNullOrEmpty(codigo) ? null : codigo;
     }
 
-    public static string CalcularCodigo(string nomeFerramenta, ToolContext contexto, JsonObject argumentos)
+    /// <summary>Impressão da intenção: a mesma ferramenta, família, usuário e argumentos (em qualquer ordem).</summary>
+    public static string CalcularImpressao(string nomeFerramenta, ToolContext contexto, JsonObject argumentos)
     {
         var material = $"{nomeFerramenta}|{contexto.FamiliaId}|{contexto.UsuarioId}|{Canonizar(argumentos)}";
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(material));
-        return "cf-" + Convert.ToHexString(hash, 0, 5).ToLowerInvariant();
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material))).ToLowerInvariant();
     }
 
     /// <summary>Resposta da primeira etapa: nada foi gravado.</summary>
@@ -92,12 +94,12 @@ public static class ConfirmacaoEscrita
         IFinanceTool ferramenta,
         JsonObject argumentos,
         string codigo,
-        bool codigoInformado,
+        string? aviso,
         IReadOnlyList<ReferenciaResolvidaInfo> resolvidas)
     {
         var avisos = new List<string>();
-        if (codigoInformado)
-            avisos.Add("Os argumentos mudaram desde o último resumo (ou o código não confere): confirme este novo resumo com o usuário.");
+        if (aviso is not null)
+            avisos.Add(aviso);
 
         return AgenteJson.Serializar(new
         {

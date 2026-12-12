@@ -16,9 +16,18 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options, IClock clock) 
     public const string FamiliaClaim = "familiaId";
     public const string PapelClaim = "papel";
 
+    /// <summary>Id do refresh token emitido junto com o access token (SEG-25).</summary>
+    public const string SessaoClaim = "sid";
+
     public TimeSpan RefreshTokenLifetime => TimeSpan.FromDays(options.Value.RefreshTokenDays);
 
-    public AccessTokenResult CreateAccessToken(Usuario usuario, Guid familiaId, PapelFamilia papel)
+    public AccessTokenResult CreateAccessToken(Usuario usuario, Guid familiaId, PapelFamilia papel) =>
+        Criar(usuario, familiaId, papel, sessaoId: null);
+
+    public AccessTokenResult CreateAccessToken(Usuario usuario, Guid familiaId, PapelFamilia papel, Guid sessaoId) =>
+        Criar(usuario, familiaId, papel, sessaoId);
+
+    private AccessTokenResult Criar(Usuario usuario, Guid familiaId, PapelFamilia papel, Guid? sessaoId)
     {
         var jwtOptions = options.Value;
 
@@ -40,6 +49,10 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options, IClock clock) 
             new(FamiliaClaim, familiaId.ToString()),
             new(PapelClaim, papel.ToString())
         };
+        if (sessaoId is { } sessao)
+        {
+            claims.Add(new Claim(SessaoClaim, sessao.ToString()));
+        }
 
         var credentials = new SigningCredentials(
             new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.JwtSigningKey)),

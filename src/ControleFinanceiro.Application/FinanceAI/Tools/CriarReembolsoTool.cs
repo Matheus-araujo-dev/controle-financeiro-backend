@@ -4,7 +4,6 @@ using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Financeiro.Reembolsos;
 using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.Contracts.Financeiro.Reembolsos;
-using ControleFinanceiro.Domain.Identidade;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
@@ -32,9 +31,6 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        if (context.Papel != PapelFamilia.Administrador)
-            return JsonSerializer.Serialize(new { erro = "Apenas administradores podem criar reembolsos." });
-
         var input = JsonNode.Parse(inputJson);
 
         if (!Guid.TryParse(input?["contaOrigemId"]?.GetValue<string>(), out var contaOrigemId))

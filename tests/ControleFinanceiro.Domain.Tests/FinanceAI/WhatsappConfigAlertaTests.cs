@@ -1,9 +1,9 @@
 using ControleFinanceiro.Domain.FinanceAI;
 using FluentAssertions;
 
-namespace ControleFinanceiro.Application.Tests.FinanceAI;
+namespace ControleFinanceiro.Domain.Tests.FinanceAI;
 
-public sealed class WhatsappConfigAlertaDomainTests
+public sealed class WhatsappConfigAlertaTests
 {
     private static readonly Guid FamiliaId = Guid.NewGuid();
     private static readonly Guid UsuarioId = Guid.NewGuid();

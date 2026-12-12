@@ -1,6 +1,7 @@
 using ControleFinanceiro.Application.Cadastros.ContasBancarias;
 using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Contracts.Cadastros.ContasBancarias;
+using ControleFinanceiro.Domain.Identidade;
 using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
@@ -36,7 +37,7 @@ public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, I
         return args.Texto("acao") switch
         {
             "criar" => await CriarAsync(args, cancellationToken),
-            "atualizar" => await AtualizarAsync(args, cancellationToken),
+            "atualizar" => await AtualizarAsync(args, context, cancellationToken),
             _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar")
         };
     }
@@ -57,12 +58,25 @@ public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, I
         return RespostaFerramenta.Sucesso($"Conta bancária '{conta.Nome}' criada com sucesso.", new { contaBancariaId = conta.Id });
     }
 
-    private async Task<string> AtualizarAsync(ArgumentosFerramenta args, CancellationToken ct)
+    private async Task<string> AtualizarAsync(ArgumentosFerramenta args, ToolContext context, CancellationToken ct)
     {
         var id = args.IdObrigatorio("contaBancariaId");
         var atual = await contas.ObterPorIdAsync(id, ct);
         if (atual is null)
             return RespostaFerramenta.NaoEncontrado("contaBancariaId", "Conta bancária não encontrada.");
+
+        // O saldo inicial reescreve o saldo de todo o histórico da conta: só o Administrador
+        // altera (SEG-13). Membro atualiza os demais dados.
+        var saldoInicial = args.Decimal("saldoInicial") ?? atual.SaldoInicial;
+        var dataSaldoInicial = args.Data("dataSaldoInicial") ?? atual.DataSaldoInicial;
+        if (context.Papel != PapelFamilia.Administrador
+            && (saldoInicial != atual.SaldoInicial || dataSaldoInicial != atual.DataSaldoInicial))
+        {
+            return ErroFerramenta.Criar(
+                CodigoErroFerramenta.Permissao,
+                "Apenas administradores da família podem alterar o saldo inicial de uma conta bancária.",
+                "saldoInicial");
+        }
 
         var conta = await contas.AtualizarAsync(id, new AtualizarContaBancariaRequest(
             args.Texto("nome") ?? atual.Nome,
@@ -70,8 +84,8 @@ public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, I
             args.Texto("agencia") ?? atual.Agencia,
             args.Texto("numeroConta") ?? atual.NumeroConta,
             args.Texto("tipoConta") ?? atual.TipoConta,
-            args.Decimal("saldoInicial") ?? atual.SaldoInicial,
-            args.Data("dataSaldoInicial") ?? atual.DataSaldoInicial,
+            saldoInicial,
+            dataSaldoInicial,
             args.Decimal("limiteCartoesCompartilhado", 0) ?? atual.LimiteCartoesCompartilhado,
             args.Booleano("ativo") ?? atual.Ativo,
             atual.Icone,

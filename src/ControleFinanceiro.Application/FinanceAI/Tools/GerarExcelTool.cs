@@ -42,6 +42,16 @@ public sealed class GerarExcelTool(IContentGenerator contentGenerator) : IFinanc
         var planilhasArray = input?["planilhas"]?.AsArray();
         if (planilhasArray is null || planilhasArray.Count == 0)
             return JsonSerializer.Serialize(new { erro = "Pelo menos uma planilha é obrigatória." });
+        if (planilhasArray.Count > LimitesGeracaoConteudo.MaximoAbasPlanilha
+            || planilhasArray.Sum(p => (p?["linhas"] as JsonArray)?.Count ?? 0) > LimitesGeracaoConteudo.MaximoLinhasPlanilha
+            || planilhasArray.Any(p => ((p?["colunas"] as JsonArray)?.Count ?? 0) > LimitesGeracaoConteudo.MaximoColunasPlanilha))
+        {
+            return JsonSerializer.Serialize(new
+            {
+                erro = $"A planilha aceita até {LimitesGeracaoConteudo.MaximoAbasPlanilha} abas, {LimitesGeracaoConteudo.MaximoColunasPlanilha} colunas " +
+                    $"e {LimitesGeracaoConteudo.MaximoLinhasPlanilha} linhas no total."
+            });
+        }
 
         var planilhas = planilhasArray.Select(p =>
         {

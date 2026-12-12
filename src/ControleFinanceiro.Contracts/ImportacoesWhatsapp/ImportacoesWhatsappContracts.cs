@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using ControleFinanceiro.Contracts.Common;
 using ControleFinanceiro.Contracts.Filters;
 
@@ -13,11 +14,12 @@ public enum TipoOrigemImportacaoWhatsappRequest
 
 public sealed record ReceberImportacaoWhatsappWebhookRequest(
     TipoOrigemImportacaoWhatsappRequest TipoOrigem,
-    string Remetente,
-    string? TextoBruto,
-    string? NomeArquivo,
-    string? MimeType,
-    string? ArquivoBase64);
+    [StringLength(30)] string Remetente,
+    [StringLength(20_000)] string? TextoBruto,
+    [StringLength(255)] string? NomeArquivo,
+    [StringLength(100)] string? MimeType,
+    // 10 MB de arquivo em base64 (SEG-24).
+    [StringLength(14_000_000)] string? ArquivoBase64);
 
 public sealed record RevisarItemImportadoWhatsappRequest(
     string? Observacao,
@@ -107,6 +109,10 @@ public sealed record PredicaoClassificacaoImportacaoWhatsappResponse(
     int QuantidadeOcorrencias,
     decimal ConfiancaHistorico);
 
+/// <param name="CaminhoArquivo">
+/// Nome do arquivo salvo, ou null se não houver arquivo. O caminho interno no storage não é exposto
+/// (SEG-35); o nome do campo foi mantido por compatibilidade com o frontend.
+/// </param>
 public sealed record ImportacaoWhatsappDetalheResponse(
     Guid Id,
     string TipoOrigemCodigo,

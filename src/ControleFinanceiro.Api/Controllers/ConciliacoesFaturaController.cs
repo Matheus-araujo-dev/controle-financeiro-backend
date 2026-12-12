@@ -3,6 +3,8 @@ using ControleFinanceiro.Application.Financeiro.Importacao;
 using ControleFinanceiro.Contracts.Conciliacao;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using ControleFinanceiro.Api.Configuration;
 
 namespace ControleFinanceiro.Api.Controllers;
 
@@ -12,6 +14,7 @@ namespace ControleFinanceiro.Api.Controllers;
 public sealed class ConciliacoesFaturaController(ConciliacaoFaturaAppService service, CriarItemFaturaAppService criacao, ConciliacaoSugestaoService sugestao) : ApiControllerBase
 {
     [HttpPost]
+    [EnableRateLimiting(RateLimitPolicies.UploadPolicy)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(PdfFaturaUpload.MaxRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = PdfFaturaUpload.MaxRequestBytes)]
@@ -69,6 +72,7 @@ public sealed class ConciliacoesFaturaController(ConciliacaoFaturaAppService ser
         => await service.IgnorarAsync(faturaId, id, itemId, ct) ? NoContent() : NotFoundResponse();
 
     [HttpPost("{id:guid}/sugerir")]
+    [EnableRateLimiting(RateLimitPolicies.AiPolicy)]
     [ProducesResponseType(typeof(SugestoesConciliacaoResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<SugestoesConciliacaoResponse>> Sugerir(Guid faturaId, Guid id, CancellationToken ct)
     {

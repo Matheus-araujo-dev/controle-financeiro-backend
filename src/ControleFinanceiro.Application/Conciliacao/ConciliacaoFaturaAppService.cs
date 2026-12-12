@@ -31,11 +31,12 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, IPdfFaturaRead
         int read;
         while ((read = await arquivo.ReadAsync(chunk, ct)) > 0)
         {
-            if (buffer.Length + read > PdfFaturaUpload.MaxBytes) throw Erro("O PDF deve ter até 128 MB.");
+            if (buffer.Length + read > PdfFaturaUpload.MaxBytes) throw Erro(PdfFaturaUpload.MensagemLimite);
             await buffer.WriteAsync(chunk.AsMemory(0, read), ct);
         }
         if (buffer.Length == 0) throw Erro("Arquivo vazio.");
         buffer.Position = 0;
+        if (!await PdfFaturaUpload.TemAssinaturaPdfAsync(buffer, ct)) throw Erro("O arquivo enviado não é um PDF.");
         var hash = Convert.ToHexString(await SHA256.HashDataAsync(buffer, ct));
         var existente = await db.Conciliacoes.AsNoTracking().SingleOrDefaultAsync(x => x.FaturaId == faturaId && x.HashArquivo == hash, ct);
         if (existente is not null) return await ObterAsync(faturaId, existente.Id, ct);

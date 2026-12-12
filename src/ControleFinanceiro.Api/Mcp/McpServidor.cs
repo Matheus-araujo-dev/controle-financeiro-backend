@@ -22,8 +22,16 @@ public sealed class McpServidor(
     IAgentFileService fileService,
     IAppDbContext db,
     ICurrentUser currentUser,
+    IPapelAgente papelAgente,
+    McpLimiteChamadas limiteChamadas,
     ILogger<McpServidor> logger)
 {
+    /// <summary>Itens por lote JSON-RPC (SEG-15).</summary>
+    public const int MaximoItensLote = 20;
+
+    /// <summary>Código JSON-RPC (faixa do servidor) para limite de chamadas excedido.</summary>
+    public const int CodigoLimiteExcedido = -32029;
+
     public const string VersaoProtocoloPadrao = "2025-06-18";
 
     public static readonly IReadOnlyList<string> VersoesSuportadas = [VersaoProtocoloPadrao, "2025-03-26", "2024-11-05"];
@@ -51,6 +59,8 @@ public sealed class McpServidor(
         {
             if (lote.Count == 0)
                 return Erro(null, McpCodigosErro.RequisicaoInvalida, "Lote vazio.");
+            if (lote.Count > MaximoItensLote)
+                return Erro(null, McpCodigosErro.RequisicaoInvalida, $"Lote com mais de {MaximoItensLote} mensagens.");
 
             var respostas = new JsonArray();
             foreach (var item in lote)
@@ -165,6 +175,10 @@ public sealed class McpServidor(
         if (contexto is null)
             return Erro(id, McpCodigosErro.ParametrosInvalidos, "Credencial sem família associada.");
 
+        if (!limiteChamadas.TentarConsumir($"{contexto.FamiliaId}:{currentUser.UserId}"))
+            return Erro(id, CodigoLimiteExcedido,
+                $"Limite de {Configuration.RateLimitPolicies.ChamadasMcpPorMinuto} chamadas de ferramenta por minuto atingido. Aguarde e tente de novo.");
+
         var resultado = await executor.ExecutarAsync(ferramenta, argumentos?.ToJsonString() ?? "{}", contexto, cancellationToken);
 
         var conteudo = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = resultado.Saida } };
@@ -198,29 +212,18 @@ public sealed class McpServidor(
         db.DefinirFamiliaCorrente(familiaId);
 
         var usuarioId = Guid.TryParse(currentUser.UserId, out var u) ? u : Guid.Empty;
-        var membro = usuarioId == Guid.Empty
-            ? null
-            : await db.MembrosFamilia.AsNoTracking()
-                .Where(x => x.FamiliaId == familiaId && x.UsuarioId == usuarioId)
-                .Select(x => (PapelFamilia?)x.Papel)
-                .FirstOrDefaultAsync(cancellationToken);
+        var papel = await papelAgente.ResolverAsync(familiaId, usuarioId, cancellationToken);
 
         var nomeFamilia = await db.Familias.AsNoTracking()
             .Where(f => f.Id == familiaId)
             .Select(f => f.Nome)
             .FirstOrDefaultAsync(cancellationToken) ?? "Família";
 
-        return new ToolContext(familiaId, usuarioId, membro ?? PapelDaCredencial(currentUser.Papel), nomeFamilia, FileService: fileService);
+        return new ToolContext(familiaId, usuarioId, papel, nomeFamilia, FileService: fileService);
     }
 
-    /// <summary>
-    /// Papel de quem não é membro (API key): o papel gravado na chave, e o
-    /// padrão "Agente" opera como Membro (lança e consulta, sem ações de administrador).
-    /// </summary>
-    public static PapelFamilia PapelDaCredencial(string? papel) =>
-        Enum.TryParse<PapelFamilia>(papel, ignoreCase: true, out var valor) && Enum.IsDefined(valor)
-            ? valor
-            : PapelFamilia.Membro;
+    /// <inheritdoc cref="PapelAgente.PapelDaCredencial"/>
+    public static PapelFamilia PapelDaCredencial(string? papel) => PapelAgente.PapelDaCredencial(papel);
 
     private IEnumerable<IFinanceTool> Disponiveis() =>
         ferramentas.Where(f => !FerramentasSomenteChat.Contains(f.Name));

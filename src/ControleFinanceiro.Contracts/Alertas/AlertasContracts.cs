@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace ControleFinanceiro.Contracts.Alertas;
 
 public sealed record ConfiguracaoNotificacaoResponse(
@@ -13,19 +15,19 @@ public sealed record ConfiguracaoNotificacaoResponse(
 
 public sealed record SalvarConfiguracaoNotificacaoRequest(
     bool EmailAtivo,
-    string? EmailDestinatario,
+    [StringLength(320)] string? EmailDestinatario,
     bool EmailVencimento,
-    int EmailDiasAntecedencia,
+    [Range(0, 60)] int EmailDiasAntecedencia,
     bool EmailLimiteCategoria,
     bool PushAtivo,
     bool PushVencimento,
-    int PushDiasAntecedencia,
+    [Range(0, 60)] int PushDiasAntecedencia,
     bool PushLimiteCategoria);
 
 public sealed record RegistrarPushSubscriptionRequest(
-    string Endpoint,
-    string P256dh,
-    string Auth);
+    [Required, StringLength(2048)] string Endpoint,
+    [Required, StringLength(512)] string P256dh,
+    [Required, StringLength(512)] string Auth);
 
 public sealed record PushSubscriptionResponse(
     Guid Id,

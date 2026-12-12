@@ -3,6 +3,8 @@ using ControleFinanceiro.Contracts.Conciliacao;
 using ControleFinanceiro.Contracts.Errors;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using ControleFinanceiro.Api.Configuration;
 
 namespace ControleFinanceiro.Api.Controllers;
 
@@ -12,6 +14,7 @@ namespace ControleFinanceiro.Api.Controllers;
 public sealed class ConciliacoesController(ConciliacaoAppService service) : ApiControllerBase
 {
     [HttpPost]
+    [EnableRateLimiting(RateLimitPolicies.UploadPolicy)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(6 * 1024 * 1024)]
     [ProducesResponseType(typeof(ConciliacaoDetalheResponse), StatusCodes.Status201Created)]

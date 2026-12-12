@@ -550,7 +550,7 @@ internal static partial class CardInvoiceTextNormalizer
         return value.Replace('|', '/').Trim();
     }
 
-    private static string? TryParseCardEnding(string value)
+    internal static string? TryParseCardEnding(string value)
     {
         var match = CardEndingRegex().Match(value);
         return match.Success ? match.Groups["digits"].Value : null;
@@ -764,7 +764,9 @@ internal static partial class CardInvoiceTextNormalizer
     [GeneratedRegex(@"(?<startDay>\d{2}) (?<startMonth>[A-Z]{3}) A (?<endDay>\d{2}) (?<endMonth>[A-Z]{3})")]
     private static partial Regex PeriodRangeRegex();
 
-    [GeneratedRegex(@"(?<digits>\d{4})$")]
+    // Final do cartão só com máscara antes ("XXXX.XXXX.XXXX.1234", "**** 1234") ou "FINAL 1234":
+    // qualquer token terminado em 4 dígitos (um ano, um valor) era aceito (SEG-38).
+    [GeneratedRegex(@"^(?:(?:[X*•]{4}[ .\-]?){1,3}|FINAL:?\s*)(?<digits>\d{4})$", RegexOptions.IgnoreCase)]
     private static partial Regex CardEndingRegex();
 
     [GeneratedRegex(@"(?<value>\d{1,2}/\d{1,2})")]

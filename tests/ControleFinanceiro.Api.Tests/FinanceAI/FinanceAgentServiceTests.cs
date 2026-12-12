@@ -62,18 +62,18 @@ public sealed class FinanceAgentServiceTests : IAsyncLifetime
     private FinanceAgentService Criar(ILlmClient llm, long tokensDiarios, params IFinanceTool[] tools)
     {
         var resolver = new ReferenciaResolver(_db);
+        var orcamento = Orcamento(tokensDiarios);
         return new FinanceAgentService(
-            llm,
+            new LlmComOrcamento(llm, new SemVisao(), orcamento, _db),
             _db,
             AnonymousUser.Instance,
             tools,
-            new ExecutorFerramentas(_db, new ResolvedorArgumentos(resolver), NullLogger<ExecutorFerramentas>.Instance),
+            new ExecutorFerramentas(_db, new ResolvedorArgumentos(resolver), new RegistroConfirmacoes(_db, new Relogio()), NullLogger<ExecutorFerramentas>.Instance),
             new ResumoCadastroPrompt(resolver, _db),
             new NullAgentFileService(),
             new FakeTranscricao(),
-            new OrcamentoAgenteService(_db, new Relogio(),
-                Options.Create(new OrcamentoAgenteOptions { TokensDiariosPorFamilia = tokensDiarios }),
-                NullLogger<OrcamentoAgenteService>.Instance),
+            orcamento,
+            new PapelAgente(_db, AnonymousUser.Instance),
             new Relogio(),
             NullLogger<FinanceAgentService>.Instance);
     }
@@ -181,6 +181,23 @@ public sealed class FinanceAgentServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Processar_CredencialSemUsuario_NaoContinuaConversaDeUmUsuario()
+    {
+        // SEG-14: antes, UsuarioId vazio (API key) continuava qualquer conversa da família.
+        var doUsuario = AiConversa.Criar(_familiaA.Id, _usuarioId, CanalAi.Web);
+        doUsuario.AdicionarMensagem("user", "segredo");
+        _db.AiConversas.Add(doUsuario);
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        var llm = new LlmGravador(Texto("oi"));
+        var resposta = await Criar(llm).ProcessarAsync(Pedido("olá", doUsuario.Id) with { UsuarioId = null }, CancellationToken.None);
+
+        resposta.ConversaId.Should().NotBe(doUsuario.Id);
+        llm.Requisicoes[0].Messages.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Processar_LimiteDeRodadas_DeveForcarRespostaFinal()
     {
         var tool = new ContarPessoasTool(_db);
@@ -266,6 +283,33 @@ public sealed class FinanceAgentServiceTests : IAsyncLifetime
         consumo.TokensEntrada.Should().Be(2);
         consumo.TokensSaida.Should().Be(2);
         consumo.Chamadas.Should().Be(2);
+    }
+
+    private OrcamentoAgenteService Orcamento(long tokensDiarios) =>
+        new(_db, new Relogio(), Options.Create(new OrcamentoAgenteOptions { TokensDiariosPorFamilia = tokensDiarios }),
+            NullLogger<OrcamentoAgenteService>.Instance);
+
+    [Fact]
+    public async Task ChamadasForaDoAgente_ContamNoOrcamentoDaFamiliaEParamNoTeto()
+    {
+        // Insights, categorização e sugestões de conciliação usam ILlmClient direto; a visão do
+        // WhatsApp usa ILlmVisionClient. Todas passam pelo LlmComOrcamento.
+        _db.DefinirFamiliaCorrente(_familiaA.Id);
+        var llm = new LlmGravador(new LlmCompletion("ok", [], new LlmUsage(30, 10), "end_turn"));
+        var cliente = new LlmComOrcamento(llm, new SemVisao("texto lido"), Orcamento(100), _db);
+
+        await cliente.CompleteAsync(new LlmRequest(LlmModelTier.Fast, "s", [new LlmMessage(LlmRole.User, "x")]), CancellationToken.None);
+        await cliente.AnalisarImagemAsync("sistema", "leia", "AAAA", "image/png", CancellationToken.None);
+
+        var consumo = await _db.ConsumosLlmDiarios.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        consumo.Chamadas.Should().Be(2);
+        consumo.TokensEntrada.Should().Be(30 + LlmComOrcamento.TokensEstimadosPorImagem + ("sistema".Length + "leia".Length) / 4);
+
+        var acimaDoTeto = () => cliente.CompleteAsync(
+            new LlmRequest(LlmModelTier.Fast, "s", [new LlmMessage(LlmRole.User, "x")]), CancellationToken.None);
+        (await acimaDoTeto.Should().ThrowAsync<ControleFinanceiro.Application.Common.Exceptions.LlmUnavailableException>())
+            .WithMessage(OrcamentoAgenteService.MensagemExcedido);
+        llm.Requisicoes.Should().HaveCount(1);
     }
 
     [Fact]
@@ -385,6 +429,12 @@ public sealed class FinanceAgentServiceTests : IAsyncLifetime
     }
 
     /// <summary>Devolve as respostas em sequência e guarda uma cópia de cada requisição.</summary>
+    private sealed class SemVisao(string? resposta = null) : ILlmVisionClient
+    {
+        public Task<string?> AnalisarImagemAsync(string systemPrompt, string userText, string imagemBase64, string mimeType,
+            CancellationToken cancellationToken) => Task.FromResult(resposta);
+    }
+
     private sealed class LlmGravador(params LlmCompletion[] completions) : ILlmClient
     {
         private readonly Queue<LlmCompletion> _completions = new(completions);

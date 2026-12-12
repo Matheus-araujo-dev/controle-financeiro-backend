@@ -70,6 +70,41 @@ public sealed class LocalImportFileStorageTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("..")]
+    [InlineData(".")]
+    [InlineData("   ")]
+    public async Task SaveAsync_ComNomeQueViraDiretorio_DeveUsarNomePadrao(string nome)
+    {
+        var request = new FileStorageRequest(Guid.NewGuid(), nome, "application/pdf", Convert.ToBase64String([1, 2, 3]));
+
+        var resultado = await CriarStorage().SaveAsync(request, CancellationToken.None);
+
+        resultado.CaminhoArquivo.Should().EndWith("/arquivo");
+        File.Exists(Path.Combine(_root, resultado.CaminhoArquivo.Replace('/', Path.DirectorySeparatorChar))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Extrator_ComCaminhoForaDaRaiz_DeveRecusar()
+    {
+        var fora = Path.Combine(Path.GetTempPath(), "cf-fora-" + Guid.NewGuid().ToString("N") + ".txt");
+        await File.WriteAllTextAsync(fora, "segredo");
+        try
+        {
+            Directory.CreateDirectory(_root);
+            var extrator = new DefaultDocumentExtractor(new FakeWebHostEnvironment { ContentRootPath = _root });
+
+            var extrair = () => extrator.ExtractAsync(
+                new DocumentExtractionRequest(null, "x.txt", "text/plain", fora), CancellationToken.None);
+
+            await extrair.Should().ThrowAsync<InvalidOperationException>();
+        }
+        finally
+        {
+            File.Delete(fora);
+        }
+    }
+
     private sealed class FakeWebHostEnvironment : IWebHostEnvironment
     {
         public string ApplicationName { get; set; } = "ControleFinanceiro.Tests";

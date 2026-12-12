@@ -7,9 +7,9 @@ namespace ControleFinanceiro.Api.Tests.Infrastructure;
 /// (ex.: ORDER BY em colunas decimal, tipos específicos). São pulados automaticamente quando a
 /// suíte roda em SQLite (PostgreSQL indisponível ou CF_TEST_FORCE_SQLITE=1).
 /// </summary>
-public sealed class SqlServerFactAttribute : FactAttribute
+public sealed class PostgresFactAttribute : FactAttribute
 {
-    public SqlServerFactAttribute()
+    public PostgresFactAttribute()
     {
         if (!CustomWebApplicationFactory.UsesPostgres)
         {

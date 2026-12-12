@@ -2,7 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using ControleFinanceiro.Api.Tests.Infrastructure;
 using ControleFinanceiro.Contracts.Auth;
+using ControleFinanceiro.Infrastructure.Persistence;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ControleFinanceiro.Api.Tests.Identidade;
 
@@ -75,6 +78,21 @@ public sealed class ApiKeysControllerTests(CustomWebApplicationFactory factory)
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var body = await response.Content.ReadFromJsonAsync<ApiKeyCriadaResponse>();
         body!.ExpiraEmUtc.Should().BeCloseTo(DateTime.UtcNow.AddDays(90), TimeSpan.FromMinutes(5));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(400)]
+    public async Task Criar_ComExpiracaoNoPassadoOuAcimaDeUmAno_DeveRetornar400(int dias)
+    {
+        // SEG-24: validade explícita anulava o padrão de 90 dias (chave "eterna" ou já vencida).
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/v1/api-keys",
+            new CriarApiKeyRequest("Bot", DateTime.UtcNow.AddDays(dias)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -184,5 +202,42 @@ public sealed class ApiKeysControllerTests(CustomWebApplicationFactory factory)
 
         var keys = await client.GetFromJsonAsync<List<ApiKeyResponse>>("/api/v1/api-keys");
         keys.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Autenticar_ComApiKey_GravaUltimoUsoNoMaximoUmaVezPorMinuto()
+    {
+        await _factory.ResetDatabaseAsync();
+        var chave = await CriarChaveComoAdministradorAsync();
+        using var client = CriarClienteComApiKey(chave);
+
+        (await client.GetAsync("/api/v1/pessoas")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var primeiro = await UltimoUsoAsync();
+        primeiro.Should().NotBeNull();
+
+        // Dentro do intervalo de um minuto, um novo acesso não grava de novo.
+        var recente = DateTime.UtcNow.AddSeconds(-30);
+        await DefinirUltimoUsoAsync(recente);
+        (await client.GetAsync("/api/v1/pessoas")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await UltimoUsoAsync()).Should().BeCloseTo(recente, TimeSpan.FromMilliseconds(1));
+
+        // Passado o intervalo, grava.
+        await DefinirUltimoUsoAsync(DateTime.UtcNow.AddMinutes(-5));
+        (await client.GetAsync("/api/v1/pessoas")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await UltimoUsoAsync()).Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+    }
+
+    private async Task<DateTime?> UltimoUsoAsync()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.ApiKeys.IgnoreQueryFilters().Select(k => k.UltimoUsoEmUtc).SingleAsync();
+    }
+
+    private async Task DefinirUltimoUsoAsync(DateTime valor)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.ApiKeys.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(k => k.UltimoUsoEmUtc, valor));
     }
 }

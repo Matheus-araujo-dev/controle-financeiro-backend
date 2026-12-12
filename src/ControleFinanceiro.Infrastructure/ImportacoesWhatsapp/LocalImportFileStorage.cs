@@ -1,4 +1,5 @@
 using ControleFinanceiro.Application.ImportacoesWhatsapp;
+using ControleFinanceiro.Infrastructure.Anexos;
 using Microsoft.AspNetCore.Hosting;
 
 namespace ControleFinanceiro.Infrastructure.ImportacoesWhatsapp;
@@ -32,7 +33,8 @@ public sealed class LocalImportFileStorage(IWebHostEnvironment environment) : IF
 
         var sanitizedName = SanitizeFileName(request.NomeArquivo);
         var relativePath = Path.Combine("App_Data", "importacoes-whatsapp", request.ImportacaoId.ToString("N"), sanitizedName);
-        var absolutePath = Path.Combine(environment.ContentRootPath, relativePath);
+        var absolutePath = CaminhoArmazenamento.ResolverDentroDaRaiz(
+            environment.ContentRootPath, relativePath, "Caminho de importação inválido.");
 
         var directory = Path.GetDirectoryName(absolutePath)
             ?? throw new InvalidOperationException("Não foi possível determinar o diretório de armazenamento.");
@@ -43,8 +45,7 @@ public sealed class LocalImportFileStorage(IWebHostEnvironment environment) : IF
         return new FileStorageResult(relativePath.Replace('\\', '/'));
     }
 
-    private static string SanitizeFileName(string fileName)
-    {
-        return new string(fileName.Select(character => UnsafeFileNameChars.Contains(character) ? '_' : character).ToArray());
-    }
+    // Nome vazio, "." ou ".." virava caminho de diretório e a gravação falhava com 500 (SEG-38).
+    private static string SanitizeFileName(string fileName) =>
+        CaminhoArmazenamento.NomeSeguro(fileName, UnsafeFileNameChars, "arquivo");
 }

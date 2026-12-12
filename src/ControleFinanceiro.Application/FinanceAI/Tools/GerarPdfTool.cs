@@ -28,6 +28,8 @@ public sealed class GerarPdfTool(IContentGenerator contentGenerator) : IFinanceT
 
         if (string.IsNullOrWhiteSpace(conteudo))
             return JsonSerializer.Serialize(new { erro = "Conteúdo obrigatório para gerar o PDF." });
+        if (conteudo.Length > LimitesGeracaoConteudo.MaximoCaracteresPdf)
+            return JsonSerializer.Serialize(new { erro = $"O PDF aceita até {LimitesGeracaoConteudo.MaximoCaracteresPdf} caracteres de conteúdo." });
 
         var request = new PdfRequest(titulo, conteudo, subtitulo);
         var bytes = await contentGenerator.GerarPdfAsync(request, cancellationToken);

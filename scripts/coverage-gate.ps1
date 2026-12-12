@@ -5,7 +5,7 @@
 # resumo; o threshold é aplicado sobre a cobertura de linha combinada.
 #
 # Pré-requisitos: coverlet.collector em cada projeto de teste e a ferramenta local ReportGenerator
-# (`dotnet tool restore`). Config de cobertura (exclusões/escopo) em backend/coverlet.runsettings.
+# (`dotnet tool restore`). Config de cobertura (exclusões/escopo) em coverlet.runsettings.
 #
 # Uso:  pwsh scripts/coverage-gate.ps1 [-Threshold 80]
 

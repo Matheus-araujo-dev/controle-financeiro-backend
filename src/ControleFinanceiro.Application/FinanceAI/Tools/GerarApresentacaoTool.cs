@@ -38,6 +38,8 @@ public sealed class GerarApresentacaoTool(IContentGenerator contentGenerator) : 
         var slidesArray = input?["slides"]?.AsArray();
         if (slidesArray is null || slidesArray.Count == 0)
             return JsonSerializer.Serialize(new { erro = "Pelo menos um slide é obrigatório." });
+        if (slidesArray.Count > LimitesGeracaoConteudo.MaximoSlides)
+            return JsonSerializer.Serialize(new { erro = $"A apresentação aceita até {LimitesGeracaoConteudo.MaximoSlides} slides." });
 
         var slides = slidesArray.Select(s => new SlideData(
             s?["titulo"]?.GetValue<string>() ?? "",

@@ -61,6 +61,8 @@ public static class DependencyInjection
         services.Configure<IdentidadeOptions>(configuration.GetSection(IdentidadeOptions.SectionName));
         services.AddSingleton<ITokenService, JwtTokenService>();
         services.AddScoped<IGoogleTokenValidator, GoogleTokenValidator>();
+        services.AddMemoryCache();
+        services.AddSingleton<IRegistroUsoUnico, RegistroUsoUnicoMemoria>();
 
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(
@@ -189,7 +191,7 @@ public static class DependencyInjection
         services.AddPolicyRegistry((sp, registry) =>
         {
             var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
-            foreach (var client in new[] { "Anthropic", "Whisper", "WhatsappBridge" })
+            foreach (var client in new[] { "Anthropic", "OpenAiCompatible", "Whisper", "WhatsappBridge" })
             {
                 var logger = loggerFactory.CreateLogger($"HttpResilience.{client}");
                 registry.Add($"{client}.retry", HttpResiliencePolicies.RetryPolicy(logger, client));
@@ -206,24 +208,32 @@ public static class DependencyInjection
         services.AddDataProtection()
             .SetApplicationName(NomeAplicacaoDataProtection)
             .PersistKeysToDbContext<AppDbContext>();
+        // Cada provedor tem o seu circuit breaker: falha de um não abre o do outro (SEG-38). O tempo
+        // máximo por chamada (60 s) é definido no ResolvingLlmClient, ao montar o cliente.
         services.AddHttpClient("Anthropic")
             .AddPolicyHandlerFromRegistry("Anthropic.retry")
             .AddPolicyHandlerFromRegistry("Anthropic.cb");
         services.AddHttpClient("OpenAiCompatible")
-            .AddPolicyHandlerFromRegistry("Anthropic.retry")
-            .AddPolicyHandlerFromRegistry("Anthropic.cb");
+            .AddPolicyHandlerFromRegistry("OpenAiCompatible.retry")
+            .AddPolicyHandlerFromRegistry("OpenAiCompatible.cb");
         // BaseUrl definida pela família: sem o circuit breaker compartilhado (uma
         // URL ruim de uma família não pode derrubar o provedor das outras) e só
         // conecta em endereço público.
         services.AddHttpClient(ResolvingLlmClient.ClienteBaseUrlDaFamilia)
             .ConfigurePrimaryHttpMessageHandler(ConexaoDestinoPublico.CriarHandler)
-            .AddPolicyHandlerFromRegistry("Anthropic.retry");
+            .AddPolicyHandlerFromRegistry("OpenAiCompatible.retry");
         services.AddScoped<ILlmEffectiveOptionsResolver, LlmEffectiveOptionsResolver>();
         services.AddScoped<ILlmApiKeyProtector, LlmApiKeyProtector>();
         services.AddScoped<MuseLlmClient>();
         services.AddScoped<ResolvingLlmClient>();
-        services.AddScoped<ILlmClient>(sp => sp.GetRequiredService<ResolvingLlmClient>());
-        services.AddScoped<ILlmVisionClient>(sp => sp.GetRequiredService<ResolvingLlmClient>());
+        // Toda chamada ao provedor passa pelo orçamento diário da família (SEG-08).
+        services.AddScoped(sp => new LlmComOrcamento(
+            sp.GetRequiredService<ResolvingLlmClient>(),
+            sp.GetRequiredService<ResolvingLlmClient>(),
+            sp.GetRequiredService<IOrcamentoAgenteService>(),
+            sp.GetRequiredService<IAppDbContext>()));
+        services.AddScoped<ILlmClient>(sp => sp.GetRequiredService<LlmComOrcamento>());
+        services.AddScoped<ILlmVisionClient>(sp => sp.GetRequiredService<LlmComOrcamento>());
 
         var openAiOptions = configuration.GetSection(OpenAiOptions.SectionName).Get<OpenAiOptions>() ?? new OpenAiOptions();
         if (!string.IsNullOrWhiteSpace(openAiOptions.ApiKey))
@@ -261,6 +271,9 @@ public static class DependencyInjection
     }
 
     // Railway injects DATABASE_URL as a postgres:// URI; Npgsql expects key=value format.
+    // SEG-38: porta ausente vira 5432 (não -1), usuário e senha são decodificados, o resultado sai do
+    // builder do Npgsql (uma senha com ';' não injeta parâmetros) e o "sslmode" da URL é respeitado —
+    // ex.: ?sslmode=verify-full para validar o certificado. Sem ele, SSL obrigatório (Require).
     internal static string ResolveConnectionString(string cs)
     {
         if (!cs.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) &&
@@ -269,7 +282,32 @@ public static class DependencyInjection
 
         var uri = new Uri(cs);
         var userInfo = uri.UserInfo.Split(':', 2);
-        var db = uri.AbsolutePath.TrimStart('/');
-        return $"Host={uri.Host};Port={uri.Port};Database={db};Username={userInfo[0]};Password={Uri.UnescapeDataString(userInfo[1])};SSL Mode=Require;Trust Server Certificate=true";
+        var builder = new Npgsql.NpgsqlConnectionStringBuilder
+        {
+            Host = uri.Host,
+            Port = uri.IsDefaultPort || uri.Port <= 0 ? 5432 : uri.Port,
+            Database = Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/')),
+            Username = Uri.UnescapeDataString(userInfo[0]),
+            Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : null,
+            SslMode = LerSslMode(uri.Query)
+        };
+
+        return builder.ConnectionString;
+    }
+
+    private static Npgsql.SslMode LerSslMode(string query)
+    {
+        foreach (var parte in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var chaveValor = parte.Split('=', 2);
+            if (chaveValor.Length == 2
+                && chaveValor[0].Equals("sslmode", StringComparison.OrdinalIgnoreCase)
+                && Enum.TryParse<Npgsql.SslMode>(chaveValor[1].Replace("-", string.Empty), ignoreCase: true, out var modo))
+            {
+                return modo;
+            }
+        }
+
+        return Npgsql.SslMode.Require;
     }
 }

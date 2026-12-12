@@ -10,13 +10,23 @@ namespace ControleFinanceiro.Api.BackgroundServices;
 /// </summary>
 public sealed class AtualizacaoStatusContasWorker(
     IServiceScopeFactory scopeFactory,
-    ILogger<AtualizacaoStatusContasWorker> logger) : BackgroundService
+    ILogger<AtualizacaoStatusContasWorker> logger,
+    EstadoMigracoes estadoMigracoes) : BackgroundService
 {
     private static readonly TimeSpan IntervaloVerificacao = TimeSpan.FromHours(4);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("Trabalhador de Atualização de Status de Contas iniciado.");
+
+        try
+        {
+            await estadoMigracoes.AguardarAsync(stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
 
         while (!stoppingToken.IsCancellationRequested)
         {

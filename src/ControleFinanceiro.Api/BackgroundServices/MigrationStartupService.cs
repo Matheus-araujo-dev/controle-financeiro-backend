@@ -6,13 +6,25 @@ namespace ControleFinanceiro.Api.BackgroundServices;
 public sealed class MigrationStartupService(
     IServiceScopeFactory scopeFactory,
     ILogger<MigrationStartupService> logger,
-    IHostApplicationLifetime lifetime) : IHostedService
+    IHostApplicationLifetime lifetime,
+    EstadoMigracoes estadoMigracoes) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
         lifetime.ApplicationStarted.Register(() =>
         {
-            _ = Task.Run(() => RunMigrationsAsync(cancellationToken), cancellationToken);
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await RunMigrationsAsync(cancellationToken);
+                }
+                finally
+                {
+                    // Mesmo se a migration falhar, os workers seguem como antes (e registram o erro).
+                    estadoMigracoes.Liberar();
+                }
+            }, cancellationToken);
         });
         return Task.CompletedTask;
     }

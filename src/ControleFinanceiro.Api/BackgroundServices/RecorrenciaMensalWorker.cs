@@ -6,13 +6,23 @@ namespace ControleFinanceiro.Api.BackgroundServices;
 public sealed class RecorrenciaMensalWorker(
     IServiceScopeFactory scopeFactory,
     ILogger<RecorrenciaMensalWorker> logger,
-    IClock clock) : BackgroundService
+    IClock clock,
+    EstadoMigracoes estadoMigracoes) : BackgroundService
 {
     private static readonly TimeSpan IntervaloVerificacao = TimeSpan.FromHours(4);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("Trabalhador de Recorrência Mensal iniciado.");
+
+        try
+        {
+            await estadoMigracoes.AguardarAsync(stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
 
         // Roda na inicialização e a cada intervalo, não apenas no dia 1: a geração é
         // idempotente (materializa só datas pendentes desde o início da regra), então

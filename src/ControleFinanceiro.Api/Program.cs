@@ -126,7 +126,12 @@ var healthChecks = builder.Services.AddHealthChecks()
 healthChecks.AddCheck<DistributedCacheHealthCheck>("cache", tags: ["cache", "infra"]);
 if (!builder.Environment.IsEnvironment("Testing"))
 {
+    builder.Services.AddSingleton<ControleFinanceiro.Api.BackgroundServices.EstadoMigracoes>();
     builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.MigrationStartupService>();
+}
+else
+{
+    builder.Services.AddSingleton(ControleFinanceiro.Api.BackgroundServices.EstadoMigracoes.JaConcluidas());
 }
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.RecorrenciaMensalWorker>();
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.AtualizacaoStatusContasWorker>();

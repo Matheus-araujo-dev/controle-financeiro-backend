@@ -6,6 +6,7 @@ namespace ControleFinanceiro.Application.Financeiro.ContasPagar;
 public interface IContaPagarCommandService
 {
     Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, CancellationToken cancellationToken);
+    Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, string? chaveIdempotencia, CancellationToken cancellationToken);
     Task<ContaPagarDetalheResponse?> AtualizarAsync(Guid id, AtualizarContaPagarRequest request, CancellationToken cancellationToken);
     Task<ContaPagarDetalheResponse?> AlterarFuturasAsync(Guid id, AtualizarContaPagarRequest request, CancellationToken cancellationToken);
     Task<ContaPagarDetalheResponse?> GerarOcorrenciasAsync(Guid id, GerarOcorrenciasRecorrenciaRequest request, CancellationToken cancellationToken);

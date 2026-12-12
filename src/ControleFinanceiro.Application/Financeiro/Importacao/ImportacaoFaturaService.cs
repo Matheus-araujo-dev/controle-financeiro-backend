@@ -50,17 +50,15 @@ public sealed class ImportacaoFaturaService(
                 parseResult.AvisoFormato ?? "Nenhum item encontrado no arquivo.");
         }
 
-        // Compras iguais no mesmo PDF são ocorrências independentes, com chaves estáveis na reimportação.
+        // Compras iguais no mesmo arquivo (PDF, CSV ou OFX) são ocorrências independentes, com chaves
+        // estáveis na reimportação (INT-27: em CSV/OFX as duas recebiam a mesma chave e violavam o índice único).
         var occurrences = new Dictionary<string, int>();
         var keyedItems = parseResult.Itens.Select(item =>
         {
             var key = CsvFaturaParser.GerarChave(item);
-            if (item.DataVencimentoFatura.HasValue)
-            {
-                occurrences.TryGetValue(key, out var count);
-                occurrences[key] = ++count;
-                if (count > 1) key += $"-{count}";
-            }
+            occurrences.TryGetValue(key, out var count);
+            occurrences[key] = ++count;
+            if (count > 1) key += $"-{count}";
             return (Item: item, Key: key);
         }).ToArray();
         var chaves = keyedItems
@@ -267,7 +265,8 @@ public sealed class ImportacaoFaturaService(
                 db.RateiosContaGerencial.AddRange(parcela.Rateios);
             }
 
-            if (item.DataVencimentoFatura.HasValue) existentesSet.Add(chaveCompleta);
+            // A mesma chave repetida no pedido é a mesma compra: só a primeira é criada.
+            existentesSet.Add(chaveCompleta);
             criadas++;
         }
 

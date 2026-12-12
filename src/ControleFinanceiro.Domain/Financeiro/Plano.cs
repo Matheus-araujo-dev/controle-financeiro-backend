@@ -28,11 +28,17 @@ public sealed class Plano : TenantEntity
 
     public decimal TotalRetirado { get; private set; }
 
+    /// <summary>
+    /// Soma do que foi efetivamente aportado (o valor mensal vigente em cada parcela adiantada).
+    /// Guardado à parte para que mudar o valor mensal não reescreva o saldo já acumulado.
+    /// </summary>
+    public decimal TotalAportado { get; private set; }
+
     public bool Cancelado { get; private set; }
 
     public decimal ValorTotal => ValorMensal * NumParcelas;
 
-    public decimal TotalAcumulado => (ValorMensal * ParcelasPagas) - TotalRetirado;
+    public decimal TotalAcumulado => TotalAportado - TotalRetirado;
 
     public bool Concluido => ParcelasPagas >= NumParcelas;
 
@@ -86,6 +92,9 @@ public sealed class Plano : TenantEntity
         if (valorMensal <= 0)
             throw new ArgumentException("Valor mensal deve ser maior que zero.", nameof(valorMensal));
 
+        if (numParcelas <= 0)
+            throw new ArgumentException("Número de parcelas deve ser maior que zero.", nameof(numParcelas));
+
         if (numParcelas < ParcelasPagas)
             throw new ArgumentException("Número de parcelas não pode ser menor que as parcelas já pagas.", nameof(numParcelas));
 
@@ -104,6 +113,7 @@ public sealed class Plano : TenantEntity
             throw new InvalidOperationException("Plano já está concluído.");
 
         ParcelasPagas++;
+        TotalAportado += ValorMensal;
     }
 
     public void RetirarDinheiro(decimal valor)

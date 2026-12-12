@@ -68,7 +68,7 @@ O backend tem base sólida (ver seção 12): filtro global de tenant em todas as
 
 Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo problema. Além dos 186 itens acima, a seção 10 lista 67 itens de código morto e 43 de documentação desatualizada, que os relatórios trouxeram sem severidade (aqui tratados como BAIXO).
 
-**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais no PR #256 (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial no PR #258 (liquidar/estornar a conta da fatura passa a usar a competência por vencimento; falta persistir a competência/`FaturaCartaoId` no item). No PR #268 (plataforma): **SEG-09**, **SEG-10**, **INT-21**, **LOG-03**, **LOG-04** e **LOG-06** corrigidos, **LOG-05** e **LOG-07** concluídos (iniciados no #251) e **INT-08** parcial. No PR #266: **INT-07**, **INT-12**, **INT-14**, **LOG-01** e **LOG-02** corrigidos (e **INT-13** concluído). **INT-09**, **INT-10**, **INT-11**, **INT-15**, **INT-16** e **PERF-01** corrigidos no PR #267. Na limpeza da branch `claude/limpeza-backend`: **LIM-01** corrigido, **LIM-06** e **LIM-C67** parciais, **LIM-C62** a **LIM-C65** removidos. Os demais estão **Aberto**.
+**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais no PR #256 (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial no PR #258 (liquidar/estornar a conta da fatura passa a usar a competência por vencimento; falta persistir a competência/`FaturaCartaoId` no item). No PR #268 (plataforma): **SEG-09**, **SEG-10**, **INT-21**, **LOG-03**, **LOG-04** e **LOG-06** corrigidos, **LOG-05** e **LOG-07** concluídos (iniciados no #251) e **INT-08** parcial. No PR #266: **INT-07**, **INT-12**, **INT-14**, **LOG-01** e **LOG-02** corrigidos (e **INT-13** concluído). **INT-09**, **INT-10**, **INT-11**, **INT-15**, **INT-16** e **PERF-01** corrigidos no PR #267. Na limpeza da branch `claude/limpeza-backend`: **LIM-01** corrigido, **LIM-06** e **LIM-C67** parciais, **LIM-C62** a **LIM-C65** removidos. No PR #275 (integridade): **INT-06**, **INT-08**, **INT-13** e **INT-23** a **INT-41**, **INT-43** a **INT-46** corrigidos; **INT-01** continua parcial (falta só apurar o dano em produção). Os demais estão **Aberto**.
 
 **Contrato de liquidação (achado API-02 da revisão do frontend):** a tela de liquidação permite dividir o pagamento em mais de um meio/conta, mas o contrato não tinha campo para isso e a divisão era descartada. No PR #258, `LiquidarContaPagarRequest` e `LiquidarContaReceberRequest` ganharam o campo opcional `meiosPagamento` (`[{ contaBancariaId, valor, formaPagamentoId? }]`): cada item gera uma movimentação realizada na sua conta bancária, a soma precisa ser igual a `valorLiquidacao` (e ao valor efetivamente movimentado, no caso da conta gerada pela fatura) e `contaBancariaId` do request precisa ser uma das contas da lista. Sem o campo (ou com lista vazia) o comportamento é o anterior. Não houve migration: o domínio já aceitava várias movimentações realizadas por conta (liquidação parcial). Limite conhecido: a forma de pagamento por meio é só validada, não persistida — `MovimentacaoFinanceira` não tem `FormaPagamentoId`, como já acontecia com `formaPagamentoId` do request.
 
@@ -359,7 +359,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 ## 4. Integridade de dados e regras financeiras
 
 ### INT-01 — Migrations de dedup apagam compras legítimas de cartão (perda irreversível)
-- **Severidade:** CRÍTICO · **Status:** Parcial — PR #247 neutraliza as migrations; o dano em produção ainda está em apuração
+- **Severidade:** CRÍTICO · **Status:** Parcial — PR #247 neutraliza as migrations; no PR #275, `FixDuplicateImportAndUniqueIndex` deixa de apagar duplicatas (só marca a chave) e um teste falha se qualquer migration tiver `DELETE`/`TRUNCATE` em lançamentos ou cadastros. Pendente, fora do código: apurar o dano em produção comparando backup anterior a 2026-11-09 (o dono vai apagar os lançamentos de produção)
 - **Onde:** `Infra/Migrations/20261109180000_CleanAdditionalPayerDuplicatesAndBackfill.cs:22-71` e `:75-130`; `Infra/Migrations/20261109200000_AggressiveDedup.cs:26-170`; `Infra/Migrations/20261110120000_UltraAggressiveDedup.cs:20-155`
 - **Problema:** três critérios apagam `contas_pagar` (mais rateios e `contas_receber` de reembolso do grupo) que não são duplicatas: (1) toda conta com `CartaoId`, sem `ChaveSerieImportacaoCartao` e com `GrupoPagadoresId` cujo grupo não tenha membro com chave — exatamente o formato de uma compra de cartão lançada manualmente e dividida entre pagadores (`ContaPagarCriacaoService.cs:138-150`); (2) qualquer par com mesmo cartão, vencimento, descrição, data de compra, valor, parcela e pagador; (3) o mesmo, ignorando a descrição. O código de leitura afirma o contrário como regra (`BradescoPdfFaturaReader.cs:93-94`, `invoice_image.py:20-21`).
 - **Impacto:** fatura com iFood R$ 30,00 e Uber R$ 30,00, à vista, mesmo pagador → sobra um; o passo final recalcula `faturas_cartao.ValorTotal` e a fatura fica R$ 30 menor, sem rastro (DELETE em SQL bruto não passa pela auditoria). Como `MigrationStartupService.cs:40` roda `MigrateAsync` no boot, provavelmente já rodou em produção e roda de novo em banco novo ou restaurado de backup antigo. **O banco de produção não foi verificado**: o tamanho do dano real depende dos dados que existiam em 09–10/11.
@@ -394,7 +394,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** calcular a competência só da primeira parcela e somar meses à competência, derivando fechamento e vencimento com `CriarDataSegura`.
 
 ### INT-06 — Competência da compra de cartão é derivada por fórmulas diferentes em cada caso de uso
-- **Severidade:** ALTO · **Status:** Parcial (PR #258) — aplicado o paliativo: liquidar e estornar pela conta gerada no fechamento (`ContaPagarLiquidacaoService.ListarItensDaFaturaAsync`) usam `CalcularPorDataVencimento`, a mesma regra da sincronização, listagem, pagamento e estorno pela tela da fatura. Reproduzido em teste: compra de 30/01 em 3x com fechamento dia 29 tinha a 2ª parcela (emissão truncada para 28/02) liquidada junto com a fatura de fevereiro; compra com `DataCompra` diferente de `DataEmissao` ficava `EM_FATURA` em fatura Paga. O definitivo (persistir a competência/`FaturaCartaoId` no item, com migration e backfill) continua aberto, assim como a seleção de itens repetida em `FaturaCartaoAppService`
+- **Severidade:** ALTO · **Status:** Corrigido no PR #275 — a fonte única é o `DataVencimento` gravado na compra (definido na criação pela data da compra e pelo cartão): todos os casos de uso que selecionam itens de uma fatura (sincronização, listagem, pagar/estornar pela fatura e pela conta gerada, bloqueio de fatura fechada) usam `ItensDaFatura`, sobre `FaturaCartaoCompetencia.CalcularPorDataVencimento`. Não foi criada coluna de competência: ela seria uma segunda cópia do que o vencimento já determina
 - **Onde:** `Domain/Financeiro/ContaPagar.cs:319, 366-369, 59, 637-650`; `App/Financeiro/ContasPagar/ContaPagarLiquidacaoService.cs:112-114,156-158` (por `DataEmissao`) versus `App/Financeiro/Faturas/FaturaCartaoAppService.cs:331-336,522-527,555-558,739-742` e `ContaPagarLiquidacaoService.cs:327-328` (por `DataVencimento`)
 - **Problema:** a qual fatura a compra pertence é reinferido em cada caso de uso, com entradas diferentes. Sincronização, listagem, pagar e estornar pela tela da fatura usam `CalcularPorDataVencimento`; liquidar/estornar pela conta gerada no fechamento usa `Calcular(DataEmissao)`. `FaturaCartaoId` existe mas não é preenchido na criação da compra.
 - **Impacto:** compra com `ForcarProximaFatura`, com `DataCompra` diferente de `DataEmissao`, importada com vencimento explícito, ou parcela cuja emissão foi sobrescrita pela edição em grupo (INT-31): ao liquidar a conta "Fatura X — 2026-06", o item fica `EM_FATURA` dentro de uma fatura Paga, ou um item de outra competência é marcado Liquidado. O estorno tem o mesmo desvio.
@@ -408,7 +408,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** no preview, marcar como "possível duplicata" o item que casa com ContaPagar existente do mesmo cartão por (valor, data de compra ±1 dia) e não importar por padrão; bloquear itens de fatura Fechada/Paga; unificar a chave entre formatos. Se o fluxo de `App/Conciliacao` for o oficial, considerar aposentar este endpoint.
 
 ### INT-08 — Criação de conta não é atômica e valida vínculo depois do commit
-- **Severidade:** ALTO · **Status:** Parcial no PR #268 (criação de conta a pagar/receber — conta, regra, ocorrências geradas e vínculo — e a edição que cria recorrência rodam em `IAtomicOperation`; o vínculo de origem é validado antes de qualquer gravação. Falta `Idempotency-Key` nos POSTs: o duplo clique ainda cria duas contas)
+- **Severidade:** ALTO · **Status:** Corrigido (PR #268 e PR #275) — criação atômica com validação do vínculo antes de gravar (PR #268); no PR #275, `POST /contas-pagar` e `POST /contas-receber` aceitam o cabeçalho `Idempotency-Key` (até 100 caracteres): a chave é gravada na mesma transação da conta e o reenvio ou o duplo clique devolve a conta já criada
 - **Onde:** `App/Financeiro/ContasPagar/ContaPagarCriacaoService.cs:90-96,164-168,174-188`; `App/Financeiro/ContasReceber/ContaReceberCriacaoService.cs:77-85,143-148,154-168`; `App/Financeiro/ContasPagar/ContaPagarRecorrenciaService.cs:121-128`
 - **Problema:** sequência `SaveChanges` (conta + regra) → `GerarPorRegraAsync` (outro `SaveChanges`) → vínculo de origem (terceiro `SaveChanges`, onde se valida se `ContaVinculadaOrigemId` existe). Sem transação e sem chave de idempotência no POST.
 - **Impacto:** `ContaVinculadaOrigemId` inválido → 400, mas a conta já foi gravada; o reenvio cria a segunda. Falha em `GerarPorRegraAsync` → no reenvio existem duas regras ativas gerando ocorrências duplicadas todo mês. Duplo clique também duplica.
@@ -443,7 +443,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** importar apenas débitos e descartar `PAYMENT`/`XFER`/`CREDIT`; cobrir com teste.
 
 ### INT-13 — Aprovação de importação WhatsApp não é atômica nem idempotente (duplica compras)
-- **Severidade:** ALTO · **Status:** Parcial (PR #256) — `AprovarImportacaoAsync` valida antes de gravar, é idempotente para importação já confirmada e roda em `atomic.ExecutarAsync`. Completar/reabrir passaram a rodar em transação no PR #266 (INT-14)
+- **Severidade:** ALTO · **Status:** Corrigido (PRs #256, #266 e PR #275) — no PR #275, `AprovarRevisao` recusa importação já confirmada e a aprovação recusa importação que já gerou lançamentos antes de materializar qualquer coisa; tudo roda numa transação serializável
 - **Onde:** `App/ImportacoesWhatsapp/ImportacaoWhatsappAprovacaoService.cs:38-61, 129-158` (`SaveChanges` em 152, 631, 673); `Domain/ImportacoesWhatsapp/ImportacaoWhatsapp.cs:139-154`
 - **Problema:** (a) as contas são gravadas antes de `importacao.AprovarRevisao()`, sem transação; (b) `AprovarRevisao()` não rejeita importação já `Confirmado` e `AprovarImportacaoAsync` não verifica `ImportacaoJaPossuiGeracaoFinanceiraAsync`.
 - **Impacto:** (1) importação com um item ainda `Sugerido`: as contas dos confirmados são gravadas, depois vem 400 "Revise todos os itens"; ao aprovar de novo, as compras avulsas são criadas pela segunda vez. (2) Duplo clique/retry duplica compras avulsas (só há dedupe contra `Origem == Manual`, linhas 428-436). (3) Falha no meio deixa estado parcial.
@@ -520,133 +520,133 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** curto prazo: `ENV TZ=America/Sao_Paulo` no Dockerfile (validar com `date` no container). Correto: um único `Hoje()` em Brasília via `IClock`/`TimeProvider` em todos os pontos acima; no domínio, `Retomar(DateOnly hoje)` e `CriarParaFatura(..., DateOnly dataEmissao)`. Tratar `EmFatura` na projeção do resumo da pessoa. Jobs de alerta: ver LOG-23.
 
 ### INT-23 — Dia de fechamento 29–31 em mês curto inverte a regra da compra no dia do fechamento
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (a compra é comparada com o dia de fechamento efetivo do mês, `Min(diaFechamento, dias do mês)`, e o vencimento vai para o mês seguinte pelos dias configurados, não pelas datas truncadas)
 - **Onde:** `Domain/Financeiro/FaturaCartaoCompetencia.cs:21, 26-33, 54`
 - **Problema:** a comparação usa o dia configurado (`dataCompra.Day >= diaFechamento`), mas a data de fechamento usa o dia truncado.
 - **Impacto:** fechamento dia 30, compra em 28/02 (fechamento efetivo) → entra na fatura de fevereiro; em qualquer outro mês iria para a seguinte. Fechamento 28 e vencimento 30: a fatura de fevereiro vence em 30/03, mesma data da de março, e `CalcularPorDataVencimento(30/03)` devolve só março (caso raro).
 - **Correção recomendada:** comparar com o dia efetivo (`Math.Min(diaFechamento, DaysInMonth)`) e decidir "vencimento no mês seguinte" pelos dias configurados.
 
 ### INT-24 — `Plano.Atualizar` reescreve o saldo acumulado ao mudar o valor mensal
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (`Plano.TotalAportado` guarda o que foi aportado em cada parcela; `TotalAcumulado = TotalAportado − TotalRetirado`; a migration `IntegridadeFinanceira` faz o backfill com `ValorMensal × ParcelasPagas`; `Atualizar` recusa número de parcelas ≤ 0)
 - **Onde:** `Domain/Financeiro/Plano.cs:35, 75-96`
 - **Problema:** `TotalAcumulado = ValorMensal * ParcelasPagas − TotalRetirado` usa o valor mensal atual para parcelas já pagas. `Atualizar` não valida `numParcelas > 0`.
 - **Impacto:** 5 parcelas pagas de R$ 100; editar para R$ 200 → acumulado vira R$ 1.000 e `RetirarDinheiro` libera dinheiro que não existe. Reduzir para R$ 50 com R$ 400 retirados → acumulado −150. `numParcelas = 0` deixa o plano "Concluído".
 - **Correção recomendada:** guardar `TotalAportado` e somar em `AdiantarParcela`, ou bloquear a troca de valor com parcelas pagas; validar `numParcelas >= 1`.
 
 ### INT-25 — Calendário de dias úteis sem o feriado nacional de 20/11
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (20/11 é feriado nacional a partir de 2024)
 - **Onde:** `Domain/Financeiro/CalendarioBrasil.cs:5-15`
 - **Problema:** falta Consciência Negra (feriado nacional desde a Lei 14.759/2023).
 - **Impacto:** recorrência "N-ésimo dia útil" em novembro sai um dia útil adiantada.
 - **Correção recomendada:** adicionar "20-11" **depois** de INT-03, senão as ocorrências de novembro já geradas ganham duplicata.
 
 ### INT-26 — `ParcelamentoHelper` e `RateioPlano`: bordas que quebram e validação contornável
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (`Distribuir` espalha o resto de centavo em centavo nas últimas parcelas, com o sinal certo; `DistribuirRateios` usa `CreateSigned`, ignora rateio zerado e trata total zero; `RateioPlano` só nasce pelas fábricas)
 - **Onde:** `Domain/Financeiro/ParcelamentoHelper.cs:12-20, 31-51`; `Domain/Financeiro/RateioPlano.cs:3-18`; `App/Financeiro/ContasPagar/ContaPagarSharedHelper.cs:370`; `App/Financeiro/ContasReceber/ContaReceberSharedHelper.cs:109`; `App/Conciliacao/ConciliacaoFaturaAppService.cs:278`
 - **Problema:** todo o resto vai para a última parcela; valor menor que n centavos gera parcelas de 0,00 e `DefinirCampos` lança. `DistribuirRateios` usa `RateioPlano.Create` (exige valor > 0): crédito parcelado em cartão (permitido por `ContaPagar.cs:762`) lança. `RateioPlano` tem construtor público e a Application usa `new RateioPlano(...)` em três pontos, pulando validação e arredondamento.
 - **Impacto:** rateios [99,99 ; 0,01] em 3x → exceção. Crédito de −R$ 300 em 3x no cartão → exceção.
 - **Correção recomendada:** espalhar o resto um centavo por parcela; `CreateSigned` em `DistribuirRateios`; trocar os três `new` pelas fábricas.
 
 ### INT-27 — Importação CSV/OFX falha com 500 quando o arquivo tem duas compras idênticas
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (o contador de ocorrências da chave vale para todos os formatos e a confirmação registra cada chave gravada; duas compras idênticas no CSV/OFX entram as duas)
 - **Onde:** `App/Financeiro/Importacao/ImportacaoFaturaService.cs:57-63,231`; índice único em `Infra/Persistence/Configurations/ContaPagarConfiguration.cs:60-62`
 - **Problema:** o sufixo `-2` da chave e o `existentesSet.Add` só acontecem com `DataVencimentoFatura` (PDF). Em CSV/OFX dois itens iguais recebem a mesma chave.
 - **Impacto:** duas corridas de R$ 12,00 no mesmo dia → violação do índice único; a importação inteira falha.
 - **Correção recomendada:** aplicar o contador de ocorrências a todos os formatos.
 
 ### INT-28 — Conta a pagar gerada no fechamento da fatura fica solta em relação à fatura
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (a conta da fatura — `FaturaCartaoId` sem `CartaoId` — só é paga pelo valor integral, não é editada nem cancelada diretamente; quando uma compra muda numa fatura Fechada, a sincronização atualiza o valor da conta ainda não paga)
 - **Onde:** `App/Financeiro/Faturas/FaturaCartaoAppService.cs:416-429,599-602`; `App/Financeiro/ContasPagar/ContaPagarLiquidacaoService.cs:47-105`; `App/Financeiro/ContasPagar/ContaPagarRecorrenciaService.cs:28-33`
 - **Problema:** (a) a conta nasce com o `ValorTotal` do momento; a sincronização atualiza a fatura fechada, mas não a conta; (b) liquidar R$ 500 de uma fatura de R$ 2.000 deixa a conta `PARCIAL` e mesmo assim marca a fatura como Paga e todos os itens como Liquidados; (c) editar ou cancelar essa conta pelos endpoints comuns não tem guarda.
 - **Impacto:** fatura "Paga" com saída bancária menor que o total; conta e fatura com valores diferentes.
 - **Correção recomendada:** para conta com `FaturaCartaoId` e sem `CartaoId`, exigir liquidação integral, bloquear edição/cancelamento direto e atualizar o valor quando o total mudar.
 
 ### INT-29 — Fechamento mensal não trava o período e conta cartão em dobro
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (o total de despesas do fechamento conta a compra, não a conta consolidada da fatura; compra `EM_FATURA` é pendência; com o mês fechado, incluir, editar, liquidar, estornar, cancelar ou excluir conta a pagar/receber que vence nele é recusado na gravação — vale para tela, importação, agente e worker — até reabrir o mês)
 - **Onde:** `App/Financeiro/Fechamentos/FechamentoMensalAppService.cs:63-73`; nenhum serviço de `Financeiro/` consulta `FechamentosMensais`
 - **Problema:** `totalDespesas` soma todas as ContasPagar com vencimento no mês, incluindo as compras de cartão e a conta da fatura. Depois de fechado, criar, editar, liquidar, estornar e cancelar continuam liberados. `EM_FATURA` não entra em pendentes nem bloqueia.
 - **Impacto:** mês com R$ 3.000 no cartão e fatura vencendo no mesmo mês mostra R$ 6.000. Os totais gravados ficam desatualizados sem aviso. A regra não está documentada em nenhum sentido.
 - **Correção recomendada:** excluir do total as contas com `FaturaCartaoId` e sem `CartaoId` (ou o inverso); adicionar guarda de "competência fechada" nos comandos.
 
 ### INT-30 — Criação com múltiplos pagadores ignora recorrência, cartão e compra planejada, e quebra com desconto/juros
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (com vários pagadores: recorrência é recusada; compra no cartão usa as parcelas de cartão e fica `EM_FATURA`; compra planejada é marcada; desconto, juros e multa são distribuídos por pagador; `ValoresPorPagador` precisa fechar o valor original com o mesmo sinal; liquidação automática vale para todas as contas)
 - **Onde:** `App/Financeiro/ContasPagar/ContaPagarCriacaoService.cs:102-172`; `App/Financeiro/ContasReceber/ContaReceberCriacaoService.cs:91-152`
 - **Problema:** recorrência é validada mas a regra nunca é criada (`:146`); com forma cartão usa `CriarParcelas` com `PENDENTE` em vez de `CriarParcelasCartao`; `OrigemCompraPlanejadaId` não marca a compra planejada; `ValorDesconto / n` não arredonda e, com desconto/juros/multa, `ValidarRateios` lança `ArgumentException` não tratada; `ValoresPorPagador` não é conferido contra `ValorOriginal`; liquidação automática só para o primeiro pagador (`:158-162`).
 - **Impacto:** R$ 100 com R$ 10 de desconto e 3 pagadores → 500. Compra no cartão dividida entre 2 pessoas → item fantasma na fatura (entra na soma, some da listagem e não pode ser liquidado: `ContaPagarLiquidacaoService.cs:40-41`).
 - **Correção recomendada:** reutilizar o fluxo simples por pagador (com `ParcelamentoHelper.Distribuir`), validar a soma de `ValoresPorPagador` e rejeitar explicitamente recorrência nesse modo se não for suportada.
 
 ### INT-31 — Edição propagada às parcelas sobrescreve descrição, emissão e valor de cada parcela
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (a propagação ao grupo copia só os campos comuns e o rateio proporcional; descrição, emissão, vencimento, valores e data da compra de cada parcela são mantidos)
 - **Onde:** `App/Financeiro/ContasPagar/ContaPagarRecorrenciaService.cs:98-119`; `App/Financeiro/ContasPagar/ContaPagarSharedHelper.cs:268-282`
 - **Problema:** para cada parcela futura aplica o mesmo request, mudando só `DataVencimento`. A propagação é automática sempre que a conta editada é a parcela 1.
 - **Impacto:** editar a observação da parcela 1/10 faz todas as abertas se chamarem "… 1/10", com a mesma emissão/compra e o mesmo `ValorOriginal` (a última perde o ajuste de centavos). A emissão igualada alimenta INT-06.
 - **Correção recomendada:** propagar apenas campos compartilhados (recebedor, pagador, forma, rateio proporcional, observação).
 
 ### INT-32 — Pagamento parcial aceita valor acima do saldo
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (com pagamento parcial registrado, a nova liquidação não passa do saldo restante — pagar e receber)
 - **Onde:** `App/Financeiro/ContasPagar/ContaPagarLiquidacaoService.cs:49,69,85`; `App/Financeiro/ContasReceber/ContaReceberLiquidacaoService.cs:42,60,72`
 - **Problema:** o excesso só é verificado contra o `ValorLiquido` total, não contra o saldo restante.
 - **Impacto:** conta de 100 com 50 já pagos; nova liquidação de 80 → Liquidada com 130 em movimentações.
 - **Correção recomendada:** rejeitar `ValorLiquidacao > ValorLiquido − saldoJaLiquidado` quando já houver parcial.
 
 ### INT-33 — Editar conta redefine o status
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (a edição mantém o status atual, exceto compra no cartão que não esteja parcial, que fica `EM_FATURA`)
 - **Onde:** `App/Financeiro/ContasPagar/ContaPagarSharedHelper.cs:272-273`; `App/Financeiro/ContasReceber/ContaReceberSharedHelper.cs:347`
 - **Problema:** ContaPagar volta para `PENDENTE` qualquer status que não seja `FUTURO` (inclusive `PARCIAL` e `VENCIDA`); ContaReceber força `PENDENTE` sempre.
 - **Impacto:** conta `PARCIAL` editada perde o status e o "valor pago" some da listagem. Em ContaReceber, `AlterarFuturasAsync` transforma todas as `FUTURO` em `PENDENTE`, inflando o total pendente.
 - **Correção recomendada:** preservar o status na edição, trocando apenas entre `EM_FATURA` e `PENDENTE` quando o cartão muda.
 
 ### INT-34 — Adiantar parcela de plano em duplo clique gera duas contas a pagar
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (`Plano` entrou no controle de concorrência otimista; a segunda gravação do mesmo plano falha)
 - **Onde:** `App/Financeiro/Planos/PlanoAppService.cs:97-150`
 - **Problema:** `Plano` não tem token de concorrência; duas requisições leem `ParcelasPagas = N`, ambas gravam N+1 e cada uma insere uma ContaPagar.
 - **Impacto:** contador avança 1, duas contas idênticas.
 - **Correção recomendada:** incluir `Plano` em `TiposComConcorrencia` ou índice único por (plano, número da parcela).
 
 ### INT-35 — Dedupe contra lançamento manual descarta compras legítimas repetidas
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (cada lançamento manual é aproveitado uma vez só — por item, gravado em `ContaPagarAproveitadaId` — e não volta a ser usado por outra importação)
 - **Onde:** `App/ImportacoesWhatsapp/ImportacaoWhatsappAprovacaoService.cs:373-379, 419-437`
 - **Problema:** `ExisteCompraManualCorrespondenteAsync` só pergunta se existe alguma conta manual do cartão com o mesmo valor em ±3 dias; não consome o match nem compara descrição.
 - **Impacto:** dois cafés de R$ 12,00 nos dias 10 e 11 e um único lançamento manual → os dois itens são pulados, a fatura fica R$ 12,00 a menor, sem aviso; o item pulado continua "Confirmado" sem conta vinculada.
 - **Correção recomendada:** carregar os candidatos manuais uma vez e consumi-los 1:1; registrar no item o vínculo com a conta aproveitada.
 
 ### INT-36 — Regex de parcela interpreta datas na descrição como "parcela X de Y"
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (o campo `Parcela` informado vale primeiro; na descrição só conta o marcador `PARC`/`PARCELA` ou o sufixo no fim da linha que não seja o dia/mês da data identificada)
 - **Onde:** `App/ImportacoesWhatsapp/ImportacaoWhatsappSuggestionPayload.cs:49-72, 196`
 - **Problema:** quando `Parcela` vem vazio, o regex `\d{1,2}/\d{1,2}` roda sobre a descrição; qualquer `dd/mm` com dd ≤ mm é aceito como parcelamento.
 - **Impacto:** "PAG*LOJA 03/12" → parcela 3 de 12: a aprovação cria 10 contas futuras e a chave de série/aprendizado muda. O mesmo regex alimenta "Previsto/Não previsto" e as projeções do dashboard. (Problema análogo no domínio: CC-02.)
 - **Correção recomendada:** só inferir parcelamento com marcador explícito ("PARC", "PARCELA", sufixo no fim da linha) ou confiar apenas no campo `parcela` do extrator.
 
 ### INT-37 — `GerarContaReceber` cria conta a receber nova a cada confirmação e nunca a remove
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (reconfirmar ou rejeitar o item remove a conta a receber gerada antes; se ela já foi recebida, a operação é recusada; reprocessar faz o mesmo)
 - **Onde:** `App/ImportacoesWhatsapp/ImportacaoWhatsappRevisaoService.cs:42, 58-78, 284-314`; `App/ImportacoesWhatsapp/ImportacaoWhatsappSharedHelper.cs:34-58`
 - **Problema:** adiciona uma `ContaReceber` sempre que `GerarContaReceber` é true, inclusive ao reconfirmar item já confirmado. Rejeitar, reabrir ou reprocessar não remove a anterior; `RemoverGeracaoFinanceira` só trata `ContasPagar`.
 - **Impacto:** confirmar com "gerar receber", corrigir a categoria e salvar de novo → duas contas a receber de mesmo valor.
 - **Correção recomendada:** ao reconfirmar/rejeitar/reabrir, cancelar ou remover a anterior se ainda pendente; idealmente gerar o receber só na aprovação.
 
 ### INT-38 — Criar item da fatura: `ValoresPorPagador` não é validado e violação de unicidade vira "sucesso"
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (`ValoresPorPagador` precisa fechar o valor do item com o mesmo sinal; na violação de unicidade só responde sucesso se o item já estiver conciliado)
 - **Onde:** `App/Conciliacao/CriarItemFaturaAppService.cs:19-27, 79-81, 135-137`
 - **Problema:** os valores por pagador não são conferidos contra `item.Valor` nem quanto ao sinal. Qualquer `DbUpdateException` com SqlState 23505 retorna `true`, embora a transação tenha sido revertida.
 - **Impacto:** `[10, 10]` para um item de R$ 100 cria contas somando R$ 20. Uma colisão diferente da pretendida responde 200 sem ter criado a conta.
 - **Correção recomendada:** validar soma/sinal; no catch, reconsultar o item e só retornar `true` se estiver `Conciliado`.
 
 ### INT-39 — Ferramenta `confirmar_importacao_fatura_cartao` ignora itens inválidos em silêncio e escolhe categoria/recebedor por LIKE sem ordem
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (cartão, conta gerencial — só folhas de despesa — e recebedor são resolvidos pelo `ReferenciaResolver`; nome ambíguo devolve erro com as candidatas; itens inválidos e a gravação pelo `ImportacaoFaturaService` já vinham do PR #266)
 - **Onde:** `App/FinanceAI/Tools/ConfirmarImportacaoFaturaCartaoTool.cs:86-89,127-130,172-199,220-224`
 - **Problema:** itens sem data/valor válidos caem em `continue` e a resposta é `sucesso`. Categoria é `LIKE %nome%` com `FirstOrDefault` sem `OrderBy` (pode pegar conta sintética); recebedor usa LIKE sem escape. `ContaPagar.Criar` é chamado direto com `EmFatura`, sem as validações do serviço de criação.
 - **Impacto:** de 40 itens, 5 com data em formato inesperado somem e a resposta diz "35 criados". "Casa" casa com "Casa - Reforma" ou "Casamento" de forma não determinística.
 - **Correção recomendada:** devolver itens rejeitados com motivo; resolver categoria/recebedor com o `ReferenciaResolver`; criar via serviço de criação.
 
 ### INT-40 — Mensagem do WhatsApp pode ser processada duas vezes
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (o id da mensagem é gravado em `whatsapp_mensagens_recebidas`, com índice único, antes de processar; a entrega repetida é ignorada; se o processamento falha, o registro é removido para o reenvio funcionar)
 - **Onde:** `App/FinanceAI/WhatsappMensagemService.cs:36-44`; `Infra/Persistence/Configurations/AiMensagemConfiguration.cs:26` (índice não único)
 - **Problema:** a checagem de `ExternalMessageId` roda no início, mas o ID só é gravado com a conversa, depois de todo o processamento. Retornos antecipados nunca gravam o ID.
 - **Impacto:** o bridge reenvia o webhook por timeout enquanto a primeira entrega processa: dois lançamentos e duas respostas.
 - **Correção recomendada:** gravar "mensagem recebida" com índice único em `ExternalMessageId` antes de processar e tratar a violação como duplicata.
 
 ### INT-41 — Conversa e auditoria de chamadas de ferramenta só são gravadas no fim do turno
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (se o turno falha depois de alguma ferramenta executada, a mensagem do usuário, um registro de interrupção e as chamadas são gravados juntos antes de propagar o erro — mesmo instante, sem depender de LOG-28; no fallback de `DbUpdateException` as chamadas não gravadas ficam no log)
 - **Onde:** `App/FinanceAI/FinanceAgentService.cs:134,271-301`
 - **Problema:** se a chamada ao modelo falhar na rodada N, as escritas das rodadas anteriores já estão no banco, mas a mensagem do usuário e os registros `AiToolCall` se perdem. No fallback de `DbUpdateException` as chamadas são descartadas.
 - **Impacto:** lançamento criado na rodada 2, erro 503 na rodada 3: o usuário repete o pedido e duplica; não há rastro de que o agente gravou algo.
@@ -660,28 +660,28 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** se o texto não tem vírgula e casa `^\-?\d+\.\d{2}$`, parse invariante direto; senão seguir o caminho pt-BR.
 
 ### INT-43 — Hierarquia de contas gerenciais: tipo dos filhos não é propagado e conta com lançamentos pode virar conta-pai
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (conta com subcontas não muda de tipo; conta com rateios não pode virar conta-pai)
 - **Onde:** `App/Cadastros/ContasGerenciais/ContaGerencialAppService.cs:291-330, 394-448`
 - **Problema:** (a) o tipo do filho é herdado só quando o filho é salvo; alterar o tipo (ou o pai) de uma conta com filhos não atualiza os descendentes; (b) `ValidarHierarquiaAsync` só checa existência e ciclo — nada impede escolher como pai uma conta que já tem rateios.
 - **Impacto:** (a) filhos Despesa sob pai Receita distorcem DRE/orçamento; (b) "Mercado › Feira" transforma "Mercado" em conta-pai; os rateios antigos ficam numa conta não lançável e editar essas contas passa a falhar em `App/Common/Validation/ContaGerencialLancamentoValidator.cs:115-125`.
 - **Correção recomendada:** bloquear mudança de tipo com filhos (ou propagar) e bloquear `ContaPaiId` apontando para conta com rateios.
 
 ### INT-44 — Código da conta gerencial é regenerado a cada edição sem código e em formato diferente do seed
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #275 (edição sem código mantém o atual; código gerado sem zero à esquerda, no formato do plano padrão; código repetido é 400)
 - **Onde:** `App/Cadastros/ContasGerenciais/ContaGerencialAppService.cs:308, 340-392`; `App/Cadastros/ContasGerenciais/ContasGerenciaisPadraoSeedService.cs:67-73`
 - **Problema:** em `AtualizarAsync`, `Codigo` vazio é recalculado como maior irmão + 1. O formato gerado é `"00"` enquanto o seed usa `1`, `2.1`, `2.10.4`.
 - **Impacto:** editar a descrição de "1.1.2" sem reenviar o código a transforma em "1.1.04". Conta raiz nova vira "03" ao lado de "1" e "2". Código duplicado informado manualmente cai no índice único → 500 em vez de 400.
 - **Correção recomendada:** manter o código atual quando não informado; gerar sem zero à esquerda; validar duplicidade antes de salvar.
 
 ### INT-45 — Arredondamento inconsistente
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #275 (`CalculoFinanceiro.Arredondar` com `AwayFromZero` em fechamento e investimento; o líquido é calculado dos componentes já arredondados)
 - **Onde:** `Domain/Financeiro/FechamentoMensal.cs:48-52, 94-98`; `Domain/Financeiro/Investimento.cs:82-83, 122, 133`; `Domain/Financeiro/ContaPagar.cs:732-736`; `Domain/Financeiro/ContaReceber.cs:427-431`
 - **Problema:** `decimal.Round(x, 2)` sem modo usa arredondamento bancário, enquanto o resto usa AwayFromZero. Em `DefinirCampos`, os componentes são arredondados um a um, mas o líquido é calculado dos valores brutos.
 - **Impacto:** investimento de 10,005 vira 10,00 em vez de 10,01. Só acontece se a API aceitar mais de 2 casas.
 - **Correção recomendada:** helper único `Arredondar(decimal)` e calcular o líquido dos componentes já arredondados.
 
 ### INT-46 — Riscos residuais das migrations de dados em banco novo/restaurado
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #275 (`FixDuplicateImportAndUniqueIndex` não apaga mais nada em banco novo/restaurado: a duplicata pela chave só ganha um sufixo na chave e fica para revisão; sem recálculo de faturas; o índice único passa a se chamar `UX_contas_pagar_chave_importacao_cartao` no modelo e no banco — a migration `IntegridadeFinanceira` remove as formas truncadas do nome antigo. O item (2), backfill de chave, saiu junto com a migration esvaziada no PR #247)
 - **Onde:** `Infra/Migrations/20261109120000_FixDuplicateImportAndUniqueIndex.cs:66-93`, `:98-107`, `:117-120`; `…CleanAdditionalPayerDuplicatesAndBackfill.cs:134-145`; `…AggressiveDedup.cs:174-184`
 - **Problema:** (1) os DELETE não tratam `movimentacoes_financeiras` nem `compras_planejadas` (FK Restrict): duplicata já liquidada aborta a migration e a API não sobe; (2) o backfill da chave pode gerar chave repetida, violando o índice único; (3) o recálculo de `ValorTotal` atinge todas as faturas, inclusive pagas, e não zera as que ficaram sem contas; (4) o índice único é criado por SQL com nome de 86 caracteres, truncado pelo Postgres para 63 de forma diferente do nome que o EF calcula.
 - **Impacto:** falha de boot em banco restaurado; futuro `DropIndex`/`RenameIndex` do EF não acha o índice.

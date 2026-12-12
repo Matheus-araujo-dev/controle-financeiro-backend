@@ -41,6 +41,9 @@ public sealed class ImportacaoWhatsappRevisaoService(
         }
 
         var item = importacao.Itens.Single(x => x.Id == itemId);
+        // INT-37: reconfirmar substitui a conta a receber gerada antes (se ainda não recebida), em vez
+        // de criar outra a cada confirmação. A nova conta (se pedida) é criada na classificação.
+        await helper.RemoverContasReceberGeradasAsync([item], cancellationToken);
         var confirmacaoClassificada = await ValidarEClassificarConfirmacaoAsync(item, request, cancellationToken);
 
         try
@@ -115,6 +118,8 @@ public sealed class ImportacaoWhatsappRevisaoService(
                 item.ReabrirParaEdicao();
             }
 
+            // INT-37: a conta a receber gerada na confirmação sai junto com o item rejeitado.
+            await helper.RemoverContasReceberGeradasAsync([item], cancellationToken);
             item.Rejeitar(request.Observacao);
             importacao.AtualizarStatusRevisao();
         }

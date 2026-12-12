@@ -277,9 +277,10 @@ public sealed class ContasGerenciaisControllerTests(CustomWebApplicationFactory 
         primeiraRaizResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         segundaRaizResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         filhaResponse.StatusCode.Should().Be(HttpStatusCode.Created);
-        primeiraRaiz!.Codigo.Should().Be("01");
-        segundaRaiz!.Codigo.Should().Be("02");
-        filha!.Codigo.Should().Be("01.01");
+        // INT-44: mesmo formato do plano padrão, sem zero à esquerda.
+        primeiraRaiz!.Codigo.Should().Be("1");
+        segundaRaiz!.Codigo.Should().Be("2");
+        filha!.Codigo.Should().Be("1.1");
     }
 
     [Fact]

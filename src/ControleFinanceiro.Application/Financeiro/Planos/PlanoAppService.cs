@@ -211,7 +211,7 @@ public sealed class PlanoAppService(IAppDbContext dbContext, IClock clock)
                     p.ParcelasPagas,
                     p.TotalRetirado,
                     p.ValorMensal * p.NumParcelas,
-                    (p.ValorMensal * p.ParcelasPagas) - p.TotalRetirado,
+                    p.TotalAportado - p.TotalRetirado,
                     p.ParcelasPagas >= p.NumParcelas,
                     p.Cancelado,
                     p.CreatedAtUtc))

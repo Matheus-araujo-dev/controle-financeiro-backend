@@ -78,4 +78,18 @@ public sealed class FechamentoMensalTests
         fechamento.ReabertoEmUtc.Should().BeNull();
         fechamento.JustificativaReabertura.Should().BeNull();
     }
+
+    [Fact]
+    public void Fechar_TotaisComMeioCentavo_ArredondaAwayFromZero()
+    {
+        // INT-45
+        var fechamento = FechamentoMensal.Fechar(
+            "2026-09", Guid.NewGuid(), new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero),
+            totalReceitas: 10.005m, totalDespesas: 0.125m,
+            totalPendente: 0m, totalVencido: 0m,
+            quantidadeLancamentos: 1, quantidadeBloqueios: 0);
+
+        fechamento.TotalReceitasSnapshot.Should().Be(10.01m);
+        fechamento.TotalDespesasSnapshot.Should().Be(0.13m);
+    }
 }

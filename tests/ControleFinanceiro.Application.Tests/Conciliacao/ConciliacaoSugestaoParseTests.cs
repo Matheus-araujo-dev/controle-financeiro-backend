@@ -150,4 +150,32 @@ public sealed class ConciliacaoSugestaoParseTests
         result.Sugestoes.Should().HaveCount(1);
         result.Sugestoes[0].Descricao.Should().Be("Real");
     }
+
+    // CC-06: a confiança do LLM é limitada a 0..1.
+    [Theory]
+    [InlineData("7", 1.0)]
+    [InlineData("-0.5", 0.0)]
+    [InlineData("0.42", 0.42)]
+    public void Confianca_ForaDaFaixa_EhLimitada(string confianca, double esperado)
+    {
+        var item = CriarItem();
+        var json = $$"""
+            {"sugestoes":[{"itemId":"{{item.Id}}","descricao":"X","recebedorId":null,"pagadorId":null,"contaGerencialId":null,"confianca":{{confianca}}}]}
+            """;
+
+        var result = ConciliacaoSugestaoService.ParseSugestoes(json, [item], Categorias, Recebedores, Responsaveis);
+
+        result.Sugestoes[0].Confianca.Should().Be(esperado);
+    }
+
+    // CC-06: itens vão ao LLM em lotes, para a resposta de uma fatura grande não truncar.
+    [Fact]
+    public void Lotes_DivideEmGruposDeQuarenta()
+    {
+        var itens = Enumerable.Range(0, 95).Select(_ => CriarItem()).ToArray();
+
+        var lotes = ConciliacaoSugestaoService.EmLotes(itens).ToList();
+
+        lotes.Select(l => l.Length).Should().Equal(40, 40, 15);
+    }
 }

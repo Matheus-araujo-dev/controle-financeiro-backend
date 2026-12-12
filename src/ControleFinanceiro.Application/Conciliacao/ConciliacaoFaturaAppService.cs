@@ -11,10 +11,11 @@ using ControleFinanceiro.Contracts.Conciliacao;
 using ControleFinanceiro.Domain.Conciliacao;
 using ControleFinanceiro.Domain.Financeiro;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ControleFinanceiro.Application.Conciliacao;
 
-public sealed class ConciliacaoFaturaAppService(IAppDbContext db, IPdfFaturaReader reader, ContaPagarSharedHelper helper, MemoriaEstabelecimentoAppService memoria, IAtomicOperation atomic, IReembolsoAppService reembolsos, ConciliacaoSugestaoService sugestaoIa)
+public sealed class ConciliacaoFaturaAppService(IAppDbContext db, IPdfFaturaReader reader, ContaPagarSharedHelper helper, MemoriaEstabelecimentoAppService memoria, IAtomicOperation atomic, IReembolsoAppService reembolsos, ConciliacaoSugestaoService sugestaoIa, ILogger<ConciliacaoFaturaAppService> logger)
 {
     public async Task<ConciliacaoFaturaResponse?> IniciarAsync(Guid faturaId, string nome, Stream arquivo, CancellationToken ct, string? senha = null)
     {
@@ -88,9 +89,10 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, IPdfFaturaRead
 
             await db.SaveChangesAsync(ct);
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            // LLM failure should not block the import
+            // Falha nas sugestões não bloqueia a importação, mas fica registrada (CC-06).
+            logger.LogWarning(ex, "Falha ao gravar sugestões automáticas da conciliação {ConciliacaoId}", session.Id);
         }
     }
 

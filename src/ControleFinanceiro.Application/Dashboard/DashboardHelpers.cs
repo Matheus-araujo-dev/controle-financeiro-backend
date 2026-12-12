@@ -15,12 +15,12 @@ internal static class DashboardHelpers
     internal static (DateOnly DataInicial, int Dias, bool MesReferenciaEhMesAtual) ResolverJanela(
         string? mesReferencia,
         DateOnly? dataInicial,
-        int dias)
+        int dias,
+        DateOnly hoje)
     {
         if (!string.IsNullOrWhiteSpace(mesReferencia))
         {
             var inicioMes = ParseMesReferencia(mesReferencia);
-            var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
             return (
                 inicioMes,
                 DateTime.DaysInMonth(inicioMes.Year, inicioMes.Month),
@@ -30,7 +30,7 @@ internal static class DashboardHelpers
         if (dias < 1)
             throw ValidationExceptionFactory.Create("Dias", "Quantidade de dias deve ser maior que zero.");
 
-        return (dataInicial ?? DateOnly.FromDateTime(DateTime.UtcNow), dias, false);
+        return (dataInicial ?? hoje, dias, false);
     }
 
     internal static DateOnly ParseMesReferencia(string mesReferencia)

@@ -154,12 +154,13 @@ public sealed class ContaPagar : TenantEntity
         DateOnly dataVencimento,
         Guid formaPagamentoId,
         decimal valorTotal,
-        string descricao)
+        string descricao,
+        DateOnly dataEmissao)
     {
         var conta = new ContaPagar();
         conta.DefinirCampos(
             null,
-            DateOnly.FromDateTime(DateTime.UtcNow),
+            dataEmissao,
             null,
             recebedorId,
             dataVencimento,

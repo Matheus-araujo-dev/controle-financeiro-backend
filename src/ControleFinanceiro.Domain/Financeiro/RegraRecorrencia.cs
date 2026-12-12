@@ -87,11 +87,10 @@ public sealed class RegraRecorrencia : TenantEntity
         Ativa = false;
     }
 
-    public void Retomar()
+    public void Retomar(DateOnly hoje)
     {
         if (Encerrada) throw new InvalidOperationException("Recorrência encerrada não pode ser retomada.");
         if (Ativa) return;
-        var hoje = DateOnly.FromDateTime(DateTime.Today);
         GerarAPartirDe = new DateOnly(hoje.Year, hoje.Month, 1);
 
         Ativa = true;

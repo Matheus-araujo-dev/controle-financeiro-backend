@@ -7,6 +7,7 @@ using ControleFinanceiro.Application.FinanceAI;
 using ControleFinanceiro.Domain.FinanceAI;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.Domain.Identidade;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -48,7 +49,8 @@ public sealed class AlertasVencimentoServiceTests(CustomWebApplicationFactory fa
         var servico = new AlertasVencimentoService(
             scope.ServiceProvider.GetRequiredService<IAppDbContext>(),
             outbound,
-            NullLogger<AlertasVencimentoService>.Instance);
+            NullLogger<AlertasVencimentoService>.Instance,
+            _factory.Services.GetRequiredService<IClock>());
 
         await servico.ProcessarAsync(CancellationToken.None);
 
@@ -63,12 +65,12 @@ public sealed class AlertasVencimentoServiceTests(CustomWebApplicationFactory fa
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
 
         var familiaId = _factory.Services.GetRequiredService<IOptions<AuthOptions>>().Value.DevelopmentFamiliaId;
-        var vencimento = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(3);
+        var vencimento = DatasNegocio.Hoje.AddDays(3);
 
         // Conta a pagar pendente vencendo em 3 dias (criada via API → estampada na família dev)
         await client.PostAsJsonAsync("/api/v1/contas-pagar", new
         {
-            dataEmissao = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd"),
+            dataEmissao = DatasNegocio.Hoje.ToString("yyyy-MM-dd"),
             recebedorId = fixture.RecebedorId,
             dataVencimento = vencimento.ToString("yyyy-MM-dd"),
             formaPagamentoId = fixture.FormaPagamentoManualId,
@@ -95,7 +97,8 @@ public sealed class AlertasVencimentoServiceTests(CustomWebApplicationFactory fa
         await db.SaveChangesAsync(CancellationToken.None);
 
         var outbound = new FakeOutbound();
-        var servico = new AlertasVencimentoService(db, outbound, NullLogger<AlertasVencimentoService>.Instance);
+        var servico = new AlertasVencimentoService(db, outbound, NullLogger<AlertasVencimentoService>.Instance,
+            _factory.Services.GetRequiredService<IClock>());
 
         await servico.ProcessarAsync(CancellationToken.None);
 
@@ -112,7 +115,7 @@ public sealed class AlertasVencimentoServiceTests(CustomWebApplicationFactory fa
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
 
         var familiaId = _factory.Services.GetRequiredService<IOptions<AuthOptions>>().Value.DevelopmentFamiliaId;
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DatasNegocio.Hoje;
         var competencia = hoje.ToString("yyyy-MM");
         var dataVencimento = new DateOnly(hoje.Year, hoje.Month, 15);
 
@@ -151,7 +154,8 @@ public sealed class AlertasVencimentoServiceTests(CustomWebApplicationFactory fa
         await db.SaveChangesAsync(CancellationToken.None);
 
         var outbound = new FakeOutbound();
-        var servico = new AlertasVencimentoService(db, outbound, NullLogger<AlertasVencimentoService>.Instance);
+        var servico = new AlertasVencimentoService(db, outbound, NullLogger<AlertasVencimentoService>.Instance,
+            _factory.Services.GetRequiredService<IClock>());
         await servico.ProcessarAsync(CancellationToken.None);
 
         outbound.Enviados.Should().ContainSingle();
@@ -168,7 +172,7 @@ public sealed class AlertasVencimentoServiceTests(CustomWebApplicationFactory fa
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
 
         var familiaId = _factory.Services.GetRequiredService<IOptions<AuthOptions>>().Value.DevelopmentFamiliaId;
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DatasNegocio.Hoje;
         var competencia = hoje.ToString("yyyy-MM");
         var dataVencimento = new DateOnly(hoje.Year, hoje.Month, 15);
 
@@ -207,7 +211,8 @@ public sealed class AlertasVencimentoServiceTests(CustomWebApplicationFactory fa
         await db.SaveChangesAsync(CancellationToken.None);
 
         var outbound = new FakeOutbound();
-        var servico = new AlertasVencimentoService(db, outbound, NullLogger<AlertasVencimentoService>.Instance);
+        var servico = new AlertasVencimentoService(db, outbound, NullLogger<AlertasVencimentoService>.Instance,
+            _factory.Services.GetRequiredService<IClock>());
         await servico.ProcessarAsync(CancellationToken.None);
 
         outbound.Enviados.Should().ContainSingle();
@@ -223,7 +228,7 @@ public sealed class AlertasVencimentoServiceTests(CustomWebApplicationFactory fa
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
 
         var familiaId = _factory.Services.GetRequiredService<IOptions<AuthOptions>>().Value.DevelopmentFamiliaId;
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DatasNegocio.Hoje;
         var competencia = hoje.ToString("yyyy-MM");
         var dataVencimento = new DateOnly(hoje.Year, hoje.Month, 15);
 
@@ -261,7 +266,8 @@ public sealed class AlertasVencimentoServiceTests(CustomWebApplicationFactory fa
         await db.SaveChangesAsync(CancellationToken.None);
 
         var outbound = new FakeOutbound();
-        var servico = new AlertasVencimentoService(db, outbound, NullLogger<AlertasVencimentoService>.Instance);
+        var servico = new AlertasVencimentoService(db, outbound, NullLogger<AlertasVencimentoService>.Instance,
+            _factory.Services.GetRequiredService<IClock>());
 
         // Primeiro processamento envia o alerta
         await servico.ProcessarAsync(CancellationToken.None);
@@ -280,7 +286,7 @@ public sealed class AlertasVencimentoServiceTests(CustomWebApplicationFactory fa
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
 
         var familiaId = _factory.Services.GetRequiredService<IOptions<AuthOptions>>().Value.DevelopmentFamiliaId;
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DatasNegocio.Hoje;
         var dataVencimento = new DateOnly(hoje.Year, hoje.Month, 15);
 
         // Conta com rateio mas sem meta orçamentária cadastrada
@@ -315,7 +321,8 @@ public sealed class AlertasVencimentoServiceTests(CustomWebApplicationFactory fa
         await db.SaveChangesAsync(CancellationToken.None);
 
         var outbound = new FakeOutbound();
-        var servico = new AlertasVencimentoService(db, outbound, NullLogger<AlertasVencimentoService>.Instance);
+        var servico = new AlertasVencimentoService(db, outbound, NullLogger<AlertasVencimentoService>.Instance,
+            _factory.Services.GetRequiredService<IClock>());
         await servico.ProcessarAsync(CancellationToken.None);
 
         outbound.Enviados.Should().BeEmpty();

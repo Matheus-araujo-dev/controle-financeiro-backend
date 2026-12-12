@@ -3,11 +3,12 @@ using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Cadastros.ContasBancarias;
 using ControleFinanceiro.Domain.Identidade;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarContaBancariaTool(IAppDbContext db) : IFinanceTool
+public sealed class GerenciarContaBancariaTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_conta_bancaria";
     public string Description => "Gerencia contas bancárias: criar nova ou atualizar existente. Para listar, use listar_contas_bancarias.";
@@ -73,7 +74,7 @@ public sealed class GerenciarContaBancariaTool(IAppDbContext db) : IFinanceTool
         var tipoConta = input["tipoConta"]?.GetValue<string>();
         var saldoInicial = input["saldoInicial"]?.GetValue<decimal>() ?? 0;
         var dataSaldoInicial = DateOnly.TryParse(input["dataSaldoInicial"]?.GetValue<string>(), out var d)
-            ? d : DateOnly.FromDateTime(DateTime.UtcNow);
+            ? d : DataReferencia.Hoje(clock);
         var limiteCompartilhado = input["limiteCartoesCompartilhado"]?.GetValue<decimal>();
         var ativo = input["ativo"]?.GetValue<bool>() ?? true;
 

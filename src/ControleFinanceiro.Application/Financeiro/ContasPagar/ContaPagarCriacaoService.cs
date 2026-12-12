@@ -2,6 +2,7 @@ using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Financeiro.ContasPagar;
@@ -17,11 +18,12 @@ public sealed class ContaPagarCriacaoService(
     IAppDbContext dbContext,
     IContaPagarQueryService queryService,
     ContaPagarSharedHelper helper,
-    IContaPagarRecorrenciaService recorrenciaService) : IContaPagarCriacaoService
+    IContaPagarRecorrenciaService recorrenciaService,
+    IClock clock) : IContaPagarCriacaoService
 {
-    private static DateOnly HorizonteSeisMeses()
+    private DateOnly HorizonteSeisMeses()
     {
-        var horizonte = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(6);
+        var horizonte = DataReferencia.Hoje(clock).AddMonths(6);
         return new DateOnly(horizonte.Year, horizonte.Month, DateTime.DaysInMonth(horizonte.Year, horizonte.Month));
     }
 
@@ -74,7 +76,7 @@ public sealed class ContaPagarCriacaoService(
                 request.ValorDesconto, request.ValorJuros, request.ValorMulta,
                 request.QuantidadeParcelas, request.OrigemCompraPlanejadaId, request.Descricao,
                 request.Observacao, StatusConta.PendenteId, regra is not null, regra?.Id,
-                origem, rateios, DateOnly.FromDateTime(DateTime.Today));
+                origem, rateios, DataReferencia.Hoje(clock));
 
         dbContext.ContasPagar.AddRange(contas);
         dbContext.RateiosContaGerencial.AddRange(contas.SelectMany(x => x.Rateios));
@@ -144,7 +146,7 @@ public sealed class ContaPagarCriacaoService(
                 request.ValorMulta / responsaveisIds.Length,
                 request.QuantidadeParcelas, request.OrigemCompraPlanejadaId, request.Descricao,
                 request.Observacao, StatusConta.PendenteId, false, null,
-                origem, rateiosParcela, DateOnly.FromDateTime(DateTime.Today));
+                origem, rateiosParcela, DataReferencia.Hoje(clock));
 
             foreach (var conta in contas)
                 conta.DefinirGrupoPagadores(grupoPagadoresId);

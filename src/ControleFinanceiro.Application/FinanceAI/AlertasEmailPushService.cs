@@ -3,6 +3,7 @@ using ControleFinanceiro.Application.Common.Alertas;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.FinanceAI;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -12,11 +13,12 @@ public sealed class AlertasEmailPushService(
     IAppDbContext db,
     IEmailAlertaService email,
     IPushAlertaService push,
-    ILogger<AlertasEmailPushService> logger)
+    ILogger<AlertasEmailPushService> logger,
+    IClock clock)
 {
     public async Task ProcessarAsync(CancellationToken cancellationToken)
     {
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
         logger.LogInformation("Processando alertas email/push para {Hoje}", hoje);
 
         await ProcessarVencimentosAsync(hoje, cancellationToken);

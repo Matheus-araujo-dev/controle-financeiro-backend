@@ -1,11 +1,12 @@
 ﻿using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Contracts.Cadastros.Pessoas;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Cadastros.Pessoas;
 
-public sealed class PessoaResumoFinanceiroService(IAppDbContext dbContext)
+public sealed class PessoaResumoFinanceiroService(IAppDbContext dbContext, IClock clock)
 {
     public async Task<PessoaResumoFinanceiroResponse?> ObterResumoAsync(Guid pessoaId, CancellationToken cancellationToken)
     {
@@ -16,7 +17,7 @@ public sealed class PessoaResumoFinanceiroService(IAppDbContext dbContext)
 
         if (pessoa is null) return null;
 
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
 
         var contasPagar = await dbContext.ContasPagar.AsNoTracking()
             .Where(c => c.RecebedorId == pessoaId && c.StatusContaId != StatusConta.CanceladaId)

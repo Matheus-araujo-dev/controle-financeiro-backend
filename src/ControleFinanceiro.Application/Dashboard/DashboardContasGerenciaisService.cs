@@ -3,6 +3,7 @@ using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Dashboard;
 using ControleFinanceiro.Domain.Cadastros.ContasGerenciais;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Dashboard;
@@ -14,13 +15,13 @@ public interface IDashboardContasGerenciaisService
     Task<DashboardContaGerencialLancamentosResponse> ObterContaGerencialLancamentosAsync(DashboardContaGerencialLancamentosQueryRequest query, CancellationToken cancellationToken);
 }
 
-public sealed class DashboardContasGerenciaisService(IAppDbContext dbContext, DashboardDbHelpers db) : IDashboardContasGerenciaisService
+public sealed class DashboardContasGerenciaisService(IAppDbContext dbContext, DashboardDbHelpers db, IClock clock) : IDashboardContasGerenciaisService
 {
     public async Task<DashboardContaGerencialResumoResponse> ObterContasGerenciaisResumoAsync(
         DashboardContaGerencialResumoQueryRequest query, CancellationToken cancellationToken)
     {
         var tipoFiltro = DashboardHelpers.ParseTipoContaGerencial(query.Tipo);
-        var (dataInicial, dias, _) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias);
+        var (dataInicial, dias, _) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias, DataReferencia.Hoje(clock));
         var dataFinal = dataInicial.AddDays(dias - 1);
 
         var rateios = await db.CarregarRateiosPorEmissaoAsync(dataInicial, dataFinal, cancellationToken);
@@ -58,7 +59,7 @@ public sealed class DashboardContasGerenciaisService(IAppDbContext dbContext, Da
         DashboardContaGerencialSerieQueryRequest query, CancellationToken cancellationToken)
     {
         var tipoFiltro = DashboardHelpers.ParseTipoContaGerencial(query.Tipo);
-        var (dataInicial, dias, _) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias);
+        var (dataInicial, dias, _) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias, DataReferencia.Hoje(clock));
         var dataFinal = dataInicial.AddDays(dias - 1);
 
         var rateios = await db.CarregarRateiosPorEmissaoAsync(dataInicial, dataFinal, cancellationToken);
@@ -91,7 +92,7 @@ public sealed class DashboardContasGerenciaisService(IAppDbContext dbContext, Da
         if (!query.ContaGerencialId.HasValue || query.ContaGerencialId.Value == Guid.Empty)
             throw ValidationExceptionFactory.Create("ContaGerencialId", "Conta gerencial é obrigatória.");
 
-        var (dataInicial, dias, _) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias);
+        var (dataInicial, dias, _) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias, DataReferencia.Hoje(clock));
         var dataFinal = dataInicial.AddDays(dias - 1);
 
         var contaGerencial = await dbContext.ContasGerenciais.AsNoTracking()

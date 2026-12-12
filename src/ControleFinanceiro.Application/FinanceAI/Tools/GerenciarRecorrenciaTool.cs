@@ -2,11 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Identidade;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarRecorrenciaTool(IAppDbContext db) : IFinanceTool
+public sealed class GerenciarRecorrenciaTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_recorrencia";
     public string Description => "Gerencia regras de recorrência: pausar, retomar ou encerrar uma recorrência existente. Apenas administradores.";
@@ -52,7 +53,7 @@ public sealed class GerenciarRecorrenciaTool(IAppDbContext db) : IFinanceTool
             var mensagem = acao switch
             {
                 "pausar" => Pausar(regra),
-                "retomar" => Retomar(regra),
+                "retomar" => Retomar(regra, DataReferencia.Hoje(clock)),
                 "encerrar" => Encerrar(regra, DateOnly.Parse(dataFimStr!)),
                 _ => throw new InvalidOperationException("Ação inválida.")
             };
@@ -77,9 +78,9 @@ public sealed class GerenciarRecorrenciaTool(IAppDbContext db) : IFinanceTool
         return "Recorrência pausada com sucesso.";
     }
 
-    private static string Retomar(Domain.Financeiro.RegraRecorrencia regra)
+    private static string Retomar(Domain.Financeiro.RegraRecorrencia regra, DateOnly hoje)
     {
-        regra.Retomar();
+        regra.Retomar(hoje);
         return "Recorrência retomada com sucesso.";
     }
 

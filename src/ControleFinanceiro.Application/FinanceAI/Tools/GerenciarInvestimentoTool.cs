@@ -3,11 +3,12 @@ using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.Domain.Identidade;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarInvestimentoTool(IAppDbContext db) : IFinanceTool
+public sealed class GerenciarInvestimentoTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_investimento";
     public string Description => "Gerencia investimentos: registrar novo investimento, atualizar valor atual ou encerrar (resgatar). Para consultar investimentos, use buscar_investimentos.";
@@ -95,7 +96,7 @@ public sealed class GerenciarInvestimentoTool(IAppDbContext db) : IFinanceTool
         if (liquidez is null)
             return JsonSerializer.Serialize(new { erro = "Liquidez inválida. Use: diaria, vencimento, iliquido." });
 
-        var dataAplicacao = DateOnly.TryParse(dataAplicacaoStr, out var da) ? da : DateOnly.FromDateTime(DateTime.UtcNow);
+        var dataAplicacao = DateOnly.TryParse(dataAplicacaoStr, out var da) ? da : DataReferencia.Hoje(clock);
         DateOnly? dataVencimento = DateOnly.TryParse(dataVencimentoStr, out var dv) ? dv : null;
 
         var investimento = Investimento.Criar(

@@ -85,7 +85,7 @@ public sealed class ContasReceberControllerTests(CustomWebApplicationFactory fac
         using var client = _factory.CreateClient();
 
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
-        var hoje = DateOnly.FromDateTime(DateTime.Today);
+        var hoje = DatasNegocio.Hoje;
 
         var liquidadaResponse = await client.PostAsJsonAsync("/api/v1/contas-receber", new
         {

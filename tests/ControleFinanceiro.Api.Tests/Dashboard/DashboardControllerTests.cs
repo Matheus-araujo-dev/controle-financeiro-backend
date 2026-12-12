@@ -464,7 +464,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         using var client = _factory.CreateClient();
 
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DatasNegocio.Hoje;
         var mesAtual = new DateOnly(hoje.Year, hoje.Month, 1);
         var mesAtualLabel = mesAtual.ToString("yyyy-MM", CultureInfo.InvariantCulture);
         // Use AddDays(-1) unconditionally: if today is the 1st, this resolves to the last day of
@@ -808,7 +808,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         using var client = _factory.CreateClient();
 
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DatasNegocio.Hoje;
         var mesFuturo = new DateOnly(hoje.Year, hoje.Month, 1).AddMonths(1);
         var mesFuturoLabel = mesFuturo.ToString("yyyy-MM", CultureInfo.InvariantCulture);
         var dataEmissao = mesFuturo.ToString("yyyy-MM-01", CultureInfo.InvariantCulture);
@@ -858,7 +858,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         using var client = _factory.CreateClient();
 
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DatasNegocio.Hoje;
         var mesAtual = new DateOnly(hoje.Year, hoje.Month, 1);
         var mesSeguinte = mesAtual.AddMonths(1);
         var mesAtualLabel = mesAtual.ToString("yyyy-MM", CultureInfo.InvariantCulture);
@@ -915,7 +915,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         using var client = _factory.CreateClient();
 
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DatasNegocio.Hoje;
         var mesAtual = new DateOnly(hoje.Year, hoje.Month, 1);
         var mesSeguinte = mesAtual.AddMonths(1);
         var mesAtualLabel = mesAtual.ToString("yyyy-MM", CultureInfo.InvariantCulture);

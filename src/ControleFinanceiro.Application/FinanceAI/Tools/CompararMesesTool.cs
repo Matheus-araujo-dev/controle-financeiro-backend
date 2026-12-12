@@ -2,11 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class CompararMesesTool(IAppDbContext db) : IFinanceTool
+public sealed class CompararMesesTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "comparar_meses";
     public string Description => "Compara dois meses lado a lado: total de despesas, receitas, saldo e maiores categorias. Útil para 'comparar outubro com setembro', 'evolução mês a mês', 'gastei mais ou menos?'.";
@@ -27,9 +28,9 @@ public sealed class CompararMesesTool(IAppDbContext db) : IFinanceTool
     {
         var input = JsonNode.Parse(inputJson);
         var mes1 = input?["mes1"]?.GetValue<int>() ?? 1;
-        var ano1 = input?["ano1"]?.GetValue<int>() ?? DateTime.UtcNow.Year;
+        var ano1 = input?["ano1"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Year;
         var mes2 = input?["mes2"]?.GetValue<int>() ?? 1;
-        var ano2 = input?["ano2"]?.GetValue<int>() ?? DateTime.UtcNow.Year;
+        var ano2 = input?["ano2"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Year;
 
         var resumo1 = await CalcularResumoAsync(mes1, ano1, cancellationToken);
         var resumo2 = await CalcularResumoAsync(mes2, ano2, cancellationToken);

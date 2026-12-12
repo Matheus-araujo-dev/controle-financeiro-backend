@@ -16,7 +16,7 @@ namespace ControleFinanceiro.Api.Tests.Financeiro;
 public sealed class RecorrenciaCartaoCicloTests(CustomWebApplicationFactory factory)
     : IClassFixture<CustomWebApplicationFactory>
 {
-    private static DateOnly MesAtual => new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private static DateOnly MesAtual => new(DatasNegocio.Hoje.Year, DatasNegocio.Hoje.Month, 1);
 
     private static object Payload(FinancialFixtureSeed.FixtureIds f, bool recorrente, int dia = 5) => new
     {

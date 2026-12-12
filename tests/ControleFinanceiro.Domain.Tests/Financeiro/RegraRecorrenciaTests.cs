@@ -54,7 +54,7 @@ public sealed class RegraRecorrenciaTests
             .Should()
             .BeEmpty();
 
-        regra.Retomar();
+        regra.Retomar(new DateOnly(2026, 12, 11));
         regra.Encerrar(new DateOnly(2026, 5, 31));
 
         regra.DataFim.Should().Be(new DateOnly(2026, 5, 31));
@@ -69,13 +69,13 @@ public sealed class RegraRecorrenciaTests
     [Fact]
     public void Retomar_NaoGeraMesesAnterioresAoMesDaRetomada()
     {
-        var inicio = new DateOnly(DateTime.Today.Year - 2, 1, 5);
+        var inicio = new DateOnly(2024, 1, 5);
         var regra = RegraRecorrencia.Criar(TipoLancamentoRecorrencia.ContaPagar,
             TipoPeriodicidadeRecorrencia.Mensal, TipoDiaRecorrencia.DiaFixo, 5,
             inicio, null, true, null, "{}");
         regra.Pausar();
-        regra.Retomar();
-        var hoje = DateOnly.FromDateTime(DateTime.Today);
+        var hoje = new DateOnly(2026, 12, 11);
+        regra.Retomar(hoje);
         var inicioMes = new DateOnly(hoje.Year, hoje.Month, 1);
         var datas = regra.CalcularDatasPendentes([], inicioMes.AddMonths(7).AddDays(-1));
         datas.Should().HaveCount(7);
@@ -223,12 +223,10 @@ public sealed class RegraRecorrenciaTests
         var regra = CriarRegra();
         regra.Pausar();
 
-        regra.Retomar();
+        regra.Retomar(new DateOnly(2026, 12, 11));
 
         regra.Ativa.Should().BeTrue();
-        regra.GerarAPartirDe.Should().NotBeNull();
-        var hoje = DateOnly.FromDateTime(DateTime.Today);
-        regra.GerarAPartirDe.Should().Be(new DateOnly(hoje.Year, hoje.Month, 1));
+        regra.GerarAPartirDe.Should().Be(new DateOnly(2026, 12, 1));
     }
 
     [Fact]
@@ -236,7 +234,7 @@ public sealed class RegraRecorrenciaTests
     {
         var regra = CriarRegra();
 
-        regra.Retomar();
+        regra.Retomar(new DateOnly(2026, 12, 11));
 
         regra.Ativa.Should().BeTrue();
         regra.GerarAPartirDe.Should().BeNull();
@@ -248,7 +246,7 @@ public sealed class RegraRecorrenciaTests
         var regra = CriarRegra();
         regra.Encerrar(new DateOnly(2026, 6, 30));
 
-        var act = () => regra.Retomar();
+        var act = () => regra.Retomar(new DateOnly(2026, 12, 11));
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*encerrada*");
@@ -501,7 +499,7 @@ public sealed class RegraRecorrenciaTests
         regra.Encerrada.Should().BeFalse();
 
         // Retomar
-        regra.Retomar();
+        regra.Retomar(new DateOnly(2026, 12, 11));
         regra.Ativa.Should().BeTrue();
         regra.GerarAPartirDe.Should().NotBeNull();
 
@@ -515,7 +513,7 @@ public sealed class RegraRecorrenciaTests
         actPausar.Should().Throw<InvalidOperationException>();
 
         // Não pode retomar depois de encerrar
-        var actRetomar = () => regra.Retomar();
+        var actRetomar = () => regra.Retomar(new DateOnly(2026, 12, 11));
         actRetomar.Should().Throw<InvalidOperationException>();
     }
 
@@ -532,9 +530,9 @@ public sealed class RegraRecorrenciaTests
             null, false, null, "{}");
 
         regra.Pausar();
-        regra.Retomar();
+        var hoje = new DateOnly(2026, 12, 11);
+        regra.Retomar(hoje);
 
-        var hoje = DateOnly.FromDateTime(DateTime.Today);
         var inicioMesAtual = new DateOnly(hoje.Year, hoje.Month, 1);
 
         // Gerar até 3 meses à frente

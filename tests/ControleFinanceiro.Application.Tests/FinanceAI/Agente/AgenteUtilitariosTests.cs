@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
 using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using FluentAssertions;
 
 namespace ControleFinanceiro.Application.Tests.FinanceAI.Agente;

@@ -2,11 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class BuscarFaturasCartaoTool(IAppDbContext db) : IFinanceTool
+public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "buscar_faturas_cartao";
     public string Description => "Lista faturas de cartão de crédito com detalhes (cartão, competência, vencimento, valor, status). Use para 'minhas faturas', 'fatura do cartão X', 'quanto devo no cartão'. Pode filtrar por mês/ano e cartão.";
@@ -26,8 +27,8 @@ public sealed class BuscarFaturasCartaoTool(IAppDbContext db) : IFinanceTool
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
         var input = JsonNode.Parse(inputJson);
-        var mes = input?["mes"]?.GetValue<int>() ?? DateTime.UtcNow.Month;
-        var ano = input?["ano"]?.GetValue<int>() ?? DateTime.UtcNow.Year;
+        var mes = input?["mes"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Month;
+        var ano = input?["ano"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Year;
         var cartaoIdStr = input?["cartaoId"]?.GetValue<string>();
         var incluirLancamentos = input?["incluirLancamentos"]?.GetValue<bool>() ?? false;
 

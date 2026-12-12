@@ -1,10 +1,12 @@
 using ControleFinanceiro.Application.Financeiro.Recorrencias;
+using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Api.BackgroundServices;
 
 public sealed class RecorrenciaMensalWorker(
     IServiceScopeFactory scopeFactory,
-    ILogger<RecorrenciaMensalWorker> logger) : BackgroundService
+    ILogger<RecorrenciaMensalWorker> logger,
+    IClock clock) : BackgroundService
 {
     private static readonly TimeSpan IntervaloVerificacao = TimeSpan.FromHours(4);
 
@@ -20,7 +22,7 @@ public sealed class RecorrenciaMensalWorker(
             try
             {
                 await ControleFinanceiro.Application.Common.WorkspaceJobRunner.RunAsync<RecorrenciaAppService>(
-                    scopeFactory, (service, token) => service.GerarOcorrenciasRecorrentesNoMesAsync(DateOnly.FromDateTime(DateTime.Now), token), logger, stoppingToken);
+                    scopeFactory, (service, token) => service.GerarOcorrenciasRecorrentesNoMesAsync(DataReferencia.Hoje(clock), token), logger, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

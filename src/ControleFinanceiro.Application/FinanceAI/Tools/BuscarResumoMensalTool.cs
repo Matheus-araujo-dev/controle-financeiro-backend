@@ -1,6 +1,6 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
@@ -15,18 +15,17 @@ public sealed class BuscarResumoMensalTool(IAppDbContext db, IClock clock) : IFi
         {
           "type": "object",
           "properties": {
-            "mes": { "type": "integer", "description": "Mês (1-12)" },
-            "ano": { "type": "integer", "description": "Ano (ex: 2026)" }
+            "mes": { "type": "integer", "description": "Mês (1-12); padrão: mês atual" },
+            "ano": { "type": "integer", "description": "Ano (ex: 2026); padrão: ano atual" }
           },
-          "required": ["mes", "ano"]
+          "required": []
         }
         """;
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var mes = input?["mes"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Month;
-        var ano = input?["ano"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Year;
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        var (mes, ano) = args.MesAno(DataReferencia.Hoje(clock));
 
         var inicio = new DateOnly(ano, mes, 1);
         var fim = inicio.AddMonths(1).AddDays(-1);

@@ -83,65 +83,77 @@ public sealed class ImportacaoWhatsappAprovacaoService(
         AprovarImportacaoWhatsappRequest request,
         CancellationToken cancellationToken)
     {
-        var importacao = await helper.CarregarImportacaoAsync(id, cancellationToken);
-        if (importacao is null)
+        // Remover a geração anterior e materializar de novo precisa ser tudo-ou-nada: sem a
+        // transação, uma falha na materialização deixava a importação sem nenhuma conta.
+        var encontrada = await atomic.ExecutarAsync(async () =>
         {
-            return null;
-        }
+            var importacao = await helper.CarregarImportacaoAsync(id, cancellationToken);
+            if (importacao is null)
+            {
+                return false;
+            }
 
-        if (importacao.Status != StatusImportacaoWhatsapp.Confirmado)
-        {
-            throw ValidationExceptionFactory.Create(
-                "Status",
-                "A importação precisa estar aprovada para completar o fechamento da fatura.");
-        }
+            if (importacao.Status != StatusImportacaoWhatsapp.Confirmado)
+            {
+                throw ValidationExceptionFactory.Create(
+                    "Status",
+                    "A importação precisa estar aprovada para completar o fechamento da fatura.");
+            }
 
-        var itensCompraCartao = importacao.Itens
-            .Where(x => x.TipoSugestao == TipoSugestaoImportacaoWhatsapp.CompraCartao &&
-                        x.Status == StatusItemImportadoWhatsapp.Confirmado)
-            .ToArray();
+            var itensCompraCartao = importacao.Itens
+                .Where(x => x.TipoSugestao == TipoSugestaoImportacaoWhatsapp.CompraCartao &&
+                            x.Status == StatusItemImportadoWhatsapp.Confirmado)
+                .ToArray();
 
-        if (itensCompraCartao.Length == 0)
-        {
-            throw ValidationExceptionFactory.Create(
-                "Status",
-                "Não há itens confirmados de compra em cartão para materializar a fatura.");
-        }
+            if (itensCompraCartao.Length == 0)
+            {
+                throw ValidationExceptionFactory.Create(
+                    "Status",
+                    "Não há itens confirmados de compra em cartão para materializar a fatura.");
+            }
 
-        if (await helper.ImportacaoJaPossuiGeracaoFinanceiraAsync(importacao.Id, cancellationToken))
-        {
-            await helper.RemoverGeracaoFinanceiraDaImportacaoAsync(importacao.Id, cancellationToken);
+            if (await helper.ImportacaoJaPossuiGeracaoFinanceiraAsync(importacao.Id, cancellationToken))
+            {
+                await helper.RemoverGeracaoFinanceiraDaImportacaoAsync(importacao.Id, cancellationToken);
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            await MaterializarFaturaCartaoAprovadaAsync(importacao, request, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
-        }
+            return true;
+        }, cancellationToken);
 
-        await MaterializarFaturaCartaoAprovadaAsync(importacao, request, cancellationToken);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return await queryService.ObterPorIdAsync(id, cancellationToken);
+        return encontrada ? await queryService.ObterPorIdAsync(id, cancellationToken) : null;
     }
 
     public async Task<ImportacaoWhatsappDetalheResponse?> ReabrirImportacaoAsync(
         Guid id,
         CancellationToken cancellationToken)
     {
-        var importacao = await helper.CarregarImportacaoAsync(id, cancellationToken);
-        if (importacao is null)
+        var encontrada = await atomic.ExecutarAsync(async () =>
         {
-            return null;
-        }
+            var importacao = await helper.CarregarImportacaoAsync(id, cancellationToken);
+            if (importacao is null)
+            {
+                return false;
+            }
 
-        try
-        {
-            await helper.RemoverGeracaoFinanceiraDaImportacaoAsync(importacao.Id, cancellationToken);
-            importacao.ReabrirRevisao();
-        }
-        catch (InvalidOperationException exception)
-        {
-            throw ValidationExceptionFactory.Create("Status", exception.Message);
-        }
+            try
+            {
+                await helper.RemoverGeracaoFinanceiraDaImportacaoAsync(importacao.Id, cancellationToken);
+                importacao.ReabrirRevisao();
+            }
+            catch (InvalidOperationException exception)
+            {
+                throw ValidationExceptionFactory.Create("Status", exception.Message);
+            }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
-        await faturaCartaoAppService.SincronizarAsync(cancellationToken);
-        return await queryService.ObterPorIdAsync(id, cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await faturaCartaoAppService.SincronizarAsync(cancellationToken);
+            return true;
+        }, cancellationToken);
+
+        return encontrada ? await queryService.ObterPorIdAsync(id, cancellationToken) : null;
     }
 
     private async Task MaterializarFaturaCartaoAprovadaAsync(

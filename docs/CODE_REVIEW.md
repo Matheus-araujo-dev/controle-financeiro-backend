@@ -401,7 +401,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** paliativo: um único método "itens da fatura (cartão, competência)" baseado em `DataVencimento` usado nos quatro pontos. Definitivo: o agregado guarda a competência (ou `FaturaCartaoId`) na criação e todos os casos de uso filtram por esse campo (migration + backfill).
 
 ### INT-07 — Importação de fatura só deduplica contra itens importados
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #266 (preview e confirmação cruzam com contas já lançadas no cartão por valor, parcela e data da compra ±1 dia, um-para-um, e não importam a possível duplicata por padrão — `ImportarMesmoSeDuplicata` força; itens de competência com fatura Fechada/Paga não são importados. Não feito: unificar a chave entre PDF e CSV/OFX — o cruzamento por valor/data cobre o caso entre formatos)
 - **Onde:** `App/Financeiro/Importacao/ImportacaoFaturaService.cs:70-76,163-169,192-232`; chave em `App/Financeiro/Importacao/CsvFaturaParser.cs:79-85`
 - **Problema:** a única checagem é `ChaveSerieImportacaoCartao` igual; não há cruzamento com ContasPagar do mesmo cartão sem chave. A chave do PDF inclui `|FATURA:...|PARCELA:` e a do CSV/OFX não. A importação não passa por `ValidarCriacaoOuAtualizacaoAsync`: aceita item em competência de fatura Fechada/Paga.
 - **Impacto:** quem lança compras durante o mês (ou tem assinatura recorrente de cartão, ou parcelas futuras) e importa a fatura no fechamento passa a ter cada compra duas vezes e o total da fatura dobra — candidato mais provável ao incidente de faturas infladas. Em fatura já paga, o `ValorTotal` muda (`FaturaCartaoAppService.cs:599-602`) e a movimentação de pagamento fica com o valor antigo. Hipótese não confirmada: em CSV/OFX, se o banco repete a data da compra original em cada parcela, as parcelas 2..N caem todas na fatura do mês da compra (`:192-193`).
@@ -436,21 +436,21 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** chamar `helper.SincronizarRateiosContaAsync(conta, ct)` após cada `AtualizarValorLiquido` nesses três pontos de cada serviço.
 
 ### INT-12 — OFX de fatura: pagamento da fatura e transferências entram como despesa
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #266 (`PAYMENT`/`XFER`/`CREDIT` ignorados; lançamento positivo é descartado quando o arquivo usa sinal negativo para débito. Continua não validado com arquivo real de banco)
 - **Onde:** `App/Financeiro/Importacao/OfxFaturaParser.cs:64-79`
 - **Problema:** aceita `TRNTYPE` `PAYMENT` e `XFER` e aplica `Math.Abs` no valor, sem olhar o sinal.
 - **Impacto:** o pagamento da fatura anterior é importado como compra no valor da fatura anterior. Não validado com arquivo real de banco.
 - **Correção recomendada:** importar apenas débitos e descartar `PAYMENT`/`XFER`/`CREDIT`; cobrir com teste.
 
 ### INT-13 — Aprovação de importação WhatsApp não é atômica nem idempotente (duplica compras)
-- **Severidade:** ALTO · **Status:** Parcial (PR #256) — `AprovarImportacaoAsync` valida antes de gravar, é idempotente para importação já confirmada e roda em `atomic.ExecutarAsync`. Completar/reabrir continuam sem transação (ver INT-14)
+- **Severidade:** ALTO · **Status:** Parcial (PR #256) — `AprovarImportacaoAsync` valida antes de gravar, é idempotente para importação já confirmada e roda em `atomic.ExecutarAsync`. Completar/reabrir passaram a rodar em transação no PR #266 (INT-14)
 - **Onde:** `App/ImportacoesWhatsapp/ImportacaoWhatsappAprovacaoService.cs:38-61, 129-158` (`SaveChanges` em 152, 631, 673); `Domain/ImportacoesWhatsapp/ImportacaoWhatsapp.cs:139-154`
 - **Problema:** (a) as contas são gravadas antes de `importacao.AprovarRevisao()`, sem transação; (b) `AprovarRevisao()` não rejeita importação já `Confirmado` e `AprovarImportacaoAsync` não verifica `ImportacaoJaPossuiGeracaoFinanceiraAsync`.
 - **Impacto:** (1) importação com um item ainda `Sugerido`: as contas dos confirmados são gravadas, depois vem 400 "Revise todos os itens"; ao aprovar de novo, as compras avulsas são criadas pela segunda vez. (2) Duplo clique/retry duplica compras avulsas (só há dedupe contra `Origem == Manual`, linhas 428-436). (3) Falha no meio deixa estado parcial.
 - **Correção recomendada:** validar o estado antes de materializar, fazer `AprovarRevisao` lançar se já confirmada e envolver aprovar/completar/reabrir em `atomic.ExecutarAsync`.
 
 ### INT-14 — Reabrir/completar fechamento de importação apaga contas liquidadas e suas movimentações
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #266 (reabrir/completar recusam com erro de negócio quando há conta liquidada/parcial, movimentação ativa ou fatura paga, pedindo o estorno antes; as duas operações passaram a rodar em transação única. As contas ainda são excluídas, e não canceladas, quando não há pagamento)
 - **Onde:** `App/ImportacoesWhatsapp/ImportacaoWhatsappSharedHelper.cs:34-58`; `App/ImportacoesWhatsapp/ImportacaoWhatsappAprovacaoService.cs:93-97` e `114-117`
 - **Problema:** `RemoverGeracaoFinanceiraDaImportacaoAsync` remove fisicamente todas as `ContaPagar` com `OrigemImportacaoWhatsappId == id` — inclusive a conta consolidada da fatura e contas `Liquidada` — junto com movimentações e rateios, sem validar status, fatura fechada/paga, vínculo de conciliação, anexos ou reembolsos.
 - **Impacto:** fatura importada em março e paga em abril; em maio o usuário clica "reabrir" → pagamento e movimentação bancária somem e o saldo realizado muda retroativamente, sem aviso. Também remove parcelas futuras; importações posteriores que as pularam por "já existe" (linhas 250-258) ficam sem a conta.
@@ -692,14 +692,14 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 ## 5. Lógica/bugs
 
 ### LOG-01 — Parser OFX da conciliação bancária rejeita qualquer arquivo com quebras de linha (reproduzido)
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #266 (leitor único `OfxTransacoesReader`, bloco a bloco, usado pela fatura e pela conciliação; aceita SGML multilinha, XML indentado e `&` cru; respeita `CHARSET:1252`/encoding do XML e cai para Windows-1252 quando o arquivo não é UTF-8 válido)
 - **Onde:** `App/Conciliacao/ConciliacaoAppService.cs:168-175`
 - **Problema:** o regex `<(\w+)>([^<]+)(?=<(?!/\1))` foi feito para fechar tags-folha do SGML, mas `[^<]+` também casa o `\n` depois de tags agregadoras; o resultado é XML inválido, `XDocument.Parse` falha, o `catch` devolve `[]` e o usuário recebe "Nenhuma transacao encontrada no arquivo".
 - **Impacto:** regex reproduzido em script com OFX SGML típico (uma tag por linha): saída inválida. O mesmo ocorre com OFX 2.x indentado. O único teste (`tests/ControleFinanceiro.Api.Tests/Financeiro/ConciliacaoBancariaCompatibilidadeTests.cs:13`) usa OFX em uma linha só. Além disso, um `&` cru em `<MEMO>` derruba o arquivo, e a leitura é sempre UTF-8 (linha 161), quando OFX de banco brasileiro costuma vir em Windows-1252.
 - **Correção recomendada:** abandonar a conversão para XML e reutilizar a abordagem de `App/Financeiro/Importacao/OfxFaturaParser.cs` (regex por bloco `<STMTTRN>`); detectar `CHARSET:1252`/`ENCODING` no cabeçalho; teste com OFX multi-linha real.
 
 ### LOG-02 — Score de sugestão da conciliação bancária ignora o sinal: débitos nunca casam
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #266 (valor absoluto, `Tipo` compatível com o sinal e atribuição gulosa sem repetir movimentação)
 - **Onde:** `App/Conciliacao/ConciliacaoAppService.cs:137-157` (e `121-135`)
 - **Problema:** `ItemConciliacao.Valor` vem com sinal (débito negativo), mas `MovimentacaoFinanceira.Valor` é sempre > 0 (`Domain/Financeiro/MovimentacaoFinanceira.cs:41,50`) e a direção está em `Tipo`. `item.Valor == mov.Valor` nunca é verdadeiro para débito.
 - **Impacto:** extrato com `-150.00` e saída de 150,00 no mesmo dia: score 0,5 < 0,6 → sem sugestão. Para saídas, tudo depende do LLM. No sentido inverso, um crédito de +150 casa com uma saída de 150. A mesma movimentação pode ser sugerida para vários itens.
@@ -1413,7 +1413,7 @@ Itens listados nas seções de limpeza dos relatórios, verificados por grep em 
 | LIM-C34 | `App/ImportacoesWhatsapp/ImportacaoWhatsappSuggestionPayload.cs:113-122` | `GetProjectedExpenseDate` e `GetProjectedInvoiceDueDate` sem uso | Remover |
 | LIM-C35 | `App/ImportacoesWhatsapp/ImportacaoWhatsappSharedTypes.cs:22` | `ChavesAfetadas` é preenchido (`AprovacaoService:181, 248, 313, 371, 415`) e nunca lido | Remover |
 | LIM-C36 | `App/ImportacoesWhatsapp/ImportacaoWhatsappAprovacaoService.cs:160-171` | `MaterializarComprasCartaoImportadasAsync` é só repasse | Remover |
-| LIM-C37 | `App/Conciliacao/ConciliacaoAppService.cs:159-194` | Segundo parser OFX, duplicando `OfxFaturaParser.cs` (e é o que tem o bug) | Unificar (ver LOG-01) |
+| LIM-C37 | `App/Conciliacao/ConciliacaoAppService.cs:159-194` | Segundo parser OFX, duplicando `OfxFaturaParser.cs` (e é o que tem o bug) | Unificar (ver LOG-01) — feito no PR #266 |
 | LIM-C38 | `App/ImportacoesWhatsapp/ImportacaoWhatsappQueryService.cs:171-176` | Duplica `ImportacaoWhatsappSharedHelper.CarregarImportacaoAsync` e carrega rastreado em leitura | Reutilizar |
 | LIM-C39 | `AprovacaoService:351`; `RevisaoService:194-197`; `ProcessamentoService:192,205` | Mensagens com e sem acento misturadas | Padronizar |
 | LIM-C40 | `App/Common/Persistence/I*DbContext.cs` (`IReadOnlyCadastrosDbContext`, `IReadOnlyFinanceiroDbContext`, `IReadOnlyImportacoesDbContext`, `IReadOnlyPlanejamentoDbContext`, `IReadOnlyStatusDbContext`) | Zero referências | Remover |

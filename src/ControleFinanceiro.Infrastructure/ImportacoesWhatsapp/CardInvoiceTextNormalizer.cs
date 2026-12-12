@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using ControleFinanceiro.Application.Financeiro.Importacao;
+using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Infrastructure.ImportacoesWhatsapp;
 
@@ -188,7 +189,8 @@ internal static partial class CardInvoiceTextNormalizer
 
         var dueDate = TryReadDateAfterLabel(tokens, "DATA DE VENCIMENTO");
         var periodText = TryReadValueAfterLabel(tokens, "PERIODO VIGENTE");
-        TryParsePeriodRange(periodText, dueDate?.Year ?? DateTime.UtcNow.Year, dueDate?.Month ?? DateTime.UtcNow.Month, out var periodStart, out var periodEnd);
+        var referencia = dueDate ?? HojeBrasilia();
+        TryParsePeriodRange(periodText, referencia.Year, referencia.Month, out var periodStart, out var periodEnd);
 
         var total = TryParseAmountAfterLabel(tokens, "TOTAL A PAGAR");
         var holder = FindHolderBeforeLabel(tokens, "FATURA");
@@ -295,6 +297,9 @@ internal static partial class CardInvoiceTextNormalizer
 
         return new CardInvoiceDocument("NUBANK", holder, null, null, dueDate, periodStart, periodEnd, total, items);
     }
+
+    // Parser estático sem IClock: usa o relógio do sistema, mas no dia de Brasília.
+    private static DateOnly HojeBrasilia() => DateOnly.FromDateTime(DataReferencia.ParaBrasilia(DateTime.UtcNow));
 
     private static bool LooksLikeNubank(string[] tokens)
     {
@@ -569,7 +574,7 @@ internal static partial class CardInvoiceTextNormalizer
 
     private static DateOnly? TryFindBradescoDueDate(string[] tokens, DateOnly? issueDate)
     {
-        var referenceDate = issueDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var referenceDate = issueDate ?? HojeBrasilia();
 
         for (var index = 0; index < tokens.Length; index++)
         {

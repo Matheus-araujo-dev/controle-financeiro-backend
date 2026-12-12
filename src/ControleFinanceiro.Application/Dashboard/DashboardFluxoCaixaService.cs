@@ -1,6 +1,7 @@
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Contracts.Dashboard;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Dashboard;
@@ -10,11 +11,11 @@ public interface IDashboardFluxoCaixaService
     Task<DashboardFluxoCaixaResponse> ObterFluxoCaixaAsync(DashboardFluxoCaixaQueryRequest query, CancellationToken cancellationToken);
 }
 
-public sealed class DashboardFluxoCaixaService(IAppDbContext dbContext, DashboardDbHelpers db) : IDashboardFluxoCaixaService
+public sealed class DashboardFluxoCaixaService(IAppDbContext dbContext, DashboardDbHelpers db, IClock clock) : IDashboardFluxoCaixaService
 {
     public async Task<DashboardFluxoCaixaResponse> ObterFluxoCaixaAsync(DashboardFluxoCaixaQueryRequest query, CancellationToken cancellationToken)
     {
-        var (dataInicial, dias, mesReferenciaEhMesAtual) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias);
+        var (dataInicial, dias, mesReferenciaEhMesAtual) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias, DataReferencia.Hoje(clock));
         var dataFinal = dataInicial.AddDays(dias - 1);
         var usarDataVencimento = query.Visao == DashboardFluxoCaixaVisao.Caixa;
         var projetarPrevisoes = !mesReferenciaEhMesAtual;

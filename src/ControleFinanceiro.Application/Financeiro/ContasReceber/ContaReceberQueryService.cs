@@ -8,11 +8,12 @@ using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
 using ControleFinanceiro.Contracts.Financeiro.ContasReceber;
 using ControleFinanceiro.Contracts.Financeiro.Reembolsos;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Financeiro.ContasReceber;
 
-public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCacheService lookupCache) : IContaReceberQueryService
+public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCacheService lookupCache, IClock clock) : IContaReceberQueryService
 {
     private readonly ILookupCacheService _lookupCache = lookupCache;
 
@@ -112,10 +113,11 @@ public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCac
 
             if (incluiVencida)
             {
+                var hojeFiltro = DataReferencia.Hoje(clock);
                 consulta = consulta.Where(x =>
                     statusFiltrados.Contains(x.StatusCodigo) ||
                     x.StatusCodigo == "VENCIDA" ||
-                    (x.StatusCodigo == "PENDENTE" && x.DataVencimento < DateOnly.FromDateTime(DateTime.Today)));
+                    (x.StatusCodigo == "PENDENTE" && x.DataVencimento < hojeFiltro));
             }
             else if (statusFiltrados.Length > 0)
             {
@@ -153,7 +155,7 @@ public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCac
                 : consulta.OrderBy(x => x.DataVencimento).ThenBy(x => x.Descricao)
         };
 
-        var hoje = DateOnly.FromDateTime(DateTime.Today);
+        var hoje = DataReferencia.Hoje(clock);
 
         var totais = await consultaFiltrada
             .GroupBy(_ => 1)

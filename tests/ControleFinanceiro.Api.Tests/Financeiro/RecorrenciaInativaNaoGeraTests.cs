@@ -19,7 +19,7 @@ namespace ControleFinanceiro.Api.Tests.Financeiro;
 public sealed class RecorrenciaInativaNaoGeraTests(CustomWebApplicationFactory factory)
     : IClassFixture<CustomWebApplicationFactory>
 {
-    private static DateOnly MesAtual => new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private static DateOnly MesAtual => new(DatasNegocio.Hoje.Year, DatasNegocio.Hoje.Month, 1);
 
     public enum Tipo { Pagar, PagarCartao, Receber }
 

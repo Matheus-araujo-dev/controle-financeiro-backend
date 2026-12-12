@@ -10,11 +10,12 @@ using ControleFinanceiro.Domain.Cadastros.Cartoes;
 using ControleFinanceiro.Domain.Cadastros.ContasBancarias;
 using ControleFinanceiro.Domain.Cadastros.Pessoas;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Financeiro.Faturas;
 
-public sealed class FaturaCartaoAppService(IAppDbContext dbContext)
+public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock)
 {
     public Task SincronizarAsync(CancellationToken cancellationToken)
     {
@@ -423,7 +424,8 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext)
                     fatura.DataVencimento,
                     cartao.FormaPagamentoPadraoFaturaId.Value,
                     fatura.ValorTotal,
-                    $"Fatura {cartao.Nome} — {fatura.Competencia}");
+                    $"Fatura {cartao.Nome} — {fatura.Competencia}",
+                    DataReferencia.Hoje(clock));
                 contaPagar.VincularFaturaCartao(fatura.Id);
                 dbContext.ContasPagar.Add(contaPagar);
             }
@@ -578,7 +580,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext)
             .ToDictionaryAsync(x => new FaturaLookupKey(x.CartaoId, x.Competencia), cancellationToken);
 
         var houveMudanca = false;
-        var hoje = DateOnly.FromDateTime(DateTime.Today);
+        var hoje = DataReferencia.Hoje(clock);
 
         var gruposPorChave = grupos.ToDictionary(x => new FaturaLookupKey(x.CartaoId, x.Competencia));
 

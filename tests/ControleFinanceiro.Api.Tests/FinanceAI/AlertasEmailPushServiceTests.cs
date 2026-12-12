@@ -8,6 +8,7 @@ using ControleFinanceiro.Application.FinanceAI;
 using ControleFinanceiro.Domain.FinanceAI;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.Domain.Identidade;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -49,7 +50,7 @@ public sealed class AlertasEmailPushServiceTests(CustomWebApplicationFactory fac
     // ── Helper ───────────────────────────────────────────────────────────────
 
     private AlertasEmailPushService CriarServico(IAppDbContext db, FakeEmail email, FakePush push) =>
-        new(db, email, push, NullLogger<AlertasEmailPushService>.Instance);
+        new(db, email, push, NullLogger<AlertasEmailPushService>.Instance, _factory.Services.GetRequiredService<IClock>());
 
     // ── Testes ───────────────────────────────────────────────────────────────
 
@@ -81,12 +82,12 @@ public sealed class AlertasEmailPushServiceTests(CustomWebApplicationFactory fac
             .GetRequiredService<IOptions<AuthOptions>>().Value.DevelopmentFamiliaId;
 
         const int diasAntecedencia = 3;
-        var vencimento = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(diasAntecedencia);
+        var vencimento = DatasNegocio.Hoje.AddDays(diasAntecedencia);
 
         // Conta a pagar pendente com vencimento no dia-alvo
         var contaResp = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
         {
-            dataEmissao = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd"),
+            dataEmissao = DatasNegocio.Hoje.ToString("yyyy-MM-dd"),
             recebedorId = fixture.RecebedorId,
             dataVencimento = vencimento.ToString("yyyy-MM-dd"),
             formaPagamentoId = fixture.FormaPagamentoManualId,
@@ -143,12 +144,12 @@ public sealed class AlertasEmailPushServiceTests(CustomWebApplicationFactory fac
             .GetRequiredService<IOptions<AuthOptions>>().Value.DevelopmentFamiliaId;
 
         const int diasAntecedencia = 1;
-        var vencimento = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(diasAntecedencia);
+        var vencimento = DatasNegocio.Hoje.AddDays(diasAntecedencia);
 
         // Conta a pagar pendente com vencimento amanha
         var contaResp = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
         {
-            dataEmissao = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd"),
+            dataEmissao = DatasNegocio.Hoje.ToString("yyyy-MM-dd"),
             recebedorId = fixture.RecebedorId,
             dataVencimento = vencimento.ToString("yyyy-MM-dd"),
             formaPagamentoId = fixture.FormaPagamentoManualId,
@@ -208,7 +209,7 @@ public sealed class AlertasEmailPushServiceTests(CustomWebApplicationFactory fac
             .GetRequiredService<IOptions<AuthOptions>>().Value.DevelopmentFamiliaId;
 
         const int diasAntecedencia = 2;
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DatasNegocio.Hoje;
         var vencimento = hoje.AddDays(diasAntecedencia);
 
         // Conta pendente no dia-alvo

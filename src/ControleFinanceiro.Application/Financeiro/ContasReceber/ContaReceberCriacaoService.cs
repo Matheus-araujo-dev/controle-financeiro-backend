@@ -2,6 +2,7 @@ using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Financeiro.ContasReceber;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Financeiro.ContasReceber;
@@ -17,11 +18,12 @@ public sealed class ContaReceberCriacaoService(
     IAppDbContext dbContext,
     IContaReceberQueryService queryService,
     ContaReceberSharedHelper helper,
-    IContaReceberRecorrenciaService recorrenciaService) : IContaReceberCriacaoService
+    IContaReceberRecorrenciaService recorrenciaService,
+    IClock clock) : IContaReceberCriacaoService
 {
-    private static DateOnly HorizonteSeisMeses()
+    private DateOnly HorizonteSeisMeses()
     {
-        var horizonte = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(6);
+        var horizonte = DataReferencia.Hoje(clock).AddMonths(6);
         return new DateOnly(horizonte.Year, horizonte.Month, DateTime.DaysInMonth(horizonte.Year, horizonte.Month));
     }
 
@@ -65,7 +67,7 @@ public sealed class ContaReceberCriacaoService(
             StatusConta.PendenteId, regra is not null, regra?.Id,
             origem,
             ContaReceberSharedHelper.ConverterRateios(request.Rateios),
-            DateOnly.FromDateTime(DateTime.Today));
+            DataReferencia.Hoje(clock));
 
         dbContext.ContasReceber.AddRange(contas);
         dbContext.RateiosContaGerencial.AddRange(contas.SelectMany(x => x.Rateios));
@@ -130,7 +132,7 @@ public sealed class ContaReceberCriacaoService(
                 request.QuantidadeParcelas, request.Descricao, request.Observacao,
                 StatusConta.PendenteId, false, null,
                 origem, rateiosPagador,
-                DateOnly.FromDateTime(DateTime.Today));
+                DataReferencia.Hoje(clock));
 
             foreach (var conta in contas)
                 conta.DefinirGrupoRecebedores(grupoRecebedoresId);

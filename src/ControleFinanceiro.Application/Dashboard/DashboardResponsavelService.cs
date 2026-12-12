@@ -1,6 +1,7 @@
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Contracts.Dashboard;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Dashboard;
@@ -10,12 +11,12 @@ public interface IDashboardResponsavelService
     Task<DashboardResponsavelResumoResponse> ObterResumoPorResponsavelAsync(DashboardResponsavelQueryRequest query, CancellationToken cancellationToken);
 }
 
-public sealed class DashboardResponsavelService(IAppDbContext dbContext, DashboardDbHelpers db) : IDashboardResponsavelService
+public sealed class DashboardResponsavelService(IAppDbContext dbContext, DashboardDbHelpers db, IClock clock) : IDashboardResponsavelService
 {
     public async Task<DashboardResponsavelResumoResponse> ObterResumoPorResponsavelAsync(
         DashboardResponsavelQueryRequest query, CancellationToken cancellationToken)
     {
-        var (dataInicial, dias, _) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias);
+        var (dataInicial, dias, _) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias, DataReferencia.Hoje(clock));
         var dataFinal = dataInicial.AddDays(dias - 1);
         var pessoas = await db.CarregarPessoasAsync(cancellationToken);
 

@@ -7,12 +7,14 @@ using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
 using ControleFinanceiro.Contracts.Financeiro.Reembolsos;
 using ControleFinanceiro.Domain.Conciliacao;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Conciliacao;
 
 public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation atomic, ContaPagarSharedHelper helper,
-    IContaPagarRecorrenciaService recorrencias, IReembolsoAppService reembolsos, MemoriaEstabelecimentoAppService memoria)
+    IContaPagarRecorrenciaService recorrencias, IReembolsoAppService reembolsos, MemoriaEstabelecimentoAppService memoria,
+    IClock clock)
 {
     public async Task<bool> CriarAsync(Guid faturaId, Guid sessionId, Guid itemId, CriarItemFaturaRequest request, CancellationToken ct)
     {
@@ -115,7 +117,7 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
             await db.SaveChangesAsync(ct);
             if (regra is not null)
             {
-                var horizonte = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(6);
+                var horizonte = DataReferencia.Hoje(clock).AddMonths(6);
                 await recorrencias.GerarPorRegraAsync(regra, new DateOnly(horizonte.Year, horizonte.Month, DateTime.DaysInMonth(horizonte.Year, horizonte.Month)), ct);
             }
             if (request.Reembolso is { } refund)

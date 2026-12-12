@@ -1,5 +1,6 @@
 using ControleFinanceiro.Contracts.Dashboard;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Application.Dashboard;
 
@@ -9,12 +10,12 @@ public interface IDashboardCentralPrevisaoService
     Task<DashboardCentralPrevisaoItensResponse> ObterCentralPrevisaoItensAsync(DashboardCentralPrevisaoItensQueryRequest query, CancellationToken cancellationToken);
 }
 
-public sealed class DashboardCentralPrevisaoService(DashboardDbHelpers db) : IDashboardCentralPrevisaoService
+public sealed class DashboardCentralPrevisaoService(DashboardDbHelpers db, IClock clock) : IDashboardCentralPrevisaoService
 {
     public async Task<DashboardCentralPrevisaoResumoResponse> ObterCentralPrevisaoResumoAsync(
         DashboardCentralPrevisaoQueryRequest query, CancellationToken cancellationToken)
     {
-        var (dataInicial, dias, mesReferenciaEhMesAtual) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias);
+        var (dataInicial, dias, mesReferenciaEhMesAtual) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias, DataReferencia.Hoje(clock));
         var itens = await ConstruirItensPrevisaoAsync(dataInicial, dias, !mesReferenciaEhMesAtual, cancellationToken);
 
         var grupos = itens
@@ -36,7 +37,7 @@ public sealed class DashboardCentralPrevisaoService(DashboardDbHelpers db) : IDa
     public async Task<DashboardCentralPrevisaoItensResponse> ObterCentralPrevisaoItensAsync(
         DashboardCentralPrevisaoItensQueryRequest query, CancellationToken cancellationToken)
     {
-        var (dataInicial, dias, mesReferenciaEhMesAtual) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias);
+        var (dataInicial, dias, mesReferenciaEhMesAtual) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias, DataReferencia.Hoje(clock));
         var itensPrevisao = await ConstruirItensPrevisaoAsync(dataInicial, dias, !mesReferenciaEhMesAtual, cancellationToken);
         var contasGerenciais = await db.CarregarContasGerenciaisAsync(cancellationToken);
 

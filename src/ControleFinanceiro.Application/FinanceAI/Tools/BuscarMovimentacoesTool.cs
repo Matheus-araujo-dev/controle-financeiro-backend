@@ -2,11 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class BuscarMovimentacoesTool(IAppDbContext db) : IFinanceTool
+public sealed class BuscarMovimentacoesTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "buscar_movimentacoes";
     public string Description => "Lista movimentações financeiras (transações) com detalhes. Use para 'extrato da conta', 'últimas movimentações', 'transações do mês', 'o que entrou/saiu na conta'. Pode filtrar por mês/ano, conta bancária e tipo (entrada/saída).";
@@ -27,8 +28,8 @@ public sealed class BuscarMovimentacoesTool(IAppDbContext db) : IFinanceTool
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
         var input = JsonNode.Parse(inputJson);
-        var mes = input?["mes"]?.GetValue<int>() ?? DateTime.UtcNow.Month;
-        var ano = input?["ano"]?.GetValue<int>() ?? DateTime.UtcNow.Year;
+        var mes = input?["mes"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Month;
+        var ano = input?["ano"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Year;
         var contaIdStr = input?["contaBancariaId"]?.GetValue<string>();
         var tipoStr = input?["tipo"]?.GetValue<string>();
         var limite = input?["limite"]?.GetValue<int>() ?? 30;

@@ -3,6 +3,7 @@ using System.Text.Json;
 using ControleFinanceiro.Api.BackgroundServices;
 using ControleFinanceiro.Api.Tests.Financeiro;
 using ControleFinanceiro.Api.Tests.Infrastructure;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -27,7 +28,7 @@ public sealed class BackgroundWorkersTests(CustomWebApplicationFactory factory)
         {
             dataEmissao = "2020-01-01",
             recebedorId = fixture.RecebedorId,
-            dataVencimento = DateTime.Today.AddDays(-3).ToString("yyyy-MM-dd"),
+            dataVencimento = DatasNegocio.Hoje.AddDays(-3).ToString("yyyy-MM-dd"),
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = 70m,
             valorDesconto = 0m,
@@ -67,7 +68,8 @@ public sealed class BackgroundWorkersTests(CustomWebApplicationFactory factory)
 
         var worker = new RecorrenciaMensalWorker(
             _factory.Services.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<RecorrenciaMensalWorker>.Instance);
+            NullLogger<RecorrenciaMensalWorker>.Instance,
+            _factory.Services.GetRequiredService<IClock>());
 
         await worker.StartAsync(CancellationToken.None);
         // Tempo para a primeira iteração (geração idempotente; sem regras ativas é no-op).

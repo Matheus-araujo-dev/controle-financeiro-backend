@@ -317,10 +317,9 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
                 regra.Encerrada);
 
     internal static ContaReceber CriarOcorrenciaRecorrente(
-        ContaReceberRecorrenciaTemplate template, Guid regraRecorrenciaId, DateOnly dataVencimento)
+        ContaReceberRecorrenciaTemplate template, Guid regraRecorrenciaId, DateOnly dataVencimento, DateOnly hoje)
     {
         var monthOffset = RecorrenciaDateHelper.CalculateMonthOffset(template.DataVencimento, dataVencimento);
-        var hoje = DateOnly.FromDateTime(DateTime.Today);
         var statusInicial = dataVencimento.Year > hoje.Year || (dataVencimento.Year == hoje.Year && dataVencimento.Month > hoje.Month)
             ? StatusConta.FuturoId
             : StatusConta.PendenteId;

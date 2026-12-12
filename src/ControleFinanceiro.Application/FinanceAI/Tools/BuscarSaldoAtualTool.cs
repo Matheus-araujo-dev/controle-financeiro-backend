@@ -1,11 +1,12 @@
 using System.Text.Json;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class BuscarSaldoAtualTool(IAppDbContext db) : IFinanceTool
+public sealed class BuscarSaldoAtualTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "buscar_saldo_atual";
     public string Description => "Retorna o saldo atual de cada conta bancária da família. Use para qualquer pergunta sobre saldo, quanto tem na conta, ou saldo de uma conta específica (ex: 'saldo do picpay', 'quanto tenho no nubank', 'meu saldo'). Pode filtrar por contaBancariaId.";
@@ -21,7 +22,7 @@ public sealed class BuscarSaldoAtualTool(IAppDbContext db) : IFinanceTool
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
 
         var contas = await db.ContasBancarias
             .AsNoTracking()

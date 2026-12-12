@@ -1,6 +1,7 @@
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Financeiro.ContasPagar;
@@ -17,7 +18,8 @@ public sealed class ContaPagarLiquidacaoService(
     IAppDbContext dbContext,
     IContaPagarQueryService queryService,
     ContaPagarSharedHelper helper,
-    IContaPagarRecorrenciaService recorrenciaService) : IContaPagarLiquidacaoService
+    IContaPagarRecorrenciaService recorrenciaService,
+    IClock clock) : IContaPagarLiquidacaoService
 {
     public async Task<ContaPagarDetalheResponse?> LiquidarAsync(Guid id, LiquidarContaPagarRequest request, CancellationToken cancellationToken)
     {
@@ -217,7 +219,7 @@ public sealed class ContaPagarLiquidacaoService(
             if (regra is not null && regra.Ativa)
             {
                 regra.Pausar();
-                await recorrenciaService.CancelarFuturasNaoPagasAsync(regra.Id, DateOnly.FromDateTime(DateTime.UtcNow), cancellationToken);
+                await recorrenciaService.CancelarFuturasNaoPagasAsync(regra.Id, DataReferencia.Hoje(clock), cancellationToken);
             }
         }
 

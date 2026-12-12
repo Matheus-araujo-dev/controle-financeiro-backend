@@ -2,11 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class BuscarMetasOrcamentoTool(IAppDbContext db) : IFinanceTool
+public sealed class BuscarMetasOrcamentoTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "buscar_metas_orcamento";
     public string Description => "Lista metas de orçamento por categoria e competência, comparando o valor da meta com o gasto real (contas a pagar liquidadas ou pendentes no período).";
@@ -24,7 +25,7 @@ public sealed class BuscarMetasOrcamentoTool(IAppDbContext db) : IFinanceTool
         var input = JsonNode.Parse(inputJson);
         var competenciaStr = input?["competencia"]?.GetValue<string>();
 
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
         var competencia = string.IsNullOrWhiteSpace(competenciaStr)
             ? $"{hoje.Year:D4}-{hoje.Month:D2}"
             : competenciaStr.Trim();

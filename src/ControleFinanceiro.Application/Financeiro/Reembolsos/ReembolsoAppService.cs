@@ -5,6 +5,7 @@ using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.Contracts.Financeiro.Reembolsos;
 using ControleFinanceiro.Domain.Cadastros.ContasGerenciais;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using RateioRequest = ControleFinanceiro.Contracts.Financeiro.Common.RateioRequest;
 
@@ -18,7 +19,8 @@ public interface IReembolsoAppService
 
 public sealed class ReembolsoAppService(
     IAppDbContext dbContext,
-    ILookupCacheService lookupCache) : IReembolsoAppService
+    ILookupCacheService lookupCache,
+    IClock clock) : IReembolsoAppService
 {
     public async Task<CriarReembolsoContaPagarResponse> CriarReembolsoContaPagarAsync(
         CriarReembolsoContaPagarRequest request,
@@ -110,7 +112,7 @@ public sealed class ReembolsoAppService(
 
                 var conta = ContaReceber.Criar(
                     null,
-                    DateOnly.FromDateTime(DateTime.Today),
+                    DataReferencia.Hoje(clock),
                     null,
                     pagadorId,
                     dataVenc,

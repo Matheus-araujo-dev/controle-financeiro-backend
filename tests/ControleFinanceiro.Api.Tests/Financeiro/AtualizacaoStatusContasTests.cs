@@ -1,9 +1,14 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using ControleFinanceiro.Api.Tests.Infrastructure;
+using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Financeiro.Status;
+using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ControleFinanceiro.Api.Tests.Financeiro;
 
@@ -14,15 +19,18 @@ public sealed class AtualizacaoStatusContasTests(CustomWebApplicationFactory fac
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private static string Vencido() => DateTime.Today.AddDays(-5).ToString("yyyy-MM-dd");
+    private static string Vencido() => DatasNegocio.Hoje.AddDays(-5).ToString("yyyy-MM-dd");
 
-    private static async Task<Guid> CriarContaPagarVencidaAsync(HttpClient client, FinancialFixtureSeed.FixtureIds fixture)
+    private static Task<Guid> CriarContaPagarVencidaAsync(HttpClient client, FinancialFixtureSeed.FixtureIds fixture) =>
+        CriarContaPagarAsync(client, fixture, Vencido());
+
+    private static async Task<Guid> CriarContaPagarAsync(HttpClient client, FinancialFixtureSeed.FixtureIds fixture, string dataVencimento)
     {
         var response = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
         {
             dataEmissao = "2020-01-01",
             recebedorId = fixture.RecebedorId,
-            dataVencimento = Vencido(),
+            dataVencimento,
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = 120m,
             valorDesconto = 0m,
@@ -98,5 +106,35 @@ public sealed class AtualizacaoStatusContasTests(CustomWebApplicationFactory fac
         atualizadas.Should().BeGreaterThanOrEqualTo(2);
         (await ObterStatusAsync(client, "/api/v1/contas-pagar", contaPagarId)).Should().Be("VENCIDA");
         (await ObterStatusAsync(client, "/api/v1/contas-receber", contaReceberId)).Should().Be("VENCIDA");
+    }
+
+    [Theory]
+    [InlineData("2020-06-11T01:30:00Z", "PENDENTE")] // 22h30 de 10/06 em Brasília: ainda é o dia do vencimento
+    [InlineData("2020-06-11T03:00:00Z", "VENCIDA")]  // 0h de 11/06 em Brasília
+    public async Task MarcarContasVencidas_DeveUsarODiaDeBrasilia(string instanteUtc, string statusEsperado)
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        var contaPagarId = await CriarContaPagarAsync(client, fixture, "2020-06-10");
+
+        using var scope = _factory.Services.CreateWorkspaceScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        var relogio = new RelogioFixo(DateTime.Parse(instanteUtc, null, System.Globalization.DateTimeStyles.AdjustToUniversal));
+        var service = new AtualizacaoStatusContasService(db, NullLogger<AtualizacaoStatusContasService>.Instance, relogio);
+
+        await service.MarcarContasVencidasAsync(CancellationToken.None);
+
+        var statusId = await db.ContasPagar.AsNoTracking()
+            .Where(x => x.Id == contaPagarId)
+            .Select(x => x.StatusContaId)
+            .SingleAsync();
+        var esperado = statusEsperado == "VENCIDA" ? StatusConta.VencidaId : StatusConta.PendenteId;
+        statusId.Should().Be(esperado);
+    }
+
+    private sealed class RelogioFixo(DateTime utcNow) : IClock
+    {
+        public DateTime UtcNow => utcNow;
     }
 }

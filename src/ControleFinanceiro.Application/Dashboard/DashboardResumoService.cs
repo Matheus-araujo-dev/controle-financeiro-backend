@@ -1,6 +1,7 @@
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Contracts.Dashboard;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Dashboard;
@@ -10,11 +11,11 @@ public interface IDashboardResumoService
     Task<DashboardResumoResponse> ObterResumoAsync(DashboardResumoQueryRequest query, CancellationToken cancellationToken);
 }
 
-public sealed class DashboardResumoService(IAppDbContext dbContext, DashboardDbHelpers db) : IDashboardResumoService
+public sealed class DashboardResumoService(IAppDbContext dbContext, DashboardDbHelpers db, IClock clock) : IDashboardResumoService
 {
     public async Task<DashboardResumoResponse> ObterResumoAsync(DashboardResumoQueryRequest query, CancellationToken cancellationToken)
     {
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
         DateOnly dataReferencia;
         DateOnly dataFinal;
 

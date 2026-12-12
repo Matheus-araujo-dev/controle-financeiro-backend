@@ -4,6 +4,7 @@ using ControleFinanceiro.Application.Financeiro.Recorrencias;
 using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.Contracts.Financeiro.ContasReceber;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Financeiro.ContasReceber;
@@ -22,7 +23,8 @@ public interface IContaReceberRecorrenciaService
 public sealed class ContaReceberRecorrenciaService(
     IAppDbContext dbContext,
     IContaReceberQueryService queryService,
-    ContaReceberSharedHelper helper) : IContaReceberRecorrenciaService
+    ContaReceberSharedHelper helper,
+    IClock clock) : IContaReceberRecorrenciaService
 {
     public async Task<ContaReceberDetalheResponse?> AtualizarAsync(
         Guid id, AtualizarContaReceberRequest request, CancellationToken cancellationToken)
@@ -154,9 +156,10 @@ public sealed class ContaReceberRecorrenciaService(
 
         var datasPendentes = regra.CalcularDatasPendentes(datasExistentes, request.AteData);
         var template = ContaReceberSharedHelper.DesserializarTemplate(regra.TemplateJson);
+        var hoje = DataReferencia.Hoje(clock);
 
         var novasContas = datasPendentes
-            .Select(dataVencimento => ContaReceberSharedHelper.CriarOcorrenciaRecorrente(template, regra.Id, dataVencimento))
+            .Select(dataVencimento => ContaReceberSharedHelper.CriarOcorrenciaRecorrente(template, regra.Id, dataVencimento, hoje))
             .ToArray();
 
         dbContext.ContasReceber.AddRange(novasContas);
@@ -177,8 +180,9 @@ public sealed class ContaReceberRecorrenciaService(
         if (datasPendentes.Count == 0) return 0;
 
         var template = ContaReceberSharedHelper.DesserializarTemplate(regra.TemplateJson);
+        var hoje = DataReferencia.Hoje(clock);
         var novasContas = datasPendentes
-            .Select(dv => ContaReceberSharedHelper.CriarOcorrenciaRecorrente(template, regra.Id, dv))
+            .Select(dv => ContaReceberSharedHelper.CriarOcorrenciaRecorrente(template, regra.Id, dv, hoje))
             .ToArray();
 
         dbContext.ContasReceber.AddRange(novasContas);
@@ -207,7 +211,7 @@ public sealed class ContaReceberRecorrenciaService(
         var regra = await helper.ObterRegraRecorrenciaObrigatoriaAsync(conta, cancellationToken);
         regra.Pausar();
 
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
         await CancelarFuturasNaoPagasAsync(regra.Id, hoje, cancellationToken);
 
         await dbContext.SaveChangesAsync(cancellationToken);

@@ -1,5 +1,6 @@
 ﻿using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -11,11 +12,12 @@ namespace ControleFinanceiro.Application.Financeiro.Status;
 /// </summary>
 public sealed class TransicaoStatusFuturoService(
     IAppDbContext dbContext,
-    ILogger<TransicaoStatusFuturoService> logger)
+    ILogger<TransicaoStatusFuturoService> logger,
+    IClock clock)
 {
     public async Task<int> TransicionarFuturoParaPendenteAsync(CancellationToken cancellationToken, DateOnly? dataReferencia = null)
     {
-        var hoje = dataReferencia ?? DateOnly.FromDateTime(DateTime.Today);
+        var hoje = dataReferencia ?? DataReferencia.Hoje(clock);
         var fimMesAtual = new DateOnly(hoje.Year, hoje.Month, DateTime.DaysInMonth(hoje.Year, hoje.Month));
         var agora = DateTime.UtcNow;
 

@@ -2,11 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class BuscarGastosPorCategoriaTool(IAppDbContext db) : IFinanceTool
+public sealed class BuscarGastosPorCategoriaTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "buscar_gastos_por_categoria";
     public string Description => "Retorna gastos agrupados por categoria financeira em um período (mês/ano). Útil para 'quanto gastei em alimentação?' ou 'como estão os gastos por categoria?'.";
@@ -25,8 +26,8 @@ public sealed class BuscarGastosPorCategoriaTool(IAppDbContext db) : IFinanceToo
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
         var input = JsonNode.Parse(inputJson);
-        var mes = input?["mes"]?.GetValue<int>() ?? DateTime.UtcNow.Month;
-        var ano = input?["ano"]?.GetValue<int>() ?? DateTime.UtcNow.Year;
+        var mes = input?["mes"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Month;
+        var ano = input?["ano"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Year;
         var categoriaIdStr = input?["contaGerencialId"]?.GetValue<string>();
         Guid? categoriaId = Guid.TryParse(categoriaIdStr, out var cid) ? cid : null;
 

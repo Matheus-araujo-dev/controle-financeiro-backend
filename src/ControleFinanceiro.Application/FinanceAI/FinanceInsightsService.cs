@@ -15,7 +15,8 @@ public sealed class FinanceInsightsService(
     IAppDbContext db,
     ICurrentUser currentUser,
     IMemoryCache cache,
-    ILogger<FinanceInsightsService> logger)
+    ILogger<FinanceInsightsService> logger,
+    IClock clock)
 {
     public async Task<AgenteInsightsResponse> GerarInsightsAsync(
         string mesReferencia, CancellationToken cancellationToken)
@@ -92,7 +93,7 @@ public sealed class FinanceInsightsService(
 
     private async Task<string> MontarContextoAsync(Guid familiaId, string mesReferencia, CancellationToken ct)
     {
-        var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
+        var hoje = DataReferencia.Hoje(clock);
         DateOnly.TryParseExact(mesReferencia + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var inicioMes);
         if (inicioMes == default) inicioMes = new DateOnly(hoje.Year, hoje.Month, 1);
         var fimMes = inicioMes.AddMonths(1).AddDays(-1);

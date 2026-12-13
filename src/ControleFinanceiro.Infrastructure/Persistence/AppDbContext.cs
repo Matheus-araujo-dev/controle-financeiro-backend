@@ -151,6 +151,8 @@ public sealed class AppDbContext(
 
     public DbSet<ItemConciliacao> ItensConciliacao => Set<ItemConciliacao>();
 
+    public DbSet<ImportacaoFatura> ImportacoesFatura => Set<ImportacaoFatura>();
+
     public DbSet<Usuario> Usuarios => Set<Usuario>();
 
     public DbSet<Familia> Familias => Set<Familia>();

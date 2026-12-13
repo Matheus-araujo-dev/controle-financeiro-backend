@@ -45,7 +45,7 @@ public sealed class ConfiguracaoLlmControllerTests(CustomWebApplicationFactory f
         resposta!.Provider.Should().Be("Anthropic");
         resposta.FastModel.Should().Be("claude-haiku-4-5-20251001");
         resposta.ReasoningModel.Should().Be("claude-sonnet-4-6");
-        resposta.MaxTokens.Should().Be(1024);
+        resposta.MaxTokens.Should().Be(4096);
         resposta.Enabled.Should().BeFalse();
         resposta.TemChaveConfigurada.Should().BeFalse();
         resposta.Ultimos4DaChave.Should().BeNull();

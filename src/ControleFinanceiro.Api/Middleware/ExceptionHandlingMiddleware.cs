@@ -63,11 +63,35 @@ public sealed class ExceptionHandlingMiddleware(
                 exception.Message,
                 exception.Errors);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
             // Cliente desconectou antes da resposta — não registrar como erro.
             if (!context.Response.HasStarted)
                 context.Response.StatusCode = 499;
+        }
+        catch (OperationCanceledException exception)
+        {
+            // LOG-20: cancelamento sem o cliente ter desconectado é timeout de uma dependência
+            // (HttpClient do provedor de LLM, BCB, bridge...). Registra e responde 504.
+            logger.LogWarning(exception, "Tempo esgotado aguardando dependência em {Path}", SanitizeLog(context.Request.Path.ToString()));
+            await WriteErrorAsync(
+                context,
+                StatusCodes.Status504GatewayTimeout,
+                "TIMEOUT",
+                "Um serviço externo demorou demais para responder. Tente novamente em instantes.",
+                new Dictionary<string, string[]>());
+        }
+        catch (BadHttpRequestException exception)
+        {
+            // LOG-34: corpo acima do limite (413), corpo malformado (400)... o Kestrel já informa o status.
+            await WriteErrorAsync(
+                context,
+                exception.StatusCode,
+                "BAD_REQUEST",
+                exception.StatusCode == StatusCodes.Status413PayloadTooLarge
+                    ? "O conteúdo enviado excede o tamanho máximo permitido."
+                    : "Requisição inválida.",
+                new Dictionary<string, string[]>());
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -185,13 +209,21 @@ public sealed class ExceptionHandlingMiddleware(
         return sufixo > 0 ? mensagem[..sufixo] : mensagem;
     }
 
-    private static Task WriteErrorAsync(
+    private Task WriteErrorAsync(
         HttpContext context,
         int statusCode,
         string code,
         string message,
         IReadOnlyDictionary<string, string[]> errors)
     {
+        // LOG-34: com a resposta já iniciada (ex.: stream do agente) não há como trocar status nem corpo.
+        if (context.Response.HasStarted)
+        {
+            logger.LogWarning("Erro {Code} depois de a resposta ter começado em {Path}; resposta não alterada.",
+                code, SanitizeLog(context.Request.Path.ToString()));
+            return Task.CompletedTask;
+        }
+
         context.Response.StatusCode = statusCode;
         context.Response.ContentType = "application/json";
 

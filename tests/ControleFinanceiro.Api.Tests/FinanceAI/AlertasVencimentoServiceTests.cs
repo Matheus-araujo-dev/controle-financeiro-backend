@@ -278,6 +278,76 @@ public sealed class AlertasVencimentoServiceTests(CustomWebApplicationFactory fa
         outbound.Enviados.Should().ContainSingle();
     }
 
+    private sealed class RelogioAjustavel(DateTime utc) : IClock
+    {
+        public DateTime UtcNow { get; set; } = utc;
+    }
+
+    // LOG-16: o mesmo aviso da faixa (90%) não se repete nos dias seguintes; passar de 100% avisa de novo.
+    [Fact]
+    public async Task ProcessarAsync_LimiteCategoria_NaoReenviaNoDiaSeguinteMasAvisaNovaFaixa()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+
+        var familiaId = _factory.Services.GetRequiredService<IOptions<AuthOptions>>().Value.DevelopmentFamiliaId;
+        var referencia = new DateOnly(DatasNegocio.Hoje.Year, DatasNegocio.Hoje.Month, 10);
+        var competencia = referencia.ToString("yyyy-MM");
+
+        async Task CriarDespesaAsync(decimal valor)
+        {
+            var resposta = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
+            {
+                dataEmissao = referencia.ToString("yyyy-MM-dd"),
+                recebedorId = fixture.RecebedorId,
+                dataVencimento = referencia.AddDays(5).ToString("yyyy-MM-dd"),
+                formaPagamentoId = fixture.FormaPagamentoManualId,
+                valorOriginal = valor,
+                valorDesconto = 0m,
+                valorJuros = 0m,
+                valorMulta = 0m,
+                quantidadeParcelas = 1,
+                descricao = "Despesa Faixa",
+                rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor } }
+            });
+            resposta.EnsureSuccessStatusCode();
+        }
+
+        await CriarDespesaAsync(950m);
+
+        using var scope = _factory.Services.CreateWorkspaceScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        var usuario = Usuario.Criar("sub-limite-faixa", "limite-faixa@test.local", "Usuário Faixa", null);
+        db.Usuarios.Add(usuario);
+        var wup = WhatsappUsuario.Criar(familiaId, usuario.Id, "5531944445555");
+        wup.Verificar(DateTimeOffset.UtcNow);
+        db.WhatsappUsuarios.Add(wup);
+        var cfg = WhatsappConfigAlerta.CriarPadrao(familiaId, usuario.Id);
+        cfg.Atualizar(false, 3, true, false);
+        db.WhatsappConfigAlertas.Add(cfg);
+        var meta = MetaOrcamento.Criar(fixture.ContaGerencialDespesaId, competencia, 1000m);
+        meta.AtribuirFamilia(familiaId);
+        db.MetasOrcamento.Add(meta);
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        var relogio = new RelogioAjustavel(referencia.ToDateTime(new TimeOnly(15, 0), DateTimeKind.Utc));
+        var outbound = new FakeOutbound();
+        var servico = new AlertasVencimentoService(db, outbound, NullLogger<AlertasVencimentoService>.Instance, relogio);
+
+        await servico.ProcessarAsync(CancellationToken.None);
+        outbound.Enviados.Should().ContainSingle();
+
+        relogio.UtcNow = relogio.UtcNow.AddDays(1);
+        await servico.ProcessarAsync(CancellationToken.None);
+        outbound.Enviados.Should().ContainSingle("o aviso de 90% da mesma competência já foi enviado");
+
+        await CriarDespesaAsync(100m);
+        relogio.UtcNow = relogio.UtcNow.AddDays(1);
+        await servico.ProcessarAsync(CancellationToken.None);
+        outbound.Enviados.Should().HaveCount(2, "passar de 100% é uma faixa nova");
+    }
+
     [Fact]
     public async Task ProcessarAsync_SemMetaOrcamento_NaoDeveEnviarAlertaLimiteCategoria()
     {

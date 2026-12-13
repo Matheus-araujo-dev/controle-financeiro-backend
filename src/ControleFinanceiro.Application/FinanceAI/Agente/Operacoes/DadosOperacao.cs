@@ -27,21 +27,38 @@ public sealed partial class DadosOperacao(JsonObject json, DateOnly hoje)
         return string.IsNullOrEmpty(valor) ? null : valor;
     }
 
+    /// <summary>LOG-29: teto dos valores aceitos (cabe em numeric(18,2) com folga e barra "1e30").</summary>
+    public const decimal ValorMaximo = 999_999_999.99m;
+
     public decimal? Decimal(string campo)
     {
         if (json[campo] is JsonValue jv && jv.GetValueKind() == JsonValueKind.Number)
-            return jv.GetValue<decimal>();
+        {
+            if (jv.TryGetValue<decimal>(out var numero) && Math.Abs(numero) <= ValorMaximo)
+                return numero;
+
+            Invalido(campo, MensagemForaDaFaixa);
+            return null;
+        }
 
         var texto = Texto(campo);
         if (texto is null)
             return null;
 
         if (TentarDecimal(texto, out var valor))
-            return valor;
+        {
+            if (Math.Abs(valor) <= ValorMaximo)
+                return valor;
+
+            Invalido(campo, MensagemForaDaFaixa);
+            return null;
+        }
 
         Invalido(campo, $"'{texto}' não é um valor numérico válido. Use, por exemplo, 45.90.");
         return null;
     }
+
+    private const string MensagemForaDaFaixa = "Valor fora da faixa permitida (máximo de 999.999.999,99).";
 
     public int? Inteiro(string campo)
     {
@@ -139,7 +156,7 @@ public sealed partial class DadosOperacao(JsonObject json, DateOnly hoje)
     {
         var limpo = texto.Replace("R$", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Replace(" ", string.Empty, StringComparison.Ordinal)
-            .Replace(" ", string.Empty, StringComparison.Ordinal);
+            .Replace("\u00A0", string.Empty, StringComparison.Ordinal);
 
         if (limpo.Contains(',', StringComparison.Ordinal))
             limpo = limpo.Replace(".", string.Empty, StringComparison.Ordinal).Replace(',', '.');

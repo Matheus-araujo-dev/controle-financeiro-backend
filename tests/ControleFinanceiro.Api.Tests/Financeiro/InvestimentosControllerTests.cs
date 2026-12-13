@@ -199,6 +199,18 @@ public sealed class InvestimentosControllerTests(CustomWebApplicationFactory fac
         inv.ValorAtual.Should().Be(520m);
     }
 
+    // LOG-25: página e tamanho inválidos não derrubam a listagem.
+    [Fact]
+    public async Task Get_PaginaETamanhoZero_DeveRetornarOk()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var resp = await client.GetAsync("/api/v1/investimentos?page=0&pageSize=0");
+
+        resp.StatusCode.Should().Be(HttpStatusCode.OK, await resp.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task Get_IndicadoresBcb_DeveRetornarOk()
     {

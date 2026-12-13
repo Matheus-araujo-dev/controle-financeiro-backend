@@ -14,6 +14,9 @@ public sealed class AiToolCall : AuditableEntity
     public int TokensEntrada { get; private set; }
     public int TokensSaida { get; private set; }
 
+    /// <summary>Mensagem do assistente que encerrou o turno desta chamada (LOG-28). Nulo em registros antigos.</summary>
+    public Guid? MensagemId { get; private set; }
+
     public static AiToolCall Criar(
         Guid conversaId,
         string nomeFerramenta,
@@ -22,7 +25,8 @@ public sealed class AiToolCall : AuditableEntity
         string status,
         int tokensEntrada,
         int tokensSaida,
-        Guid? id = null)
+        Guid? id = null,
+        Guid? mensagemId = null)
     {
         return new AiToolCall
         {
@@ -35,7 +39,8 @@ public sealed class AiToolCall : AuditableEntity
             OutputJson = outputJson,
             Status = status,
             TokensEntrada = tokensEntrada,
-            TokensSaida = tokensSaida
+            TokensSaida = tokensSaida,
+            MensagemId = mensagemId
         };
     }
 }

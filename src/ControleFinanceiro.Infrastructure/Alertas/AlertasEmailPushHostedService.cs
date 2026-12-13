@@ -17,11 +17,12 @@ public sealed class AlertasEmailPushHostedService(
         logger.LogInformation("Serviço de alertas email/push iniciado. Horário: {Hora:00}:{Minuto:00}.",
             options.Value.HoraExecucao, options.Value.MinutoExecucao);
 
+        var naSubida = true;
         while (!stoppingToken.IsCancellationRequested)
         {
-            var agora = DateTime.Now;
-            var proximaExecucao = ProximaExecucao(agora);
-            var espera = proximaExecucao - agora;
+            // LOG-23: horário em Brasília; na subida, executa logo se o horário de hoje já passou.
+            var espera = AgendaDiaria.Espera(DateTime.UtcNow, Horario(), naSubida);
+            naSubida = false;
 
             logger.LogDebug("Próxima execução de alertas email/push em {Espera:hh\\:mm\\:ss}", espera);
 
@@ -51,11 +52,7 @@ public sealed class AlertasEmailPushHostedService(
         }
     }
 
-    // Executa 5 minutos depois do horário base do WhatsApp para não sobrepor
-    private DateTime ProximaExecucao(DateTime agora)
-    {
-        var opts = options.Value;
-        var candidato = agora.Date.AddHours(opts.HoraExecucao).AddMinutes(opts.MinutoExecucao + 5);
-        return candidato > agora ? candidato : candidato.AddDays(1);
-    }
+    // Executa 5 minutos depois do horário base do WhatsApp para não sobrepor.
+    private TimeOnly Horario() =>
+        new TimeOnly(options.Value.HoraExecucao, options.Value.MinutoExecucao).Add(TimeSpan.FromMinutes(5));
 }

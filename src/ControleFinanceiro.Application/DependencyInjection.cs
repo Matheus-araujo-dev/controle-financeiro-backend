@@ -30,6 +30,7 @@ public static class DependencyInjection
     private static IServiceCollection AddServicosDeApoio(this IServiceCollection services)
     {
         services.AddScoped<Dashboard.DashboardDbHelpers>();
+        services.AddScoped<Financeiro.Investimentos.IndicadoresBcbService>();
         services.AddScoped<Financeiro.ContasPagar.ContaPagarSharedHelper>();
         services.AddScoped<Financeiro.ContasReceber.ContaReceberSharedHelper>();
         services.AddScoped<ImportacoesWhatsapp.ImportacaoWhatsappSharedHelper>();

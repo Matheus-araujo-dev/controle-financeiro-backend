@@ -566,7 +566,7 @@ internal static partial class CardInvoiceTextNormalizer
         var match = FullSlashDateRegex().Match(value);
         return !match.Success
             ? null
-            : new DateOnly(
+            : CriarData(
                 int.Parse(match.Groups["year"].Value, CultureInfo.InvariantCulture),
                 int.Parse(match.Groups["month"].Value, CultureInfo.InvariantCulture),
                 int.Parse(match.Groups["day"].Value, CultureInfo.InvariantCulture));
@@ -607,7 +607,7 @@ internal static partial class CardInvoiceTextNormalizer
         var fullMatch = FullSlashDateRegex().Match(value);
         if (fullMatch.Success)
         {
-            return new DateOnly(
+            return CriarData(
                 int.Parse(fullMatch.Groups["year"].Value, CultureInfo.InvariantCulture),
                 int.Parse(fullMatch.Groups["month"].Value, CultureInfo.InvariantCulture),
                 int.Parse(fullMatch.Groups["day"].Value, CultureInfo.InvariantCulture));
@@ -622,7 +622,7 @@ internal static partial class CardInvoiceTextNormalizer
         var day = int.Parse(shortMatch.Groups["day"].Value, CultureInfo.InvariantCulture);
         var month = int.Parse(shortMatch.Groups["month"].Value, CultureInfo.InvariantCulture);
         var year = month < referenceDate.Month ? referenceDate.Year + 1 : referenceDate.Year;
-        return new DateOnly(year, month, day);
+        return CriarData(year, month, day);
     }
 
     private static DateOnly? TryParseMonthDateWithYear(string value)
@@ -633,7 +633,7 @@ internal static partial class CardInvoiceTextNormalizer
             return null;
         }
 
-        return new DateOnly(
+        return CriarData(
             int.Parse(match.Groups["year"].Value, CultureInfo.InvariantCulture),
             month,
             int.Parse(match.Groups["day"].Value, CultureInfo.InvariantCulture));
@@ -661,8 +661,15 @@ internal static partial class CardInvoiceTextNormalizer
             return false;
         }
 
-        start = new DateOnly(InferYear(startMonth, referenceYear, referenceMonth), startMonth, int.Parse(match.Groups["startDay"].Value, CultureInfo.InvariantCulture));
-        end = new DateOnly(InferYear(endMonth, referenceYear, referenceMonth), endMonth, int.Parse(match.Groups["endDay"].Value, CultureInfo.InvariantCulture));
+        start = CriarData(InferYear(startMonth, referenceYear, referenceMonth), startMonth, int.Parse(match.Groups["startDay"].Value, CultureInfo.InvariantCulture));
+        end = CriarData(InferYear(endMonth, referenceYear, referenceMonth), endMonth, int.Parse(match.Groups["endDay"].Value, CultureInfo.InvariantCulture));
+        if (start is null || end is null)
+        {
+            start = null;
+            end = null;
+            return false;
+        }
+
         return true;
     }
 
@@ -676,8 +683,9 @@ internal static partial class CardInvoiceTextNormalizer
         }
 
         var month = int.Parse(match.Groups["month"].Value, CultureInfo.InvariantCulture);
-        date = new DateOnly(InferYear(month, referenceYear, referenceMonth), month, int.Parse(match.Groups["day"].Value, CultureInfo.InvariantCulture));
-        return true;
+        var data = CriarData(InferYear(month, referenceYear, referenceMonth), month, int.Parse(match.Groups["day"].Value, CultureInfo.InvariantCulture));
+        date = data ?? default;
+        return data is not null;
     }
 
     private static bool TryParseDayMonthDate(string value, int referenceYear, int referenceMonth, out DateOnly date)
@@ -689,9 +697,16 @@ internal static partial class CardInvoiceTextNormalizer
             return false;
         }
 
-        date = new DateOnly(InferYear(month, referenceYear, referenceMonth), month, int.Parse(match.Groups["day"].Value, CultureInfo.InvariantCulture));
-        return true;
+        var data = CriarData(InferYear(month, referenceYear, referenceMonth), month, int.Parse(match.Groups["day"].Value, CultureInfo.InvariantCulture));
+        date = data ?? default;
+        return data is not null;
     }
+
+    /// <summary>LOG-22: token como "45/67" casa com a regex mas não é data; vira null em vez de exceção.</summary>
+    private static DateOnly? CriarData(int year, int month, int day) =>
+        year is >= 1 and <= 9999 && month is >= 1 and <= 12 && day >= 1 && day <= DateTime.DaysInMonth(year, month)
+            ? new DateOnly(year, month, day)
+            : null;
 
     private static int InferYear(int month, int referenceYear, int referenceMonth)
     {

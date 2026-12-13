@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Financeiro.Importacao;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -172,10 +173,13 @@ public sealed partial record ImportacaoWhatsappSuggestionPayload(
         return property.ValueKind switch
         {
             JsonValueKind.Number when property.TryGetDecimal(out var decimalValue) => decimalValue,
-            JsonValueKind.String when decimal.TryParse(property.GetString(), out var stringValue) => stringValue,
+            // Valor em texto: o formato é decidido pelo separador, não pela cultura do processo (LOG-10).
+            JsonValueKind.String when ValorMonetarioParser.TryParse(property.GetString(), out var stringValue) => stringValue,
             _ => null
         };
     }
+
+    private static readonly string[] FormatosData = ["yyyy-MM-dd", "dd/MM/yyyy", "d/M/yyyy"];
 
     private static DateOnly? GetDate(JsonElement root, string propertyName)
     {
@@ -184,7 +188,11 @@ public sealed partial record ImportacaoWhatsappSuggestionPayload(
             return null;
         }
 
-        return DateOnly.TryParse(property.GetString(), out var value) ? value : null;
+        // ISO primeiro e dd/MM/aaaa como alternativa explícita; nunca a cultura do processo (LOG-10).
+        var texto = property.GetString()?.Trim();
+        return DateOnly.TryParseExact(texto, FormatosData, CultureInfo.InvariantCulture, DateTimeStyles.None, out var value)
+            ? value
+            : null;
     }
 
     private static string? NormalizeKey(IEnumerable<string?> parts)

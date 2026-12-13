@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class GerarRelatorioTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "gerar_relatorio";
-    public string Description => "Gera dados consolidados para relatório financeiro mensal completo: despesas e receitas por categoria, por responsável, contas vencidas, evolução do saldo e indicadores. O LLM deve formatar a resposta de forma amigável.";
+    public string Description => "Gera dados consolidados para relatório financeiro mensal completo: despesas e receitas por categoria, despesas por responsável (pagador), contas vencidas e indicadores. O LLM deve formatar a resposta de forma amigável.";
     public string InputSchema => """
         {
           "type": "object",
@@ -34,7 +35,7 @@ public sealed class GerarRelatorioTool(IAppDbContext db, IClock clock) : IFinanc
 
         var despesasPorCategoria = await (
             from r in db.RateiosContaGerencial.AsNoTracking()
-            join cp in db.ContasPagar.AsNoTracking() on r.ContaPagarId equals cp.Id
+            join cp in db.ContasPagar.AsNoTracking().SemContaConsolidadaDeFatura() on r.ContaPagarId equals cp.Id
             join cg in db.ContasGerenciais.AsNoTracking() on r.ContaGerencialId equals cg.Id
             where r.ContaPagarId.HasValue
                && cp.DataVencimento >= inicio && cp.DataVencimento <= fim
@@ -56,9 +57,10 @@ public sealed class GerarRelatorioTool(IAppDbContext db, IClock clock) : IFinanc
             select new { categoria = g.Key, total = g.Sum(r => r.Valor) }
         ).ToListAsync(cancellationToken);
 
+        // LOG-14: responsável é quem paga (pagador), não o fornecedor.
         var despesasPorResponsavel = await (
-            from cp in db.ContasPagar.AsNoTracking()
-            join p in db.Pessoas.AsNoTracking() on cp.RecebedorId equals p.Id
+            from cp in db.ContasPagar.AsNoTracking().SemContaConsolidadaDeFatura()
+            join p in db.Pessoas.AsNoTracking() on cp.PagadorId equals p.Id
             where cp.DataVencimento >= inicio && cp.DataVencimento <= fim
                && cp.StatusContaId != StatusConta.CanceladaId
             group cp by p.Nome into g
@@ -69,17 +71,20 @@ public sealed class GerarRelatorioTool(IAppDbContext db, IClock clock) : IFinanc
         var totalDespesas = despesasPorCategoria.Sum(d => d.total);
         var totalReceitas = receitasPorCategoria.Sum(r => r.total);
 
-        var contasVencidas = await db.ContasPagar
+        // LOG-14: o job muda Pendente vencida para Vencida; Parcial vencida também está em atraso.
+        var vencidas = await db.ContasPagar
             .AsNoTracking()
-            .Where(c => c.DataVencimento >= inicio && c.DataVencimento < hoje
-                     && c.StatusContaId == StatusConta.PendenteId)
-            .CountAsync(cancellationToken);
-
-        var valorVencido = await db.ContasPagar
-            .AsNoTracking()
-            .Where(c => c.DataVencimento >= inicio && c.DataVencimento < hoje
-                     && c.StatusContaId == StatusConta.PendenteId)
-            .SumAsync(c => c.ValorLiquido, cancellationToken);
+            .Where(c => c.DataVencimento >= inicio && c.DataVencimento <= fim && c.DataVencimento < hoje
+                     && (c.StatusContaId == StatusConta.VencidaId
+                         || c.StatusContaId == StatusConta.PendenteId
+                         || c.StatusContaId == StatusConta.ParcialId))
+            .Select(c => c.ValorLiquido - (db.MovimentacoesFinanceiras
+                .Where(m => m.ContaPagarId == c.Id && m.Natureza == NaturezaMovimentacao.Realizada
+                    && m.StatusMovimentacaoId != StatusMovimentacao.CanceladaId)
+                .Sum(m => (decimal?)m.Valor) ?? 0m))
+            .ToListAsync(cancellationToken);
+        var contasVencidas = vencidas.Count;
+        var valorVencido = vencidas.Sum();
 
         var contasPagas = await db.ContasPagar
             .AsNoTracking()
@@ -90,7 +95,7 @@ public sealed class GerarRelatorioTool(IAppDbContext db, IClock clock) : IFinanc
         var contasPendentes = await db.ContasPagar
             .AsNoTracking()
             .Where(c => c.DataVencimento >= inicio && c.DataVencimento <= fim
-                     && c.StatusContaId == StatusConta.PendenteId)
+                     && (c.StatusContaId == StatusConta.PendenteId || c.StatusContaId == StatusConta.ParcialId))
             .CountAsync(cancellationToken);
 
         return JsonSerializer.Serialize(new

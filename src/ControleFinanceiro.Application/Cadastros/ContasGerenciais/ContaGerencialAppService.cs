@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Pagination;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
@@ -20,10 +21,10 @@ public sealed class ContaGerencialAppService(
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
+            var termo = PadraoLike.Contem(query.Search);
             consulta = consulta.Where(x =>
-                EF.Functions.Like(x.Descricao.ToLower(), termo) ||
-                (x.Codigo != null && EF.Functions.Like(x.Codigo.ToLower(), termo)));
+                EF.Functions.Like(x.Descricao.ToLower(), termo, PadraoLike.Escape) ||
+                (x.Codigo != null && EF.Functions.Like(x.Codigo.ToLower(), termo, PadraoLike.Escape)));
         }
 
         if (query.Tipo.HasValue)
@@ -44,12 +45,12 @@ public sealed class ContaGerencialAppService(
 
         if (!string.IsNullOrWhiteSpace(query.ContaPai))
         {
-            var contaPai = $"%{query.ContaPai.Trim().ToLower()}%";
+            var contaPai = PadraoLike.Contem(query.ContaPai);
             consulta = consulta.Where(x =>
                 x.ContaPaiId.HasValue &&
                 dbContext.ContasGerenciais.Any(parent =>
                     parent.Id == x.ContaPaiId.Value &&
-                    EF.Functions.Like(parent.Descricao.ToLower(), contaPai)));
+                    EF.Functions.Like(parent.Descricao.ToLower(), contaPai, PadraoLike.Escape)));
         }
 
         if (query.MembroPadraoId.HasValue)
@@ -59,12 +60,12 @@ public sealed class ContaGerencialAppService(
 
         if (!string.IsNullOrWhiteSpace(query.MembroPadrao))
         {
-            var membroPadrao = $"%{query.MembroPadrao.Trim().ToLower()}%";
+            var membroPadrao = PadraoLike.Contem(query.MembroPadrao);
             consulta = consulta.Where(x =>
                 x.MembroPadraoId.HasValue &&
                 dbContext.Pessoas.Any(pessoa =>
                     pessoa.Id == x.MembroPadraoId.Value &&
-                    EF.Functions.Like(pessoa.Nome.ToLower(), membroPadrao)));
+                    EF.Functions.Like(pessoa.Nome.ToLower(), membroPadrao, PadraoLike.Escape)));
         }
 
         if (query.Ativo.HasValue)
@@ -604,7 +605,8 @@ public sealed class ContaGerencialAppService(
         {
             ContaGerencialTipo.Receita => TipoContaGerencial.Receita,
             ContaGerencialTipo.Despesa => TipoContaGerencial.Despesa,
-            _ => throw new ArgumentOutOfRangeException(nameof(tipo))
+            // LOG-31: valor fora do enum vindo da query string/corpo é erro de validação (400), não 500.
+            _ => throw ValidationExceptionFactory.Create("Tipo", "Tipo de conta gerencial inválido.")
         };
     }
 

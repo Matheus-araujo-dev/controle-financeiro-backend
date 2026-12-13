@@ -60,7 +60,11 @@ public sealed class PlanoAppService(IAppDbContext dbContext, IClock clock)
         var q = dbContext.Planos.AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(query.Search))
-            q = q.Where(x => x.Nome.Contains(query.Search));
+        {
+            // LOG-26: busca sem diferenciar maiúsculas, como nas demais listagens.
+            var termo = query.Search.Trim().ToLower();
+            q = q.Where(x => x.Nome.ToLower().Contains(termo));
+        }
 
         if (query.ContaBancariaCaixaId.HasValue)
             q = q.Where(x => x.ContaBancariaCaixaId == query.ContaBancariaCaixaId.Value);

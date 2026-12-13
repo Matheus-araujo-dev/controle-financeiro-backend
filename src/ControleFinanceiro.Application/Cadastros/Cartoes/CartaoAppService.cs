@@ -20,23 +20,23 @@ public sealed class CartaoAppService(IAppDbContext dbContext)
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
+            var termo = PadraoLike.Contem(query.Search);
             consulta = consulta.Where(x =>
-                EF.Functions.Like(x.Nome.ToLower(), termo) ||
-                EF.Functions.Like(x.Bandeira.ToLower(), termo) ||
-                EF.Functions.Like(x.NumeroFinal.ToLower(), termo));
+                EF.Functions.Like(x.Nome.ToLower(), termo, PadraoLike.Escape) ||
+                EF.Functions.Like(x.Bandeira.ToLower(), termo, PadraoLike.Escape) ||
+                EF.Functions.Like(x.NumeroFinal.ToLower(), termo, PadraoLike.Escape));
         }
 
         if (!string.IsNullOrWhiteSpace(query.Bandeira))
         {
-            var bandeira = $"%{query.Bandeira.Trim().ToLower()}%";
-            consulta = consulta.Where(x => EF.Functions.Like(x.Bandeira.ToLower(), bandeira));
+            var bandeira = PadraoLike.Contem(query.Bandeira);
+            consulta = consulta.Where(x => EF.Functions.Like(x.Bandeira.ToLower(), bandeira, PadraoLike.Escape));
         }
 
         if (!string.IsNullOrWhiteSpace(query.NumeroFinal))
         {
-            var numeroFinal = $"%{query.NumeroFinal.Trim().ToLower()}%";
-            consulta = consulta.Where(x => EF.Functions.Like(x.NumeroFinal.ToLower(), numeroFinal));
+            var numeroFinal = PadraoLike.Contem(query.NumeroFinal);
+            consulta = consulta.Where(x => EF.Functions.Like(x.NumeroFinal.ToLower(), numeroFinal, PadraoLike.Escape));
         }
 
         if (query.DiaFechamentoFatura.HasValue)

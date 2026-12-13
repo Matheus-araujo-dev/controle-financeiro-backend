@@ -132,4 +132,20 @@ public sealed class HistoricoConversaTests
         var truncado = HistoricoConversa.Truncar(new string('x', 50), 10);
         truncado.Should().StartWith(new string('x', 10)).And.Contain("40 caracteres omitidos");
     }
+
+    // LOG-28: o vínculo com o turno é a mensagem do assistente, não a igualdade de horário.
+    [Fact]
+    public void Montar_ChamadaComMensagemId_EntraNoTurnoMesmoComHorarioDiferente()
+    {
+        var pergunta = Mensagem("user", "Pergunta", 1);
+        var resposta = Mensagem("assistant", "Resposta", 1);
+        var chamada = AiToolCall.Criar(ConversaId, "consultar", """{"a":1}""", """{"ok":true}""", "ok", 1, 1,
+            Guid.CreateVersion7(), mensagemId: resposta.Id);
+        chamada.StampCreation(Base.AddMinutes(1).AddSeconds(3), null);
+
+        var historico = HistoricoConversa.Montar([pergunta, resposta], [chamada]);
+
+        historico.Select(m => m.Role).Should().Equal(LlmRole.User, LlmRole.Assistant, LlmRole.ToolResult, LlmRole.Assistant);
+        historico[1].ToolCalls![0].ToolName.Should().Be("consultar");
+    }
 }

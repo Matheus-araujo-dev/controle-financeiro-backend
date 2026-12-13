@@ -51,10 +51,10 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
+            var termo = PadraoLike.Contem(query.Search);
             consulta = consulta.Where(x =>
-                EF.Functions.Like(x.CartaoNome.ToLower(), termo) ||
-                EF.Functions.Like(x.Competencia.ToLower(), termo));
+                EF.Functions.Like(x.CartaoNome.ToLower(), termo, PadraoLike.Escape) ||
+                EF.Functions.Like(x.Competencia.ToLower(), termo, PadraoLike.Escape));
         }
 
         var cartaoIds = query.CartaoIds?
@@ -190,21 +190,34 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             "statuscodigo" => query.SortDirection == SortDirection.Desc
                 ? consulta.OrderByDescending(x => x.Status).ThenByDescending(x => x.DataVencimento)
                 : consulta.OrderBy(x => x.Status).ThenBy(x => x.DataVencimento),
-            "quantidadeitens" => query.SortDirection == SortDirection.Desc
-                ? consulta.OrderByDescending(x => x.ValorTotal).ThenByDescending(x => x.DataVencimento)
-                : consulta.OrderBy(x => x.ValorTotal).ThenBy(x => x.DataVencimento),
             _ => query.SortDirection == SortDirection.Desc
                 ? consulta.OrderByDescending(x => x.DataVencimento).ThenByDescending(x => x.Competencia)
                 : consulta.OrderBy(x => x.DataVencimento).ThenBy(x => x.Competencia)
         };
 
-        var selecionadas = await consulta
-            .ApplyPagination(query with { SortBy = null })
-            .ToArrayAsync(cancellationToken);
+        var ordenarPorQuantidade = string.Equals(query.SortBy, "quantidadeitens", StringComparison.OrdinalIgnoreCase);
+        var selecionadas = ordenarPorQuantidade
+            ? await consulta.ToArrayAsync(cancellationToken)
+            : await consulta.ApplyPagination(query with { SortBy = null }).ToArrayAsync(cancellationToken);
 
         var contagemItens = await CarregarQuantidadeItensAsync(
             selecionadas.Select(x => new FaturaLookupKey(x.CartaoId, x.Competencia)).ToArray(),
             cancellationToken);
+
+        if (ordenarPorQuantidade)
+        {
+            // LOG-26: a quantidade de itens é apurada fora do banco (por intervalo de vencimentos de cada
+            // cartão); a ordenação e a página são feitas depois da contagem, sobre as faturas filtradas.
+            var ordenadas = query.SortDirection == SortDirection.Desc
+                ? selecionadas.OrderByDescending(x => contagemItens.GetValueOrDefault(new FaturaLookupKey(x.CartaoId, x.Competencia)))
+                    .ThenByDescending(x => x.DataVencimento)
+                : selecionadas.OrderBy(x => contagemItens.GetValueOrDefault(new FaturaLookupKey(x.CartaoId, x.Competencia)))
+                    .ThenBy(x => x.DataVencimento);
+            selecionadas = ordenadas
+                .Skip((query.NormalizedPage - 1) * query.NormalizedPageSize)
+                .Take(query.NormalizedPageSize)
+                .ToArray();
+        }
 
         var items = selecionadas
             .Select(x =>

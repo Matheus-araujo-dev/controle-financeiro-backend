@@ -49,8 +49,9 @@ public sealed class Usuario : AuditableEntity
             throw new ArgumentException("Email é obrigatório.", nameof(email));
         }
 
-        Email = email.Trim();
-        Nome = string.IsNullOrWhiteSpace(nome) ? Email : nome.Trim();
+        // Minúsculas como no ConviteFamilia (LOG-18): o convite precisa casar com o e-mail do login.
+        Email = email.Trim().ToLowerInvariant();
+        Nome = string.IsNullOrWhiteSpace(nome) ? email.Trim() : nome.Trim();
         AvatarUrl = string.IsNullOrWhiteSpace(avatarUrl) ? null : avatarUrl.Trim();
     }
 

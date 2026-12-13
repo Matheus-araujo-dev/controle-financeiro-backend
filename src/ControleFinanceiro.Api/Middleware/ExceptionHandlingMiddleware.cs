@@ -120,6 +120,22 @@ public sealed class ExceptionHandlingMiddleware(
                 "Já existe um registro com esses dados. Recarregue e tente novamente.",
                 new Dictionary<string, string[]>());
         }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.StringDataRightTruncation })
+        {
+            // R2-BE-09: texto maior que a coluna. É dado de entrada inválido que escapou da validação
+            // do request; o cliente recebe 400 em vez de 500. O log aponta o endpoint a validar.
+            logger.LogWarning(
+                "Texto acima do tamanho da coluna em {Path}: {Detalhe}",
+                SanitizeLog(context.Request.Path.ToString()),
+                ((PostgresException)exception.InnerException).MessageText);
+
+            await WriteErrorAsync(
+                context,
+                StatusCodes.Status400BadRequest,
+                "VALIDATION_ERROR",
+                "Um dos textos informados excede o tamanho máximo permitido.",
+                new Dictionary<string, string[]>());
+        }
         catch (LlmUnavailableException exception)
         {
             // Provedor de LLM fora do ar (ex.: saldo insuficiente — HTTP 402 —,

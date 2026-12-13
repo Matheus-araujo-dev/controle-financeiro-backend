@@ -77,19 +77,13 @@ public sealed class PlanoAppService(IAppDbContext dbContext, IClock clock)
         var page = Math.Max(1, query.Page);
         var totalPages = (int)Math.Ceiling(total / (double)pageSize);
 
-        var ids = await q
-            .OrderByDescending(x => x.CreatedAtUtc)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(x => x.Id)
+        // Uma consulta para a página inteira, com o nome da conta caixa por join (PERF-06).
+        var items = await Projetar(q
+                .OrderByDescending(x => x.CreatedAtUtc)
+                .ThenBy(x => x.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize))
             .ToListAsync(cancellationToken);
-
-        var items = new List<PlanoResumoResponse>(ids.Count);
-        foreach (var id in ids)
-        {
-            var item = await ProjetarAsync(id, cancellationToken);
-            if (item is not null) items.Add(item);
-        }
 
         return new PlanoListResponse(items, page, pageSize, total, totalPages);
     }
@@ -192,12 +186,14 @@ public sealed class PlanoAppService(IAppDbContext dbContext, IClock clock)
         return await ProjetarAsync(id, cancellationToken);
     }
 
-    private async Task<PlanoResumoResponse?> ProjetarAsync(
+    private Task<PlanoResumoResponse?> ProjetarAsync(
         Guid id,
         CancellationToken cancellationToken)
+        => Projetar(dbContext.Planos.Where(x => x.Id == id)).SingleOrDefaultAsync(cancellationToken);
+
+    private IQueryable<PlanoResumoResponse> Projetar(IQueryable<Plano> planos)
     {
-        return await dbContext.Planos
-            .Where(x => x.Id == id)
+        return planos
             .Join(dbContext.ContasBancarias,
                 p => p.ContaBancariaCaixaId,
                 c => c.Id,
@@ -218,8 +214,7 @@ public sealed class PlanoAppService(IAppDbContext dbContext, IClock clock)
                     p.TotalAportado - p.TotalRetirado,
                     p.ParcelasPagas >= p.NumParcelas,
                     p.Cancelado,
-                    p.CreatedAtUtc))
-            .SingleOrDefaultAsync(cancellationToken);
+                    p.CreatedAtUtc));
     }
 
     private async Task ValidarFksContaPagarAsync(

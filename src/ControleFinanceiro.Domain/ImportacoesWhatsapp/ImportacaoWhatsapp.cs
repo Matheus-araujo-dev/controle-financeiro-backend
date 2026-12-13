@@ -74,6 +74,9 @@ public sealed class ImportacaoWhatsapp : TenantEntity
         CaminhoArquivo = caminhoArquivo.Trim();
     }
 
+    /// <summary>O arquivo recebido foi apagado pela retenção (SEG-38); a importação e os itens ficam.</summary>
+    public void DescartarArquivo() => CaminhoArquivo = null;
+
     public void MarcarEmProcessamento()
     {
         Status = StatusImportacaoWhatsapp.EmProcessamento;

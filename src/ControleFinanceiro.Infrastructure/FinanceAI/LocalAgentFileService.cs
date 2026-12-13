@@ -1,23 +1,22 @@
 using ControleFinanceiro.Application.FinanceAI;
+using ControleFinanceiro.Infrastructure.Armazenamento;
 
 namespace ControleFinanceiro.Infrastructure.FinanceAI;
 
 /// <summary>
-/// Arquivos gerados pelo agente (planilhas/PDF). O link de download é anônimo
-/// (precisa abrir no WhatsApp e em clientes MCP), então o acesso depende de
-/// conhecer o par exato {fileId aleatório}/{nome}: nada de busca por padrão.
+/// Arquivos gerados pelo agente no disco local (opção <c>Armazenamento:Provedor = Local</c>, para
+/// desenvolvimento). Em produção o padrão é o banco (<see cref="BancoAgentFileService"/>, ARQ-02).
+/// O link de download é anônimo, então o acesso depende do par exato {fileId aleatório}/{nome}.
 /// </summary>
 public sealed class LocalAgentFileService(string basePath) : IAgentFileService
 {
-    private const int TamanhoMaximoNome = 150;
-
     public LocalAgentFileService() : this(Path.Combine("App_Data", "agente-gerados"))
     {
     }
 
     public async Task<AgentFileOutput> SalvarAsync(Guid familiaId, string nomeArquivo, string mimeType, byte[] conteudo, CancellationToken cancellationToken)
     {
-        var nome = Higienizar(nomeArquivo);
+        var nome = NomeArquivoAgente.Higienizar(nomeArquivo);
 
         var fileId = Guid.NewGuid();
         var dir = Path.Combine(basePath, familiaId.ToString("D"), fileId.ToString("D"));
@@ -25,17 +24,12 @@ public sealed class LocalAgentFileService(string basePath) : IAgentFileService
 
         await File.WriteAllBytesAsync(Path.Combine(dir, nome), conteudo, cancellationToken);
 
-        var url = $"/api/v1/agente/arquivos/{fileId:D}/{Uri.EscapeDataString(nome)}";
-        return new AgentFileOutput(nome, mimeType, url, conteudo.Length);
+        return new AgentFileOutput(nome, mimeType, NomeArquivoAgente.Url(fileId, nome), conteudo.Length);
     }
 
     public async Task<byte[]> LerAsync(string url, CancellationToken cancellationToken)
     {
-        var parts = url.Split('/');
-        if (parts.Length < 6
-            || !Guid.TryParseExact(parts[^2], "D", out var fileId)
-            || NomeSeguro(Uri.UnescapeDataString(parts[^1])) is not { } nome
-            || !Directory.Exists(basePath))
+        if (!NomeArquivoAgente.TentarLerUrl(url, out var fileId, out var nome) || !Directory.Exists(basePath))
         {
             throw new FileNotFoundException("Arquivo não encontrado.");
         }
@@ -77,36 +71,5 @@ public sealed class LocalAgentFileService(string basePath) : IAgentFileService
         }
 
         return Task.FromResult(removidos);
-    }
-
-    /// <summary>Nomes vêm de títulos escolhidos pela LLM: troca o que não é seguro em vez de falhar.</summary>
-    internal static string Higienizar(string? nomeArquivo)
-    {
-        var invalidos = Path.GetInvalidFileNameChars();
-        var limpo = new string((nomeArquivo ?? string.Empty).Trim()
-            .Select(c => c is '*' or '?' or '/' or '\\' or ':' or '%' || Array.IndexOf(invalidos, c) >= 0 ? '-' : c)
-            .ToArray());
-        if (limpo.Length > TamanhoMaximoNome)
-            limpo = limpo[^TamanhoMaximoNome..];
-
-        return NomeSeguro(limpo) ?? "arquivo";
-    }
-
-    /// <summary>Aceita apenas um nome simples: sem diretórios, curingas ou caracteres inválidos.</summary>
-    internal static string? NomeSeguro(string? nomeArquivo)
-    {
-        if (string.IsNullOrWhiteSpace(nomeArquivo) || nomeArquivo.Length > TamanhoMaximoNome)
-            return null;
-
-        var nome = nomeArquivo.Trim();
-        if (nome is "." or ".."
-            || nome != Path.GetFileName(nome)
-            || nome.IndexOfAny(['*', '?', '/', '\\', ':', '\0']) >= 0
-            || nome.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-        {
-            return null;
-        }
-
-        return nome;
     }
 }

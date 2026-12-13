@@ -50,6 +50,37 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
     }
 
     [Fact]
+    public async Task Despesa_ComDataFutura_DeveAvisarQueAEmissaoFicaHoje()
+    {
+        var (scope, fixture) = await PrepararAsync();
+        await using (scope)
+        {
+            var data = Hoje.AddDays(5);
+            var args = new
+            {
+                descricao = "Conserto agendado",
+                valor = 80,
+                data = data.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                recebedor = "Fornecedor Fase 3",
+                categoria = "Administrativo",
+                formaPagamento = "pix"
+            };
+
+            var resumo = await ChamarAsync(scope.ServiceProvider, "criar_lancamento", args);
+            resumo["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao", resumo.ToJsonString());
+            resumo["avisos"]!.AsArray().Select(a => a!.GetValue<string>())
+                .Should().Contain(a => a.Contains("emissão hoje") && a.Contains(data.ToString("dd/MM", System.Globalization.CultureInfo.InvariantCulture)));
+
+            var concluido = await ConfirmarAsync(scope.ServiceProvider, "criar_lancamento", args);
+            var id = Guid.Parse(concluido["resultado"]!["id"]!.GetValue<string>());
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var conta = await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == id);
+            conta.DataEmissao.Should().BeOnOrBefore(Hoje.AddDays(1));
+            conta.DataVencimento.Should().Be(data);
+        }
+    }
+
+    [Fact]
     public async Task Despesa_NoCartao_DeveInferirFormaEMostrarFatura()
     {
         var (scope, fixture) = await PrepararAsync();
@@ -308,5 +339,39 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
 
             Origem(resposta, "pagador").Should().Be("identificado pela descrição");
         }
+    }
+
+    [Fact]
+    public async Task SugestaoPorDescricao_DeveIgnorarPalavrasGenericasEAcentos()
+    {
+        // PRD-03: "Conta de luz" não pode casar com "Conta de água" pela palavra "conta"; "agua" acha "Água".
+        var (scope, fixture) = await PrepararAsync();
+        await using (scope)
+        {
+            await ConfirmarAsync(scope.ServiceProvider, "criar_lancamento",
+                new { descricao = "Conta de Água", valor = 80, recebedor = "Fornecedor Fase 3", categoria = "Administrativo", formaPagamento = "Pix manual" });
+
+            await using var novo = NovoEscopo();
+            var sugestoes = novo.ServiceProvider.GetRequiredService<ControleFinanceiro.Application.FinanceAI.Agente.Operacoes.ISugestaoLancamentoService>();
+
+            var luz = await sugestoes.SugerirDespesaAsync(null, "Conta de luz", CancellationToken.None);
+            luz.Ocorrencias.Should().Be(0);
+
+            var agua = await sugestoes.SugerirDespesaAsync(null, "agua", CancellationToken.None);
+            agua.Ocorrencias.Should().Be(1);
+            agua.ContaGerencialId.Should().Be(fixture.ContaGerencialAdministrativaId);
+        }
+    }
+
+    [Theory]
+    [InlineData("Conta de luz", "luz")]
+    [InlineData("Pagamento da conta de água", "agua")]
+    [InlineData("Mensalidade escola Pedro", "mensalidade escola")]
+    [InlineData("Conta", null)]
+    public void TermosBusca_DeveIgnorarGenericasEUsarAsDuasMaisEspecificas(string descricao, string? esperado)
+    {
+        var termos = ControleFinanceiro.Application.FinanceAI.Agente.Operacoes.SugestaoLancamentoService.TermosBusca(descricao);
+
+        (termos.Count == 0 ? null : string.Join(' ', termos)).Should().Be(esperado);
     }
 }

@@ -61,8 +61,9 @@ public sealed class AnexosController(AnexoAppService service) : ApiControllerBas
     public async Task<IActionResult> ObterConteudo(Guid anexoId, CancellationToken cancellationToken)
     {
         var response = await service.ObterConteudoAsync(anexoId, cancellationToken);
-        return response is null
-            ? NotFoundResponse()
+        if (response is null) return NotFoundResponse();
+        return response.Conteudo is null
+            ? NotFoundResponse(AnexoConteudoResult.MensagemArquivoIndisponivel)
             : File(response.Conteudo, response.MimeType, response.NomeArquivo, enableRangeProcessing: true);
     }
 

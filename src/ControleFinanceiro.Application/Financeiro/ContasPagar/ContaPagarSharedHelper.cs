@@ -218,13 +218,6 @@ public sealed class ContaPagarSharedHelper(
         dbContext.RateiosContaGerencial.AddRange(conta.Rateios);
     }
 
-    internal async Task CancelarMovimentacaoEconomicaAsync(ContaPagar conta, CancellationToken cancellationToken)
-    {
-        var movimento = await dbContext.MovimentacoesFinanceiras
-            .SingleOrDefaultAsync(x => x.ContaPagarId == conta.Id && x.Natureza == NaturezaMovimentacao.Economica, cancellationToken);
-        movimento?.Cancelar(StatusMovimentacao.CanceladaId);
-    }
-
     /// <summary>
     /// INT-28: a conta da fatura é gerida pela fatura (fechar, reabrir, pagar, estornar). Editar ou
     /// cancelar pelos endpoints comuns deixaria conta e fatura com valores/estados diferentes.

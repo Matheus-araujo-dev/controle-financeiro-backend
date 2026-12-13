@@ -216,10 +216,6 @@ public sealed class ContaPagarLiquidacaoService(
         try { conta.Cancelar(); }
         catch (InvalidOperationException ex) { throw helper.ConverterParaValidacao(ex); }
 
-        var movimentoEconomico = await dbContext.MovimentacoesFinanceiras
-            .SingleOrDefaultAsync(x => x.ContaPagarId == conta.Id && x.Natureza == NaturezaMovimentacao.Economica, cancellationToken);
-        movimentoEconomico?.Cancelar(StatusMovimentacao.CanceladaId);
-
         if (conta.OrigemCompraPlanejadaId.HasValue)
         {
             var compraPlanejada = await dbContext.ComprasPlanejadas

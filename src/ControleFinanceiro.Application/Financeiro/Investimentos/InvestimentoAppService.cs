@@ -1,6 +1,7 @@
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Financeiro.Investimentos;
+using ControleFinanceiro.Contracts.Common;
 using ControleFinanceiro.Domain.Financeiro;
 using TipoInvestimentoContrato = ControleFinanceiro.Contracts.Financeiro.Investimentos.TipoInvestimento;
 using LiquidezInvestimentoContrato = ControleFinanceiro.Contracts.Financeiro.Investimentos.LiquidezInvestimento;
@@ -138,17 +139,15 @@ public sealed class InvestimentoAppService(IAppDbContext dbContext, IndicadoresB
         if (query.ContaBancariaVinculadaId.HasValue)
             q = q.Where(x => x.ContaBancariaVinculadaId == query.ContaBancariaVinculadaId.Value);
 
-        // LOG-25: página e tamanho fora da faixa não geram divisão por zero nem Skip negativo.
-        query = query with { Page = Math.Max(1, query.Page), PageSize = Math.Clamp(query.PageSize, 1, 100) };
-
+        var (pagina, tamanhoPagina) = PageRequest.Normalizar(query.Page, query.PageSize);
         var total = await q.CountAsync(cancellationToken);
-        var totalPages = (int)Math.Ceiling((double)total / query.PageSize);
+        var totalPages = (int)Math.Ceiling((double)total / tamanhoPagina);
 
         var raw = await q
             .OrderByDescending(x => x.DataAplicacao)
             .ThenBy(x => x.Nome)
-            .Skip((query.Page - 1) * query.PageSize)
-            .Take(query.PageSize)
+            .Skip((pagina - 1) * tamanhoPagina)
+            .Take(tamanhoPagina)
             .Join(dbContext.ContasBancarias,
                 inv => inv.ContaBancariaVinculadaId,
                 cb => cb.Id,
@@ -169,7 +168,7 @@ public sealed class InvestimentoAppService(IAppDbContext dbContext, IndicadoresB
             x.DataAplicacao, x.DataVencimento, x.TaxaAnual, x.ContaBancariaVinculadaId,
             x.ContaBancariaNome, x.Encerrado, x.CreatedAtUtc)).ToList();
 
-        return new InvestimentoListResponse(items, query.Page, query.PageSize, total, totalPages);
+        return new InvestimentoListResponse(items, pagina, tamanhoPagina, total, totalPages);
     }
 
     public async Task<InvestimentoResumoResponse?> ObterPorIdAsync(Guid id, CancellationToken cancellationToken)

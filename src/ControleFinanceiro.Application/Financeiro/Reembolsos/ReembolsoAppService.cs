@@ -15,6 +15,9 @@ public interface IReembolsoAppService
 {
     Task<CriarReembolsoContaPagarResponse> CriarReembolsoContaPagarAsync(
         CriarReembolsoContaPagarRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Cancela as contas a receber do reembolso e libera as contas a pagar de origem; null se não existir.</summary>
+    Task<CancelarReembolsoResponse?> CancelarReembolsoAsync(Guid grupoReembolsoId, CancellationToken cancellationToken);
 }
 
 public sealed class ReembolsoAppService(
@@ -53,17 +56,30 @@ public sealed class ReembolsoAppService(
             .SingleOrDefaultAsync(x => x.Id == request.ContaOrigemId, cancellationToken)
             ?? throw ValidationExceptionFactory.Create("ContaOrigemId", "Conta a pagar de origem não encontrada.");
 
-        // Verificar se já tem reembolso gerado
-        if (contaOrigem.GrupoReembolsoId.HasValue)
-            throw ValidationExceptionFactory.Create("ContaOrigemId", "Esta conta já possui um reembolso gerado. Cancele o reembolso existente antes de criar um novo.");
+        // Reembolso anterior: só bloqueia se ainda tiver conta a receber ativa; com todas canceladas, a origem
+        // é liberada aqui mesmo (PRD-02). Para desfazer um ativo há POST /reembolsos/{grupo}/cancelar.
+        if (contaOrigem.GrupoReembolsoId is { } grupoAnterior)
+        {
+            if (await ExisteContaAtivaNoGrupoAsync(grupoAnterior, cancellationToken))
+                throw ValidationExceptionFactory.Create("ContaOrigemId", "Esta conta já possui um reembolso ativo. Cancele o reembolso existente antes de criar um novo.");
+
+            await LiberarContasPagarDoGrupoAsync(grupoAnterior, cancellationToken);
+        }
 
         IReadOnlyList<ContaPagar> parcelasOrigem;
         if (request.ParcelarIgual && contaOrigem.GrupoParcelamentoId.HasValue)
         {
+            // A partir da parcela escolhida e sem as canceladas (PRD-02): reembolsar a parcela 5/10 não espalha o
+            // valor pelas parcelas 1 a 4. Parcelas já pagas continuam: reembolsar despesa paga é o caso comum.
             parcelasOrigem = await dbContext.ContasPagar
-                .Where(x => x.GrupoParcelamentoId == contaOrigem.GrupoParcelamentoId)
+                .Where(x => x.GrupoParcelamentoId == contaOrigem.GrupoParcelamentoId &&
+                            x.NumeroParcela >= contaOrigem.NumeroParcela &&
+                            x.StatusContaId != StatusConta.CanceladaId)
                 .OrderBy(x => x.NumeroParcela)
                 .ToListAsync(cancellationToken);
+
+            if (parcelasOrigem.Any(x => x.GrupoReembolsoId.HasValue && x.Id != contaOrigem.Id))
+                throw ValidationExceptionFactory.Create("ContaOrigemId", "Uma das parcelas seguintes já possui reembolso ativo; cancele-o antes de reembolsar a série.");
         }
         else
         {
@@ -162,6 +178,50 @@ public sealed class ReembolsoAppService(
             cr.Descricao)).ToList();
 
         return new CriarReembolsoContaPagarResponse(grupoReembolsoId, resumos);
+    }
+
+    public async Task<CancelarReembolsoResponse?> CancelarReembolsoAsync(Guid grupoReembolsoId, CancellationToken cancellationToken)
+    {
+        var contasReceber = await dbContext.ContasReceber
+            .Where(x => x.GrupoReembolsoId == grupoReembolsoId)
+            .ToListAsync(cancellationToken);
+        var contasPagar = await dbContext.ContasPagar
+            .Where(x => x.GrupoReembolsoId == grupoReembolsoId)
+            .ToListAsync(cancellationToken);
+
+        if (contasReceber.Count == 0 && contasPagar.Count == 0)
+            return null;
+
+        if (contasReceber.Any(x => x.StatusContaId == StatusConta.LiquidadaId || x.StatusContaId == StatusConta.ParcialId))
+            throw ValidationExceptionFactory.Create("GrupoReembolsoId",
+                "O reembolso já tem recebimento registrado. Estorne os recebimentos antes de cancelá-lo.");
+
+        var canceladas = 0;
+        foreach (var conta in contasReceber.Where(x => x.StatusContaId != StatusConta.CanceladaId))
+        {
+            conta.Cancelar();
+            canceladas++;
+        }
+
+        foreach (var conta in contasPagar)
+            conta.LimparGrupoReembolso();
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return new CancelarReembolsoResponse(grupoReembolsoId, canceladas, contasPagar.Count);
+    }
+
+    private Task<bool> ExisteContaAtivaNoGrupoAsync(Guid grupoReembolsoId, CancellationToken cancellationToken) =>
+        dbContext.ContasReceber.AnyAsync(
+            x => x.GrupoReembolsoId == grupoReembolsoId && x.StatusContaId != StatusConta.CanceladaId,
+            cancellationToken);
+
+    private async Task LiberarContasPagarDoGrupoAsync(Guid grupoReembolsoId, CancellationToken cancellationToken)
+    {
+        var contas = await dbContext.ContasPagar
+            .Where(x => x.GrupoReembolsoId == grupoReembolsoId)
+            .ToListAsync(cancellationToken);
+        foreach (var conta in contas)
+            conta.LimparGrupoReembolso();
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

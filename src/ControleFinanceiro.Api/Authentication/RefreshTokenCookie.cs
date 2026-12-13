@@ -20,15 +20,38 @@ public sealed class RefreshTokenCookie(IWebHostEnvironment env, IOptions<AuthOpt
 
     public void Limpar(HttpResponse response) => response.Cookies.Delete(Nome, Opcoes(expira: null));
 
-    private CookieOptions Opcoes(DateTimeOffset? expira) => new()
+    private CookieOptions Opcoes(DateTimeOffset? expira)
     {
-        HttpOnly = true,
-        Secure = env.IsProduction(),
-        // Frontend e API em domínios diferentes: em produção o cookie precisa ser cross-site.
-        SameSite = env.IsProduction() ? SameSiteMode.None : SameSiteMode.Strict,
-        Expires = expira,
-        Path = Caminho
-    };
+        var sameSite = ResolverSameSite(authOptions.Value.RefreshCookieSameSite, env.IsProduction());
+        return new CookieOptions
+        {
+            HttpOnly = true,
+            // SameSite=None só é aceito pelo navegador com Secure.
+            Secure = env.IsProduction() || sameSite == SameSiteMode.None,
+            SameSite = sameSite,
+            Expires = expira,
+            Path = Caminho
+        };
+    }
+
+    /// <summary>
+    /// Sem configuração: frontend e API em domínios diferentes, então em produção o cookie precisa
+    /// ser cross-site (None). Configurado (<c>Auth:RefreshCookieSameSite</c>), vale o valor informado.
+    /// </summary>
+    public static SameSiteMode ResolverSameSite(string? configurado, bool producao)
+    {
+        if (string.IsNullOrWhiteSpace(configurado))
+            return producao ? SameSiteMode.None : SameSiteMode.Strict;
+
+        return configurado.Trim().ToUpperInvariant() switch
+        {
+            "LAX" => SameSiteMode.Lax,
+            "STRICT" => SameSiteMode.Strict,
+            "NONE" => SameSiteMode.None,
+            _ => throw new InvalidOperationException(
+                $"Auth:RefreshCookieSameSite inválido: '{configurado}'. Use Lax, Strict ou None.")
+        };
+    }
 
     /// <summary>
     /// Requisição de navegador vinda de origem fora do CORS (ex.: formulário de outro site

@@ -1,4 +1,5 @@
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Common;
 using ControleFinanceiro.Contracts.Common;
 using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
@@ -7,7 +8,8 @@ namespace ControleFinanceiro.Application.Financeiro.ContasPagar;
 
 public sealed class ContaPagarAppService(
     IContaPagarQueryService queryService,
-    IContaPagarCommandService commandService) : IContaPagarAppService
+    IContaPagarCommandService commandService,
+    IContaVinculadaCommandService contaVinculada) : IContaPagarAppService
 {
     private readonly IContaPagarQueryService _queryService = queryService;
     private readonly IContaPagarCommandService _commandService = commandService;
@@ -32,7 +34,9 @@ public sealed class ContaPagarAppService(
         => _commandService.CriarAsync(request, chaveIdempotencia, cancellationToken);
 
     public Task<ContaPagarDetalheResponse?> AtualizarAsync(Guid id, AtualizarContaPagarRequest request, CancellationToken cancellationToken)
-        => _commandService.AtualizarAsync(id, request, cancellationToken);
+        => request.PropagarParaVinculada
+            ? contaVinculada.AtualizarContaPagarAsync(id, request, cancellationToken)
+            : _commandService.AtualizarAsync(id, request, cancellationToken);
 
     public Task<ContaPagarDetalheResponse?> AlterarFuturasAsync(Guid id, AtualizarContaPagarRequest request, CancellationToken cancellationToken)
         => _commandService.AlterarFuturasAsync(id, request, cancellationToken);
@@ -53,7 +57,9 @@ public sealed class ContaPagarAppService(
         => _commandService.EstornarAsync(id, cancellationToken);
 
     public Task<ContaPagarDetalheResponse?> CancelarAsync(Guid id, CancelarContaPagarRequest? request, CancellationToken cancellationToken)
-        => _commandService.CancelarAsync(id, request, cancellationToken);
+        => request?.CancelarContaVinculada == true
+            ? contaVinculada.CancelarContaPagarAsync(id, request, cancellationToken)
+            : _commandService.CancelarAsync(id, request, cancellationToken);
 
     public Task<bool> RemoverDaFaturaAsync(Guid id, CancellationToken cancellationToken)
         => _commandService.RemoverDaFaturaAsync(id, cancellationToken);

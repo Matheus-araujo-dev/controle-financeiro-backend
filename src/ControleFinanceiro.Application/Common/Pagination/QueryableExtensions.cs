@@ -23,6 +23,15 @@ public static class QueryableExtensions
         return query.Skip(skip).Take(request.NormalizedPageSize);
     }
 
+    /// <summary>
+    /// Acrescenta um critério de desempate a uma consulta já ordenada (PRD-06). Sem ordenação prévia, ordena por ele.
+    /// </summary>
+    public static IQueryable<T> DesempatarPor<T, TKey>(this IQueryable<T> query, Expression<Func<T, TKey>> chave) =>
+        query is IOrderedQueryable<T> ordenada && query.Expression.Type.IsGenericType &&
+        query.Expression.Type.GetGenericTypeDefinition() == typeof(IOrderedQueryable<>)
+            ? ordenada.ThenBy(chave)
+            : query.OrderBy(chave);
+
     private static IQueryable<T> DesempatarPorId<T>(IQueryable<T> query)
     {
         var id = typeof(T).GetProperty("Id", BindingFlags.Public | BindingFlags.Instance);

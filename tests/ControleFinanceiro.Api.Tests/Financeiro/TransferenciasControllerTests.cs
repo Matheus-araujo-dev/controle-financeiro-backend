@@ -128,6 +128,31 @@ public sealed class TransferenciasControllerTests(CustomWebApplicationFactory fa
     }
 
     [Fact]
+    public async Task Delete_DeveCancelarTransferencia_PeloPostCancelar()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var origemId = await CriarContaBancariaAsync(client, "Conta C");
+        var destinoId = await CriarContaBancariaAsync(client, "Conta D");
+
+        var createResp = await client.PostAsJsonAsync("/api/v1/transferencias", new
+        {
+            contaBancariaOrigemId = origemId,
+            contaBancariaDestinoId = destinoId,
+            valor = 100m,
+            dataTransferencia = "2026-07-05"
+        });
+        var criada = await createResp.Content.ReadFromJsonAsync<TransferenciaResumoResponse>();
+
+        var deleteResp = await client.PostAsync($"/api/v1/transferencias/{criada!.Id}/cancelar", null);
+
+        deleteResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var cancelada = await deleteResp.Content.ReadFromJsonAsync<TransferenciaResumoResponse>();
+        cancelada!.Cancelada.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Delete_QuandoNaoEncontrada_DeveRetornar404()
     {
         await _factory.ResetDatabaseAsync();

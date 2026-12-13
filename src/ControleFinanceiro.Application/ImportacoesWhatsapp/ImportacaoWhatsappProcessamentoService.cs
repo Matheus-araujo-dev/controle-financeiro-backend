@@ -67,6 +67,7 @@ public sealed class ImportacaoWhatsappProcessamentoService(
             {
                 var fileStorageResult = await fileStorage.SaveAsync(
                     new FileStorageRequest(
+                        familiaId,
                         importacao.Id,
                         request.NomeArquivo!,
                         request.MimeType!,

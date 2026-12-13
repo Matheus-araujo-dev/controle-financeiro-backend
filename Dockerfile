@@ -34,8 +34,9 @@ WORKDIR /app
 COPY --from=build /app/publish .
 
 # O processo que recebe uploads e roda Python/Tesseract sobre PDFs não roda como root (SEG-32).
-# A imagem base já traz o usuário "app" (APP_UID); só App_Data e logs precisam ser graváveis. Se um
-# volume for montado em /app/App_Data, ele precisa pertencer ao mesmo UID.
+# A imagem base já traz o usuário "app" (APP_UID); só App_Data e logs precisam ser graváveis. Arquivos
+# (anexos, importações, gerados pelo agente) ficam no PostgreSQL (ARQ-02); App_Data só é usado com
+# Armazenamento:Provedor=Local.
 RUN mkdir -p /app/App_Data /app/logs && chown -R $APP_UID:$APP_UID /app/App_Data /app/logs
 USER $APP_UID
 

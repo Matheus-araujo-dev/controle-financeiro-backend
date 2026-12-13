@@ -85,6 +85,90 @@ public sealed class MovimentacoesControllerTests(CustomWebApplicationFactory fac
     }
 
     [Fact]
+    public async Task Get_SummaryDeveTrazerSaldoPorContaBancariaDeTodasAsPaginas()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+
+        var contaPagarResponse = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
+        {
+            dataEmissao = "2026-04-04",
+            recebedorId = fixture.RecebedorId,
+            dataVencimento = "2026-04-20",
+            formaPagamentoId = fixture.FormaPagamentoManualId,
+            valorOriginal = 81m,
+            valorDesconto = 0m,
+            valorJuros = 0m,
+            valorMulta = 0m,
+            quantidadeParcelas = 1,
+            descricao = "Saída operacional",
+            rateios = new[]
+            {
+                new { contaGerencialId = fixture.ContaGerencialDespesaId, valor = 81m }
+            }
+        });
+
+        var contaReceberResponse = await client.PostAsJsonAsync("/api/v1/contas-receber", new
+        {
+            dataEmissao = "2026-04-04",
+            pagadorId = fixture.PagadorId,
+            dataVencimento = "2026-04-25",
+            formaPagamentoId = fixture.FormaPagamentoManualId,
+            valorOriginal = 200m,
+            valorDesconto = 0m,
+            valorJuros = 0m,
+            valorMulta = 0m,
+            quantidadeParcelas = 1,
+            descricao = "Entrada operacional",
+            rateios = new[]
+            {
+                new { contaGerencialId = fixture.ContaGerencialReceitaId, valor = 200m }
+            }
+        });
+
+        var contaPagar = await contaPagarResponse.Content.ReadFromJsonAsync<ContaIdResponse>();
+        var contaReceber = await contaReceberResponse.Content.ReadFromJsonAsync<ContaIdResponse>();
+
+        var liquidarSaidaResponse = await client.PostAsJsonAsync($"/api/v1/contas-pagar/{contaPagar!.Id}/liquidar", new
+        {
+            dataLiquidacao = "2026-04-07",
+            contaBancariaId = fixture.ContaBancariaId,
+            valorLiquidacao = 81m,
+            atualizarValorConta = true
+        });
+
+        var liquidarEntradaResponse = await client.PostAsJsonAsync($"/api/v1/contas-receber/{contaReceber!.Id}/liquidar", new
+        {
+            dataLiquidacao = "2026-04-08",
+            contaBancariaId = fixture.ContaBancariaId,
+            valorLiquidacao = 200m,
+            atualizarValorConta = true
+        });
+
+        liquidarSaidaResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        liquidarEntradaResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var lista = await client.GetFromJsonAsync<ControleFinanceiro.Contracts.Financeiro.Movimentacoes.MovimentacaoListResponse>(
+            "/api/v1/movimentacoes?page=1&pageSize=1",
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+            {
+                Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+            });
+
+        lista!.Items.Should().HaveCount(1);
+        lista.Summary.PorContaBancaria.Should().ContainSingle();
+        var conta = lista.Summary.PorContaBancaria!.Single();
+        conta.ContaBancariaId.Should().Be(fixture.ContaBancariaId);
+        conta.ContaBancariaNome.Should().Be("Conta operacional");
+        conta.TotalRegistros.Should().Be(2);
+        conta.TotalEntradas.Should().Be(200m);
+        conta.TotalSaidas.Should().Be(81m);
+        conta.Saldo.Should().Be(119m);
+    }
+
+    [Fact]
     public async Task Get_NaoDeveListarMovimentacoesCanceladas()
     {
         await _factory.ResetDatabaseAsync();

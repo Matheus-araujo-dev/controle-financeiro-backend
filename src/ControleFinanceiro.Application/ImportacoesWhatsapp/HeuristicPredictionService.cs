@@ -2,6 +2,7 @@ using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Domain.Cadastros.ContasGerenciais;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.Domain.ImportacoesWhatsapp;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 
@@ -20,7 +21,8 @@ public interface IHeuristicPredictionService
 
 public sealed class HeuristicPredictionService(
     IAppDbContext dbContext,
-    IHeuristicMatchingService heuristicMatchingService) : IHeuristicPredictionService
+    IHeuristicMatchingService heuristicMatchingService,
+    IClock clock) : IHeuristicPredictionService
 {
     public async Task<Dictionary<Guid, HistoricalPredictionData>> CalcularPredicoesAsync(
         IReadOnlyCollection<ItemImportadoWhatsapp> itens,
@@ -155,18 +157,51 @@ public sealed class HeuristicPredictionService(
             .AsNoTracking()
             .Where(x => x.Status == StatusImportacaoWhatsapp.Confirmado)
             .Select(x => x.Id);
-        var historicoBruto = await dbContext.ItensImportadosWhatsapp
+        var historicoAprovado = dbContext.ItensImportadosWhatsapp
             .AsNoTracking()
             .Where(x =>
                 x.Status == StatusItemImportadoWhatsapp.Confirmado &&
                 x.TipoSugestao == TipoSugestaoImportacaoWhatsapp.CompraCartao &&
                 importacoesAprovadas.Contains(x.ImportacaoWhatsappId) &&
-                !itemIds.Contains(x.Id))
-            .Select(x => new HistoricalCardPurchaseCandidate(
-                x.ChaveAprendizado,
-                x.MarcarComoRecorrente,
-                x.PayloadSugeridoJson))
-            .ToArrayAsync(cancellationToken);
+                !itemIds.Contains(x.Id));
+
+        // PERF-02: em vez de todo o histórico aprovado da família, só o que pode casar com os itens atuais.
+        var payloadsAtuais = comprasCartao.ToDictionary(x => x.Id, x => ImportacaoWhatsappSuggestionPayload.Parse(x.PayloadSugeridoJson));
+        var parcelamentosAtuais = payloadsAtuais.Values
+            .Select(p => p.GetParcelamentoCompraCartaoInfo())
+            .Where(p => p is not null && p.NumeroParcela > 1)
+            .ToArray();
+        var chavesRecorrencia = comprasCartao
+            .Where(x => !(payloadsAtuais[x.Id].GetParcelamentoCompraCartaoInfo() is { NumeroParcela: > 1 }))
+            .Select(x => x.ChaveAprendizado ?? payloadsAtuais[x.Id].BuildLearningKey())
+            .Where(chave => !string.IsNullOrWhiteSpace(chave))
+            .Select(chave => chave!)
+            .Distinct()
+            .ToArray();
+
+        var historicoBruto = new List<HistoricalCardPurchaseCandidate>();
+        if (chavesRecorrencia.Length > 0)
+        {
+            // Recorrência: só itens marcados como recorrentes com a mesma chave (ou sem chave gravada,
+            // cuja chave sai do payload).
+            historicoBruto.AddRange(await historicoAprovado
+                .Where(x => x.MarcarComoRecorrente && (x.ChaveAprendizado == null || chavesRecorrencia.Contains(x.ChaveAprendizado)))
+                .Select(x => new HistoricalCardPurchaseCandidate(x.ChaveAprendizado, x.MarcarComoRecorrente, x.PayloadSugeridoJson))
+                .ToArrayAsync(cancellationToken));
+        }
+
+        if (parcelamentosAtuais.Length > 0)
+        {
+            // Parcelamento: as parcelas anteriores da mesma série foram importadas dentro da duração da série
+            // (uma fatura por mês); a janela tem folga de dois meses.
+            var meses = parcelamentosAtuais.Max(p => p!.QuantidadeParcelas) + 2;
+            var desde = clock.UtcNow.AddMonths(-meses);
+            // Repetir um item já carregado pela recorrência não muda o resultado (as verificações usam Any).
+            historicoBruto.AddRange(await historicoAprovado
+                .Where(x => x.CreatedAtUtc >= desde)
+                .Select(x => new HistoricalCardPurchaseCandidate(x.ChaveAprendizado, x.MarcarComoRecorrente, x.PayloadSugeridoJson))
+                .ToArrayAsync(cancellationToken));
+        }
 
         var historico = historicoBruto
             .Select(item =>

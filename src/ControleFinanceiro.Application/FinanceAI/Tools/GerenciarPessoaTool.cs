@@ -26,8 +26,8 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
             "telefone":                  { "type": "string",  "description": "Telefone (opcional)" },
             "observacao":                { "type": "string",  "description": "Observação (opcional)" },
             "ativo":                     { "type": "boolean", "description": "Se está ativo (padrão: true)" },
-            "ehPagador":                 { "type": "boolean", "description": "Se é pagador (padrão: true)" },
-            "ehRecebedor":               { "type": "boolean", "description": "Se é recebedor (padrão: true)" },
+            "ehPagador":                 { "type": "boolean", "description": "Se paga contas da família (padrão: false). Membro da família = ehPagador e ehRecebedor true; fornecedor/loja/cliente = só um dos dois." },
+            "ehRecebedor":               { "type": "boolean", "description": "Se recebe pagamentos, como fornecedor ou loja (padrão: true)" },
             "contaGerencialDespesaId":   { "type": "string",  "description": "Categoria padrão de despesa (opcional)" },
             "contaGerencialReceitaId":   { "type": "string",  "description": "Categoria padrão de receita (opcional)" }
           },
@@ -59,7 +59,8 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
             args.Texto("telefone"),
             args.Texto("observacao"),
             [],
-            args.Booleano("ehPagador") ?? true,
+            // PRD-04: sem indicação, a pessoa é fornecedor (só recebedor), não membro da família.
+            args.Booleano("ehPagador") ?? false,
             args.Booleano("ehRecebedor") ?? true,
             args.Id("contaGerencialDespesaId"),
             args.Id("contaGerencialReceitaId")), ct);

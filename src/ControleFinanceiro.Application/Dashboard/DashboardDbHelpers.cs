@@ -142,14 +142,17 @@ public sealed class DashboardDbHelpers(
     {
         var familiaId = dbContext.WorkspaceCorrente ?? currentUser.WorkspaceId ?? currentUser.FamiliaId;
 
+        // Só itens ainda não materializados em contas a pagar (PERF-02): os materializados já estão nas contas
+        // e nenhum consumidor os usa. Antes vinha todo o histórico aprovado a cada abertura do dashboard.
         var registros = await dbContext.ItensImportadosWhatsapp
             .AsNoTracking()
             .Where(i =>
                 i.TipoSugestao == TipoSugestaoImportacaoWhatsapp.CompraCartao &&
                 i.Status == StatusItemImportadoWhatsapp.Confirmado &&
-                (familiaId.HasValue && i.FamiliaId == familiaId.Value))
+                (familiaId.HasValue && i.FamiliaId == familiaId.Value) &&
+                !dbContext.ContasPagar.Any(c => c.OrigemImportacaoWhatsappId == i.ImportacaoWhatsappId))
             .Select(i => new { i.Id, i.PayloadSugeridoJson, i.DescricaoAjustada, i.MarcarComoRecorrente, i.ContaGerencialId, i.PagadorId,
-                Materializada = dbContext.ContasPagar.Any(c => c.OrigemImportacaoWhatsappId == i.ImportacaoWhatsappId) })
+                Materializada = false })
             .ToListAsync(cancellationToken);
 
         var compras = new List<ImportacaoCompraInfo>(registros.Count);
@@ -233,17 +236,55 @@ public sealed class DashboardDbHelpers(
 
         var regraIds = regras.Select(r => r.Id).ToArray();
 
+        // PERF-02: só o necessário — as ocorrências dos meses da janela (para não projetar mês já lançado) e o
+        // modelo de cada regra (a conta de origem não recorrente; na falta dela, a última ocorrência).
+        var inicioJanela = new DateOnly(dataInicial.Year, dataInicial.Month, 1);
+        var fimJanela = new DateOnly(dataFinal.Year, dataFinal.Month, DateTime.DaysInMonth(dataFinal.Year, dataFinal.Month));
+
         var contasPagarRegra = await dbContext.ContasPagar
             .AsNoTracking()
-            .Where(c => c.RegraRecorrenciaId != null && regraIds.Contains(c.RegraRecorrenciaId.Value) && c.StatusContaId != StatusConta.CanceladaId)
+            .Where(c => c.RegraRecorrenciaId != null && regraIds.Contains(c.RegraRecorrenciaId.Value) && c.StatusContaId != StatusConta.CanceladaId
+                && ((c.DataVencimento >= inicioJanela && c.DataVencimento <= fimJanela) || c.Origem != OrigemLancamento.Recorrencia))
             .Select(c => new ContaRecorrenciaInfo(c.Id, c.RegraRecorrenciaId!.Value, c.DataVencimento, c.ValorLiquido, c.Descricao, c.Origem, c.RecebedorId, c.PagadorId))
             .ToListAsync(cancellationToken);
 
         var contasReceberRegra = await dbContext.ContasReceber
             .AsNoTracking()
-            .Where(c => c.RegraRecorrenciaId != null && regraIds.Contains(c.RegraRecorrenciaId.Value) && c.StatusContaId != StatusConta.CanceladaId)
+            .Where(c => c.RegraRecorrenciaId != null && regraIds.Contains(c.RegraRecorrenciaId.Value) && c.StatusContaId != StatusConta.CanceladaId
+                && ((c.DataVencimento >= inicioJanela && c.DataVencimento <= fimJanela) || c.Origem != OrigemLancamento.Recorrencia))
             .Select(c => new ContaRecorrenciaInfo(c.Id, c.RegraRecorrenciaId!.Value, c.DataVencimento, c.ValorLiquido, c.Descricao, c.Origem, c.PagadorId, c.RecebedorId))
             .ToListAsync(cancellationToken);
+
+        // Regras sem modelo não recorrente: a última ocorrência (fora da janela) serve de modelo, como antes.
+        var regrasSemModelo = regras
+            .Where(r => !(r.TipoLancamento == TipoLancamentoRecorrencia.ContaPagar ? contasPagarRegra : contasReceberRegra)
+                .Any(c => c.RegraId == r.Id && c.Origem != OrigemLancamento.Recorrencia))
+            .ToList();
+        var pagarSemModelo = regrasSemModelo.Where(r => r.TipoLancamento == TipoLancamentoRecorrencia.ContaPagar).Select(r => r.Id).ToArray();
+        var receberSemModelo = regrasSemModelo.Where(r => r.TipoLancamento != TipoLancamentoRecorrencia.ContaPagar).Select(r => r.Id).ToArray();
+        if (pagarSemModelo.Length > 0)
+        {
+            var ultimas = await dbContext.ContasPagar.AsNoTracking()
+                .Where(c => c.RegraRecorrenciaId != null && pagarSemModelo.Contains(c.RegraRecorrenciaId.Value) && c.StatusContaId != StatusConta.CanceladaId)
+                .GroupBy(c => c.RegraRecorrenciaId!.Value)
+                .Select(g => g.OrderByDescending(c => c.DataVencimento).ThenByDescending(c => c.Id)
+                    .Select(c => new ContaRecorrenciaInfo(c.Id, c.RegraRecorrenciaId!.Value, c.DataVencimento, c.ValorLiquido, c.Descricao, c.Origem, c.RecebedorId, c.PagadorId))
+                    .First())
+                .ToListAsync(cancellationToken);
+            contasPagarRegra.AddRange(ultimas.Where(u => !contasPagarRegra.Any(c => c.Id == u.Id)));
+        }
+
+        if (receberSemModelo.Length > 0)
+        {
+            var ultimas = await dbContext.ContasReceber.AsNoTracking()
+                .Where(c => c.RegraRecorrenciaId != null && receberSemModelo.Contains(c.RegraRecorrenciaId.Value) && c.StatusContaId != StatusConta.CanceladaId)
+                .GroupBy(c => c.RegraRecorrenciaId!.Value)
+                .Select(g => g.OrderByDescending(c => c.DataVencimento).ThenByDescending(c => c.Id)
+                    .Select(c => new ContaRecorrenciaInfo(c.Id, c.RegraRecorrenciaId!.Value, c.DataVencimento, c.ValorLiquido, c.Descricao, c.Origem, c.PagadorId, c.RecebedorId))
+                    .First())
+                .ToListAsync(cancellationToken);
+            contasReceberRegra.AddRange(ultimas.Where(u => !contasReceberRegra.Any(c => c.Id == u.Id)));
+        }
 
         var projecoes = new List<RecorrenciaProjetada>();
 

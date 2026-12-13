@@ -82,6 +82,8 @@ public sealed class PlanosController(PlanoAppService service) : ApiControllerBas
         return response is null ? NotFoundResponse() : Ok(response);
     }
 
+    // CC-10: cancelar é uma ação (POST .../cancelar). O DELETE fica como alias de compatibilidade.
+    [HttpPost("{id:guid}/cancelar")]
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(typeof(PlanoResumoResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]

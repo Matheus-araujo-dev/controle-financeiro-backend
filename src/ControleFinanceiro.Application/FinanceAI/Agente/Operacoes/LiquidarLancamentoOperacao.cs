@@ -25,7 +25,14 @@ public sealed partial class LiquidarLancamentoOperacao(
 {
     internal const string TipoPagar = "pagar";
     internal const string TipoReceber = "receber";
-    private const int MaximoCandidatos = 1000;
+    /// <summary>Candidatos por fase da busca por descrição (PERF-07).</summary>
+    private const int MaximoCandidatos = 300;
+
+    /// <summary>
+    /// Janela da primeira fase: vencidos e a vencer até este número de dias. Recorrências futuras (anos de
+    /// parcelas/assinaturas) só são lidas se nada na janela corresponder ao termo.
+    /// </summary>
+    private const int DiasJanelaVencimento = 60;
     private const double ScoreMinimo = 0.8;
     private const double MargemEmpate = 0.05;
 
@@ -147,7 +154,7 @@ public sealed partial class LiquidarLancamentoOperacao(
 
         if (Guid.TryParse(termo, out var id))
         {
-            var porId = (await CarregarAsync(tipo, id, cancellationToken)).FirstOrDefault();
+            var porId = (await CarregarAsync(tipo, new FiltroCandidatos(id, null, null), cancellationToken)).FirstOrDefault();
             if (porId is null)
             {
                 plano.Pendente("lancamento", $"Não encontrei lançamento com ID {id}.");
@@ -157,15 +164,11 @@ public sealed partial class LiquidarLancamentoOperacao(
             return Validar(plano, porId);
         }
 
-        var abertos = (await CarregarAsync(tipo, null, cancellationToken))
-            .Where(l => l.Aberto && !l.EhCartao)
-            .Select(l => (Lancamento: l, Score: Math.Max(
-                CorrespondenciaTexto.Pontuar(termo, l.Descricao),
-                CorrespondenciaTexto.Pontuar(termo, l.Contraparte) * 0.95)))
-            .Where(x => x.Score >= ScoreMinimo)
-            .OrderByDescending(x => x.Score)
-            .ThenBy(x => x.Lancamento.DataVencimento)
-            .ToList();
+        // Primeira fase só na janela de vencimento; a segunda (depois dela) só se a primeira não achar nada.
+        var limiteJanela = dados.Hoje.AddDays(DiasJanelaVencimento);
+        var abertos = Pontuar(await CarregarAsync(tipo, new FiltroCandidatos(null, null, limiteJanela), cancellationToken), termo);
+        if (abertos.Count == 0)
+            abertos = Pontuar(await CarregarAsync(tipo, new FiltroCandidatos(null, limiteJanela, null), cancellationToken), termo);
 
         if (abertos.Count == 0)
         {
@@ -197,6 +200,22 @@ public sealed partial class LiquidarLancamentoOperacao(
         return null;
     }
 
+    private static List<(LancamentoAberto Lancamento, double Score)> Pontuar(IEnumerable<LancamentoAberto> candidatos, string termo) =>
+        candidatos
+            .Where(l => l.Aberto && !l.EhCartao)
+            .Select(l => (Lancamento: l, Score: Math.Max(
+                CorrespondenciaTexto.Pontuar(termo, l.Descricao),
+                CorrespondenciaTexto.Pontuar(termo, l.Contraparte) * 0.95)))
+            .Where(x => x.Score >= ScoreMinimo)
+            .OrderByDescending(x => x.Score)
+            .ThenBy(x => x.Lancamento.DataVencimento)
+            .ToList();
+
+    /// <param name="Id">Busca por ID (ignora os demais filtros e inclui qualquer status).</param>
+    /// <param name="VencimentoApos">Só vencimentos estritamente depois desta data.</param>
+    /// <param name="VencimentoAte">Só vencimentos até esta data (inclusive).</param>
+    private sealed record FiltroCandidatos(Guid? Id, DateOnly? VencimentoApos, DateOnly? VencimentoAte);
+
     private static LancamentoAberto? Validar(PlanoOperacao plano, LancamentoAberto lancamento)
     {
         string? motivo = null;
@@ -214,8 +233,11 @@ public sealed partial class LiquidarLancamentoOperacao(
         return null;
     }
 
-    private async Task<List<LancamentoAberto>> CarregarAsync(string? tipo, Guid? id, CancellationToken cancellationToken)
+    private async Task<List<LancamentoAberto>> CarregarAsync(string? tipo, FiltroCandidatos filtro, CancellationToken cancellationToken)
     {
+        var id = filtro.Id;
+        var apos = filtro.VencimentoApos;
+        var ate = filtro.VencimentoAte;
         var resultado = new List<LancamentoAberto>();
         var formasCartao = await db.FormasPagamento.AsNoTracking().Where(f => f.EhCartao).Select(f => f.Id).ToListAsync(cancellationToken);
         var abertos = new[] { StatusConta.PendenteId, StatusConta.VencidaId, StatusConta.ParcialId, StatusConta.FuturoId };
@@ -223,7 +245,11 @@ public sealed partial class LiquidarLancamentoOperacao(
         if (tipo is null or TipoPagar)
         {
             var consulta = db.ContasPagar.AsNoTracking();
-            consulta = id is { } idPagar ? consulta.Where(c => c.Id == idPagar) : consulta.Where(c => abertos.Contains(c.StatusContaId));
+            consulta = id is { } idPagar
+                ? consulta.Where(c => c.Id == idPagar)
+                : consulta.Where(c => abertos.Contains(c.StatusContaId) && c.CartaoId == null && !formasCartao.Contains(c.FormaPagamentoId));
+            if (id is null && apos is { } aposPagar) consulta = consulta.Where(c => c.DataVencimento > aposPagar);
+            if (id is null && ate is { } atePagar) consulta = consulta.Where(c => c.DataVencimento <= atePagar);
             var pagar = await (
                 from c in consulta
                 join p in db.Pessoas.AsNoTracking() on c.RecebedorId equals p.Id into pessoas
@@ -244,7 +270,11 @@ public sealed partial class LiquidarLancamentoOperacao(
         if (tipo is null or TipoReceber)
         {
             var consulta = db.ContasReceber.AsNoTracking();
-            consulta = id is { } idReceber ? consulta.Where(c => c.Id == idReceber) : consulta.Where(c => abertos.Contains(c.StatusContaId));
+            consulta = id is { } idReceber
+                ? consulta.Where(c => c.Id == idReceber)
+                : consulta.Where(c => abertos.Contains(c.StatusContaId) && c.CartaoId == null && !formasCartao.Contains(c.FormaPagamentoId));
+            if (id is null && apos is { } aposReceber) consulta = consulta.Where(c => c.DataVencimento > aposReceber);
+            if (id is null && ate is { } ateReceber) consulta = consulta.Where(c => c.DataVencimento <= ateReceber);
             var receber = await (
                 from c in consulta
                 join p in db.Pessoas.AsNoTracking() on c.PagadorId equals p.Id into pessoas

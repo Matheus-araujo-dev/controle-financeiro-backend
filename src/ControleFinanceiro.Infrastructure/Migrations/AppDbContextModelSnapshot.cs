@@ -1626,12 +1626,6 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("ContaVinculadaId");
 
-                    b.HasIndex("DataEmissao");
-
-                    b.HasIndex("DataVencimento");
-
-                    b.HasIndex("Descricao");
-
                     b.HasIndex("FamiliaId");
 
                     b.HasIndex("FaturaCartaoId");
@@ -1656,8 +1650,14 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("RegraRecorrenciaId");
 
+                    b.HasIndex("StatusContaId");
+
                     b.HasIndex("CartaoId", "StatusContaId")
                         .HasFilter("\"CartaoId\" IS NOT NULL");
+
+                    b.HasIndex("FamiliaId", "DataEmissao");
+
+                    b.HasIndex("FamiliaId", "DataVencimento");
 
                     b.HasIndex("RecebedorId", "StatusContaId");
 
@@ -1665,7 +1665,7 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .IsUnique()
                         .HasFilter("\"CompetenciaRecorrencia\" IS NOT NULL");
 
-                    b.HasIndex("StatusContaId", "DataVencimento");
+                    b.HasIndex("FamiliaId", "StatusContaId", "DataVencimento");
 
                     b.HasIndex("CartaoId", "ChaveSerieImportacaoCartao", "NumeroParcela", "QuantidadeParcelas", "DataVencimento")
                         .IsUnique()

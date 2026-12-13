@@ -97,8 +97,17 @@ public sealed class AnexoAppService(
         var anexo = await dbContext.Anexos.AsNoTracking().SingleOrDefaultAsync(x => x.Id == anexoId, cancellationToken);
         if (anexo is null) return null;
 
-        var stream = await fileStorage.OpenReadAsync(anexo.CaminhoArquivo, cancellationToken);
-        return new AnexoConteudoResult(stream, anexo.MimeType, anexo.NomeArquivoOriginal);
+        try
+        {
+            var stream = await fileStorage.OpenReadAsync(anexo.CaminhoArquivo, cancellationToken);
+            return new AnexoConteudoResult(stream, anexo.MimeType, anexo.NomeArquivoOriginal);
+        }
+        catch (FileNotFoundException)
+        {
+            // Registro sem conteúdo (ex.: arquivo do disco do container, perdido no deploy antes
+            // do ARQ-02): o cliente recebe 404 com explicação, não 500.
+            return new AnexoConteudoResult(null, anexo.MimeType, anexo.NomeArquivoOriginal);
+        }
     }
 
     public async Task<bool> ExcluirAsync(
@@ -193,4 +202,8 @@ public sealed class AnexoAppService(
         $"/api/v1/anexos/{anexo.Id}/conteudo");
 }
 
-public sealed record AnexoConteudoResult(Stream Conteudo, string MimeType, string NomeArquivo);
+/// <summary>Conteúdo do anexo; <see cref="Conteudo"/> nulo quando o registro existe mas o arquivo não.</summary>
+public sealed record AnexoConteudoResult(Stream? Conteudo, string MimeType, string NomeArquivo)
+{
+    public const string MensagemArquivoIndisponivel = "O arquivo deste anexo não está mais disponível. Envie-o novamente.";
+}

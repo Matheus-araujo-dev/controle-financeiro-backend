@@ -53,7 +53,7 @@ public sealed class PdfDocumentExtractorTests
         ]);
 
         var pdfPath = CreateTempFile("fatura-bradesco.pdf", pdfBytes);
-        var extractor = new DefaultDocumentExtractor(new FakeWebHostEnvironment());
+        var extractor = new DefaultDocumentExtractor(new LocalImportFileStorage(new FakeWebHostEnvironment()));
 
         try
         {
@@ -107,7 +107,7 @@ public sealed class PdfDocumentExtractorTests
         ]);
 
         var pdfPath = CreateTempFile("fatura-bradesco-parcelada.pdf", pdfBytes);
-        var extractor = new DefaultDocumentExtractor(new FakeWebHostEnvironment());
+        var extractor = new DefaultDocumentExtractor(new LocalImportFileStorage(new FakeWebHostEnvironment()));
 
         try
         {
@@ -173,7 +173,7 @@ public sealed class PdfDocumentExtractorTests
         ]);
 
         var pdfPath = CreateTempFile("fatura-nubank.pdf", pdfBytes);
-        var extractor = new DefaultDocumentExtractor(new FakeWebHostEnvironment());
+        var extractor = new DefaultDocumentExtractor(new LocalImportFileStorage(new FakeWebHostEnvironment()));
 
         try
         {
@@ -235,7 +235,7 @@ public sealed class PdfDocumentExtractorTests
         ]);
 
         var pdfPath = CreateTempFile("fatura-nubank-header-fora-de-ordem.pdf", pdfBytes);
-        var extractor = new DefaultDocumentExtractor(new FakeWebHostEnvironment());
+        var extractor = new DefaultDocumentExtractor(new LocalImportFileStorage(new FakeWebHostEnvironment()));
 
         try
         {
@@ -295,7 +295,7 @@ public sealed class PdfDocumentExtractorTests
         ]);
 
         var pdfPath = CreateTempFile("fatura-nubank-parcela-com-icone.pdf", pdfBytes);
-        var extractor = new DefaultDocumentExtractor(new FakeWebHostEnvironment());
+        var extractor = new DefaultDocumentExtractor(new LocalImportFileStorage(new FakeWebHostEnvironment()));
 
         try
         {
@@ -321,7 +321,7 @@ public sealed class PdfDocumentExtractorTests
     {
         var pdfBytes = CreateToUnicodePseudoPdf("OLA PDF");
         var pdfPath = CreateTempFile("fatura-tounicode.pdf", pdfBytes);
-        var extractor = new DefaultDocumentExtractor(new FakeWebHostEnvironment());
+        var extractor = new DefaultDocumentExtractor(new LocalImportFileStorage(new FakeWebHostEnvironment()));
 
         try
         {

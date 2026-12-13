@@ -1,3 +1,4 @@
+using ControleFinanceiro.Infrastructure.Armazenamento;
 using ControleFinanceiro.Infrastructure.FinanceAI;
 using FluentAssertions;
 
@@ -52,7 +53,7 @@ public sealed class LocalAgentFileServiceTests : IDisposable
     [InlineData("  ", "arquivo")]
     [InlineData("..", "arquivo")]
     public void Higienizar_DeveNeutralizarCaminhosECuringas(string entrada, string esperado) =>
-        LocalAgentFileService.Higienizar(entrada).Should().Be(esperado);
+        NomeArquivoAgente.Higienizar(entrada).Should().Be(esperado);
 
     [Fact]
     public async Task Salvar_ComNomeMalicioso_NaoDeveEscreverForaDaPasta()

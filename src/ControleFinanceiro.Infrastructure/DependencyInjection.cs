@@ -13,6 +13,7 @@ using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Anexos;
 using ControleFinanceiro.Application.Conciliacao;
 using ControleFinanceiro.Infrastructure.Alertas;
+using ControleFinanceiro.Infrastructure.Armazenamento;
 using ControleFinanceiro.Infrastructure.FinanceAI;
 using ControleFinanceiro.Infrastructure.ImportacoesWhatsapp;
 using ControleFinanceiro.Infrastructure.Persistence;
@@ -84,8 +85,7 @@ public static class DependencyInjection
         services.AddScoped<IContaGerencialRepository, ContaGerencialRepository>();
         services.AddScoped<IStatusDbContext>(serviceProvider => serviceProvider.GetRequiredService<AppDbContext>());
         services.AddScoped<ICadastrosDbContext>(serviceProvider => serviceProvider.GetRequiredService<AppDbContext>());
-        services.AddScoped<IFileStorage, LocalImportFileStorage>();
-        services.AddScoped<IAnexoFileStorage, Anexos.LocalAnexoFileStorage>();
+        AdicionarArmazenamentoDeArquivos(services, configuration);
         services.AddScoped<AnexoAppService>();
     services.AddScoped<ControleFinanceiro.Application.Identidade.ApiKeyAppService>();
         services.AddScoped<ConciliacaoAppService>();
@@ -152,7 +152,6 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, GerarPdfTool>();
         services.AddScoped<IFinanceTool, GerarApresentacaoTool>();
         services.AddScoped<IFinanceTool, LerDocumentoAnexoTool>();
-        services.AddScoped<IAgentFileService, LocalAgentFileService>();
         services.AddScoped<IContentGenerator, ContentGenerationService>();
         services.AddScoped<IDocumentReaderService, DocumentReaderService>();
         services.AddScoped<IFinanceAgentService, FinanceAgentService>();
@@ -274,6 +273,28 @@ public static class DependencyInjection
         services.AddHostedService<AlertasWhatsappHostedService>();
 
         return services;
+    }
+
+    /// <summary>
+    /// ARQ-02: o disco do container é apagado a cada deploy, então anexos, arquivos de importação e
+    /// arquivos gerados pelo agente ficam no PostgreSQL por padrão. <c>Armazenamento:Provedor = Local</c>
+    /// usa <c>App_Data</c> no disco, só para desenvolvimento.
+    /// </summary>
+    internal static void AdicionarArmazenamentoDeArquivos(IServiceCollection services, IConfiguration configuration)
+    {
+        var options = configuration.GetSection(ArmazenamentoOptions.SectionName).Get<ArmazenamentoOptions>() ?? new ArmazenamentoOptions();
+        if (options.UsaDiscoLocal)
+        {
+            services.AddScoped<IFileStorage, LocalImportFileStorage>();
+            services.AddScoped<IAnexoFileStorage, Anexos.LocalAnexoFileStorage>();
+            services.AddScoped<IAgentFileService, LocalAgentFileService>();
+            return;
+        }
+
+        services.AddScoped<ArquivosBanco>();
+        services.AddScoped<IFileStorage, BancoImportFileStorage>();
+        services.AddScoped<IAnexoFileStorage, BancoAnexoFileStorage>();
+        services.AddScoped<IAgentFileService, BancoAgentFileService>();
     }
 
     // Railway injects DATABASE_URL as a postgres:// URI; Npgsql expects key=value format.

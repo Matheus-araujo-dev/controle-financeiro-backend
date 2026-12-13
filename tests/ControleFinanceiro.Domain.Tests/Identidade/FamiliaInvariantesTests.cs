@@ -102,4 +102,43 @@ public sealed class FamiliaInvariantesTests
 
         convite.Status.Should().Be(StatusConviteFamilia.Expirado);
     }
+
+    [Fact]
+    public void Convite_RegenerarToken_PendenteOuExpirado_TrocaHashEReabre()
+    {
+        // UX-W-29: o link novo invalida o anterior (o hash antigo deixa de existir) e renova a validade.
+        var convite = ConviteFamilia.Criar(Guid.NewGuid(), "a@b.com", PapelFamilia.Membro, "hash-antigo", UtcNow.AddDays(-1));
+        convite.MarcarExpirado();
+
+        convite.RegenerarToken("hash-novo", UtcNow.AddDays(7));
+
+        convite.TokenHash.Should().Be("hash-novo");
+        convite.Status.Should().Be(StatusConviteFamilia.Pendente);
+        convite.EstaValido(UtcNow).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Convite_RegenerarToken_AceitoOuRevogado_NaoPermite(bool aceito)
+    {
+        var convite = ConviteFamilia.Criar(Guid.NewGuid(), "a@b.com", PapelFamilia.Membro, "hash", UtcNow.AddDays(1));
+        if (aceito) convite.Aceitar(Guid.NewGuid(), UtcNow);
+        else convite.Revogar();
+
+        var regenerar = () => convite.RegenerarToken("hash-novo", UtcNow.AddDays(7));
+
+        regenerar.Should().Throw<InvalidOperationException>();
+        convite.TokenHash.Should().Be("hash");
+    }
+
+    [Fact]
+    public void Convite_RegenerarToken_SemHash_Recusa()
+    {
+        var convite = ConviteFamilia.Criar(Guid.NewGuid(), "a@b.com", PapelFamilia.Membro, "hash", UtcNow.AddDays(1));
+
+        var regenerar = () => convite.RegenerarToken(" ", UtcNow.AddDays(7));
+
+        regenerar.Should().Throw<ArgumentException>();
+    }
 }

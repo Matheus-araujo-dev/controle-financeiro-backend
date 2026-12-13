@@ -216,6 +216,73 @@ public sealed class AuthFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task RegenerarLinkConvite_DeveInvalidarTokenAnteriorEDevolverNovoSoNaResposta()
+    {
+        // UX-W-29: o token guardado é hash, então "copiar link" de convite pendente exige gerar outro.
+        using var client = _selfJwtFactory.CreateClient();
+        var maria = await LoginAsync(client, "token-maria");
+        var convite = await CriarConviteAsync(client, maria.AccessToken, "regenerar@example.com");
+
+        var resposta = await SendJsonAsync(client, HttpMethod.Post, $"/api/v1/familias/convites/{convite.Id}/regenerar-link",
+            (object?)null, maria.AccessToken);
+
+        resposta.StatusCode.Should().Be(HttpStatusCode.OK, await resposta.Content.ReadAsStringAsync());
+        var novo = (await resposta.Content.ReadFromJsonAsync<ConviteCriadoResponse>())!;
+        novo.Id.Should().Be(convite.Id);
+        novo.EmailConvidado.Should().Be("regenerar@example.com");
+        novo.Token.Should().NotBeNullOrWhiteSpace().And.NotBe(convite.Token);
+        novo.ExpiraEmUtc.Should().BeOnOrAfter(convite.ExpiraEmUtc);
+
+        (await client.GetAsync($"/api/v1/familias/convites/{convite.Token}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var publico = await client.GetFromJsonAsync<ConviteDetalhePublicoResponse>($"/api/v1/familias/convites/{novo.Token}");
+        publico!.Valido.Should().BeTrue();
+
+        // A listagem da família continua sem token.
+        var minha = await SendJsonAsync(client, HttpMethod.Get, "/api/v1/familias/minha", (object?)null, maria.AccessToken);
+        var corpoMinha = await minha.Content.ReadAsStringAsync();
+        corpoMinha.Should().NotContain(novo.Token).And.NotContain("\"token\"");
+
+        // Auditoria: a troca fica registrada, sem o hash do token.
+        using (var scope = _selfJwtFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var auditoria = await db.AuditTrailEntries.AsNoTracking()
+                .Where(a => a.EntityName == "ConviteFamilia" && a.EntityId == convite.Id && a.Action == "Updated")
+                .ToListAsync();
+            var registro = auditoria.Should().ContainSingle().Subject;
+            registro.ExecutedBy.Should().NotBe("system");
+            registro.AfterJson.Should().Contain("TokenHash");
+            var hashNovo = scope.ServiceProvider.GetRequiredService<ITokenService>().HashToken(novo.Token);
+            registro.AfterJson.Should().NotContain(hashNovo);
+        }
+    }
+
+    [Fact]
+    public async Task RegenerarLinkConvite_DeOutraFamiliaOuRevogado_DeveRecusar()
+    {
+        using var client = _selfJwtFactory.CreateClient();
+        var maria = await LoginAsync(client, "token-maria");
+        var ana = await LoginAsync(client, "token-ana");
+        var convite = await CriarConviteAsync(client, maria.AccessToken, "outro-regenerar@example.com");
+
+        var deOutraFamilia = await SendJsonAsync(client, HttpMethod.Post, $"/api/v1/familias/convites/{convite.Id}/regenerar-link",
+            (object?)null, ana.AccessToken);
+        deOutraFamilia.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var inexistente = await SendJsonAsync(client, HttpMethod.Post, $"/api/v1/familias/convites/{Guid.NewGuid()}/regenerar-link",
+            (object?)null, maria.AccessToken);
+        inexistente.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        (await SendJsonAsync(client, HttpMethod.Delete, $"/api/v1/familias/convites/{convite.Id}", (object?)null, maria.AccessToken))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var revogado = await SendJsonAsync(client, HttpMethod.Post, $"/api/v1/familias/convites/{convite.Id}/regenerar-link",
+            (object?)null, maria.AccessToken);
+        revogado.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.GetAsync($"/api/v1/familias/convites/{convite.Token}")).StatusCode.Should().Be(HttpStatusCode.OK,
+            "o link antigo continua existindo, mas inválido, porque nada foi regenerado");
+    }
+
+    [Fact]
     public async Task CriarConvite_ComPapelNumericoForaDoEnum_DeveRetornar400()
     {
         using var client = _selfJwtFactory.CreateClient();

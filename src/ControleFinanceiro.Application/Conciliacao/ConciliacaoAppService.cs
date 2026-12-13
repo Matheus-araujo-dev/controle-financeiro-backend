@@ -63,7 +63,7 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
         await dbContext.SaveChangesAsync(cancellationToken);
 
         // Linhas do CSV que não viraram transação são informadas, não descartadas em silêncio (LOG-09).
-        return MapDetalhe(conciliacao) with { LinhasIgnoradas = linhasIgnoradas };
+        return await MapDetalheAsync(conciliacao, cancellationToken) with { LinhasIgnoradas = linhasIgnoradas };
     }
 
     public const string NomeContaRemovida = "Conta removida";
@@ -114,7 +114,7 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             .Include(c => c.Itens)
             .AsNoTracking()
             .SingleOrDefaultAsync(c => c.Id == id && c.FaturaId == null, cancellationToken);
-        return conciliacao is null ? null : MapDetalhe(conciliacao);
+        return conciliacao is null ? null : await MapDetalheAsync(conciliacao, cancellationToken);
     }
 
     public async Task<bool> ConciliarItemAsync(Guid conciliacaoId, Guid itemId, ConciliarItemRequest request, CancellationToken cancellationToken)
@@ -254,13 +254,61 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
         return (lido.Transacoes.Select(t => new TransacaoExtrato(t.Data, t.Descricao, t.Valor, t.Documento)).ToList(), lido.LinhasIgnoradas);
     }
 
-    private static ConciliacaoDetalheResponse MapDetalhe(Domain.Conciliacao.Conciliacao c) => new(
-        c.Id, c.NomeArquivo, c.Formato.ToString(), c.ContaBancariaId!.Value,
-        c.DataInicio, c.DataFim, c.TotalItens, c.ItensConciliados, c.Status.ToString(),
-        c.Itens.Select(i => new ItemConciliacaoResponse(
-            i.Id, i.Data, i.Descricao, i.Valor, i.Documento,
-            i.StatusItem.ToString(), i.MovimentacaoVinculadaId,
-            i.SugestaoMovimentacaoId, i.ScoreSugestao)).ToArray());
+    private async Task<ConciliacaoDetalheResponse> MapDetalheAsync(Domain.Conciliacao.Conciliacao c, CancellationToken cancellationToken)
+    {
+        var ids = c.Itens
+            .SelectMany(i => new[] { i.SugestaoMovimentacaoId, i.MovimentacaoVinculadaId })
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToArray();
+        var movimentacoes = await ResumirMovimentacoesAsync(ids, cancellationToken);
+
+        return new ConciliacaoDetalheResponse(
+            c.Id, c.NomeArquivo, c.Formato.ToString(), c.ContaBancariaId!.Value,
+            c.DataInicio, c.DataFim, c.TotalItens, c.ItensConciliados, c.Status.ToString(),
+            c.Itens.Select(i => new ItemConciliacaoResponse(
+                i.Id, i.Data, i.Descricao, i.Valor, i.Documento,
+                i.StatusItem.ToString(), i.MovimentacaoVinculadaId,
+                i.SugestaoMovimentacaoId, i.ScoreSugestao,
+                i.SugestaoMovimentacaoId is { } sugerida ? movimentacoes.GetValueOrDefault(sugerida) : null,
+                i.MovimentacaoVinculadaId is { } vinculada ? movimentacoes.GetValueOrDefault(vinculada) : null)).ToArray());
+    }
+
+    /// <summary>
+    /// UX-W-22: dados das movimentações sugeridas e vinculadas numa consulta só (sem N+1). A descrição
+    /// é a observação da movimentação ou, sem ela, a descrição da conta a pagar/receber de origem.
+    /// </summary>
+    private async Task<Dictionary<Guid, MovimentacaoConciliacaoResponse>> ResumirMovimentacoesAsync(
+        Guid[] ids, CancellationToken cancellationToken)
+    {
+        if (ids.Length == 0) return [];
+
+        var linhas = await (
+            from m in dbContext.MovimentacoesFinanceiras.AsNoTracking()
+            join s in dbContext.StatusMovimentacoes.AsNoTracking() on m.StatusMovimentacaoId equals s.Id
+            where ids.Contains(m.Id)
+            select new
+            {
+                m.Id,
+                m.DataMovimentacao,
+                m.Valor,
+                m.Tipo,
+                m.Observacao,
+                DescricaoContaPagar = dbContext.ContasPagar.Where(cp => cp.Id == m.ContaPagarId).Select(cp => cp.Descricao).FirstOrDefault(),
+                DescricaoContaReceber = dbContext.ContasReceber.Where(cr => cr.Id == m.ContaReceberId).Select(cr => cr.Descricao).FirstOrDefault(),
+                s.Codigo,
+                s.Nome
+            })
+            .ToListAsync(cancellationToken);
+
+        return linhas.ToDictionary(
+            x => x.Id,
+            x => new MovimentacaoConciliacaoResponse(
+                x.Id, x.DataMovimentacao, x.Valor, x.Tipo.ToString(),
+                !string.IsNullOrWhiteSpace(x.Observacao) ? x.Observacao : x.DescricaoContaPagar ?? x.DescricaoContaReceber,
+                x.Codigo, x.Nome));
+    }
 
     internal sealed record TransacaoExtrato(DateOnly Data, string Descricao, decimal Valor, string? Documento);
 }

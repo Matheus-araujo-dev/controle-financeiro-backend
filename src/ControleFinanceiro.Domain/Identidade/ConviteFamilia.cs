@@ -90,6 +90,28 @@ public sealed class ConviteFamilia : AuditableEntity
         Status = StatusConviteFamilia.Revogado;
     }
 
+    /// <summary>
+    /// Gera um link novo para um convite ainda não respondido (UX-W-29): o hash anterior é
+    /// substituído, então o link antigo deixa de funcionar, e a validade recomeça. Convite aceito
+    /// ou revogado não volta a valer.
+    /// </summary>
+    public void RegenerarToken(string novoTokenHash, DateTime novaExpiracaoUtc)
+    {
+        if (string.IsNullOrWhiteSpace(novoTokenHash))
+        {
+            throw new ArgumentException("Token é obrigatório.", nameof(novoTokenHash));
+        }
+
+        if (Status is not (StatusConviteFamilia.Pendente or StatusConviteFamilia.Expirado))
+        {
+            throw new InvalidOperationException("Convite aceito ou revogado não pode ter o link regenerado.");
+        }
+
+        TokenHash = novoTokenHash;
+        ExpiraEmUtc = novaExpiracaoUtc;
+        Status = StatusConviteFamilia.Pendente;
+    }
+
     /// <summary>Só um convite pendente expira; aceito ou revogado mantém o status (ARQ-13).</summary>
     public void MarcarExpirado()
     {

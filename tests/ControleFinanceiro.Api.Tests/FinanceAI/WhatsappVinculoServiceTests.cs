@@ -182,6 +182,20 @@ public sealed class WhatsappVinculoServiceTests : IAsyncLifetime
         await acao.Should().ThrowAsync<DbUpdateException>();
     }
 
+    // R2-BE-39: várias contas não fazem a ponte mandar códigos em série para o mesmo número.
+    [Fact]
+    public async Task MuitasContasPedindoCodigoParaOMesmoNumero_AlemDoTetoERecusado()
+    {
+        for (var i = 0; i < WhatsappVinculoService.MaximoCodigosPorNumeroNoIntervalo; i++)
+            await SolicitarAsync(await CriarContaAsync($"conta{i}"));
+        var excedente = await CriarContaAsync("excedente");
+
+        var acao = () => SolicitarAsync(excedente);
+
+        await acao.Should().ThrowAsync<ControleFinanceiro.Application.Common.Exceptions.ApplicationValidationException>();
+        _bridge.Enviadas.Should().HaveCount(WhatsappVinculoService.MaximoCodigosPorNumeroNoIntervalo);
+    }
+
     [Fact]
     public async Task Banco_AceitaOMesmoNumeroInativoEmVariasContas()
     {

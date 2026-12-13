@@ -18,7 +18,8 @@ public sealed class RecorrenciaAppService(
     IContaPagarRecorrenciaService contaPagarRecorrenciaService,
     IContaReceberRecorrenciaService contaReceberRecorrenciaService,
     ILogger<RecorrenciaAppService> logger,
-    IClock clock)
+    IClock clock,
+    IAtomicOperation atomico)
 {
     private static DateOnly HorizonteSeisMeses(DateOnly referencia) => HorizonteRecorrencia.Limite(referencia);
 
@@ -201,10 +202,15 @@ public sealed class RecorrenciaAppService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        return (await ObterAsync(id, cancellationToken))!;
+        return await ObterAsync(id, cancellationToken)
+            ?? throw new KeyNotFoundException("Recorrência não encontrada.");
     }
 
-    public async Task<RecorrenciaListItemResponse> RetomarAsync(Guid id, CancellationToken cancellationToken)
+    /// <summary>R2-BE-41: reativar as contas e gerar as ocorrências novas é uma operação só.</summary>
+    public Task<RecorrenciaListItemResponse> RetomarAsync(Guid id, CancellationToken cancellationToken) =>
+        atomico.ExecutarAsync(() => RetomarNaTransacaoAsync(id, cancellationToken), cancellationToken);
+
+    private async Task<RecorrenciaListItemResponse> RetomarNaTransacaoAsync(Guid id, CancellationToken cancellationToken)
     {
         var regra = await dbContext.RegrasRecorrencia
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
@@ -231,7 +237,8 @@ public sealed class RecorrenciaAppService(
             await contaReceberRecorrenciaService.GerarPorRegraAsync(regra, ateData, cancellationToken);
         }
 
-        return (await ObterAsync(id, cancellationToken))!;
+        return await ObterAsync(id, cancellationToken)
+            ?? throw new KeyNotFoundException("Recorrência não encontrada.");
     }
 
     public async Task<RecorrenciaListItemResponse> EncerrarAsync(Guid id, CancellationToken cancellationToken)
@@ -245,7 +252,8 @@ public sealed class RecorrenciaAppService(
             regra.Encerrar(hoje < regra.DataInicio ? regra.DataInicio : hoje);
             await dbContext.SaveChangesAsync(cancellationToken);
         }
-        return (await ObterAsync(id, cancellationToken))!;
+        return await ObterAsync(id, cancellationToken)
+            ?? throw new KeyNotFoundException("Recorrência não encontrada.");
     }
 
     private Task<List<RecorrenciaRow>> ConsultarOrigensPagarAsync(

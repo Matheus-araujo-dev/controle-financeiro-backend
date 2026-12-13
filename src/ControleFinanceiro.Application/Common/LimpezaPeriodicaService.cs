@@ -1,4 +1,6 @@
+using ControleFinanceiro.Application.Anexos;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Domain.Anexos;
 using ControleFinanceiro.Application.FinanceAI;
 using ControleFinanceiro.Application.ImportacoesWhatsapp;
 using ControleFinanceiro.SharedKernel.Abstractions;
@@ -19,6 +21,7 @@ public sealed class LimpezaPeriodicaService(
     IAgentFileService arquivos,
     IRetencaoAuditoria auditoria,
     IFileStorage arquivosImportacao,
+    IAnexoFileStorage arquivosAnexos,
     IOptions<RetencaoDadosOptions> retencao,
     IClock clock,
     ILogger<LimpezaPeriodicaService> logger)
@@ -49,6 +52,8 @@ public sealed class LimpezaPeriodicaService(
             .Where(c => c.CreatedAtUtc < limiteChaves)
             .ExecuteDeleteAsync(cancellationToken);
 
+        var anexosOrfaos = await RemoverAnexosOrfaosAsync(cancellationToken);
+
         var arquivosRemovidos = await arquivos.RemoverAnterioresAsync(agora - LimitesGeracaoConteudo.Retencao, cancellationToken);
 
         var prazos = retencao.Value;
@@ -67,8 +72,52 @@ public sealed class LimpezaPeriodicaService(
             auditoriaRemovida, importacoesRemovidas);
 
         logger.LogInformation(
-            "Limpeza periódica: {Tokens} refresh tokens, {Confirmacoes} confirmações do agente, {Chaves} chaves de idempotência e {Arquivos} arquivos gerados removidos.",
-            tokens, confirmacoes, chaves, arquivosRemovidos);
+            "Limpeza periódica: {Tokens} refresh tokens, {Confirmacoes} confirmações do agente, {Chaves} chaves de idempotência, {Anexos} vínculos de anexo órfãos e {Arquivos} arquivos gerados removidos.",
+            tokens, confirmacoes, chaves, anexosOrfaos, arquivosRemovidos);
+    }
+
+    private const int LoteAnexosOrfaos = 200;
+
+    /// <summary>
+    /// R2-BE-35: o vínculo de anexo é polimórfico (sem FK para a conta). Os caminhos que excluem
+    /// contas fisicamente (ex.: reprocessar/descartar uma importação) não o conhecem, então a
+    /// limpeza recolhe os vínculos cujo dono não existe mais, o anexo que ficar sem vínculo e o
+    /// arquivo dele. Roda sem workspace, então ignora o filtro de família.
+    /// </summary>
+    private async Task<int> RemoverAnexosOrfaosAsync(CancellationToken cancellationToken)
+    {
+        var total = 0;
+        while (true)
+        {
+            var orfaos = await db.AnexoVinculos
+                .IgnoreQueryFilters()
+                .Where(v =>
+                    (v.TipoEntidade == TipoEntidadeAnexo.ContaPagar &&
+                     !db.ContasPagar.IgnoreQueryFilters().Any(c => c.Id == v.EntidadeId)) ||
+                    (v.TipoEntidade == TipoEntidadeAnexo.ContaReceber &&
+                     !db.ContasReceber.IgnoreQueryFilters().Any(c => c.Id == v.EntidadeId)))
+                .OrderBy(v => v.Id)
+                .Take(LoteAnexosOrfaos)
+                .ToListAsync(cancellationToken);
+            if (orfaos.Count == 0) return total;
+
+            var idsVinculos = orfaos.Select(v => v.Id).ToArray();
+            var anexoIds = orfaos.Select(v => v.AnexoId).Distinct().ToArray();
+            var anexosSemVinculo = await db.Anexos
+                .IgnoreQueryFilters()
+                .Where(a => anexoIds.Contains(a.Id) &&
+                            !db.AnexoVinculos.IgnoreQueryFilters().Any(v => v.AnexoId == a.Id && !idsVinculos.Contains(v.Id)))
+                .ToListAsync(cancellationToken);
+
+            db.AnexoVinculos.RemoveRange(orfaos);
+            db.Anexos.RemoveRange(anexosSemVinculo);
+            await db.SaveChangesAsync(cancellationToken);
+            await AnexoLimpeza.ApagarArquivosAsync(
+                arquivosAnexos, anexosSemVinculo.Select(a => a.CaminhoArquivo).ToArray(), logger);
+
+            total += orfaos.Count;
+            if (orfaos.Count < LoteAnexosOrfaos) return total;
+        }
     }
 
     private const int LoteArquivosImportacao = 200;

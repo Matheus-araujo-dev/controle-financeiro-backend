@@ -90,7 +90,8 @@ public sealed class IniciarConciliacaoBancariaTool(IAppDbContext db, Conciliacao
                     ignorados = ignorados.Length,
                     comSugestao,
                     valorTotalPendente = pendentes.Sum(i => i.Valor),
-                    valorTotalConciliado = conciliados.Sum(i => i.Valor)
+                    valorTotalConciliado = conciliados.Sum(i => i.Valor),
+                    linhasIgnoradas = resultado.LinhasIgnoradas
                 },
                 instrucao = pendentes.Length > 0
                     ? $"Há {pendentes.Length} itens pendentes ({comSugestao} com sugestão de match). Use buscar_conciliacoes_bancarias com o conciliacaoId para ver os detalhes, e gerenciar_item_conciliacao_bancaria para conciliar ou ignorar cada item."

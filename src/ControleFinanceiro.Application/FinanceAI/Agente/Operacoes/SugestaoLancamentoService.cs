@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
 using ControleFinanceiro.Domain.Financeiro;
@@ -54,8 +55,8 @@ public sealed class SugestaoLancamentoService(IAppDbContext db) : ISugestaoLanca
         }
         else if (TermosBusca(descricao) is { Count: > 0 } termos)
         {
-            foreach (var padrao in termos.Select(PadraoLike))
-                consulta = consulta.Where(c => EF.Functions.Like(c.Descricao.ToLower(), padrao));
+            foreach (var padrao in termos.Select(PadraoTolerante))
+                consulta = consulta.Where(c => EF.Functions.Like(c.Descricao.ToLower(), padrao, PadraoLike.Escape));
             linhas = await PorDescricaoAsync(
                 consulta
                     .OrderByDescending(c => c.DataEmissao)
@@ -99,8 +100,8 @@ public sealed class SugestaoLancamentoService(IAppDbContext db) : ISugestaoLanca
         }
         else if (TermosBusca(descricao) is { Count: > 0 } termos)
         {
-            foreach (var padrao in termos.Select(PadraoLike))
-                consulta = consulta.Where(c => EF.Functions.Like(c.Descricao.ToLower(), padrao));
+            foreach (var padrao in termos.Select(PadraoTolerante))
+                consulta = consulta.Where(c => EF.Functions.Like(c.Descricao.ToLower(), padrao, PadraoLike.Escape));
             linhas = await PorDescricaoAsync(
                 consulta
                     .OrderByDescending(c => c.DataEmissao)
@@ -182,8 +183,8 @@ public sealed class SugestaoLancamentoService(IAppDbContext db) : ISugestaoLanca
     /// caractere ("agua" → "%_g__%"), então "Água" passa; o filtro exato sem acento fica em
     /// <see cref="PorDescricaoAsync"/>.
     /// </summary>
-    private static string PadraoLike(string termo) =>
-        "%" + new string(termo.Select(c => "aeiouc".Contains(c) ? '_' : c).ToArray()) + "%";
+    private static string PadraoTolerante(string termo) =>
+        "%" + string.Concat(termo.Select(c => "aeiouc".Contains(c) ? "_" : PadraoLike.Escapar(c.ToString()))) + "%";
 
     /// <summary>Mantém só as linhas cuja descrição, sem acento, contém todos os termos; até a janela do histórico.</summary>
     private static async Task<List<LinhaHistorico>> PorDescricaoAsync(

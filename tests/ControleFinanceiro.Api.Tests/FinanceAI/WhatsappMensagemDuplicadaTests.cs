@@ -91,4 +91,26 @@ public sealed class WhatsappMensagemDuplicadaTests
         await falha.Should().ThrowAsync<InvalidOperationException>();
         (await RegistrosAsync(factory, "wamid-3")).Should().Be(0, "a entrega que falhou não pode bloquear o reenvio");
     }
+
+    [Fact]
+    public async Task Documento_RecebeRespostaExplicitaSemChamarOAgente()
+    {
+        // LOG-29: PDF/documento pelo WhatsApp não é lido; a resposta diz o que fazer em vez de uma mensagem genérica.
+        var espiao = new AgenteEspiao();
+        await using var factory = new CustomWebApplicationFactory(services =>
+        {
+            services.RemoveAll<IFinanceAgentService>();
+            services.AddScoped<IFinanceAgentService>(_ => espiao);
+        });
+        await factory.ResetDatabaseAsync();
+        await SemearVinculoAsync(factory);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var resposta = await scope.ServiceProvider.GetRequiredService<IWhatsappMensagemService>().ProcessarAsync(
+            new WhatsappMensagemRequest(Telefone, "documento", null, "JVBERi0=", "application/pdf", "wamid-doc", DateTimeOffset.UtcNow),
+            CancellationToken.None);
+
+        resposta!.Respostas.Should().ContainSingle().Which.Conteudo.Should().Contain("PDF");
+        espiao.Chamadas.Should().Be(0);
+    }
 }

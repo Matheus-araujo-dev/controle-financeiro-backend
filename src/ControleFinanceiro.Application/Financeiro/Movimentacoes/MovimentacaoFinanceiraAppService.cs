@@ -55,12 +55,14 @@ public sealed class MovimentacaoFinanceiraAppService(IAppDbContext dbContext, IL
                 movimento.UpdatedAtUtc
             };
 
-        consulta = consulta.Where(x => x.StatusCodigo != "CANCELADA");
+        // LOG-26: canceladas ficam fora por padrão, mas o filtro explícito por status as encontra.
+        if (string.IsNullOrWhiteSpace(query.StatusCodigo))
+            consulta = consulta.Where(x => x.StatusCodigo != "CANCELADA");
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
-            consulta = consulta.Where(x => EF.Functions.Like((x.Observacao ?? "").ToLower(), termo));
+            var termo = PadraoLike.Contem(query.Search);
+            consulta = consulta.Where(x => EF.Functions.Like((x.Observacao ?? "").ToLower(), termo, PadraoLike.Escape));
         }
 
         var contaBancariaIds = NormalizarGuidList(query.ContaBancariaIds);

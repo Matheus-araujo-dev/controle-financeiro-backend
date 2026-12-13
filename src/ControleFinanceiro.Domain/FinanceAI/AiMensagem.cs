@@ -11,6 +11,10 @@ public sealed class AiMensagem : AuditableEntity
     public string Conteudo { get; private set; } = string.Empty;
     public string? ExternalMessageId { get; private set; }
 
+    /// <summary>Tokens consumidos no turno que gerou esta resposta do assistente (LOG-27).</summary>
+    public int TokensEntrada { get; private set; }
+    public int TokensSaida { get; private set; }
+
     public static AiMensagem Criar(Guid conversaId, string papel, string conteudo, string? externalMessageId = null)
     {
         return new AiMensagem
@@ -21,5 +25,11 @@ public sealed class AiMensagem : AuditableEntity
             Conteudo = conteudo,
             ExternalMessageId = externalMessageId
         };
+    }
+
+    public void RegistrarConsumo(int tokensEntrada, int tokensSaida)
+    {
+        TokensEntrada = Math.Max(0, tokensEntrada);
+        TokensSaida = Math.Max(0, tokensSaida);
     }
 }

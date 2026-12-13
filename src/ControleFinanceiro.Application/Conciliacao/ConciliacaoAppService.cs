@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Application.Financeiro.Importacao;
@@ -38,13 +36,16 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             _ => throw ValidationExceptionFactory.Create("Arquivo", "Formato nao suportado. Use OFX ou CSV.")
         };
 
+        var (lidas, linhasIgnoradas) = formato == FormatoArquivo.Ofx ? (ParseOfx(buffer), 0) : ParseCsv(buffer);
         // Lançamentos de valor zero não têm o que conciliar (ARQ-04: o item exige valor).
-        var linhas = (formato == FormatoArquivo.Ofx ? ParseOfx(buffer) : ParseCsv(buffer))
-            .Where(l => l.Valor != 0)
-            .ToList();
+        var linhas = lidas.Where(l => l.Valor != 0).ToList();
 
         if (linhas.Count == 0)
-            throw ValidationExceptionFactory.Create("Arquivo", "Nenhuma transacao encontrada no arquivo.");
+            throw ValidationExceptionFactory.Create(
+                "Arquivo",
+                formato == FormatoArquivo.Csv
+                    ? $"Nenhuma transação encontrada no arquivo. Formato aceito: {ExtratoCsvReader.FormatoAceito}"
+                    : "Nenhuma transação encontrada no arquivo.");
 
         var dataInicio = linhas.Min(l => l.Data);
         var dataFim = linhas.Max(l => l.Data);
@@ -61,7 +62,8 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        return MapDetalhe(conciliacao);
+        // Linhas do CSV que não viraram transação são informadas, não descartadas em silêncio (LOG-09).
+        return MapDetalhe(conciliacao) with { LinhasIgnoradas = linhasIgnoradas };
     }
 
     public const string NomeContaRemovida = "Conta removida";
@@ -122,6 +124,9 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             .SingleOrDefaultAsync(c => c.Id == conciliacaoId && c.FaturaId == null, cancellationToken);
         if (conciliacao is null) return false;
 
+        if (request.MovimentacaoId is { } movimentacaoId)
+            await ValidarMovimentacaoAsync(conciliacao, itemId, movimentacaoId, cancellationToken);
+
         conciliacao.ConciliarItem(itemId, request.MovimentacaoId);
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;
@@ -137,6 +142,33 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
         conciliacao.IgnorarItem(itemId);
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;
+    }
+
+    /// <summary>
+    /// A movimentação vinculada tem de existir no workspace, ser da conta bancária do extrato, não estar
+    /// cancelada e não estar vinculada a outro item de conciliação bancária (LOG-08).
+    /// </summary>
+    private async Task ValidarMovimentacaoAsync(
+        Domain.Conciliacao.Conciliacao conciliacao,
+        Guid itemId,
+        Guid movimentacaoId,
+        CancellationToken cancellationToken)
+    {
+        var movimentacao = await dbContext.MovimentacoesFinanceiras.AsNoTracking()
+            .Where(m => m.Id == movimentacaoId)
+            .Select(m => new { m.ContaBancariaId, m.StatusMovimentacaoId })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (movimentacao is null)
+            throw ValidationExceptionFactory.Create("MovimentacaoId", "Movimentação não encontrada.");
+        if (movimentacao.ContaBancariaId != conciliacao.ContaBancariaId)
+            throw ValidationExceptionFactory.Create("MovimentacaoId", "A movimentação não pertence à conta bancária do extrato.");
+        if (movimentacao.StatusMovimentacaoId == StatusMovimentacao.CanceladaId)
+            throw ValidationExceptionFactory.Create("MovimentacaoId", "A movimentação está cancelada.");
+
+        var jaVinculada = await dbContext.ItensConciliacao.AsNoTracking()
+            .AnyAsync(i => i.MovimentacaoVinculadaId == movimentacaoId && i.Id != itemId, cancellationToken);
+        if (jaVinculada)
+            throw ValidationExceptionFactory.Create("MovimentacaoId", "A movimentação já está vinculada a outro item do extrato.");
     }
 
     private async Task<IReadOnlyList<MovimentacaoFinanceira>> CarregarMovimentacoesAsync(
@@ -216,29 +248,10 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             .ToList();
     }
 
-    internal static IReadOnlyList<TransacaoExtrato> ParseCsv(MemoryStream buffer)
+    internal static (IReadOnlyList<TransacaoExtrato> Transacoes, int LinhasIgnoradas) ParseCsv(MemoryStream buffer)
     {
-        var text = Encoding.UTF8.GetString(buffer.ToArray());
-        var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        if (lines.Length < 2) return [];
-
-        var result = new List<TransacaoExtrato>();
-        // Skip header
-        foreach (var line in lines.Skip(1))
-        {
-            var cols = line.Split(';');
-            if (cols.Length < 3) cols = line.Split(',');
-            if (cols.Length < 3) continue;
-
-            if (DateOnly.TryParse(cols[0].Trim().Trim('"'), CultureInfo.GetCultureInfo("pt-BR"), out var data)
-                && ValorMonetarioParser.TryParse(cols[2].Trim().Trim('"'), out var valor))
-            {
-                var descricao = cols[1].Trim().Trim('"');
-                var documento = cols.Length > 3 ? cols[3].Trim().Trim('"') : null;
-                result.Add(new TransacaoExtrato(data, descricao, valor, string.IsNullOrWhiteSpace(documento) ? null : documento));
-            }
-        }
-        return result;
+        var lido = ExtratoCsvReader.Ler(buffer.ToArray());
+        return (lido.Transacoes.Select(t => new TransacaoExtrato(t.Data, t.Descricao, t.Valor, t.Documento)).ToList(), lido.LinhasIgnoradas);
     }
 
     private static ConciliacaoDetalheResponse MapDetalhe(Domain.Conciliacao.Conciliacao c) => new(

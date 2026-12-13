@@ -68,6 +68,72 @@ public sealed class ExceptionHandlingMiddlewareMapeamentoTests
         status.Should().Be(StatusCodes.Status500InternalServerError);
     }
 
+    // LOG-20: timeout de HttpClient com o cliente ainda conectado não é "cliente desconectou".
+    [Fact]
+    public async Task TimeoutComClienteConectado_DeveRetornar504()
+    {
+        var (status, corpo) = await ExecutarAsync(_ => throw new TaskCanceledException("timeout"));
+
+        status.Should().Be(StatusCodes.Status504GatewayTimeout);
+        corpo.GetProperty("code").GetString().Should().Be("TIMEOUT");
+    }
+
+    [Fact]
+    public async Task ClienteDesconectado_DeveRetornar499SemCorpo()
+    {
+        using var cts = new CancellationTokenSource();
+        var context = new DefaultHttpContext { RequestAborted = cts.Token };
+        context.Response.Body = new MemoryStream();
+        cts.Cancel();
+        var middleware = new ExceptionHandlingMiddleware(_ => throw new OperationCanceledException(cts.Token), NullLogger<ExceptionHandlingMiddleware>.Instance);
+
+        await middleware.InvokeAsync(context);
+
+        context.Response.StatusCode.Should().Be(499);
+        context.Response.Body.Length.Should().Be(0);
+    }
+
+    // LOG-34 (a): corpo acima do limite devolve o status da exceção (413), não 500.
+    [Fact]
+    public async Task BadHttpRequest_DeveRetornarOStatusDaExcecao()
+    {
+        var (status, corpo) = await ExecutarAsync(_ =>
+            throw new BadHttpRequestException("Request body too large.", StatusCodes.Status413PayloadTooLarge));
+
+        status.Should().Be(StatusCodes.Status413PayloadTooLarge);
+        corpo.GetProperty("code").GetString().Should().Be("BAD_REQUEST");
+    }
+
+    // LOG-34 (b): com a resposta já iniciada, só registra; não tenta escrever outro corpo.
+    [Fact]
+    public async Task RespostaJaIniciada_NaoEscreveOutroErro()
+    {
+        var context = new DefaultHttpContext();
+        var corpo = new MemoryStream();
+        context.Response.Body = corpo;
+        var respostaIniciada = new RespostaIniciadaFeature();
+        context.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpResponseFeature>(respostaIniciada);
+        var middleware = new ExceptionHandlingMiddleware(_ => throw new InvalidOperationException("falha no meio do stream"),
+            NullLogger<ExceptionHandlingMiddleware>.Instance);
+
+        var acao = () => middleware.InvokeAsync(context);
+
+        await acao.Should().NotThrowAsync();
+        respostaIniciada.StatusCode.Should().Be(200);
+        corpo.Length.Should().Be(0);
+    }
+
+    private sealed class RespostaIniciadaFeature : Microsoft.AspNetCore.Http.Features.IHttpResponseFeature
+    {
+        public int StatusCode { get; set; } = 200;
+        public string? ReasonPhrase { get; set; }
+        public IHeaderDictionary Headers { get; set; } = new HeaderDictionary();
+        public Stream Body { get; set; } = Stream.Null;
+        public bool HasStarted => true;
+        public void OnStarting(Func<object, Task> callback, object state) { }
+        public void OnCompleted(Func<object, Task> callback, object state) { }
+    }
+
     private sealed class UsuarioAnonimo : ICurrentUser
     {
         public bool IsAuthenticated => false;

@@ -1,3 +1,4 @@
+using ControleFinanceiro.Infrastructure.Alertas;
 using ControleFinanceiro.Application.FinanceAI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -19,14 +20,14 @@ public sealed class AlertasWhatsappHostedService(
         logger.LogInformation("Serviço de alertas WhatsApp iniciado. Horário: {Hora:00}:{Minuto:00}.",
             options.Value.HoraExecucao, options.Value.MinutoExecucao);
 
+        var naSubida = true;
         while (!stoppingToken.IsCancellationRequested)
         {
-            var agora = DateTime.Now;
-            var proximaExecucao = ProximaExecucao(agora);
-            var espera = proximaExecucao - agora;
+            // LOG-23: horário em Brasília; na subida, executa logo se o horário de hoje já passou.
+            var espera = AgendaDiaria.Espera(DateTime.UtcNow, Horario(), naSubida);
+            naSubida = false;
 
-            logger.LogDebug("Próxima execução de alertas em {Espera:hh\\:mm\\:ss} ({ProximaExecucao:g})",
-                espera, proximaExecucao);
+            logger.LogDebug("Próxima execução de alertas em {Espera:hh\\:mm\\:ss}", espera);
 
             try
             {
@@ -54,13 +55,8 @@ public sealed class AlertasWhatsappHostedService(
         }
     }
 
-    private DateTime ProximaExecucao(DateTime agora)
-    {
-        var opts = options.Value;
-        var candidato = agora.Date.AddHours(opts.HoraExecucao).AddMinutes(opts.MinutoExecucao);
-        // Se o horário de hoje já passou, agenda para amanhã
-        return candidato > agora ? candidato : candidato.AddDays(1);
-    }
+    /// <summary>Horário diário em Brasília.</summary>
+    private TimeOnly Horario() => new(options.Value.HoraExecucao, options.Value.MinutoExecucao);
 }
 
 public sealed class AlertasWhatsappOptions

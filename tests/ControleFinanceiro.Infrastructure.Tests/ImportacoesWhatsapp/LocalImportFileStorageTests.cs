@@ -19,7 +19,7 @@ public sealed class LocalImportFileStorageTests : IDisposable
     {
         var conteudo = Encoding.UTF8.GetBytes("conteudo do arquivo");
         var importacaoId = Guid.NewGuid();
-        var request = new FileStorageRequest(importacaoId, "nota.pdf", "application/pdf", Convert.ToBase64String(conteudo));
+        var request = new FileStorageRequest(Guid.NewGuid(), importacaoId, "nota.pdf", "application/pdf", Convert.ToBase64String(conteudo));
 
         var resultado = await CriarStorage().SaveAsync(request, CancellationToken.None);
 
@@ -33,7 +33,7 @@ public sealed class LocalImportFileStorageTests : IDisposable
     [Fact]
     public async Task SaveAsync_ComNomeContendoCaracteresInvalidos_DeveSanitizar()
     {
-        var request = new FileStorageRequest(
+        var request = new FileStorageRequest(Guid.NewGuid(),
             Guid.NewGuid(), "re/la:tó*rio.pdf", "application/pdf", Convert.ToBase64String([1, 2, 3]));
 
         var resultado = await CriarStorage().SaveAsync(request, CancellationToken.None);
@@ -44,7 +44,7 @@ public sealed class LocalImportFileStorageTests : IDisposable
     [Fact]
     public async Task SaveAsync_ComBase64Invalido_DeveLancarArgumentException()
     {
-        var request = new FileStorageRequest(Guid.NewGuid(), "x.pdf", "application/pdf", "@@@nao-e-base64@@@");
+        var request = new FileStorageRequest(Guid.NewGuid(), Guid.NewGuid(), "x.pdf", "application/pdf", "@@@nao-e-base64@@@");
 
         var acao = async () => await CriarStorage().SaveAsync(request, CancellationToken.None);
 
@@ -55,7 +55,7 @@ public sealed class LocalImportFileStorageTests : IDisposable
     public async Task SaveAsync_ComArquivoAcimaDoLimite_DeveLancarArgumentException()
     {
         var grande = new byte[(10 * 1024 * 1024) + 1];
-        var request = new FileStorageRequest(Guid.NewGuid(), "grande.pdf", "application/pdf", Convert.ToBase64String(grande));
+        var request = new FileStorageRequest(Guid.NewGuid(), Guid.NewGuid(), "grande.pdf", "application/pdf", Convert.ToBase64String(grande));
 
         var acao = async () => await CriarStorage().SaveAsync(request, CancellationToken.None);
 
@@ -76,7 +76,7 @@ public sealed class LocalImportFileStorageTests : IDisposable
     [InlineData("   ")]
     public async Task SaveAsync_ComNomeQueViraDiretorio_DeveUsarNomePadrao(string nome)
     {
-        var request = new FileStorageRequest(Guid.NewGuid(), nome, "application/pdf", Convert.ToBase64String([1, 2, 3]));
+        var request = new FileStorageRequest(Guid.NewGuid(), Guid.NewGuid(), nome, "application/pdf", Convert.ToBase64String([1, 2, 3]));
 
         var resultado = await CriarStorage().SaveAsync(request, CancellationToken.None);
 
@@ -92,7 +92,7 @@ public sealed class LocalImportFileStorageTests : IDisposable
         try
         {
             Directory.CreateDirectory(_root);
-            var extrator = new DefaultDocumentExtractor(new FakeWebHostEnvironment { ContentRootPath = _root });
+            var extrator = new DefaultDocumentExtractor(CriarStorage());
 
             var extrair = () => extrator.ExtractAsync(
                 new DocumentExtractionRequest(null, "x.txt", "text/plain", fora), CancellationToken.None);

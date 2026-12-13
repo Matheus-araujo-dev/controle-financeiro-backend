@@ -47,7 +47,8 @@ public sealed record ConciliacaoDetalheResponse(
     int TotalItens,
     int ItensConciliados,
     string Status,
-    IReadOnlyCollection<ItemConciliacaoResponse> Itens);
+    IReadOnlyCollection<ItemConciliacaoResponse> Itens,
+    int LinhasIgnoradas = 0);
 
 public sealed record ConciliarItemRequest(
     Guid? MovimentacaoId);

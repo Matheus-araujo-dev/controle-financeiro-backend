@@ -33,7 +33,7 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 if (connectionString?.Contains("${DB_PASSWORD}") == true)
 {
     var dbPassword = Environment.GetEnvironmentVariable("DB_PASSWORD")
-        ?? throw new InvalidOperationException("A variÃ¡vel de ambiente DB_PASSWORD deve estar configurada para expandir ${DB_PASSWORD} na connection string.");
+        ?? throw new InvalidOperationException("A variável de ambiente DB_PASSWORD deve estar configurada para expandir ${DB_PASSWORD} na connection string.");
     builder.Configuration["ConnectionStrings:DefaultConnection"] = connectionString.Replace("${DB_PASSWORD}", dbPassword);
 }
 

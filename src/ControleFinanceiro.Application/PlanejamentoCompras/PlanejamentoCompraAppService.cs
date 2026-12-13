@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Pagination;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
@@ -47,12 +48,12 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
+            var termo = PadraoLike.Contem(query.Search);
             consulta = consulta.Where(x =>
-                EF.Functions.Like(x.Titulo.ToLower(), termo) ||
-                EF.Functions.Like(x.ContaGerencialDescricao.ToLower(), termo) ||
-                EF.Functions.Like(x.PagadorNome.ToLower(), termo) ||
-                (x.Link != null && EF.Functions.Like(x.Link.ToLower(), termo)));
+                EF.Functions.Like(x.Titulo.ToLower(), termo, PadraoLike.Escape) ||
+                EF.Functions.Like(x.ContaGerencialDescricao.ToLower(), termo, PadraoLike.Escape) ||
+                EF.Functions.Like(x.PagadorNome.ToLower(), termo, PadraoLike.Escape) ||
+                (x.Link != null && EF.Functions.Like(x.Link.ToLower(), termo, PadraoLike.Escape)));
         }
 
         if (!string.IsNullOrWhiteSpace(query.Prioridade))
@@ -116,8 +117,8 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
 
         if (!string.IsNullOrWhiteSpace(query.Link))
         {
-            var link = $"%{query.Link.Trim().ToLower()}%";
-            consulta = consulta.Where(x => x.Link != null && EF.Functions.Like(x.Link.ToLower(), link));
+            var link = PadraoLike.Contem(query.Link);
+            consulta = consulta.Where(x => x.Link != null && EF.Functions.Like(x.Link.ToLower(), link, PadraoLike.Escape));
         }
 
         consulta = (query.SortBy ?? string.Empty).ToLowerInvariant() switch

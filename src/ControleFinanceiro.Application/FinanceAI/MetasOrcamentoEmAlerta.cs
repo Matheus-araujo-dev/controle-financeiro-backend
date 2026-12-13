@@ -18,6 +18,12 @@ internal static class MetasOrcamentoEmAlerta
     internal sealed record MetaEmAlerta(Guid ContaGerencialId, string CategoriaNome, decimal ValorMeta, decimal Realizado, decimal Percentual)
     {
         public bool Estourada => Percentual >= 1m;
+
+        /// <summary>
+        /// Chave de deduplicação do aviso (LOG-16): categoria, competência e faixa (90% ou 100%), sem a
+        /// data — o mesmo aviso não se repete nos dias seguintes; passar de 100% é um aviso novo.
+        /// </summary>
+        public string ChaveAviso(string competencia) => $"{ContaGerencialId}:{competencia}:{(Estourada ? "100" : "90")}";
     }
 
     public static async Task<IReadOnlyList<MetaEmAlerta>> ConsultarAsync(

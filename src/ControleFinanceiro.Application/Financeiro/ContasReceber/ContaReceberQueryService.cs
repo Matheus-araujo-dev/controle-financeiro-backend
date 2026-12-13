@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Cache;
 using ControleFinanceiro.Application.Common.Pagination;
 using ControleFinanceiro.Application.Common.Persistence;
@@ -62,23 +63,23 @@ public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCac
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
+            var termo = PadraoLike.Contem(query.Search);
             consulta = consulta.Where(x =>
-                EF.Functions.Like(x.Descricao.ToLower(), termo) ||
-                (x.NumeroDocumento != null && EF.Functions.Like(x.NumeroDocumento.ToLower(), termo)) ||
-                EF.Functions.Like(x.PagadorNome.ToLower(), termo));
+                EF.Functions.Like(x.Descricao.ToLower(), termo, PadraoLike.Escape) ||
+                (x.NumeroDocumento != null && EF.Functions.Like(x.NumeroDocumento.ToLower(), termo, PadraoLike.Escape)) ||
+                EF.Functions.Like(x.PagadorNome.ToLower(), termo, PadraoLike.Escape));
         }
 
         if (!string.IsNullOrWhiteSpace(query.NumeroDocumento))
         {
-            var termo = $"%{query.NumeroDocumento.Trim().ToLower()}%";
-            consulta = consulta.Where(x => x.NumeroDocumento != null && EF.Functions.Like(x.NumeroDocumento.ToLower(), termo));
+            var termo = PadraoLike.Contem(query.NumeroDocumento);
+            consulta = consulta.Where(x => x.NumeroDocumento != null && EF.Functions.Like(x.NumeroDocumento.ToLower(), termo, PadraoLike.Escape));
         }
 
         if (!string.IsNullOrWhiteSpace(query.Descricao))
         {
-            var termo = $"%{query.Descricao.Trim().ToLower()}%";
-            consulta = consulta.Where(x => EF.Functions.Like(x.Descricao.ToLower(), termo));
+            var termo = PadraoLike.Contem(query.Descricao);
+            consulta = consulta.Where(x => EF.Functions.Like(x.Descricao.ToLower(), termo, PadraoLike.Escape));
         }
 
         var pagadorIds = NormalizarIds(query.PagadorId, query.PagadorIds);

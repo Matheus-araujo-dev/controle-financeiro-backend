@@ -1,3 +1,5 @@
+using StatusFaturaCartao = ControleFinanceiro.Domain.Financeiro.StatusFaturaCartao;
+using ControleFinanceiro.Domain.Conciliacao;
 using ControleFinanceiro.Application.Cadastros.Pessoas;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Conciliacao;
@@ -81,11 +83,20 @@ public sealed class CriarItemConciliacaoTool(
             return Pendencia(recebedor, "recebedorNome", recebedorNome)!;
 
         var item = await db.ItensConciliacao.AsNoTracking()
-            .Where(i => i.Id == itemId)
-            .Select(i => new { i.Valor })
+            .Where(i => i.Id == itemId && i.ConciliacaoId == conciliacaoId)
+            .Select(i => new { i.Valor, i.StatusItem })
             .FirstOrDefaultAsync(cancellationToken);
         if (item is null)
             return RespostaFerramenta.NaoEncontrado("itemId", "Item de conciliação não encontrado.");
+
+        // LOG-17: tudo o que impede a criação é conferido antes de cadastrar o recebedor novo, para não
+        // deixar pessoa órfã quando o lançamento não pode ser criado.
+        if (item.StatusItem != StatusItemConciliacao.Pendente)
+            return ErroFerramenta.Criar(CodigoErroFerramenta.RegraNegocio, "Este item da fatura já foi processado.");
+        var faturaAberta = await db.FaturasCartao.AsNoTracking()
+            .AnyAsync(f => f.Id == faturaId && f.Status == StatusFaturaCartao.Aberta, cancellationToken);
+        if (!faturaAberta)
+            return ErroFerramenta.Criar(CodigoErroFerramenta.RegraNegocio, "A fatura não está aberta. Reabra a fatura antes de incluir lançamentos.");
 
         var (recebedorId, recebedorCadastrado) = recebedor.Item is { } existente
             ? (existente.Id, existente.Nome)

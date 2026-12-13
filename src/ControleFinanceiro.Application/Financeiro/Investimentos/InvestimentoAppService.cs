@@ -8,11 +8,10 @@ using LiquidezInvestimentoContrato = ControleFinanceiro.Contracts.Financeiro.Inv
 using TipoInvestimento = ControleFinanceiro.Domain.Financeiro.TipoInvestimento;
 using LiquidezInvestimento = ControleFinanceiro.Domain.Financeiro.LiquidezInvestimento;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace ControleFinanceiro.Application.Financeiro.Investimentos;
 
-public sealed class InvestimentoAppService(IAppDbContext dbContext, IMemoryCache cache)
+public sealed class InvestimentoAppService(IAppDbContext dbContext, IndicadoresBcbService indicadores)
 {
     private static readonly Dictionary<TipoInvestimentoContrato, string> TipoLabels = new()
     {
@@ -175,72 +174,8 @@ public sealed class InvestimentoAppService(IAppDbContext dbContext, IMemoryCache
     public async Task<InvestimentoResumoResponse?> ObterPorIdAsync(Guid id, CancellationToken cancellationToken)
         => await ProjetarAsync(id, cancellationToken);
 
-    public async Task<IndicadoresBcbResponse> ObterIndicadoresBcbAsync(CancellationToken cancellationToken)
-    {
-        const string cacheKey = "bcb:indicadores";
-
-        if (cache.TryGetValue(cacheKey, out IndicadoresBcbResponse? cached) && cached is not null)
-            return cached;
-
-        var resultado = await BuscarIndicadoresBcbAsync(cancellationToken);
-
-        cache.Set(cacheKey, resultado, TimeSpan.FromHours(6));
-        return resultado;
-    }
-
-    private static async Task<IndicadoresBcbResponse> BuscarIndicadoresBcbAsync(CancellationToken cancellationToken)
-    {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-
-        decimal? selic = null;
-        decimal? cdi = null;
-        decimal? ipca = null;
-
-        try
-        {
-            // SELIC anualizada (série 4189)
-            var selicJson = await http.GetStringAsync(
-                "https://api.bcb.gov.br/dados/serie/bcdata.sgs.4189/dados/ultimos/1?formato=json",
-                cancellationToken);
-            selic = ParseBcbValue(selicJson);
-        }
-        catch { /* ignora falha pontual */ }
-
-        try
-        {
-            // CDI anualizado (série 4392)
-            var cdiJson = await http.GetStringAsync(
-                "https://api.bcb.gov.br/dados/serie/bcdata.sgs.4392/dados/ultimos/1?formato=json",
-                cancellationToken);
-            cdi = ParseBcbValue(cdiJson);
-        }
-        catch { /* ignora falha pontual */ }
-
-        try
-        {
-            // IPCA acumulado 12 meses (série 13522)
-            var ipcaJson = await http.GetStringAsync(
-                "https://api.bcb.gov.br/dados/serie/bcdata.sgs.13522/dados/ultimos/1?formato=json",
-                cancellationToken);
-            ipca = ParseBcbValue(ipcaJson);
-        }
-        catch { /* ignora falha pontual */ }
-
-        return new IndicadoresBcbResponse(selic, cdi, ipca, DateTime.UtcNow);
-    }
-
-    private static decimal? ParseBcbValue(string json)
-    {
-        // Formato: [{"data":"01/01/2024","valor":"10.75"}]
-        var startIdx = json.IndexOf("\"valor\":\"", StringComparison.Ordinal);
-        if (startIdx < 0) return null;
-        startIdx += 9;
-        var endIdx = json.IndexOf('"', startIdx);
-        if (endIdx < 0) return null;
-        var raw = json[startIdx..endIdx].Replace(',', '.');
-        return decimal.TryParse(raw, System.Globalization.NumberStyles.Any,
-            System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
-    }
+    public Task<IndicadoresBcbResponse> ObterIndicadoresBcbAsync(CancellationToken cancellationToken)
+        => indicadores.ObterAsync(cancellationToken);
 
     private async Task<InvestimentoResumoResponse?> ProjetarAsync(Guid id, CancellationToken cancellationToken)
     {

@@ -71,6 +71,8 @@ totais corretos o OCR pode errar descrições e datas.
 - Uploads e imagens ficam em diretórios temporários, removidos ao concluir ou falhar. O OCR roda com
   concorrência limitada (metade dos processadores, de 1 a 4) e cada processo tem cancelamento e limite de três
   minutos.
+- Arquivos recebidos pelo WhatsApp ficam no PostgreSQL, não no disco do container (ver
+  `ARMAZENAMENTO_DE_ARQUIVOS.md`).
 - Docker e CI instalam `python3`, `python3-pil`, `tesseract-ocr`, `tesseract-ocr-por` e `pypdf[crypto]`.
   `InvoiceOcr:PythonExecutable` e `InvoiceOcr:TesseractExecutable` permitem caminhos locais específicos.
 - `ConciliacaoFaturaResponse` traz `avisoLeitura` e `totalDocumento` opcionais.

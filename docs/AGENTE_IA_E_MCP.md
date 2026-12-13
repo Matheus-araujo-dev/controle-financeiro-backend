@@ -128,6 +128,8 @@ Proteções:
 * **Ferramentas**: as mesmas do chat, exceto as que dependem de anexo
   (`ler_documento_anexo`, `iniciar_conciliacao_*`). `annotations.readOnlyHint`
   marca consultas; arquivos gerados (planilhas/PDF) voltam como `resource_link`.
+  Os arquivos gerados ficam no PostgreSQL e saem após 7 dias (ver
+  `ARMAZENAMENTO_DE_ARQUIVOS.md`).
   `structuredContent` traz o JSON da ferramenta e `isError` indica falha.
 
 ### Exemplo de configuração de cliente

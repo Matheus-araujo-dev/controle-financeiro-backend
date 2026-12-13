@@ -66,6 +66,18 @@ public sealed class OpenAiCompatibleLlmClientTests
         handler.CapturedUri!.AbsolutePath.Should().EndWith("chat/completions");
     }
 
+    // LOG-11: "length" (cortada pelo limite) chega ao agente como "max_tokens", igual ao Anthropic.
+    [Fact]
+    public async Task CompleteAsync_FinishReasonLength_ViraMaxTokens()
+    {
+        const string resposta = """{"choices":[{"message":{"content":"corta"},"finish_reason":"length"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}""";
+        var (client, _) = CriarClient(HttpStatusCode.OK, resposta);
+
+        var completion = await client.CompleteAsync(PerguntaSimples(), CancellationToken.None);
+
+        completion.StopReason.Should().Be("max_tokens");
+    }
+
     [Fact]
     public async Task CompleteAsync_DeveExtrairToolCalls()
     {

@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ControleFinanceiro.Api.Tests.Infrastructure;
 using ControleFinanceiro.Contracts.Financeiro.Investimentos;
+using LiquidezInvestimento = ControleFinanceiro.Contracts.Financeiro.Investimentos.LiquidezInvestimento;
+using TipoInvestimento = ControleFinanceiro.Contracts.Financeiro.Investimentos.TipoInvestimento;
 using ControleFinanceiro.Domain.Financeiro;
 using FluentAssertions;
 
@@ -19,16 +21,7 @@ public sealed class InvestimentosControllerTests(CustomWebApplicationFactory fac
 
     private static async Task<Guid> CriarContaBancariaAsync(HttpClient client, string nome = "Conta Investimento")
     {
-        var resp = await client.PostAsJsonAsync("/api/v1/contas-bancarias", new
-        {
-            nome,
-            banco = "Banco Investimento",
-            saldoInicial = 0m,
-            dataSaldoInicial = "2026-01-01"
-        });
-        resp.EnsureSuccessStatusCode();
-        var obj = await resp.Content.ReadFromJsonAsync<ContaBancariaMinResponse>();
-        return obj!.Id;
+        return await client.CriarContaBancariaAsync(nome, "Banco Investimento");
     }
 
     [Fact]
@@ -204,6 +197,18 @@ public sealed class InvestimentosControllerTests(CustomWebApplicationFactory fac
         var inv = await encerrarResp.Content.ReadFromJsonAsync<InvestimentoResumoResponse>(JsonOpts);
         inv!.Encerrado.Should().BeTrue();
         inv.ValorAtual.Should().Be(520m);
+    }
+
+    // LOG-25: página e tamanho inválidos não derrubam a listagem.
+    [Fact]
+    public async Task Get_PaginaETamanhoZero_DeveRetornarOk()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var resp = await client.GetAsync("/api/v1/investimentos?page=0&pageSize=0");
+
+        resp.StatusCode.Should().Be(HttpStatusCode.OK, await resp.Content.ReadAsStringAsync());
     }
 
     [Fact]

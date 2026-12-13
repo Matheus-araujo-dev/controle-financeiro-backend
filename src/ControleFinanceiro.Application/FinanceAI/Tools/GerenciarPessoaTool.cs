@@ -1,16 +1,18 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Cadastros.Pessoas;
-using ControleFinanceiro.Application.Common.Persistence;
-using ControleFinanceiro.Domain.Cadastros.Pessoas;
-using Microsoft.EntityFrameworkCore;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Contracts.Cadastros.Pessoas;
+using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarPessoaTool(IAppDbContext db) : IFinanceTool
+/// <summary>
+/// Adaptador do agente para o cadastro de pessoas: converte os argumentos e delega ao
+/// <see cref="PessoaAppService"/> (mesmas regras da tela, sem cópia no agente — ARQ-01).
+/// </summary>
+public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_pessoa";
-    public string Description => "Gerencia pessoas (fornecedores, clientes, responsáveis): criar, atualizar, ativar ou inativar. Para listar, use listar_pessoas.";
+    public string Description => "Gerencia pessoas (fornecedores, clientes, responsáveis): criar, atualizar, ativar ou inativar. Para buscar pessoas, use listar_pessoas.";
     public string InputSchema => """
         {
           "type": "object",
@@ -24,8 +26,8 @@ public sealed class GerenciarPessoaTool(IAppDbContext db) : IFinanceTool
             "telefone":                  { "type": "string",  "description": "Telefone (opcional)" },
             "observacao":                { "type": "string",  "description": "Observação (opcional)" },
             "ativo":                     { "type": "boolean", "description": "Se está ativo (padrão: true)" },
-            "ehPagador":                 { "type": "boolean", "description": "Se é pagador (padrão: true)" },
-            "ehRecebedor":               { "type": "boolean", "description": "Se é recebedor (padrão: true)" },
+            "ehPagador":                 { "type": "boolean", "description": "Se paga contas da família (padrão: false). Membro da família = ehPagador e ehRecebedor true; fornecedor/loja/cliente = só um dos dois." },
+            "ehRecebedor":               { "type": "boolean", "description": "Se recebe pagamentos, como fornecedor ou loja (padrão: true)" },
             "contaGerencialDespesaId":   { "type": "string",  "description": "Categoria padrão de despesa (opcional)" },
             "contaGerencialReceitaId":   { "type": "string",  "description": "Categoria padrão de receita (opcional)" }
           },
@@ -35,137 +37,74 @@ public sealed class GerenciarPessoaTool(IAppDbContext db) : IFinanceTool
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var acao = input?["acao"]?.GetValue<string>();
-
-        try
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        return args.Texto("acao") switch
         {
-            return acao switch
-            {
-                "criar" => await CriarAsync(input!, cancellationToken),
-                "atualizar" => await AtualizarAsync(input!, cancellationToken),
-                "ativar" => await AlterarStatusAsync(input!, true, cancellationToken),
-                "inativar" => await AlterarStatusAsync(input!, false, cancellationToken),
-                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: criar, atualizar, ativar ou inativar." })
-            };
-        }
-        catch (InvalidOperationException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
+            "criar" => await CriarAsync(args, cancellationToken),
+            "atualizar" => await AtualizarAsync(args, cancellationToken),
+            "ativar" => await DefinirAtivacaoAsync(args, true, cancellationToken),
+            "inativar" => await DefinirAtivacaoAsync(args, false, cancellationToken),
+            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar", "ativar", "inativar")
+        };
     }
 
-    private async Task<string> CriarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> CriarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        var nome = input["nome"]?.GetValue<string>();
-        if (string.IsNullOrWhiteSpace(nome))
-            return JsonSerializer.Serialize(new { erro = "Nome é obrigatório." });
+        var nome = args.TextoObrigatorio("nome", "Nome é obrigatório.");
+        var pessoa = await pessoas.CriarAsync(new CriarPessoaRequest(
+            nome,
+            args.Opcao<PessoaTipo>("tipoPessoa") ?? PessoaTipo.Fisica,
+            args.Texto("cpfCnpj"),
+            args.Texto("email"),
+            args.Texto("telefone"),
+            args.Texto("observacao"),
+            [],
+            // PRD-04: sem indicação, a pessoa é fornecedor (só recebedor), não membro da família.
+            args.Booleano("ehPagador") ?? false,
+            args.Booleano("ehRecebedor") ?? true,
+            args.Id("contaGerencialDespesaId"),
+            args.Id("contaGerencialReceitaId")), ct);
 
-        var tipoPessoa = MapearTipo(input["tipoPessoa"]?.GetValue<string>()) ?? TipoPessoa.Fisica;
-        var ativo = input["ativo"]?.GetValue<bool>() ?? true;
-        var ehPagador = input["ehPagador"]?.GetValue<bool>() ?? true;
-        var ehRecebedor = input["ehRecebedor"]?.GetValue<bool>() ?? true;
-        Guid? contaDespId = Guid.TryParse(input["contaGerencialDespesaId"]?.GetValue<string>(), out var cd) ? cd : null;
-        Guid? contaRecId = Guid.TryParse(input["contaGerencialReceitaId"]?.GetValue<string>(), out var cr) ? cr : null;
+        if (args.Booleano("ativo") == false)
+            pessoa = await pessoas.DefinirAtivacaoAsync(pessoa.Id, false, ct) ?? pessoa;
 
-        var pessoa = Pessoa.Criar(
-            nome, tipoPessoa,
-            input["cpfCnpj"]?.GetValue<string>(),
-            input["email"]?.GetValue<string>(),
-            input["telefone"]?.GetValue<string>(),
-            input["observacao"]?.GetValue<string>(),
-            Array.Empty<ChavePixPlano>(),
-            ativo, ehPagador, ehRecebedor,
-            contaDespId, contaRecId);
-
-        if (await CpfCnpjJaUsadoAsync(pessoa, ct))
-            return JsonSerializer.Serialize(new { erro = PessoaAppService.MensagemCpfCnpjDuplicado });
-
-        db.Pessoas.Add(pessoa);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            pessoaId = pessoa.Id,
-            mensagem = $"Pessoa '{nome}' criada com sucesso."
-        });
+        return RespostaFerramenta.Sucesso($"Pessoa '{pessoa.Nome}' criada com sucesso.", new { pessoaId = pessoa.Id });
     }
 
-    // Mesma regra da tela: sem isto o índice único estourava e a LLM recebia só "erro inesperado".
-    private async Task<bool> CpfCnpjJaUsadoAsync(Pessoa pessoa, CancellationToken ct) =>
-        pessoa.CpfCnpj is not null
-        && await db.Pessoas.AnyAsync(p => p.CpfCnpj == pessoa.CpfCnpj && p.Id != pessoa.Id, ct);
-
-    private async Task<string> AtualizarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> AtualizarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        if (!Guid.TryParse(input["pessoaId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "pessoaId é obrigatório." });
+        var id = args.IdObrigatorio("pessoaId");
+        var atual = await pessoas.ObterPorIdAsync(id, ct);
+        if (atual is null)
+            return RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.");
 
-        var pessoa = await db.Pessoas.FirstOrDefaultAsync(p => p.Id == id, ct);
-        if (pessoa is null)
-            return JsonSerializer.Serialize(new { erro = "Pessoa não encontrada." });
+        // Campos não informados mantêm o valor atual (inclusive as chaves Pix).
+        var pessoa = await pessoas.AtualizarAsync(id, new AtualizarPessoaRequest(
+            args.Texto("nome") ?? atual.Nome,
+            args.Opcao<PessoaTipo>("tipoPessoa") ?? atual.TipoPessoa,
+            args.Texto("cpfCnpj") ?? atual.CpfCnpj,
+            args.Texto("email") ?? atual.Email,
+            args.Texto("telefone") ?? atual.Telefone,
+            args.Texto("observacao") ?? atual.Observacao,
+            atual.ChavesPix.Select(c => new PessoaChavePixRequest(c.Tipo, c.Chave)).ToArray(),
+            args.Booleano("ehPagador") ?? atual.EhPagador,
+            args.Booleano("ehRecebedor") ?? atual.EhRecebedor,
+            args.Id("contaGerencialDespesaId") ?? atual.ContaGerencialDespesaId,
+            args.Id("contaGerencialReceitaId") ?? atual.ContaGerencialReceitaId), ct);
 
-        var nome = input["nome"]?.GetValue<string>() ?? pessoa.Nome;
-        var tipoPessoa = MapearTipo(input["tipoPessoa"]?.GetValue<string>()) ?? pessoa.TipoPessoa;
-        var ativo = input["ativo"]?.GetValue<bool>() ?? pessoa.Ativo;
-        var ehPagador = input["ehPagador"]?.GetValue<bool>() ?? pessoa.EhPagador;
-        var ehRecebedor = input["ehRecebedor"]?.GetValue<bool>() ?? pessoa.EhRecebedor;
-        Guid? contaDespId = Guid.TryParse(input["contaGerencialDespesaId"]?.GetValue<string>(), out var cd)
-            ? cd : pessoa.ContaGerencialDespesaId;
-        Guid? contaRecId = Guid.TryParse(input["contaGerencialReceitaId"]?.GetValue<string>(), out var cr)
-            ? cr : pessoa.ContaGerencialReceitaId;
+        if (pessoa is not null && args.Booleano("ativo") is { } ativo && ativo != pessoa.Ativo)
+            pessoa = await pessoas.DefinirAtivacaoAsync(id, ativo, ct);
 
-        pessoa.AtualizarDadosBasicos(
-            nome, tipoPessoa,
-            input["cpfCnpj"]?.GetValue<string>() ?? pessoa.CpfCnpj,
-            input["email"]?.GetValue<string>() ?? pessoa.Email,
-            input["telefone"]?.GetValue<string>() ?? pessoa.Telefone,
-            input["observacao"]?.GetValue<string>() ?? pessoa.Observacao,
-            ativo, ehPagador, ehRecebedor,
-            contaDespId, contaRecId);
-
-        if (await CpfCnpjJaUsadoAsync(pessoa, ct))
-            return JsonSerializer.Serialize(new { erro = PessoaAppService.MensagemCpfCnpjDuplicado });
-
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            pessoaId = pessoa.Id,
-            mensagem = $"Pessoa '{nome}' atualizada com sucesso."
-        });
+        return pessoa is null
+            ? RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.")
+            : RespostaFerramenta.Sucesso($"Pessoa '{pessoa.Nome}' atualizada com sucesso.", new { pessoaId = pessoa.Id });
     }
 
-    private async Task<string> AlterarStatusAsync(JsonNode input, bool ativar, CancellationToken ct)
+    private async Task<string> DefinirAtivacaoAsync(ArgumentosFerramenta args, bool ativo, CancellationToken ct)
     {
-        if (!Guid.TryParse(input["pessoaId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "pessoaId é obrigatório." });
-
-        var pessoa = await db.Pessoas.FirstOrDefaultAsync(p => p.Id == id, ct);
-        if (pessoa is null)
-            return JsonSerializer.Serialize(new { erro = "Pessoa não encontrada." });
-
-        if (ativar) pessoa.Ativar(); else pessoa.Inativar();
-        await db.SaveChangesAsync(ct);
-
-        var status = ativar ? "ativada" : "inativada";
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            mensagem = $"Pessoa '{pessoa.Nome}' {status} com sucesso."
-        });
+        var pessoa = await pessoas.DefinirAtivacaoAsync(args.IdObrigatorio("pessoaId"), ativo, ct);
+        return pessoa is null
+            ? RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.")
+            : RespostaFerramenta.Sucesso($"Pessoa '{pessoa.Nome}' {(ativo ? "ativada" : "inativada")} com sucesso.", new { pessoaId = pessoa.Id });
     }
-
-    private static TipoPessoa? MapearTipo(string? tipo) => tipo switch
-    {
-        "fisica" => TipoPessoa.Fisica,
-        "juridica" => TipoPessoa.Juridica,
-        _ => null
-    };
 }

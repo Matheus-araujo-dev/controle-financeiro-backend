@@ -162,19 +162,8 @@ public sealed class ContaPagarSharedHelper(
         return await dbContext.RegrasRecorrencia.SingleAsync(x => x.Id == conta.RegraRecorrenciaId.Value, cancellationToken);
     }
 
-    internal void ValidarRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest? recorrencia, int quantidadeParcelas)
-    {
-        if (recorrencia is not null && quantidadeParcelas != 1)
-            throw validationFactory.Create("QuantidadeParcelas", "Recorrência inicial não pode ser combinada com parcelamento.");
-
-        if (recorrencia is null) return;
-
-        var dataInicio = ResolveDataInicioRecorrencia(dataEmissao, recorrencia);
-        var dataFim = ResolveDataFimRecorrencia(recorrencia);
-
-        if (dataFim.HasValue && dataFim.Value < dataInicio)
-            throw validationFactory.Create("Recorrencia.DataFim", "Data fim deve ser maior ou igual à primeira ocorrência da série.");
-    }
+    internal void ValidarRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest? recorrencia, int quantidadeParcelas) =>
+        RecorrenciaContaConfiguracao.Validar(dataEmissao, recorrencia, quantidadeParcelas);
 
     internal RegraRecorrencia CriarRegraRecorrencia(CriarContaPagarRequest request, RecorrenciaConfigRequest recorrencia) =>
         BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
@@ -183,60 +172,25 @@ public sealed class ContaPagarSharedHelper(
         BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
 
     private RegraRecorrencia BuildRegraRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest recorrencia, string templateJson) =>
-        RegraRecorrencia.Criar(
-            TipoLancamentoRecorrencia.ContaPagar,
-            MapearTipoPeriodicidadeDominio(recorrencia.TipoPeriodicidade),
-            MapearTipoDiaDominio(recorrencia.TipoDia),
-            recorrencia.DiaOrdemMensal,
-            ResolveDataInicioRecorrencia(dataEmissao, recorrencia),
-            ResolveDataFimRecorrencia(recorrencia),
-            recorrencia.PermiteEdicaoOcorrenciaIndividual,
-            recorrencia.Observacao,
-            templateJson);
+        RecorrenciaContaConfiguracao.CriarRegra(TipoLancamentoRecorrencia.ContaPagar, dataEmissao, recorrencia, templateJson);
 
-    internal DateOnly ResolveDataInicioRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest recorrencia)
-    {
-        if (recorrencia.DataInicio.HasValue)
-            return RecorrenciaDateHelper.CalculateDateForReferenceMonth(recorrencia.DataInicio.Value, MapearTipoDiaDominio(recorrencia.TipoDia), recorrencia.DiaOrdemMensal);
+    internal DateOnly ResolveDataInicioRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest recorrencia) =>
+        RecorrenciaContaConfiguracao.DataInicio(dataEmissao, recorrencia);
 
-        return RecorrenciaDateHelper.CalculateAutomaticStartDate(dataEmissao, MapearTipoDiaDominio(recorrencia.TipoDia), recorrencia.DiaOrdemMensal);
-    }
-
-    internal DateOnly? ResolveDataFimRecorrencia(RecorrenciaConfigRequest recorrencia)
-    {
-        if (!recorrencia.DataFim.HasValue) return null;
-        return RecorrenciaDateHelper.CalculateDateForReferenceMonth(recorrencia.DataFim.Value, MapearTipoDiaDominio(recorrencia.TipoDia), recorrencia.DiaOrdemMensal);
-    }
+    internal DateOnly? ResolveDataFimRecorrencia(RecorrenciaConfigRequest recorrencia) =>
+        RecorrenciaContaConfiguracao.DataFim(recorrencia);
 
     internal TipoPeriodicidadeRecorrenciaDomain MapearTipoPeriodicidadeDominio(TipoPeriodicidadeRecorrenciaContract tipo) =>
-        tipo switch
-        {
-            TipoPeriodicidadeRecorrenciaContract.Mensal => TipoPeriodicidadeRecorrenciaDomain.Mensal,
-            _ => throw validationFactory.Create("Recorrencia.TipoPeriodicidade", "Tipo de periodicidade de recorrência inválido.")
-        };
+        RecorrenciaContaConfiguracao.TipoPeriodicidadeDominio(tipo);
 
     internal static TipoPeriodicidadeRecorrenciaContract MapearTipoPeriodicidadeContrato(TipoPeriodicidadeRecorrenciaDomain tipo) =>
-        tipo switch
-        {
-            TipoPeriodicidadeRecorrenciaDomain.Mensal => TipoPeriodicidadeRecorrenciaContract.Mensal,
-            _ => throw new ArgumentOutOfRangeException(nameof(tipo))
-        };
+        RecorrenciaContaConfiguracao.TipoPeriodicidadeContrato(tipo);
 
     internal TipoDiaRecorrenciaDomain MapearTipoDiaDominio(TipoDiaRecorrenciaContract tipo) =>
-        tipo switch
-        {
-            TipoDiaRecorrenciaContract.DiaFixo => TipoDiaRecorrenciaDomain.DiaFixo,
-            TipoDiaRecorrenciaContract.DiaUtil => TipoDiaRecorrenciaDomain.DiaUtil,
-            _ => throw validationFactory.Create("Recorrencia.TipoDia", "Tipo de dia de recorrência inválido.")
-        };
+        RecorrenciaContaConfiguracao.TipoDiaDominio(tipo);
 
     internal static TipoDiaRecorrenciaContract MapearTipoDiaContrato(TipoDiaRecorrenciaDomain tipo) =>
-        tipo switch
-        {
-            TipoDiaRecorrenciaDomain.DiaFixo => TipoDiaRecorrenciaContract.DiaFixo,
-            TipoDiaRecorrenciaDomain.DiaUtil => TipoDiaRecorrenciaContract.DiaUtil,
-            _ => throw new ArgumentOutOfRangeException(nameof(tipo))
-        };
+        RecorrenciaContaConfiguracao.TipoDiaContrato(tipo);
 
     internal IReadOnlyCollection<RateioPlano> ConverterRateios(IReadOnlyCollection<RateioRequest> rateios)
     {
@@ -264,13 +218,6 @@ public sealed class ContaPagarSharedHelper(
         dbContext.RateiosContaGerencial.AddRange(conta.Rateios);
     }
 
-    internal async Task CancelarMovimentacaoEconomicaAsync(ContaPagar conta, CancellationToken cancellationToken)
-    {
-        var movimento = await dbContext.MovimentacoesFinanceiras
-            .SingleOrDefaultAsync(x => x.ContaPagarId == conta.Id && x.Natureza == NaturezaMovimentacao.Economica, cancellationToken);
-        movimento?.Cancelar(StatusMovimentacao.CanceladaId);
-    }
-
     /// <summary>
     /// INT-28: a conta da fatura é gerida pela fatura (fechar, reabrir, pagar, estornar). Editar ou
     /// cancelar pelos endpoints comuns deixaria conta e fatura com valores/estados diferentes.
@@ -282,13 +229,6 @@ public sealed class ContaPagarSharedHelper(
                 "FaturaCartaoId",
                 "Esta é a conta da fatura do cartão: altere ou cancele pela fatura (reabrir/estornar).");
     }
-
-    /// <summary>
-    /// INT-33: editar não redefine o status. Só troca entre "Em fatura" e "Pendente" quando o cartão
-    /// entra ou sai (a troca é feita pelo próprio domínio); PARCIAL, VENCIDA e FUTURO são preservados.
-    /// </summary>
-    private static Guid StatusAposEdicao(ContaPagar conta, Guid? cartaoId) =>
-        cartaoId.HasValue && conta.StatusContaId != StatusConta.ParcialId ? StatusConta.EmFaturaId : conta.StatusContaId;
 
     /// <summary>
     /// INT-31: a edição da parcela propagada ao grupo altera só os campos compartilhados (documento,
@@ -310,7 +250,7 @@ public sealed class ContaPagarSharedHelper(
                 request.RecebedorId, parcela.DataVencimento, request.FormaPagamentoId,
                 request.CartaoId, request.ContaBancariaId, parcela.ValorOriginal,
                 parcela.ValorDesconto, parcela.ValorJuros, parcela.ValorMulta,
-                parcela.Descricao, request.Observacao, StatusAposEdicao(parcela, request.CartaoId),
+                parcela.Descricao, request.Observacao,
                 rateios,
                 parcela.DataCompra);
 
@@ -326,14 +266,12 @@ public sealed class ContaPagarSharedHelper(
     {
         try
         {
-            var statusId = StatusAposEdicao(conta, request.CartaoId);
-
             conta.Atualizar(
                 request.NumeroDocumento, request.DataEmissao, request.PagadorId,
                 request.RecebedorId, request.DataVencimento, request.FormaPagamentoId,
                 request.CartaoId, request.ContaBancariaId, request.ValorOriginal,
                 request.ValorDesconto, request.ValorJuros, request.ValorMulta,
-                request.Descricao, request.Observacao, statusId,
+                request.Descricao, request.Observacao,
                 ConverterRateios(request.Rateios),
                 request.DataCompra);
 
@@ -378,7 +316,7 @@ public sealed class ContaPagarSharedHelper(
         foreach (var conta in contas)
         {
             var dataMovimentacao = (dataLiquidacao ?? conta.DataEmissao).AddMonths(conta.NumeroParcela - 1);
-            conta.Liquidar(dataMovimentacao, contaBancariaId, StatusConta.LiquidadaId);
+            conta.Liquidar(dataMovimentacao, contaBancariaId);
             movimentos.Add(MovimentacaoFinanceira.CriarLiquidacaoContaPagar(
                 conta.Id, contaBancariaId, dataMovimentacao, conta.ValorLiquido,
                 StatusMovimentacao.EfetivadaId, conta.Descricao));

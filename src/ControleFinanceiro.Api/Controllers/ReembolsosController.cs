@@ -23,4 +23,20 @@ public sealed class ReembolsosController(IReembolsoAppService service) : ApiCont
         var response = await service.CriarReembolsoContaPagarAsync(request, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, response);
     }
+
+    /// <summary>
+    /// Cancela o reembolso (PRD-02): cancela as contas a receber do grupo e desvincula as contas a pagar de origem,
+    /// que podem receber um novo reembolso. Recusa (400) se algum recebimento já foi registrado.
+    /// </summary>
+    [HttpPost("{grupoReembolsoId:guid}/cancelar")]
+    [ProducesResponseType(typeof(CancelarReembolsoResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CancelarReembolsoResponse>> CancelarReembolso(
+        Guid grupoReembolsoId,
+        CancellationToken cancellationToken)
+    {
+        var response = await service.CancelarReembolsoAsync(grupoReembolsoId, cancellationToken);
+        return response is null ? NotFoundResponse("Reembolso não encontrado.") : Ok(response);
+    }
 }

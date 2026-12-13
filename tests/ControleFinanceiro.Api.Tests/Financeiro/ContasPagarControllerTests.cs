@@ -1,3 +1,4 @@
+using ControleFinanceiro.Contracts.Cadastros.ContasGerenciais;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -1092,18 +1093,7 @@ public sealed class ContasPagarControllerTests(CustomWebApplicationFactory facto
         string tipo,
         Guid? contaPaiId)
     {
-        var response = await client.PostAsJsonAsync("/api/v1/contas-gerenciais", new
-        {
-            codigo,
-            descricao,
-            tipo,
-            contaPaiId,
-            ativo = true
-        });
-
-        response.EnsureSuccessStatusCode();
-        var payload = await response.Content.ReadFromJsonAsync<IdResponse>();
-        return payload!.Id;
+        return await client.CriarContaGerencialAsync(codigo, descricao, Enum.Parse<ContaGerencialTipo>(tipo), contaPaiId);
     }
 
     private sealed record PagedResponse<T>(IReadOnlyCollection<T> Items, int Page, int PageSize, int TotalItems, int TotalPages);

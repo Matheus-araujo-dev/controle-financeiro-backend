@@ -1,15 +1,31 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
+using StatusFaturaCartao = ControleFinanceiro.Domain.Financeiro.StatusFaturaCartao;
+using ControleFinanceiro.Domain.Conciliacao;
+using ControleFinanceiro.Application.Cadastros.Pessoas;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Conciliacao;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
+using ControleFinanceiro.Contracts.Cadastros.Pessoas;
 using ControleFinanceiro.Contracts.Conciliacao;
 using ControleFinanceiro.Contracts.Financeiro.Common;
-using ControleFinanceiro.Domain.Cadastros.Pessoas;
+using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class CriarItemConciliacaoTool(IAppDbContext db, CriarItemFaturaAppService criarItem) : IFinanceTool
+/// <summary>
+/// Adaptador do agente para criar o lançamento de um item de fatura sem correspondência (ARQ-01):
+/// os nomes são resolvidos pelo mesmo <see cref="IReferenciaResolver"/> do executor (com aviso de
+/// ambiguidade, em vez de pegar o primeiro "Contains"), o recebedor novo é cadastrado pelo
+/// <see cref="PessoaAppService"/> e o lançamento é criado pelo <see cref="CriarItemFaturaAppService"/>.
+/// Erros de regra sobem para o executor, que os classifica pelo tipo (CC-03).
+/// </summary>
+public sealed class CriarItemConciliacaoTool(
+    IAppDbContext db,
+    CriarItemFaturaAppService criarItem,
+    PessoaAppService pessoas,
+    IReferenciaResolver referencias,
+    IClock clock) : IFinanceTool
 {
     public string Name => "criar_item_conciliacao";
     public string Description => "Cria um novo lançamento (conta a pagar) a partir de um item da fatura que não tem correspondência no sistema. Resolve nomes de pessoas e categorias para IDs automaticamente. Aprende preferências para futuras importações.";
@@ -21,10 +37,10 @@ public sealed class CriarItemConciliacaoTool(IAppDbContext db, CriarItemFaturaAp
             "conciliacaoId": { "type": "string", "description": "ID da sessão de conciliação (GUID)" },
             "itemId": { "type": "string", "description": "ID do item pendente (GUID)" },
             "descricao": { "type": "string", "description": "Descrição para o novo lançamento (ex: 'Mercado Livre - Eletrônicos')" },
-            "recebedorNome": { "type": "string", "description": "Nome do recebedor/fornecedor (busca parcial). Se não existir, será criado." },
-            "pagadorNome": { "type": "string", "description": "Nome do pagador da compra (busca parcial). Se omitido, usa o usuário logado." },
-            "contaGerencialNome": { "type": "string", "description": "Nome da categoria/conta gerencial (busca parcial). Ex: 'Supermercado', 'Transporte'" },
-            "formaPagamentoNome": { "type": "string", "description": "Nome da forma de pagamento (busca parcial). Padrão: 'Crédito'." },
+            "recebedorNome": { "type": "string", "description": "Nome do recebedor/fornecedor. Se não existir, será criado." },
+            "pagadorNome": { "type": "string", "description": "Nome do pagador da compra. Se omitido, fica sem pagador." },
+            "contaGerencialNome": { "type": "string", "description": "Nome da categoria de despesa. Ex: 'Supermercado', 'Transporte'" },
+            "formaPagamentoNome": { "type": "string", "description": "Nome da forma de pagamento. Padrão: 'Crédito'." },
             "ehRecorrente": { "type": "boolean", "description": "Se true, cria recorrência mensal. Padrão: false." },
             "observacao": { "type": "string", "description": "Observação opcional para o lançamento." }
           },
@@ -34,141 +50,127 @@ public sealed class CriarItemConciliacaoTool(IAppDbContext db, CriarItemFaturaAp
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        var faturaId = args.IdObrigatorio("faturaId");
+        var conciliacaoId = args.IdObrigatorio("conciliacaoId");
+        var itemId = args.IdObrigatorio("itemId");
+        var descricao = args.TextoObrigatorio("descricao", "descricao é obrigatória.");
+        var recebedorNome = args.TextoObrigatorio("recebedorNome", "recebedorNome é obrigatório.");
+        var contaGerencialNome = args.TextoObrigatorio("contaGerencialNome", "contaGerencialNome é obrigatória.");
+        var formaPagamentoNome = args.Texto("formaPagamentoNome") ?? "Crédito";
+        var pagadorNome = args.Texto("pagadorNome");
+        var ehRecorrente = args.Booleano("ehRecorrente") ?? false;
 
-        if (!Guid.TryParse(input?["faturaId"]?.GetValue<string>(), out var faturaId))
-            return JsonSerializer.Serialize(new { erro = "faturaId inválido." });
-        if (!Guid.TryParse(input?["conciliacaoId"]?.GetValue<string>(), out var conciliacaoId))
-            return JsonSerializer.Serialize(new { erro = "conciliacaoId inválido." });
-        if (!Guid.TryParse(input?["itemId"]?.GetValue<string>(), out var itemId))
-            return JsonSerializer.Serialize(new { erro = "itemId inválido." });
+        var categoria = await referencias.ResolverAsync(TipoReferencia.CategoriaDespesa, contaGerencialNome, cancellationToken);
+        if (Pendencia(categoria, "contaGerencialNome", contaGerencialNome) is { } erroCategoria)
+            return erroCategoria;
 
-        var descricao = input?["descricao"]?.GetValue<string>();
-        var recebedorNome = input?["recebedorNome"]?.GetValue<string>();
-        var pagadorNome = input?["pagadorNome"]?.GetValue<string>();
-        var contaGerencialNome = input?["contaGerencialNome"]?.GetValue<string>();
-        var formaPagamentoNome = input?["formaPagamentoNome"]?.GetValue<string>() ?? "Crédito";
-        var ehRecorrente = input?["ehRecorrente"]?.GetValue<bool>() ?? false;
-        var observacao = input?["observacao"]?.GetValue<string>();
-
-        if (string.IsNullOrWhiteSpace(descricao))
-            return JsonSerializer.Serialize(new { erro = "descricao é obrigatória." });
-        if (string.IsNullOrWhiteSpace(recebedorNome))
-            return JsonSerializer.Serialize(new { erro = "recebedorNome é obrigatório." });
-        if (string.IsNullOrWhiteSpace(contaGerencialNome))
-            return JsonSerializer.Serialize(new { erro = "contaGerencialNome é obrigatória." });
-
-        var recebedor = await db.Pessoas.AsNoTracking()
-            .Where(p => p.Nome.Contains(recebedorNome))
-            .Select(p => new { p.Id, p.Nome })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (recebedor is null)
-        {
-            var novaPessoa = Pessoa.Criar(
-                nome: recebedorNome.Trim(),
-                tipoPessoa: TipoPessoa.Juridica,
-                cpfCnpj: null, email: null, telefone: null,
-                observacao: "Criado automaticamente pela conciliação via agente IA",
-                chavesPix: [], ativo: true);
-            novaPessoa.AtribuirFamilia(context.FamiliaId);
-            db.Pessoas.Add(novaPessoa);
-            await db.SaveChangesAsync(cancellationToken);
-            recebedor = new { novaPessoa.Id, Nome = recebedorNome };
-        }
+        var forma = await referencias.ResolverAsync(TipoReferencia.FormaPagamento, formaPagamentoNome, cancellationToken);
+        if (Pendencia(forma, "formaPagamentoNome", formaPagamentoNome) is { } erroForma)
+            return erroForma;
 
         Guid? pagadorId = null;
-        if (!string.IsNullOrWhiteSpace(pagadorNome))
+        if (pagadorNome is not null)
         {
-            var pagadorPessoa = await db.Pessoas.AsNoTracking()
-                .Where(p => p.Nome.Contains(pagadorNome))
-                .Select(p => new { p.Id })
-                .FirstOrDefaultAsync(cancellationToken);
-            pagadorId = pagadorPessoa?.Id;
+            var pagador = await referencias.ResolverAsync(TipoReferencia.Pessoa, pagadorNome, cancellationToken);
+            if (Pendencia(pagador, "pagadorNome", pagadorNome) is { } erroPagador)
+                return erroPagador;
+            pagadorId = pagador.Item!.Id;
         }
 
-        var contaGerencial = await db.ContasGerenciais.AsNoTracking()
-            .Where(cg => cg.Descricao.Contains(contaGerencialNome) && cg.Ativo)
-            .Select(cg => new { cg.Id, cg.Descricao })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (contaGerencial is null)
-            return JsonSerializer.Serialize(new
-            {
-                erro = $"Conta gerencial '{contaGerencialNome}' não encontrada.",
-                contasDisponiveis = await db.ContasGerenciais.AsNoTracking().Where(cg => cg.Ativo)
-                    .OrderBy(cg => cg.Descricao).Select(cg => cg.Descricao).Take(20).ToListAsync(cancellationToken)
-            });
-
-        var formaPagamento = await db.FormasPagamento.AsNoTracking()
-            .Where(fp => fp.Nome.Contains(formaPagamentoNome) && fp.Ativo)
-            .Select(fp => new { fp.Id })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (formaPagamento is null)
-            return JsonSerializer.Serialize(new
-            {
-                erro = $"Forma de pagamento '{formaPagamentoNome}' não encontrada.",
-                formasDisponiveis = await db.FormasPagamento.AsNoTracking().Where(fp => fp.Ativo)
-                    .OrderBy(fp => fp.Nome).Select(fp => fp.Nome).ToListAsync(cancellationToken)
-            });
+        var recebedor = await referencias.ResolverAsync(TipoReferencia.Pessoa, recebedorNome, cancellationToken);
+        if (recebedor.Status == StatusResolucao.Ambigua)
+            return Pendencia(recebedor, "recebedorNome", recebedorNome)!;
 
         var item = await db.ItensConciliacao.AsNoTracking()
-            .Where(i => i.Id == itemId)
-            .Select(i => new { i.Valor })
+            .Where(i => i.Id == itemId && i.ConciliacaoId == conciliacaoId)
+            .Select(i => new { i.Valor, i.StatusItem })
             .FirstOrDefaultAsync(cancellationToken);
-
         if (item is null)
-            return JsonSerializer.Serialize(new { erro = "Item de conciliação não encontrado." });
+            return RespostaFerramenta.NaoEncontrado("itemId", "Item de conciliação não encontrado.");
 
-        var rateios = new List<RateioRequest> { new(contaGerencial.Id, item.Valor) };
+        // LOG-17: tudo o que impede a criação é conferido antes de cadastrar o recebedor novo, para não
+        // deixar pessoa órfã quando o lançamento não pode ser criado.
+        if (item.StatusItem != StatusItemConciliacao.Pendente)
+            return ErroFerramenta.Criar(CodigoErroFerramenta.RegraNegocio, "Este item da fatura já foi processado.");
+        var faturaAberta = await db.FaturasCartao.AsNoTracking()
+            .AnyAsync(f => f.Id == faturaId && f.Status == StatusFaturaCartao.Aberta, cancellationToken);
+        if (!faturaAberta)
+            return ErroFerramenta.Criar(CodigoErroFerramenta.RegraNegocio, "A fatura não está aberta. Reabra a fatura antes de incluir lançamentos.");
 
-        RecorrenciaConfigRequest? recorrencia = null;
-        if (ehRecorrente)
-        {
-            var fatura = await db.FaturasCartao.AsNoTracking()
-                .Where(f => f.Id == faturaId)
-                .Select(f => new { f.DataVencimento })
-                .FirstOrDefaultAsync(cancellationToken);
-
-            if (fatura is not null)
-            {
-                recorrencia = new RecorrenciaConfigRequest(
-                    TipoPeriodicidadeRecorrencia.Mensal,
-                    TipoDiaRecorrencia.DiaFixo,
-                    fatura.DataVencimento.Day,
-                    fatura.DataVencimento,
-                    null,
-                    false,
-                    null);
-            }
-        }
+        var (recebedorId, recebedorCadastrado) = recebedor.Item is { } existente
+            ? (existente.Id, existente.Nome)
+            : await CadastrarRecebedorAsync(recebedorNome, cancellationToken);
 
         var request = new CriarItemFaturaRequest(
-            descricao, recebedor.Id, pagadorId,
-            formaPagamento.Id, rateios, recorrencia,
-            null, observacao);
+            descricao,
+            recebedorId,
+            pagadorId,
+            forma.Item!.Id,
+            [new RateioRequest(categoria.Item!.Id, item.Valor)],
+            ehRecorrente ? await RecorrenciaMensalAsync(faturaId, cancellationToken) : null,
+            null,
+            args.Texto("observacao"));
 
-        try
-        {
-            var ok = await criarItem.CriarAsync(faturaId, conciliacaoId, itemId, request, cancellationToken);
-            if (!ok)
-                return JsonSerializer.Serialize(new { erro = "Item ou sessão de conciliação não encontrados." });
+        if (!await criarItem.CriarAsync(faturaId, conciliacaoId, itemId, request, cancellationToken))
+            return RespostaFerramenta.NaoEncontrado("conciliacaoId", "Item ou sessão de conciliação não encontrados.");
 
-            return JsonSerializer.Serialize(new
+        return RespostaFerramenta.Sucesso(
+            "Lançamento criado e vinculado com sucesso. Preferências do estabelecimento foram salvas para próximas importações.",
+            new
             {
-                sucesso = true,
-                mensagem = "Lançamento criado e vinculado com sucesso. Preferências do estabelecimento foram salvas para próximas importações.",
                 itemId,
                 descricao,
-                recebedor = recebedor.Nome,
-                categoria = contaGerencial.Descricao,
+                recebedor = recebedorCadastrado,
+                categoria = categoria.Item.Nome,
                 recorrente = ehRecorrente
             });
-        }
-        catch (Exception ex) when (ex.Message.Contains("Conciliacao") || ex.Message.Contains("item") || ex.Message.Contains("fatura") || ex.Message.Contains("rateio") || ex.Message.Contains("conta") || ex.Message.Contains("parcela") || ex.Message.Contains("Reabra"))
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
     }
+
+    private async Task<(Guid Id, string Nome)> CadastrarRecebedorAsync(string nome, CancellationToken ct)
+    {
+        var pessoa = await pessoas.CriarAsync(
+            new CriarPessoaRequest(
+                nome,
+                PessoaTipo.Juridica,
+                null,
+                null,
+                null,
+                "Criado automaticamente pela conciliação via agente IA",
+                [],
+                EhPagador: false,
+                EhRecebedor: true),
+            ct);
+        referencias.Invalidar(TipoReferencia.Pessoa);
+        return (pessoa.Id, pessoa.Nome);
+    }
+
+    private async Task<RecorrenciaConfigRequest?> RecorrenciaMensalAsync(Guid faturaId, CancellationToken ct)
+    {
+        var vencimento = await db.FaturasCartao.AsNoTracking()
+            .Where(f => f.Id == faturaId)
+            .Select(f => (DateOnly?)f.DataVencimento)
+            .FirstOrDefaultAsync(ct);
+
+        return vencimento is { } data
+            ? new RecorrenciaConfigRequest(TipoPeriodicidadeRecorrencia.Mensal, TipoDiaRecorrencia.DiaFixo, data.Day, data, null, false, null)
+            : null;
+    }
+
+    private static string? Pendencia(ResolucaoReferencia resolucao, string campo, string termo) => resolucao.Status switch
+    {
+        StatusResolucao.Resolvida => null,
+        StatusResolucao.Ambigua => ErroFerramenta.Criar(
+            CodigoErroFerramenta.ReferenciaAmbigua,
+            $"'{termo}' corresponde a mais de um cadastro. Pergunte ao usuário qual deles.",
+            campo: campo,
+            opcoes: resolucao.Candidatos.Select(c => c.ComoOpcao()).ToList(),
+            proximoPasso: "Mostre as opções ao usuário e chame de novo com o nome exato."),
+        _ => ErroFerramenta.Criar(
+            CodigoErroFerramenta.ReferenciaNaoEncontrada,
+            $"Nenhum cadastro chamado '{termo}'.",
+            campo: campo,
+            opcoes: resolucao.Candidatos.Select(c => c.ComoOpcao()).ToList(),
+            proximoPasso: "Mostre as opções ao usuário (ou use carregar_contexto) e chame de novo com o nome correto.")
+    };
 }

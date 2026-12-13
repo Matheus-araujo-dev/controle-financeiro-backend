@@ -113,7 +113,7 @@ public sealed class ContaPagarCriacaoService(
         dbContext.RateiosContaGerencial.AddRange(contas.SelectMany(x => x.Rateios));
 
         if (contexto.CompraCartao) compraPlanejada?.MarcarComoComprada();
-        else compraPlanejada?.MarcarComoConvertidaEmContaPagar(contas.First().Id);
+        else compraPlanejada?.MarcarComoConvertidaEmContaPagar(contas.First().Id, clock.UtcNow);
 
         if (contexto.LiquidarNaCriacao)
             dbContext.MovimentacoesFinanceiras.AddRange(
@@ -214,7 +214,7 @@ public sealed class ContaPagarCriacaoService(
         dbContext.RateiosContaGerencial.AddRange(todasContas.SelectMany(x => x.Rateios));
 
         if (contexto.CompraCartao) compraPlanejada?.MarcarComoComprada();
-        else compraPlanejada?.MarcarComoConvertidaEmContaPagar(todasContas.First().Id);
+        else compraPlanejada?.MarcarComoConvertidaEmContaPagar(todasContas.First().Id, clock.UtcNow);
 
         // A liquidação automática vale para a parte de todos os pagadores, não só a do primeiro.
         if (contexto.LiquidarNaCriacao)

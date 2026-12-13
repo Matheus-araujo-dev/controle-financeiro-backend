@@ -51,10 +51,10 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
+            var termo = PadraoLike.Contem(query.Search);
             consulta = consulta.Where(x =>
-                EF.Functions.Like(x.CartaoNome.ToLower(), termo) ||
-                EF.Functions.Like(x.Competencia.ToLower(), termo));
+                EF.Functions.Like(x.CartaoNome.ToLower(), termo, PadraoLike.Escape) ||
+                EF.Functions.Like(x.Competencia.ToLower(), termo, PadraoLike.Escape));
         }
 
         var cartaoIds = query.CartaoIds?
@@ -190,21 +190,34 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             "statuscodigo" => query.SortDirection == SortDirection.Desc
                 ? consulta.OrderByDescending(x => x.Status).ThenByDescending(x => x.DataVencimento)
                 : consulta.OrderBy(x => x.Status).ThenBy(x => x.DataVencimento),
-            "quantidadeitens" => query.SortDirection == SortDirection.Desc
-                ? consulta.OrderByDescending(x => x.ValorTotal).ThenByDescending(x => x.DataVencimento)
-                : consulta.OrderBy(x => x.ValorTotal).ThenBy(x => x.DataVencimento),
             _ => query.SortDirection == SortDirection.Desc
                 ? consulta.OrderByDescending(x => x.DataVencimento).ThenByDescending(x => x.Competencia)
                 : consulta.OrderBy(x => x.DataVencimento).ThenBy(x => x.Competencia)
         };
 
-        var selecionadas = await consulta
-            .ApplyPagination(query with { SortBy = null })
-            .ToArrayAsync(cancellationToken);
+        var ordenarPorQuantidade = string.Equals(query.SortBy, "quantidadeitens", StringComparison.OrdinalIgnoreCase);
+        var selecionadas = ordenarPorQuantidade
+            ? await consulta.ToArrayAsync(cancellationToken)
+            : await consulta.ApplyPagination(query with { SortBy = null }).ToArrayAsync(cancellationToken);
 
         var contagemItens = await CarregarQuantidadeItensAsync(
             selecionadas.Select(x => new FaturaLookupKey(x.CartaoId, x.Competencia)).ToArray(),
             cancellationToken);
+
+        if (ordenarPorQuantidade)
+        {
+            // LOG-26: a quantidade de itens é apurada fora do banco (por intervalo de vencimentos de cada
+            // cartão); a ordenação e a página são feitas depois da contagem, sobre as faturas filtradas.
+            var ordenadas = query.SortDirection == SortDirection.Desc
+                ? selecionadas.OrderByDescending(x => contagemItens.GetValueOrDefault(new FaturaLookupKey(x.CartaoId, x.Competencia)))
+                    .ThenByDescending(x => x.DataVencimento)
+                : selecionadas.OrderBy(x => contagemItens.GetValueOrDefault(new FaturaLookupKey(x.CartaoId, x.Competencia)))
+                    .ThenBy(x => x.DataVencimento);
+            selecionadas = ordenadas
+                .Skip((query.NormalizedPage - 1) * query.NormalizedPageSize)
+                .Take(query.NormalizedPageSize)
+                .ToArray();
+        }
 
         var items = selecionadas
             .Select(x =>
@@ -354,12 +367,12 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
         foreach (var conta in itensDaFatura.Where(x => x.StatusContaId != StatusConta.LiquidadaId))
         {
-            conta.Liquidar(request.DataPagamento, request.ContaBancariaPagamentoId, StatusConta.LiquidadaId);
+            conta.Liquidar(request.DataPagamento, request.ContaBancariaPagamentoId);
         }
 
         if (contaPagarFatura is not null && contaPagarFatura.StatusContaId != StatusConta.LiquidadaId)
         {
-            contaPagarFatura.Liquidar(request.DataPagamento, request.ContaBancariaPagamentoId, StatusConta.LiquidadaId);
+            contaPagarFatura.Liquidar(request.DataPagamento, request.ContaBancariaPagamentoId);
             dbContext.MovimentacoesFinanceiras.Add(
                 MovimentacaoFinanceira.CriarLiquidacaoContaPagar(
                     contaPagarFatura.Id,
@@ -461,7 +474,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
         {
             // Movimentações estornadas continuam referenciando a obrigação antiga.
             // Cancelar preserva esse histórico e permite consolidar novamente ao fechar.
-            contaPagarFatura.Cancelar(StatusConta.CanceladaId);
+            contaPagarFatura.Cancelar();
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -478,7 +491,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
         try
         {
-            fatura.ReabrirPagamento();
+            fatura.ReabrirPagamento(DataReferencia.Hoje(clock));
         }
         catch (InvalidOperationException exception)
         {
@@ -501,7 +514,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
         if (contaPagarFatura is not null && contaPagarFatura.StatusContaId == StatusConta.LiquidadaId)
         {
-            contaPagarFatura.Estornar(StatusConta.PendenteId);
+            contaPagarFatura.Estornar();
         }
 
         var cartao = await dbContext.Cartoes
@@ -515,7 +528,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
         foreach (var item in itensDaFatura)
         {
             // Compras de cartão voltam para "Em fatura": seguem pertencendo à fatura reaberta.
-            item.Estornar(StatusConta.EmFaturaId);
+            item.Estornar();
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -622,20 +635,20 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
         var resultado = new List<FaturaItemResponse>(filtrados.Length);
         foreach (var conta in filtrados)
         {
-            if (!conta.EhCancelada)
-            {
-                resultado.Add(new FaturaItemResponse(
-                    conta.Id,
-                    conta.Descricao,
-                    conta.RecebedorNome,
-                    conta.PagadorNome,
-                    conta.DataCompra ?? conta.DataEmissao,
-                    conta.ValorLiquido,
-                    conta.StatusCodigo,
-                    conta.NumeroParcela,
-                    conta.QuantidadeParcelas));
-            }
-            else
+            // PRD-01: o cancelado entra como o par compra + estorno (soma zero), para a soma dos itens
+            // bater com o total da fatura, que já exclui cancelados.
+            resultado.Add(new FaturaItemResponse(
+                conta.Id,
+                conta.Descricao,
+                conta.RecebedorNome,
+                conta.PagadorNome,
+                conta.DataCompra ?? conta.DataEmissao,
+                conta.ValorLiquido,
+                conta.StatusCodigo,
+                conta.NumeroParcela,
+                conta.QuantidadeParcelas));
+
+            if (conta.EhCancelada)
             {
                 resultado.Add(new FaturaItemResponse(
                     conta.Id,

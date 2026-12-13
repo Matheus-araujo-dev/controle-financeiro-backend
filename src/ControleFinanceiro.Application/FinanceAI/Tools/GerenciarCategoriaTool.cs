@@ -1,15 +1,16 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
-using ControleFinanceiro.Domain.Cadastros.ContasGerenciais;
-using Microsoft.EntityFrameworkCore;
+using ControleFinanceiro.Application.Cadastros.ContasGerenciais;
+using ControleFinanceiro.Application.Common.Validation;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Contracts.Cadastros.ContasGerenciais;
+using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarCategoriaTool(IAppDbContext db) : IFinanceTool
+/// <summary>Adaptador do agente para categorias: delega ao <see cref="ContaGerencialAppService"/> (ARQ-01).</summary>
+public sealed class GerenciarCategoriaTool(ContaGerencialAppService categorias, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_categoria";
-    public string Description => "Gerencia categorias financeiras (contas gerenciais): criar nova ou atualizar existente. Apenas administradores. Para listar, use listar_categorias.";
+    public string Description => "Gerencia categorias financeiras (contas gerenciais): criar nova ou atualizar existente. Apenas administradores. Para ver a árvore de categorias, use listar_categorias.";
     public string InputSchema => """
         {
           "type": "object",
@@ -30,90 +31,52 @@ public sealed class GerenciarCategoriaTool(IAppDbContext db) : IFinanceTool
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var acao = input?["acao"]?.GetValue<string>();
-
-        try
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        return args.Texto("acao") switch
         {
-            return acao switch
-            {
-                "criar" => await CriarAsync(input!, cancellationToken),
-                "atualizar" => await AtualizarAsync(input!, cancellationToken),
-                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: criar ou atualizar." })
-            };
-        }
-        catch (InvalidOperationException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
+            "criar" => await CriarAsync(args, cancellationToken),
+            "atualizar" => await AtualizarAsync(args, cancellationToken),
+            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar")
+        };
     }
 
-    private async Task<string> CriarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> CriarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        var descricao = input["descricao"]?.GetValue<string>();
-        if (string.IsNullOrWhiteSpace(descricao))
-            return JsonSerializer.Serialize(new { erro = "Descrição da categoria é obrigatória." });
+        var descricao = args.TextoObrigatorio("descricao", "Descrição da categoria é obrigatória.");
+        var tipo = args.Opcao<ContaGerencialTipo>("tipo")
+            ?? throw ValidationExceptionFactory.Create("tipo", "Tipo é obrigatório. Use: receita ou despesa.");
 
-        var tipo = MapearTipo(input["tipo"]?.GetValue<string>());
-        if (tipo is null)
-            return JsonSerializer.Serialize(new { erro = "Tipo é obrigatório. Use: receita ou despesa." });
+        var categoria = await categorias.CriarAsync(new CriarContaGerencialRequest(
+            args.Texto("codigo"),
+            descricao,
+            tipo,
+            args.Id("contaPaiId"),
+            args.Id("membroPadraoId"),
+            args.Booleano("ativo") ?? true,
+            args.Booleano("ehPadraoRecebimentoFaturaCartao") ?? false), ct);
 
-        var codigo = input["codigo"]?.GetValue<string>();
-        var ativo = input["ativo"]?.GetValue<bool>() ?? true;
-        var ehPadrao = input["ehPadraoRecebimentoFaturaCartao"]?.GetValue<bool>() ?? false;
-        Guid? contaPaiId = Guid.TryParse(input["contaPaiId"]?.GetValue<string>(), out var cp) ? cp : null;
-        Guid? membroId = Guid.TryParse(input["membroPadraoId"]?.GetValue<string>(), out var rp) ? rp : null;
-
-        var categoria = ContaGerencial.Criar(codigo, descricao, tipo.Value, contaPaiId,
-            membroId, ativo, ehPadrao);
-
-        db.ContasGerenciais.Add(categoria);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            categoriaId = categoria.Id,
-            mensagem = $"Categoria '{descricao}' ({tipo.Value}) criada com sucesso."
-        });
+        return RespostaFerramenta.Sucesso($"Categoria '{categoria.Descricao}' ({categoria.Tipo}) criada com sucesso.", new { categoriaId = categoria.Id });
     }
 
-    private async Task<string> AtualizarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> AtualizarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        if (!Guid.TryParse(input["categoriaId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "categoriaId é obrigatório." });
+        var id = args.IdObrigatorio("categoriaId");
+        var atual = await categorias.ObterPorIdAsync(id, ct);
+        if (atual is null)
+            return RespostaFerramenta.NaoEncontrado("categoriaId", "Categoria não encontrada.");
 
-        var categoria = await db.ContasGerenciais.FirstOrDefaultAsync(c => c.Id == id, ct);
-        if (categoria is null)
-            return JsonSerializer.Serialize(new { erro = "Categoria não encontrada." });
+        var categoria = await categorias.AtualizarAsync(id, new AtualizarContaGerencialRequest(
+            args.Texto("codigo") ?? atual.Codigo,
+            args.Texto("descricao") ?? atual.Descricao,
+            args.Opcao<ContaGerencialTipo>("tipo") ?? atual.Tipo,
+            args.Id("contaPaiId") ?? atual.ContaPaiId,
+            args.Id("membroPadraoId") ?? atual.MembroPadraoId,
+            args.Booleano("ativo") ?? atual.Ativo,
+            args.Booleano("ehPadraoRecebimentoFaturaCartao") ?? atual.EhPadraoRecebimentoFaturaCartao,
+            atual.ContaGerencialContrariaId), ct);
 
-        var descricao = input["descricao"]?.GetValue<string>() ?? categoria.Descricao;
-        var tipo = MapearTipo(input["tipo"]?.GetValue<string>()) ?? categoria.Tipo;
-        var codigo = input["codigo"]?.GetValue<string>() ?? categoria.Codigo;
-        var ativo = input["ativo"]?.GetValue<bool>() ?? categoria.Ativo;
-        var ehPadrao = input["ehPadraoRecebimentoFaturaCartao"]?.GetValue<bool>() ?? categoria.EhPadraoRecebimentoFaturaCartao;
-        Guid? contaPaiId = Guid.TryParse(input["contaPaiId"]?.GetValue<string>(), out var cp) ? cp : categoria.ContaPaiId;
-        Guid? membroId = Guid.TryParse(input["membroPadraoId"]?.GetValue<string>(), out var rp) ? rp : categoria.MembroPadraoId;
-
-        categoria.Atualizar(codigo, descricao, tipo, contaPaiId, membroId, ativo, ehPadrao);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            categoriaId = categoria.Id,
-            mensagem = $"Categoria '{descricao}' atualizada com sucesso."
-        });
+        return categoria is null
+            ? RespostaFerramenta.NaoEncontrado("categoriaId", "Categoria não encontrada.")
+            : RespostaFerramenta.Sucesso($"Categoria '{categoria.Descricao}' atualizada com sucesso.", new { categoriaId = categoria.Id });
     }
-
-    private static TipoContaGerencial? MapearTipo(string? tipo) => tipo switch
-    {
-        "receita" => TipoContaGerencial.Receita,
-        "despesa" => TipoContaGerencial.Despesa,
-        _ => null
-    };
 }

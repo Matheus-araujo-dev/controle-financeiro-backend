@@ -4,6 +4,8 @@ using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Conciliacao;
 using Microsoft.EntityFrameworkCore;
 
+using ControleFinanceiro.Application.FinanceAI.Agente;
+
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 public sealed class IniciarConciliacaoFaturaTool(IAppDbContext db, ConciliacaoFaturaAppService conciliacao) : IFinanceTool
@@ -104,9 +106,11 @@ public sealed class IniciarConciliacaoFaturaTool(IAppDbContext db, ConciliacaoFa
                     : "Todos os itens já foram processados."
             });
         }
-        catch (Exception ex) when (ex.Message.Contains("PDF") || ex.Message.Contains("fatura") || ex.Message.Contains("lançamento") || ex.Message.Contains("vencimento") || ex.Message.Contains("senha") || ex.Message.Contains("Arquivo"))
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or FormatException or InvalidDataException)
         {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
+            // CC-03: classifica pelo tipo da exceção, não pelo texto da mensagem.
+            return ErroFerramenta.Criar(CodigoErroFerramenta.RegraNegocio, ex.Message,
+                proximoPasso: "Explique o problema ao usuário e ajuste os dados com ele antes de tentar de novo.");
         }
     }
 }

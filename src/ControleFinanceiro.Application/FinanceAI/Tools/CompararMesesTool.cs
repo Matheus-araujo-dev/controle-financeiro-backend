@@ -1,6 +1,7 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Common.Validation;
+using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
@@ -16,21 +17,22 @@ public sealed class CompararMesesTool(IAppDbContext db, IClock clock) : IFinance
           "type": "object",
           "properties": {
             "mes1": { "type": "integer", "description": "Primeiro mês (1-12)" },
-            "ano1": { "type": "integer", "description": "Ano do primeiro mês" },
+            "ano1": { "type": "integer", "description": "Ano do primeiro mês; padrão: ano atual" },
             "mes2": { "type": "integer", "description": "Segundo mês (1-12)" },
-            "ano2": { "type": "integer", "description": "Ano do segundo mês" }
+            "ano2": { "type": "integer", "description": "Ano do segundo mês; padrão: ano atual" }
           },
-          "required": ["mes1", "ano1", "mes2", "ano2"]
+          "required": ["mes1", "mes2"]
         }
         """;
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var mes1 = input?["mes1"]?.GetValue<int>() ?? 1;
-        var ano1 = input?["ano1"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Year;
-        var mes2 = input?["mes2"]?.GetValue<int>() ?? 1;
-        var ano2 = input?["ano2"]?.GetValue<int>() ?? DataReferencia.Hoje(clock).Year;
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        var anoAtual = DataReferencia.Hoje(clock).Year;
+        var mes1 = args.Inteiro("mes1", 1, 12) ?? throw ValidationExceptionFactory.Create("mes1", "Informe o primeiro mês (1-12).");
+        var ano1 = args.Inteiro("ano1", 2000, 2100) ?? anoAtual;
+        var mes2 = args.Inteiro("mes2", 1, 12) ?? throw ValidationExceptionFactory.Create("mes2", "Informe o segundo mês (1-12).");
+        var ano2 = args.Inteiro("ano2", 2000, 2100) ?? anoAtual;
 
         var resumo1 = await CalcularResumoAsync(mes1, ano1, cancellationToken);
         var resumo2 = await CalcularResumoAsync(mes2, ano2, cancellationToken);

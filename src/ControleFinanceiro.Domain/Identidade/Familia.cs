@@ -49,4 +49,38 @@ public sealed class Familia : AuditableEntity
         _membros.Add(membro);
         return membro;
     }
+
+    /// <summary>Muda o papel de um membro sem deixar a família sem administrador (ARQ-13).</summary>
+    public MembroFamilia AlterarPapelMembro(Guid membroId, PapelFamilia papel)
+    {
+        var membro = ObterMembro(membroId);
+        GarantirOutroAdministrador(membro, papel);
+        membro.AlterarPapel(papel);
+        return membro;
+    }
+
+    /// <summary>Remove um membro sem deixar a família sem administrador (ARQ-13).</summary>
+    public MembroFamilia RemoverMembro(Guid membroId)
+    {
+        var membro = ObterMembro(membroId);
+        GarantirOutroAdministrador(membro, novoPapel: null);
+        _membros.Remove(membro);
+        return membro;
+    }
+
+    private MembroFamilia ObterMembro(Guid membroId) =>
+        _membros.SingleOrDefault(m => m.Id == membroId)
+            ?? throw new InvalidOperationException("Membro não encontrado nesta família.");
+
+    private void GarantirOutroAdministrador(MembroFamilia membro, PapelFamilia? novoPapel)
+    {
+        var deixaDeSerAdministrador = membro.Papel == PapelFamilia.Administrador
+            && novoPapel != PapelFamilia.Administrador;
+
+        if (deixaDeSerAdministrador
+            && !_membros.Any(m => m.Id != membro.Id && m.Papel == PapelFamilia.Administrador))
+        {
+            throw new InvalidOperationException("A família precisa de ao menos um administrador.");
+        }
+    }
 }

@@ -4,8 +4,6 @@ using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Application.Financeiro.Fechamentos;
 using ControleFinanceiro.Domain.Cadastros.Cartoes;
 using ControleFinanceiro.Domain.Common;
-using ControleFinanceiro.Domain.Events;
-using SharedKernelEvent = ControleFinanceiro.SharedKernel.Common.IDomainEvent;
 using ControleFinanceiro.Domain.Cadastros.ContasBancarias;
 using ControleFinanceiro.Domain.Cadastros.ContasGerenciais;
 using ControleFinanceiro.Domain.Cadastros.FormasPagamento;
@@ -29,8 +27,7 @@ namespace ControleFinanceiro.Infrastructure.Persistence;
 public sealed class AppDbContext(
     DbContextOptions<AppDbContext> options,
     IClock? clock = null,
-    ICurrentUser? currentUser = null,
-    IDomainEventDispatcher? eventDispatcher = null) : DbContext(options), IAppDbContext, IDataProtectionKeyContext
+    ICurrentUser? currentUser = null) : DbContext(options), IAppDbContext, IDataProtectionKeyContext
 {
     /// <summary>Chaves do ASP.NET Data Protection (persistidas no banco para sobreviver a deploys).</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -181,24 +178,7 @@ public sealed class AppDbContext(
         await SincronizarFaturasCartaoAsync(cancellationToken);
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
-
-        var events = ChangeTracker.Entries<Entity>()
-            .SelectMany(e => e.Entity.DomainEvents)
-            .ToList();
-
-        foreach (var entry in ChangeTracker.Entries<Entity>())
-        {
-            entry.Entity.ClearDomainEvents();
-        }
-
-        var result = await base.SaveChangesAsync(cancellationToken);
-
-        if (eventDispatcher is not null && events.Count > 0)
-        {
-            await eventDispatcher.DispatchAsync((IEnumerable<SharedKernelEvent>)events, cancellationToken);
-        }
-
-        return result;
+        return await base.SaveChangesAsync(cancellationToken);
     }
 
     private static readonly HashSet<string> PropriedadesDeItemDeFatura =

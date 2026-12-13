@@ -27,6 +27,22 @@ public sealed class FinanceAgentService(
 {
     private const int MaxToolRounds = 15;
 
+    /// <summary>Quantas vezes uma resposta de texto cortada pelo limite de tokens é continuada (LOG-11).</summary>
+    private const int MaximoContinuacoes = 2;
+
+    internal const string StopReasonLimiteTokens = "max_tokens";
+
+    private const string PedidoContinuacao =
+        "[Sistema] Sua resposta foi cortada pelo limite de tamanho. Continue exatamente de onde parou, sem repetir o que já escreveu.";
+
+    private const string AvisoFerramentaCortada =
+        "[Sistema] A chamada de ferramenta anterior foi cortada pelo limite de tamanho da resposta e NÃO foi executada " +
+        "(os argumentos ficaram incompletos). Refaça a chamada em partes menores — por exemplo, divida a lista de itens " +
+        "em lotes de até 20 por chamada — ou explique ao usuário o que falta.";
+
+    private const string AvisoRespostaCortada =
+        "\n\n[Resposta cortada pelo limite de tamanho. Peça para eu continuar ou detalhar uma parte.]";
+
     private const string InstrucaoUltimaRodada =
         "\n\nLIMITE DE FERRAMENTAS ATINGIDO NESTA MENSAGEM: responda agora ao usuário, sem chamar ferramentas, " +
         "com o que já foi obtido e o que ficou pendente.";
@@ -85,6 +101,10 @@ public sealed class FinanceAgentService(
         messages.Add(mensagemUsuario);
 
         var totalTokens = 0;
+        var tokensEntradaTurno = 0;
+        var tokensSaidaTurno = 0;
+        var continuacoes = 0;
+        var textoParcial = string.Empty;
         var resposta = string.Empty;
         var toolCallsData = new List<ToolCallRegistro>();
         var instanteBase = clock.UtcNow;
@@ -111,15 +131,41 @@ public sealed class FinanceAgentService(
                 var llmRequest = new LlmRequest(tier, ultimaRodada ? systemPrompt + InstrucaoUltimaRodada : systemPrompt, messages, toolDefs);
                 var completion = await llmClient.CompleteAsync(llmRequest, cancellationToken);
                 totalTokens += completion.Usage.InputTokens + completion.Usage.OutputTokens;
+                tokensEntradaTurno += completion.Usage.InputTokens;
+                tokensSaidaTurno += completion.Usage.OutputTokens;
 
                 // A imagem vai só na primeira rodada: o modelo já extraiu o que precisava, e
                 // reenviá-la em cada rodada (no modelo mais caro) multiplica o custo da mensagem.
                 if (comImagem)
                     RemoverImagens(messages);
 
+                // LOG-11: resposta cortada pelo limite de tokens não é tratada como final.
+                var cortada = completion.StopReason == StopReasonLimiteTokens;
+                if (cortada && !ultimaRodada && completion.ToolCalls.Count > 0)
+                {
+                    // Os argumentos da chamada estão incompletos: não executa e pede para dividir.
+                    logger.LogWarning("Chamada de ferramenta cortada pelo limite de tokens ({Ferramentas}); não executada.",
+                        string.Join(", ", completion.ToolCalls.Select(c => c.ToolName)));
+                    messages.Add(new LlmMessage(LlmRole.Assistant,
+                        string.IsNullOrWhiteSpace(completion.Text) ? "[chamada de ferramenta incompleta]" : completion.Text));
+                    messages.Add(new LlmMessage(LlmRole.User, AvisoFerramentaCortada));
+                    continue;
+                }
+
+                if (cortada && !ultimaRodada && continuacoes < MaximoContinuacoes && !string.IsNullOrEmpty(completion.Text))
+                {
+                    continuacoes++;
+                    textoParcial += completion.Text;
+                    messages.Add(new LlmMessage(LlmRole.Assistant, completion.Text));
+                    messages.Add(new LlmMessage(LlmRole.User, PedidoContinuacao));
+                    continue;
+                }
+
                 if (completion.ToolCalls.Count == 0 || completion.StopReason == "end_turn" || ultimaRodada)
                 {
-                    resposta = completion.Text ?? string.Empty;
+                    resposta = textoParcial + (completion.Text ?? string.Empty);
+                    if (cortada && !string.IsNullOrWhiteSpace(resposta))
+                        resposta += AvisoRespostaCortada;
                     if (!string.IsNullOrWhiteSpace(resposta))
                         await onEvent(new AgentStreamEvent(AgentStreamEventType.Texto, resposta));
                     break;
@@ -131,6 +177,7 @@ public sealed class FinanceAgentService(
                     .ToList();
                 messages.Add(new LlmMessage(LlmRole.Assistant, completion.Text ?? string.Empty) { ToolCalls = chamadas });
 
+                var primeiraDaRodada = true;
                 foreach (var toolCall in chamadas)
                 {
                     await onEvent(new AgentStreamEvent(AgentStreamEventType.Ferramenta, toolCall.ToolName));
@@ -145,8 +192,11 @@ public sealed class FinanceAgentService(
 
                     var status = resultado.Sucesso ? HistoricoConversa.StatusOk : HistoricoConversa.StatusErro;
                     var id = Guid.CreateVersion7(instanteBase.AddMilliseconds(toolCallsData.Count));
+                    // LOG-27: o uso de tokens é da rodada, não de cada chamada; fica só na primeira da rodada.
                     toolCallsData.Add(new ToolCallRegistro(id, toolCall.ToolName, toolCall.InputJson ?? "{}", resultado.Saida, status,
-                        completion.Usage.InputTokens, completion.Usage.OutputTokens));
+                        primeiraDaRodada ? completion.Usage.InputTokens : 0,
+                        primeiraDaRodada ? completion.Usage.OutputTokens : 0));
+                    primeiraDaRodada = false;
 
                     messages.Add(new LlmMessage(LlmRole.ToolResult, resultado.Saida)
                     {
@@ -164,7 +214,7 @@ public sealed class FinanceAgentService(
             // agrupa as chamadas ao turno no histórico) e propaga a falha.
             logger.LogWarning(ex, "Falha no turno do agente depois de {Quantidade} chamada(s) de ferramenta; salvando a conversa.", toolCallsData.Count);
             await SalvarConversaAsync(conversa, isNewConversa, mensagemFinal, request.ExternalMessageId,
-                RespostaInterrompida(toolCallsData), toolCallsData, CancellationToken.None);
+                RespostaInterrompida(toolCallsData), toolCallsData, (tokensEntradaTurno, tokensSaidaTurno), CancellationToken.None);
             throw;
         }
 
@@ -178,7 +228,8 @@ public sealed class FinanceAgentService(
         foreach (var arquivo in toolContext.ArquivosGerados)
             await onEvent(new AgentStreamEvent(AgentStreamEventType.Arquivo, Arquivo: arquivo));
 
-        await SalvarConversaAsync(conversa, isNewConversa, mensagemFinal, request.ExternalMessageId, resposta, toolCallsData, cancellationToken);
+        await SalvarConversaAsync(conversa, isNewConversa, mensagemFinal, request.ExternalMessageId, resposta, toolCallsData,
+            (tokensEntradaTurno, tokensSaidaTurno), cancellationToken);
 
         var result = new AgentResponse(resposta, conversa.Id, totalTokens,
             toolContext.ArquivosGerados.Count > 0 ? toolContext.ArquivosGerados : null);
@@ -290,7 +341,6 @@ public sealed class FinanceAgentService(
         if (request.ConversaId is { } conversaId)
         {
             var existente = await db.AiConversas
-                .Include(c => c.Mensagens)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(c => c.Id == conversaId, cancellationToken);
 
@@ -298,13 +348,20 @@ public sealed class FinanceAgentService(
             // Credencial sem usuário (Guid.Empty) só continua conversas também sem usuário (SEG-14).
             if (existente is not null && existente.UsuarioId == usuarioId)
             {
-                var corte = HistoricoConversa.InicioTurnosComFerramentas(existente.Mensagens);
+                // Só as últimas mensagens (PERF-03): o histórico enviado usa no máximo MaximoMensagens;
+                // a folga cobre mensagens vazias ou de outro papel descartadas pela montagem.
+                var recentes = await db.AiMensagens.AsNoTracking()
+                    .Where(m => m.ConversaId == conversaId)
+                    .OrderByDescending(m => m.CreatedAtUtc)
+                    .Take(HistoricoConversa.MaximoMensagens * 2)
+                    .ToListAsync(cancellationToken);
+                var corte = HistoricoConversa.InicioTurnosComFerramentas(recentes);
                 var chamadas = corte is { } desde
                     ? await db.AiToolCalls.AsNoTracking()
                         .Where(t => t.ConversaId == conversaId && t.CreatedAtUtc >= desde)
                         .ToListAsync(cancellationToken)
                     : [];
-                return (existente, false, HistoricoConversa.Montar(existente.Mensagens, chamadas));
+                return (existente, false, HistoricoConversa.Montar(recentes, chamadas));
             }
         }
 
@@ -318,28 +375,32 @@ public sealed class FinanceAgentService(
         string? externalMessageId,
         string resposta,
         List<ToolCallRegistro> toolCallsData,
+        (int Entrada, int Saida) consumo,
         CancellationToken cancellationToken)
     {
-        // Ferramentas de escrita já gravaram (e o executor limpou o ChangeTracker);
-        // aqui só entram as entidades da conversa, todas com o mesmo CreatedAtUtc
-        // — é o que agrupa as chamadas de ferramenta ao turno no histórico.
+        // Ferramentas de escrita já gravaram (e o executor limpou o ChangeTracker); aqui só entram as
+        // entidades da conversa. As chamadas apontam para a resposta do assistente do turno (LOG-28) e o
+        // consumo de tokens do turno fica nessa resposta (LOG-27).
         db.LimparChangeTracker();
         try
         {
             if (isNewConversa)
             {
                 conversa.AdicionarMensagem("user", mensagem, externalMessageId);
-                conversa.AdicionarMensagem("assistant", resposta);
+                var assistente = conversa.AdicionarMensagem("assistant", resposta);
+                assistente.RegistrarConsumo(consumo.Entrada, consumo.Saida);
                 foreach (var tc in toolCallsData)
-                    conversa.RegistrarToolCall(tc.Nome, tc.Input, tc.Output, tc.Status, tc.InTokens, tc.OutTokens, tc.Id);
+                    conversa.RegistrarToolCall(tc.Nome, tc.Input, tc.Output, tc.Status, tc.InTokens, tc.OutTokens, tc.Id, assistente.Id);
                 db.AiConversas.Add(conversa);
             }
             else
             {
                 db.AiMensagens.Add(AiMensagem.Criar(conversa.Id, "user", mensagem, externalMessageId));
-                db.AiMensagens.Add(AiMensagem.Criar(conversa.Id, "assistant", resposta));
+                var assistente = AiMensagem.Criar(conversa.Id, "assistant", resposta);
+                assistente.RegistrarConsumo(consumo.Entrada, consumo.Saida);
+                db.AiMensagens.Add(assistente);
                 foreach (var tc in toolCallsData)
-                    db.AiToolCalls.Add(AiToolCall.Criar(conversa.Id, tc.Nome, tc.Input, tc.Output, tc.Status, tc.InTokens, tc.OutTokens, tc.Id));
+                    db.AiToolCalls.Add(AiToolCall.Criar(conversa.Id, tc.Nome, tc.Input, tc.Output, tc.Status, tc.InTokens, tc.OutTokens, tc.Id, assistente.Id));
             }
 
             await db.SaveChangesAsync(cancellationToken);

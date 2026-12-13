@@ -1,3 +1,4 @@
+using ControleFinanceiro.Contracts.Cadastros.ContasGerenciais;
 using System.Net;
 using System.Net.Http.Json;
 using ControleFinanceiro.Api.Tests.Infrastructure;
@@ -224,18 +225,7 @@ public sealed class OrcamentosControllerTests(CustomWebApplicationFactory factor
 
     private static async Task<Guid> CriarContaGerencialAsync(HttpClient client, string codigo, string descricao, Guid? contaPaiId)
     {
-        var response = await client.PostAsJsonAsync("/api/v1/contas-gerenciais", new
-        {
-            codigo,
-            descricao,
-            tipo = "Despesa",
-            contaPaiId,
-            ativo = true
-        });
-
-        response.EnsureSuccessStatusCode();
-        var payload = await response.Content.ReadFromJsonAsync<IdResponse>();
-        return payload!.Id;
+        return await client.CriarContaGerencialAsync(codigo, descricao, ContaGerencialTipo.Despesa, contaPaiId);
     }
 
     private static async Task<MetaOrcamentoResponse> UpsertMetaAsync(

@@ -41,6 +41,9 @@ public sealed class HttpCurrentUser(IHttpContextAccessor httpContextAccessor) : 
 
     public string? Papel => AuthenticatedUser()?.FindFirstValue(JwtTokenService.PapelClaim);
 
+    public bool AutenticadoPorApiKey =>
+        string.Equals(AuthenticatedUser()?.FindFirstValue("auth_method"), "api_key", StringComparison.OrdinalIgnoreCase);
+
     public Guid? SessaoId =>
         Guid.TryParse(AuthenticatedUser()?.FindFirstValue(JwtTokenService.SessaoClaim), out var sessaoId) ? sessaoId : null;
 

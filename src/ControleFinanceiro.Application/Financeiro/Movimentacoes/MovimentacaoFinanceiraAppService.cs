@@ -55,12 +55,14 @@ public sealed class MovimentacaoFinanceiraAppService(IAppDbContext dbContext, IL
                 movimento.UpdatedAtUtc
             };
 
-        consulta = consulta.Where(x => x.StatusCodigo != "CANCELADA");
+        // LOG-26: canceladas ficam fora por padrão, mas o filtro explícito por status as encontra.
+        if (string.IsNullOrWhiteSpace(query.StatusCodigo))
+            consulta = consulta.Where(x => x.StatusCodigo != "CANCELADA");
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
-            consulta = consulta.Where(x => EF.Functions.Like((x.Observacao ?? "").ToLower(), termo));
+            var termo = PadraoLike.Contem(query.Search);
+            consulta = consulta.Where(x => EF.Functions.Like((x.Observacao ?? "").ToLower(), termo, PadraoLike.Escape));
         }
 
         var contaBancariaIds = NormalizarGuidList(query.ContaBancariaIds);
@@ -176,6 +178,29 @@ public sealed class MovimentacaoFinanceiraAppService(IAppDbContext dbContext, IL
                 x.ResponsavelNome))
             .ToArray();
 
+        // BUG-20 (frontend): saldo por conta bancária sobre todos os registros filtrados, não só a página.
+        // Aqui as transferências entram: elas mudam o saldo de cada conta (no total geral se anulam).
+        var porConta = (await consulta
+                .GroupBy(x => new { x.ContaBancariaId, x.ContaBancariaNome })
+                .Select(g => new
+                {
+                    g.Key.ContaBancariaId,
+                    g.Key.ContaBancariaNome,
+                    Quantidade = g.Count(),
+                    Entradas = g.Where(x => x.Tipo == TipoMovimentacao.Entrada).Sum(x => x.Valor),
+                    Saidas = g.Where(x => x.Tipo == TipoMovimentacao.Saida).Sum(x => x.Valor)
+                })
+                .ToListAsync(cancellationToken))
+            .OrderBy(x => x.ContaBancariaNome ?? "\uffff", StringComparer.CurrentCultureIgnoreCase)
+            .Select(x => new MovimentacaoResumoContaBancariaResponse(
+                x.ContaBancariaId,
+                x.ContaBancariaNome,
+                x.Quantidade,
+                decimal.Round(x.Entradas, 2, MidpointRounding.AwayFromZero),
+                decimal.Round(x.Saidas, 2, MidpointRounding.AwayFromZero),
+                decimal.Round(x.Entradas - x.Saidas, 2, MidpointRounding.AwayFromZero)))
+            .ToArray();
+
         var paged = PagedResult<MovimentacaoResumoResponse>.Create(items, query.Page, query.PageSize, totalItems);
         var totalEntradas = decimal.Round(summaryProjection?.TotalEntradas ?? 0m, 2, MidpointRounding.AwayFromZero);
         var totalSaidas = decimal.Round(summaryProjection?.TotalSaidas ?? 0m, 2, MidpointRounding.AwayFromZero);
@@ -190,7 +215,8 @@ public sealed class MovimentacaoFinanceiraAppService(IAppDbContext dbContext, IL
                 totalItems,
                 totalEntradas,
                 totalSaidas,
-                decimal.Round(totalEntradas - totalSaidas, 2, MidpointRounding.AwayFromZero)));
+                decimal.Round(totalEntradas - totalSaidas, 2, MidpointRounding.AwayFromZero),
+                porConta));
     }
 
     public async Task<MovimentacaoDetalheResponse?> ObterPorIdAsync(Guid id, CancellationToken cancellationToken)

@@ -1,4 +1,5 @@
 ﻿using ControleFinanceiro.Application.Conciliacao;
+using ControleFinanceiro.Contracts.Common;
 using ControleFinanceiro.Contracts.Conciliacao;
 using ControleFinanceiro.Contracts.Errors;
 using Microsoft.AspNetCore.Authorization;
@@ -36,6 +37,15 @@ public sealed class ConciliacoesController(ConciliacaoAppService service) : ApiC
         return Ok(await service.ListarAsync(cancellationToken));
     }
 
+    /// <summary>Listagem paginada no servidor, com busca pelo nome do arquivo e o nome da conta bancária.</summary>
+    [HttpGet("paginado")]
+    [ProducesResponseType(typeof(PagedResult<ConciliacaoResumoResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<ConciliacaoResumoResponse>>> ListarPaginado(
+        [FromQuery] ConciliacaoListQueryRequest query, CancellationToken cancellationToken)
+    {
+        return Ok(await service.ListarPaginadoAsync(query, cancellationToken));
+    }
+
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(ConciliacaoDetalheResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
@@ -45,6 +55,8 @@ public sealed class ConciliacoesController(ConciliacaoAppService service) : ApiC
         return response is null ? NotFoundResponse() : Ok(response);
     }
 
+    // CC-10: ações como POST, igual à conciliação de fatura; o PATCH fica como alias de compatibilidade.
+    [HttpPost("{conciliacaoId:guid}/itens/{itemId:guid}/conciliar")]
     [HttpPatch("{conciliacaoId:guid}/itens/{itemId:guid}/conciliar")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
@@ -57,6 +69,7 @@ public sealed class ConciliacoesController(ConciliacaoAppService service) : ApiC
             ? NoContent() : NotFoundResponse();
     }
 
+    [HttpPost("{conciliacaoId:guid}/itens/{itemId:guid}/ignorar")]
     [HttpPatch("{conciliacaoId:guid}/itens/{itemId:guid}/ignorar")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]

@@ -155,6 +155,7 @@ public sealed class ContasPagarController(ContaPagarAppService service, ISender 
         return response is null ? NotFoundResponse() : Ok(response);
     }
 
+    // CC-10: o frontend usa POST; o DELETE fica só como alias de compatibilidade.
     [HttpPost("{id:guid}/remover-da-fatura")]
     [HttpDelete("{id:guid}/remover-da-fatura")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

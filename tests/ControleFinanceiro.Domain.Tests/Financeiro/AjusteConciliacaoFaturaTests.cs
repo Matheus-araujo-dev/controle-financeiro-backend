@@ -64,7 +64,7 @@ public sealed class AjusteConciliacaoFaturaTests
     public void Ajustar_NaoAceitaContaLiquidada()
     {
         var conta = Criar(33.34m, Guid.NewGuid());
-        conta.Liquidar(new DateOnly(2026, 9, 20), Guid.NewGuid(), StatusConta.LiquidadaId);
+        conta.Liquidar(new DateOnly(2026, 9, 20), Guid.NewGuid());
         var act = () => conta.AjustarValorConciliacaoFatura(33.33m, []);
         act.Should().Throw<InvalidOperationException>();
     }

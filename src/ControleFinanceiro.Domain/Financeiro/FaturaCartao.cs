@@ -53,19 +53,26 @@ public sealed class FaturaCartao : TenantEntity
         return decimal.Round(valoresDosItens.Sum(), 2, MidpointRounding.AwayFromZero);
     }
 
-    public void AtualizarDadosGerados(
+    /// <summary>
+    /// Aplica as datas e o total gerados a partir do cartão. Fatura fechada não é re-datada (só o
+    /// total é recalculado) e fatura paga preserva datas e valor pago: nesses casos o retorno é
+    /// <c>false</c>, para o chamador saber que as datas não foram aplicadas.
+    /// </summary>
+    public bool AtualizarDadosGerados(
         DateOnly dataFechamento,
         DateOnly dataVencimento,
         IEnumerable<decimal> valoresDosItens)
     {
-        if (Status == StatusFaturaCartao.Paga || Status == StatusFaturaCartao.Fechada)
+        if (Status != StatusFaturaCartao.Aberta)
         {
-            return;
+            RecalcularTotal(valoresDosItens);
+            return false;
         }
 
         DataFechamento = dataFechamento;
         DataVencimento = dataVencimento;
         RecalcularTotal(valoresDosItens);
+        return true;
     }
 
     /// <summary>
@@ -120,7 +127,11 @@ public sealed class FaturaCartao : TenantEntity
         Status = StatusFaturaCartao.Fechada;
     }
 
-    public void ReabrirPagamento()
+    /// <summary>
+    /// Desfaz o pagamento. A fatura volta para "Fechada" quando o dia de fechamento já passou
+    /// (ARQ-12): voltar para "Aberta" a deixaria ser re-datada pela sincronização do cartão.
+    /// </summary>
+    public void ReabrirPagamento(DateOnly hoje)
     {
         if (Status != StatusFaturaCartao.Paga)
         {
@@ -129,7 +140,7 @@ public sealed class FaturaCartao : TenantEntity
 
         DataPagamento = null;
         ContaBancariaPagamentoId = null;
-        Status = StatusFaturaCartao.Aberta;
+        Status = EstaFechada(hoje) ? StatusFaturaCartao.Fechada : StatusFaturaCartao.Aberta;
     }
 
     public void Reabrir()
@@ -161,7 +172,7 @@ public sealed class FaturaCartao : TenantEntity
         }
 
         CartaoId = cartaoId;
-        Competencia = competencia.Trim();
+        Competencia = Financeiro.Competencia.Parse(competencia, nameof(competencia)).ToString();
         DataFechamento = dataFechamento;
         DataVencimento = dataVencimento;
         ValorTotal = decimal.Round(valorTotal, 2, MidpointRounding.AwayFromZero);

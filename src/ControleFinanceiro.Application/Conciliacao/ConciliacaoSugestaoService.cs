@@ -16,6 +16,12 @@ public sealed class ConciliacaoSugestaoService(
     MemoriaEstabelecimentoAppService memoria,
     ILogger<ConciliacaoSugestaoService> logger)
 {
+    /// <summary>Itens por chamada ao LLM: uma fatura grande num prompt só truncava a resposta (CC-06).</summary>
+    internal const int TamanhoLote = 40;
+
+    internal static IEnumerable<ItemConciliacao[]> EmLotes(IReadOnlyList<ItemConciliacao> itens) =>
+        itens.Chunk(TamanhoLote);
+
     public async Task<SugestoesConciliacaoResponse?> SugerirAsync(Guid faturaId, Guid sessionId, CancellationToken ct)
     {
         var familiaId = currentUser.FamiliaId
@@ -85,29 +91,37 @@ public sealed class ConciliacaoSugestaoService(
             Retorne SOMENTE um JSON (sem markdown): {exemploJson}
             """;
 
-        var itensTexto = string.Join("\n", semPreferencia.Select(i =>
-            $"- itemId:{i.Id} | descricao:\"{i.Descricao}\" | valor:{i.Valor} | data:{i.Data:yyyy-MM-dd}"));
+        var categoriasValidas = categorias.Select(c => c.Id).ToHashSet();
+        var recebedoresValidos = recebedores.Select(r => r.Id).ToHashSet();
+        var responsaveisValidos = responsaveis.Select(r => r.Id).ToHashSet();
+        var sugestoes = new List<SugestaoItemConciliacaoResponse>();
 
-        var messages = new List<LlmMessage>
+        // CC-06: um lote que falha cai na heurística sem descartar as sugestões dos demais.
+        foreach (var lote in EmLotes(semPreferencia))
         {
-            new(LlmRole.User, $"Sugira os campos para estes itens da fatura:\n{itensTexto}")
-        };
+            var itensTexto = string.Join("\n", lote.Select(i =>
+                $"- itemId:{i.Id} | descricao:\"{i.Descricao}\" | valor:{i.Valor} | data:{i.Data:yyyy-MM-dd}"));
 
-        try
-        {
-            var request = new LlmRequest(LlmModelTier.Fast, systemPrompt, messages);
-            var completion = await llmClient.CompleteAsync(request, ct);
-            var result = ParseSugestoes(completion.Text, semPreferencia,
-                categorias.Select(c => c.Id).ToHashSet(),
-                recebedores.Select(r => r.Id).ToHashSet(),
-                responsaveis.Select(r => r.Id).ToHashSet());
-            return EnriquecerComHeuristica(result, heuristicMatches);
+            var messages = new List<LlmMessage>
+            {
+                new(LlmRole.User, $"Sugira os campos para estes itens da fatura:\n{itensTexto}")
+            };
+
+            try
+            {
+                var request = new LlmRequest(LlmModelTier.Fast, systemPrompt, messages);
+                var completion = await llmClient.CompleteAsync(request, ct);
+                var result = ParseSugestoes(completion.Text, lote, categoriasValidas, recebedoresValidos, responsaveisValidos);
+                sugestoes.AddRange(EnriquecerComHeuristica(result, heuristicMatches).Sugestoes);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Falha ao obter sugestões de conciliação via IA para um lote de {Quantidade} itens", lote.Length);
+                sugestoes.AddRange(FallbackHeuristico(lote, heuristicMatches).Sugestoes);
+            }
         }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Falha ao obter sugestões de conciliação via IA");
-            return FallbackHeuristico(semPreferencia, heuristicMatches);
-        }
+
+        return new(sugestoes);
     }
 
     internal static SugestoesConciliacaoResponse EnriquecerComHeuristica(
@@ -172,7 +186,8 @@ public sealed class ConciliacaoSugestaoService(
                 var recebedorStr = item["recebedorId"]?.GetValue<string>();
                 var pagadorStr = item["pagadorId"]?.GetValue<string>();
                 var categoriaStr = item["contaGerencialId"]?.GetValue<string>();
-                var confianca = item["confianca"]?.GetValue<double>() ?? 0;
+                // CC-06: a confiança vem do LLM e é limitada a 0..1.
+                var confianca = Math.Clamp(item["confianca"]?.GetValue<double>() ?? 0, 0d, 1d);
 
                 Guid? recebedorId = Guid.TryParse(recebedorStr, out var rId) && recebedoresValidos.Contains(rId) ? rId : null;
                 Guid? pagadorId = Guid.TryParse(pagadorStr, out var resId) && pagadoresValidos.Contains(resId) ? resId : null;

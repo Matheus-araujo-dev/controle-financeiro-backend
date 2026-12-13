@@ -18,7 +18,7 @@ public sealed class ConciliacaoExtratoCsvParseTests
 
         var transacoes = ConciliacaoAppService.ParseCsv(buffer);
 
-        transacoes.Should().ContainSingle()
+        transacoes.Transacoes.Should().ContainSingle()
             .Which.Valor.Should().Be(decimal.Parse(esperado, System.Globalization.CultureInfo.InvariantCulture));
     }
 }

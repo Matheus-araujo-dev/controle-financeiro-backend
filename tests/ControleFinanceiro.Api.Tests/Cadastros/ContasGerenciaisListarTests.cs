@@ -18,8 +18,10 @@ public sealed class ContasGerenciaisListarTests(CustomWebApplicationFactory fact
         string Descricao,
         string Tipo,
         Guid? ContaPaiId,
+        string? ContaPaiDescricao,
         bool Ativo,
-        bool AceitaLancamentos);
+        bool AceitaLancamentos,
+        bool EhPadraoRecebimentoFaturaCartao);
 
     private sealed record PagedResponse<T>(T[] Items, int TotalItems, int Page, int PageSize, int TotalPages);
 
@@ -83,7 +85,8 @@ public sealed class ContasGerenciaisListarTests(CustomWebApplicationFactory fact
         var result = await client.GetFromJsonAsync<PagedResponse<ContaGerencialResumo>>(
             "/api/v1/contas-gerenciais?tipos=Despesa&tipos=Receita&page=1&pageSize=50");
 
-        result!.Items.Should().NotBeEmpty();
+        result!.Items.Select(x => x.Codigo).Should().Contain(["DESP3", "REC3"]);
+        result.Items.Should().OnlyContain(x => x.Tipo == "Despesa" || x.Tipo == "Receita");
     }
 
     [Fact]
@@ -135,6 +138,7 @@ public sealed class ContasGerenciaisListarTests(CustomWebApplicationFactory fact
             "/api/v1/contas-gerenciais?contaPai=Pai+Texto&page=1&pageSize=50");
 
         result!.Items.Should().NotBeEmpty();
+        result.Items.Should().OnlyContain(x => x.ContaPaiId == pai.Id);
     }
 
     [Fact]
@@ -148,172 +152,86 @@ public sealed class ContasGerenciaisListarTests(CustomWebApplicationFactory fact
         var result = await client.GetFromJsonAsync<PagedResponse<ContaGerencialResumo>>(
             "/api/v1/contas-gerenciais?ehPadraoRecebimentoFaturaCartao=false&page=1&pageSize=50");
 
-        result!.Items.Should().NotBeEmpty();
+        result!.Items.Should().Contain(x => x.Codigo == "NORMAL");
+        result.Items.Should().OnlyContain(x => !x.EhPadraoRecebimentoFaturaCartao);
     }
 
-    [Fact]
-    public async Task ListarAsync_OrdenadoPorCodigo_RetornaOrdenado()
+    /// <summary>
+    /// Ordenação verificada sem depender da collation do banco: na ordem crescente, cada valor da chave
+    /// ocupa um bloco contíguo, e a ordem decrescente traz os mesmos blocos invertidos.
+    /// </summary>
+    [Theory]
+    [InlineData("codigo")]
+    [InlineData("descricao")]
+    [InlineData("tipo")]
+    [InlineData("contapaidescricao")]
+    [InlineData("aceitalancamentos")]
+    [InlineData("ativo")]
+    public async Task ListarAsync_Ordenacao_AscEDescInvertemOsBlocosDaChave(string sortBy)
     {
         await _factory.ResetDatabaseAsync();
         using var client = _factory.CreateClient();
 
-        await CriarAsync(client, "ZZ", "ZZ Desc", "Despesa");
-        await CriarAsync(client, "AA", "AA Desc", "Receita");
-
-        var result = await client.GetFromJsonAsync<PagedResponse<ContaGerencialResumo>>(
-            "/api/v1/contas-gerenciais?sortBy=codigo&sortDirection=Asc&page=1&pageSize=50");
-
-        result!.Items.Should().NotBeEmpty();
-    }
-
-    [Fact]
-    public async Task ListarAsync_OrdenadoPorCodigoDesc_RetornaOrdenado()
-    {
-        await _factory.ResetDatabaseAsync();
-        using var client = _factory.CreateClient();
-
-        await CriarAsync(client, "BB", "BB Desc", "Despesa");
-        await CriarAsync(client, "CC", "CC Desc", "Receita");
-
-        var result = await client.GetFromJsonAsync<PagedResponse<ContaGerencialResumo>>(
-            "/api/v1/contas-gerenciais?sortBy=codigo&sortDirection=Desc&page=1&pageSize=50");
-
-        result!.Items.Should().NotBeEmpty();
-    }
-
-    [Fact]
-    public async Task ListarAsync_OrdenadoPorTipo_RetornaOrdenado()
-    {
-        await _factory.ResetDatabaseAsync();
-        using var client = _factory.CreateClient();
-
-        await CriarAsync(client, "DTIPO", "Despesa Tipo", "Despesa");
-        await CriarAsync(client, "RTIPO", "Receita Tipo", "Receita");
-
-        var result = await client.GetFromJsonAsync<PagedResponse<ContaGerencialResumo>>(
-            "/api/v1/contas-gerenciais?sortBy=tipo&sortDirection=Asc&page=1&pageSize=50");
-
-        result!.Items.Should().NotBeEmpty();
-    }
-
-    [Fact]
-    public async Task ListarAsync_OrdenadoPorTipoDesc_RetornaOrdenado()
-    {
-        await _factory.ResetDatabaseAsync();
-        using var client = _factory.CreateClient();
-
-        await CriarAsync(client, "DTIPOASC", "Despesa TipoDesc", "Despesa");
-        await CriarAsync(client, "RTIPOASC", "Receita TipoDesc", "Receita");
-
-        var result = await client.GetFromJsonAsync<PagedResponse<ContaGerencialResumo>>(
-            "/api/v1/contas-gerenciais?sortBy=tipo&sortDirection=Desc&page=1&pageSize=50");
-
-        result!.Items.Should().NotBeEmpty();
-    }
-
-    [Fact]
-    public async Task ListarAsync_OrdenadoPorContaPaiDescricao_RetornaOrdenado()
-    {
-        await _factory.ResetDatabaseAsync();
-        using var client = _factory.CreateClient();
-
-        var paiResp = await CriarAsync(client, "PAIORD", "Pai Ord", "Despesa");
-        var pai = await paiResp.Content.ReadFromJsonAsync<ContaGerencialResumo>();
+        var pai = await (await CriarAsync(client, "PAIORD", "Pai Ord", "Despesa")).Content.ReadFromJsonAsync<ContaGerencialResumo>();
+        var outroPai = await (await CriarAsync(client, "ZPAIORD", "Zeta Pai Ord", "Receita")).Content.ReadFromJsonAsync<ContaGerencialResumo>();
         await CriarAsync(client, "FILHAORD", "Filha Ord", "Despesa", pai!.Id);
-        await CriarAsync(client, "SEMPAIAORD", "Sem Pai Ord", "Receita");
+        await CriarAsync(client, "FILHA2ORD", "Outra Filha", "Receita", outroPai!.Id);
+        await CriarAsync(client, "AA", "AA Desc", "Receita");
+        await CriarAsync(client, "ZZ", "ZZ Desc", "Despesa", null, false);
 
-        var result = await client.GetFromJsonAsync<PagedResponse<ContaGerencialResumo>>(
-            "/api/v1/contas-gerenciais?sortBy=contapaidescricao&sortDirection=Asc&page=1&pageSize=50");
+        var asc = await ListarOrdenadoAsync(client, sortBy, "Asc");
+        var desc = await ListarOrdenadoAsync(client, sortBy, "Desc");
 
-        result!.Items.Should().NotBeEmpty();
+        Func<ContaGerencialResumo, string> chave = sortBy switch
+        {
+            "codigo" => x => x.Codigo ?? "",
+            "descricao" => x => x.Descricao,
+            "tipo" => x => x.Tipo,
+            "contapaidescricao" => x => x.ContaPaiDescricao ?? "",
+            "aceitalancamentos" => x => x.AceitaLancamentos.ToString(),
+            "ativo" => x => x.Ativo.ToString(),
+            _ => throw new ArgumentOutOfRangeException(nameof(sortBy)),
+        };
+
+        asc.Should().HaveCount(desc.Count).And.HaveCountGreaterThan(5);
+        var blocosAsc = Blocos(asc.Select(chave));
+        var blocosDesc = Blocos(desc.Select(chave));
+        blocosAsc.Should().OnlyHaveUniqueItems($"a ordenação por {sortBy} agrupa valores iguais");
+        blocosAsc.Should().HaveCountGreaterThan(1, "o cenário tem mais de um valor para a chave");
+        blocosDesc.Should().Equal(Enumerable.Reverse(blocosAsc), $"Desc por {sortBy} é o inverso de Asc");
+
+        if (sortBy == "codigo")
+        {
+            var codigos = asc.Select(x => x.Codigo).ToList();
+            codigos.IndexOf("AA").Should().BeLessThan(codigos.IndexOf("ZZ"));
+        }
+
+        if (sortBy == "ativo")
+        {
+            desc.First().Ativo.Should().BeTrue();
+            asc.First().Ativo.Should().BeFalse();
+        }
     }
 
-    [Fact]
-    public async Task ListarAsync_OrdenadoPorContaPaiDescricaoDesc_RetornaOrdenado()
+    private static async Task<List<ContaGerencialResumo>> ListarOrdenadoAsync(HttpClient client, string sortBy, string direcao)
     {
-        await _factory.ResetDatabaseAsync();
-        using var client = _factory.CreateClient();
-
-        await CriarAsync(client, "DESC001", "Desc Conta", "Despesa");
-
         var result = await client.GetFromJsonAsync<PagedResponse<ContaGerencialResumo>>(
-            "/api/v1/contas-gerenciais?sortBy=contapaidescricao&sortDirection=Desc&page=1&pageSize=50");
-
-        result!.Items.Should().NotBeEmpty();
+            $"/api/v1/contas-gerenciais?sortBy={sortBy}&sortDirection={direcao}&page=1&pageSize=200");
+        result!.TotalItems.Should().Be(result.Items.Length, "a página tem que conter todas as contas");
+        return [.. result.Items];
     }
 
-    [Fact]
-    public async Task ListarAsync_OrdenadoPorAceitaLancamentos_RetornaOrdenado()
+    private static List<string> Blocos(IEnumerable<string> chaves)
     {
-        await _factory.ResetDatabaseAsync();
-        using var client = _factory.CreateClient();
+        var blocos = new List<string>();
+        foreach (var chave in chaves)
+        {
+            if (blocos.Count == 0 || blocos[^1] != chave)
+            {
+                blocos.Add(chave);
+            }
+        }
 
-        var paiResp = await CriarAsync(client, "PAILANC", "Pai Lanc", "Despesa");
-        var pai = await paiResp.Content.ReadFromJsonAsync<ContaGerencialResumo>();
-        await CriarAsync(client, "FILHALANC", "Filha Lanc", "Despesa", pai!.Id);
-
-        var result = await client.GetFromJsonAsync<PagedResponse<ContaGerencialResumo>>(
-            "/api/v1/contas-gerenciais?sortBy=aceitalancamentos&sortDirection=Asc&page=1&pageSize=50");
-
-        result!.Items.Should().NotBeEmpty();
-    }
-
-    [Fact]
-    public async Task ListarAsync_OrdenadoPorAceitaLancamentosDesc_RetornaOrdenado()
-    {
-        await _factory.ResetDatabaseAsync();
-        using var client = _factory.CreateClient();
-
-        await CriarAsync(client, "LANCES", "Conta Lances", "Despesa");
-
-        var result = await client.GetFromJsonAsync<PagedResponse<ContaGerencialResumo>>(
-            "/api/v1/contas-gerenciais?sortBy=aceitalancamentos&sortDirection=Desc&page=1&pageSize=50");
-
-        result!.Items.Should().NotBeEmpty();
-    }
-
-    [Fact]
-    public async Task ListarAsync_OrdenadoPorAtivo_RetornaOrdenado()
-    {
-        await _factory.ResetDatabaseAsync();
-        using var client = _factory.CreateClient();
-
-        await CriarAsync(client, "ATIVA", "Conta Ativa Ord", "Despesa", null, true);
-        await CriarAsync(client, "INAT2", "Conta Inativa Ord", "Despesa", null, false);
-
-        var result = await client.GetFromJsonAsync<PagedResponse<ContaGerencialResumo>>(
-            "/api/v1/contas-gerenciais?sortBy=ativo&sortDirection=Desc&page=1&pageSize=50");
-
-        result!.Items.Should().NotBeEmpty();
-        result.Items.First().Ativo.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task ListarAsync_OrdenadoPorEhPadraoRecebimentoDesc_RetornaOrdenado()
-    {
-        await _factory.ResetDatabaseAsync();
-        using var client = _factory.CreateClient();
-
-        await CriarAsync(client, "NPADRAO", "Não Padrão", "Despesa");
-
-        var result = await client.GetFromJsonAsync<PagedResponse<ContaGerencialResumo>>(
-            "/api/v1/contas-gerenciais?sortBy=ehpadraorecebimentofaturacartao&sortDirection=Desc&page=1&pageSize=50");
-
-        result!.Items.Should().NotBeEmpty();
-    }
-
-    [Fact]
-    public async Task ListarAsync_OrdenadoPorDescricaoDesc_RetornaOrdenado()
-    {
-        await _factory.ResetDatabaseAsync();
-        using var client = _factory.CreateClient();
-
-        await CriarAsync(client, "AAA1", "AAA Descricao", "Despesa");
-        await CriarAsync(client, "ZZZ1", "ZZZ Descricao", "Receita");
-
-        var result = await client.GetFromJsonAsync<PagedResponse<ContaGerencialResumo>>(
-            "/api/v1/contas-gerenciais?sortDirection=Desc&page=1&pageSize=50");
-
-        result!.Items.Should().NotBeEmpty();
+        return blocos;
     }
 }

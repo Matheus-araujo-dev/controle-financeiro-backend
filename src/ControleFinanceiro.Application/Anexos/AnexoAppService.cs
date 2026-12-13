@@ -52,30 +52,44 @@ public sealed class AnexoAppService(
         var tipo = ParseTipoEntidade(tipoEntidade);
         if (!await EntidadeExisteAsync(tipo, entidadeId, cancellationToken)) return null;
 
-        var familiaId = currentUser.FamiliaId
+        // Mesmo workspace que os demais serviços usam (ARQ-07).
+        var familiaId = dbContext.WorkspaceCorrente ?? currentUser.WorkspaceId ?? currentUser.FamiliaId
             ?? throw new InvalidOperationException("Familia nao identificada para o anexo.");
         var buffer = await LerEValidarAsync(nomeArquivo, mimeType, tamanhoInformado, conteudo, cancellationToken);
+
+        // O Id do anexo é a pasta do arquivo: registro e arquivo ficam ligados (ARQ-07).
+        var anexoId = Guid.NewGuid();
         var storage = await fileStorage.SaveAsync(
             familiaId,
-            Guid.NewGuid(),
+            anexoId,
             nomeArquivo,
             buffer,
             cancellationToken);
 
-        var anexo = Anexo.Criar(
-            nomeArquivo,
-            storage.CaminhoArquivo,
-            mimeType,
-            storage.TamanhoBytes,
-            storage.HashSha256,
-            OrigemAnexo.Manual,
-            null,
-            null);
-        anexo.Vincular(tipo, entidadeId);
-        dbContext.Anexos.Add(anexo);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            var anexo = Anexo.Criar(
+                nomeArquivo,
+                storage.CaminhoArquivo,
+                mimeType,
+                storage.TamanhoBytes,
+                storage.HashSha256,
+                OrigemAnexo.Manual,
+                null,
+                null,
+                anexoId);
+            anexo.Vincular(tipo, entidadeId);
+            dbContext.Anexos.Add(anexo);
+            await dbContext.SaveChangesAsync(cancellationToken);
 
-        return Map(anexo);
+            return Map(anexo);
+        }
+        catch
+        {
+            // Sem registro no banco, o arquivo seria órfão.
+            await fileStorage.DeleteAsync(storage.CaminhoArquivo, CancellationToken.None);
+            throw;
+        }
     }
 
     public async Task<AnexoConteudoResult?> ObterConteudoAsync(Guid anexoId, CancellationToken cancellationToken)
@@ -83,8 +97,17 @@ public sealed class AnexoAppService(
         var anexo = await dbContext.Anexos.AsNoTracking().SingleOrDefaultAsync(x => x.Id == anexoId, cancellationToken);
         if (anexo is null) return null;
 
-        var stream = await fileStorage.OpenReadAsync(anexo.CaminhoArquivo, cancellationToken);
-        return new AnexoConteudoResult(stream, anexo.MimeType, anexo.NomeArquivoOriginal);
+        try
+        {
+            var stream = await fileStorage.OpenReadAsync(anexo.CaminhoArquivo, cancellationToken);
+            return new AnexoConteudoResult(stream, anexo.MimeType, anexo.NomeArquivoOriginal);
+        }
+        catch (FileNotFoundException)
+        {
+            // Registro sem conteúdo (ex.: arquivo do disco do container, perdido no deploy antes
+            // do ARQ-02): o cliente recebe 404 com explicação, não 500.
+            return new AnexoConteudoResult(null, anexo.MimeType, anexo.NomeArquivoOriginal);
+        }
     }
 
     public async Task<bool> ExcluirAsync(
@@ -142,9 +165,23 @@ public sealed class AnexoAppService(
         if (buffer.Length == 0 || buffer.Length > MaxFileBytes)
             throw ValidationExceptionFactory.Create("Arquivo", "O arquivo deve ter conteudo e no maximo 10 MB.");
 
+        if (!AssinaturaConfere(normalizedMime, buffer.GetBuffer().AsSpan(0, (int)buffer.Length)))
+            throw ValidationExceptionFactory.Create("Arquivo", "O conteudo do arquivo nao corresponde ao tipo informado.");
+
         buffer.Position = 0;
         return buffer;
     }
+
+    /// <summary>Confere os bytes iniciais (magic bytes): o tipo declarado pelo cliente não basta (ARQ-07).</summary>
+    internal static bool AssinaturaConfere(string mimeType, ReadOnlySpan<byte> conteudo) => mimeType switch
+    {
+        "application/pdf" => conteudo.StartsWith("%PDF-"u8),
+        "image/jpeg" => conteudo.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]),
+        "image/png" => conteudo.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
+        "image/webp" => conteudo.Length >= 12 && conteudo.StartsWith("RIFF"u8) && conteudo.Slice(8, 4).SequenceEqual("WEBP"u8),
+        "text/plain" => !conteudo[..Math.Min(conteudo.Length, 8192)].Contains((byte)0),
+        _ => false
+    };
 
     private static TipoEntidadeAnexo ParseTipoEntidade(string value) => value.Trim().ToLowerInvariant() switch
     {
@@ -165,4 +202,8 @@ public sealed class AnexoAppService(
         $"/api/v1/anexos/{anexo.Id}/conteudo");
 }
 
-public sealed record AnexoConteudoResult(Stream Conteudo, string MimeType, string NomeArquivo);
+/// <summary>Conteúdo do anexo; <see cref="Conteudo"/> nulo quando o registro existe mas o arquivo não.</summary>
+public sealed record AnexoConteudoResult(Stream? Conteudo, string MimeType, string NomeArquivo)
+{
+    public const string MensagemArquivoIndisponivel = "O arquivo deste anexo não está mais disponível. Envie-o novamente.";
+}

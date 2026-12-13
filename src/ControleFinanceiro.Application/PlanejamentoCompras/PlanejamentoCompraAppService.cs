@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Pagination;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
@@ -47,12 +48,12 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
+            var termo = PadraoLike.Contem(query.Search);
             consulta = consulta.Where(x =>
-                EF.Functions.Like(x.Titulo.ToLower(), termo) ||
-                EF.Functions.Like(x.ContaGerencialDescricao.ToLower(), termo) ||
-                EF.Functions.Like(x.PagadorNome.ToLower(), termo) ||
-                (x.Link != null && EF.Functions.Like(x.Link.ToLower(), termo)));
+                EF.Functions.Like(x.Titulo.ToLower(), termo, PadraoLike.Escape) ||
+                EF.Functions.Like(x.ContaGerencialDescricao.ToLower(), termo, PadraoLike.Escape) ||
+                EF.Functions.Like(x.PagadorNome.ToLower(), termo, PadraoLike.Escape) ||
+                (x.Link != null && EF.Functions.Like(x.Link.ToLower(), termo, PadraoLike.Escape)));
         }
 
         if (!string.IsNullOrWhiteSpace(query.Prioridade))
@@ -116,8 +117,8 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
 
         if (!string.IsNullOrWhiteSpace(query.Link))
         {
-            var link = $"%{query.Link.Trim().ToLower()}%";
-            consulta = consulta.Where(x => x.Link != null && EF.Functions.Like(x.Link.ToLower(), link));
+            var link = PadraoLike.Contem(query.Link);
+            consulta = consulta.Where(x => x.Link != null && EF.Functions.Like(x.Link.ToLower(), link, PadraoLike.Escape));
         }
 
         consulta = (query.SortBy ?? string.Empty).ToLowerInvariant() switch
@@ -236,7 +237,6 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
                 request.ValorEstimado,
                 request.DataDesejada,
                 ParsePrioridade(request.Prioridade),
-                ParseStatus(request.Status),
                 request.Parcelavel,
                 request.QuantidadeParcelasDesejada,
                 request.ContaGerencialId,
@@ -249,6 +249,7 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
             throw ConverterParaValidacao(exception);
         }
 
+        AplicarStatus(compra, ParseStatus(request.Status));
         dbContext.ComprasPlanejadas.Add(compra);
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -282,7 +283,6 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
                 request.ValorEstimado,
                 request.DataDesejada,
                 ParsePrioridade(request.Prioridade),
-                ParseStatus(request.Status),
                 request.Parcelavel,
                 request.QuantidadeParcelasDesejada,
                 request.ContaGerencialId,
@@ -295,6 +295,27 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
             throw ConverterParaValidacao(exception);
         }
 
+        AplicarStatus(compra, ParseStatus(request.Status));
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return await ObterPorIdAsync(id, cancellationToken);
+    }
+
+    /// <summary>
+    /// Muda só o status (comprar, cancelar, reverter) pela transição do agregado — o mesmo caminho
+    /// usado pela edição da tela, sem exigir os demais campos (usado pelo agente; ARQ-01).
+    /// </summary>
+    public async Task<CompraPlanejadaDetalheResponse?> AlterarStatusAsync(
+        Guid id,
+        string status,
+        CancellationToken cancellationToken)
+    {
+        var compra = await dbContext.ComprasPlanejadas.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (compra is null)
+        {
+            return null;
+        }
+
+        AplicarStatus(compra, ParseStatus(status));
         await dbContext.SaveChangesAsync(cancellationToken);
         return await ObterPorIdAsync(id, cancellationToken);
     }
@@ -325,6 +346,13 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
             throw ValidationExceptionFactory.Create("QuantidadeParcelas", "Esta compra planejada não está marcada como parcelável.");
         }
 
+        if (request.ValorCompra is <= 0)
+        {
+            throw ValidationExceptionFactory.Create("ValorCompra", "O valor da compra deve ser maior que zero.");
+        }
+
+        var valorCompra = request.ValorCompra ?? compra.ValorEstimado;
+
         var formaPagamento = await dbContext.FormasPagamento
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == request.FormaPagamentoId, cancellationToken);
@@ -351,14 +379,14 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
                 request.CartaoId,
                 request.ContaBancariaId,
                 formaPagamento.BaixarAutomaticamente && !formaPagamento.EhCartao ? request.DataCompra : null,
-                compra.ValorEstimado,
+                valorCompra,
                 0m,
                 0m,
                 0m,
                 request.QuantidadeParcelas,
                 string.IsNullOrWhiteSpace(request.Descricao) ? compra.Titulo : request.Descricao.Trim(),
                 string.IsNullOrWhiteSpace(request.Observacao) ? compra.Observacao : request.Observacao.Trim(),
-                [new RateioRequest(compra.ContaGerencialId, compra.ValorEstimado)],
+                [new RateioRequest(compra.ContaGerencialId, valorCompra)],
                 null),
             cancellationToken);
 
@@ -391,6 +419,38 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
         }
 
         throw ValidationExceptionFactory.Create("Prioridade", "Prioridade inválida.");
+    }
+
+    /// <summary>
+    /// O status pedido pela tela vira a transição correspondente do agregado (ARQ-05): o domínio
+    /// decide se ela é permitida, em vez de gravar qualquer valor recebido.
+    /// </summary>
+    private static void AplicarStatus(PlanejamentoCompra compra, StatusPlanejamentoCompra desejado)
+    {
+        if (compra.Status == desejado)
+        {
+            return;
+        }
+
+        try
+        {
+            switch (desejado)
+            {
+                case StatusPlanejamentoCompra.Cancelada:
+                    compra.CancelarPlanejamento();
+                    break;
+                case StatusPlanejamentoCompra.Comprada:
+                    compra.MarcarComoComprada();
+                    break;
+                default:
+                    compra.ReverterParaPlanejada();
+                    break;
+            }
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw ValidationExceptionFactory.Create("Status", exception.Message);
+        }
     }
 
     private static StatusPlanejamentoCompra ParseStatus(string status)

@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.HttpOverrides;
+﻿using ControleFinanceiro.Api.Authentication;
 using ControleFinanceiro.Api.Configuration;
 using ControleFinanceiro.Api.Extensions;
 using ControleFinanceiro.Api.Middleware;
@@ -7,7 +7,7 @@ using ControleFinanceiro.Application;
 using ControleFinanceiro.Application.Common.FeatureFlags;
 using ControleFinanceiro.Infrastructure;
 using ControleFinanceiro.Infrastructure.Persistence;
-using ControleFinanceiro.SharedKernel.Logging;
+using ControleFinanceiro.Api.Logging;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
@@ -15,8 +15,6 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi.Models;
 using Serilog;
-using Serilog.Events;
-using Serilog.Formatting.Compact;
 using System.Security.Claims;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
@@ -35,31 +33,19 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 if (connectionString?.Contains("${DB_PASSWORD}") == true)
 {
     var dbPassword = Environment.GetEnvironmentVariable("DB_PASSWORD")
-        ?? throw new InvalidOperationException("A variÃ¡vel de ambiente DB_PASSWORD deve estar configurada para expandir ${DB_PASSWORD} na connection string.");
+        ?? throw new InvalidOperationException("A variável de ambiente DB_PASSWORD deve estar configurada para expandir ${DB_PASSWORD} na connection string.");
     builder.Configuration["ConnectionStrings:DefaultConnection"] = connectionString.Replace("${DB_PASSWORD}", dbPassword);
 }
 
-Log.Logger = new LoggerConfiguration()
-    .MinimumLevel.Debug()
-    .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
-    .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
-    .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
-    .Enrich.FromLogContext()
-    .Enrich.WithProperty("Application", "ControleFinanceiro.Api")
-    .Enrich.With<SensitiveDataEnricher>()
-    .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}")
-    .WriteTo.File(
-        new CompactJsonFormatter(),
-        path: "logs/app-.log",
-        rollingInterval: RollingInterval.Day,
-        retainedFileCountLimit: 30,
-        fileSizeLimitBytes: 10 * 1024 * 1024,
-        rollOnFileSizeLimit: true)
+Log.Logger = SerilogConfiguracao
+    .Configurar(new LoggerConfiguration(), builder.Configuration, builder.Environment)
     .CreateLogger();
 
 builder.Host.UseSerilog();
 
 builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.SectionName));
+builder.Services.Configure<ControleFinanceiro.Application.Common.RetencaoDadosOptions>(
+    builder.Configuration.GetSection(ControleFinanceiro.Application.Common.RetencaoDadosOptions.SectionName));
 builder.Services.Configure<WhatsappWebhookOptions>(builder.Configuration.GetSection(WhatsappWebhookOptions.SectionName));
 builder.Services.AddFeatureFlags(builder.Configuration);
 builder.Services.AddObservability(builder.Configuration);
@@ -155,7 +141,7 @@ static string GetPartitionKey(HttpContext httpContext)
 var healthChecks = builder.Services.AddHealthChecks()
     .AddDbContextCheck<AppDbContext>("database", tags: ["db", "postgres"])
     .AddCheck("self", () => HealthCheckResult.Healthy("API is running"), tags: ["self", "live"])
-    .AddCheck("logging", () => HealthCheckResult.Healthy("Logging is available"), tags: ["logging", "infra"]);
+    .AddCheck<ControleFinanceiro.Api.BackgroundServices.MigracoesHealthCheck>("migrations", tags: ["db", "ready"]);
 
 healthChecks.AddCheck<DistributedCacheHealthCheck>("cache", tags: ["cache", "infra"]);
 if (!builder.Environment.IsEnvironment("Testing"))
@@ -227,14 +213,13 @@ var app = builder.Build();
 
 // A API fica atrás do proxy de borda da hospedagem: sem isto, todo cliente anônimo aparece
 // com o IP do proxy e divide o mesmo balde de rate limit (login e refresh incluídos).
-var forwardedHeaders = new ForwardedHeadersOptions
-{
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
-    ForwardLimit = 1
-};
-forwardedHeaders.KnownIPNetworks.Clear();
-forwardedHeaders.KnownProxies.Clear();
-app.UseForwardedHeaders(forwardedHeaders);
+// Saltos e redes confiáveis vêm de ProxyReverso (ARQ-01 do frontend: Vercel + borda = 2 saltos).
+var proxyReverso = app.Configuration.GetSection(ProxyReversoOptions.SectionName).Get<ProxyReversoOptions>()
+    ?? new ProxyReversoOptions();
+app.UseForwardedHeaders(proxyReverso.CriarOpcoes());
+// Valor inválido em Auth:RefreshCookieSameSite falha na subida, não no primeiro login.
+RefreshTokenCookie.ResolverSameSite(
+    app.Configuration[$"{AuthOptions.SectionName}:{nameof(AuthOptions.RefreshCookieSameSite)}"], app.Environment.IsProduction());
 
 app.UseResponseCompression();
 

@@ -46,3 +46,33 @@ public sealed class ImportacaoWhatsappSuggestionPayloadTests
         info.QuantidadeParcelas.Should().Be(4);
     }
 }
+
+/// <summary>LOG-10: valor e datas do payload não podem depender da cultura do processo.</summary>
+public sealed class ImportacaoWhatsappSuggestionPayloadCulturaTests
+{
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("pt-BR")]
+    [InlineData("de-DE")]
+    public void Parse_ValorEDatasEmTexto_IndependeDaCulturaDoProcesso(string cultura)
+    {
+        var original = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(cultura);
+
+            var payload = ImportacaoWhatsappSuggestionPayload.Parse(
+                """{"valor":"1.234,56","dataIdentificada":"10/03/2026","dataVencimento":"2026-04-15","periodoInicio":"35.90"}""");
+
+            payload.Valor.Should().Be(1234.56m);
+            payload.DataIdentificada.Should().Be(new DateOnly(2026, 3, 10));
+            payload.DataVencimento.Should().Be(new DateOnly(2026, 4, 15));
+            payload.PeriodoInicio.Should().BeNull();
+            ImportacaoWhatsappSuggestionPayload.Parse("""{"valor":"35.90"}""").Valor.Should().Be(35.90m);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = original;
+        }
+    }
+}

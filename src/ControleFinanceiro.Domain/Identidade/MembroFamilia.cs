@@ -43,5 +43,6 @@ public sealed class MembroFamilia : AuditableEntity
         };
     }
 
-    public void AlterarPapel(PapelFamilia papel) => Papel = papel;
+    /// <summary>Use <see cref="Familia.AlterarPapelMembro"/>: a família guarda a regra do último administrador.</summary>
+    internal void AlterarPapel(PapelFamilia papel) => Papel = papel;
 }

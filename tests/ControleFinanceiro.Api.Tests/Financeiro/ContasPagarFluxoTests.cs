@@ -117,6 +117,51 @@ public sealed class ContasPagarFluxoTests(CustomWebApplicationFactory factory)
     }
 
     [Fact]
+    public async Task Listagem_ContaParcial_TotalPendenteDeveSerOSaldoEmAberto()
+    {
+        // PRD-06: pendente/vencido somam o saldo da conta parcial, não o valor cheio.
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        var id = await CriarContaPagarAsync(client, fixture, valor: 100m);
+        (await client.PostAsJsonAsync($"/api/v1/contas-pagar/{id}/liquidar", new
+        {
+            dataLiquidacao = "2026-04-08", contaBancariaId = fixture.ContaBancariaId,
+            valorLiquidacao = 60m, atualizarValorConta = false, cancelarValorRestante = false
+        })).EnsureSuccessStatusCode();
+
+        var lista = await client.GetFromJsonAsync<ListaComResumo>("/api/v1/contas-pagar?search=Despesa+fluxo");
+
+        lista!.Summary.TotalPendente.Should().Be(40m);
+        lista.Summary.TotalVencido.Should().Be(40m);
+    }
+
+    [Fact]
+    public async Task Listagem_FiltroEmFatura_NaoDeveSomarComprasDeCartaoLiquidadasNoResumo()
+    {
+        // PRD-06: a exceção de cartão vale só para o status EM_FATURA.
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        await CriarCompraCartaoAsync(client, fixture, 200m);
+        var manual = await CriarContaPagarAsync(client, fixture, valor: 100m);
+        (await client.PostAsJsonAsync($"/api/v1/contas-pagar/{manual}/liquidar", new
+        {
+            dataLiquidacao = "2026-04-08", contaBancariaId = fixture.ContaBancariaId,
+            valorLiquidacao = 100m, atualizarValorConta = false, cancelarValorRestante = false
+        })).EnsureSuccessStatusCode();
+
+        var semFiltro = await client.GetFromJsonAsync<ListaComResumo>("/api/v1/contas-pagar");
+        var comEmFatura = await client.GetFromJsonAsync<ListaComResumo>("/api/v1/contas-pagar?statusCodigo=EM_FATURA");
+
+        comEmFatura!.Summary.TotalLiquidado.Should().Be(semFiltro!.Summary.TotalLiquidado);
+        comEmFatura.Summary.TotalPendente.Should().Be(semFiltro.Summary.TotalPendente);
+    }
+
+    private sealed record ResumoLista(decimal TotalPendente, decimal TotalVencido, decimal TotalLiquidado);
+    private sealed record ListaComResumo(ResumoLista Summary);
+
+    [Fact]
     public async Task LiquidarParcial_CancelarRestante_DeveSetarLiquidada()
     {
         await _factory.ResetDatabaseAsync();
@@ -193,24 +238,8 @@ public sealed class ContasPagarFluxoTests(CustomWebApplicationFactory factory)
 
     private static async Task<Guid> CriarCompraCartaoAsync(HttpClient client, FinancialFixtureSeed.FixtureIds fixture, decimal valor = 200m)
     {
-        var response = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
-            dataEmissao = "2026-04-05",
-            recebedorId = fixture.RecebedorId,
-            dataVencimento = "2026-04-20",
-            formaPagamentoId = fixture.FormaPagamentoCartaoId,
-            cartaoId = fixture.CartaoId,
-            valorOriginal = valor,
-            valorDesconto = 0m,
-            valorJuros = 0m,
-            valorMulta = 0m,
-            quantidadeParcelas = 1,
-            descricao = "Compra no cartao",
-            rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor } }
-        });
-        response.EnsureSuccessStatusCode();
-        var created = await response.Content.ReadFromJsonAsync<ContaResumo>();
-        return created!.Id;
+        return await client.CriarCompraCartaoAsync(
+            fixture, new DateOnly(2026, 4, 5), new DateOnly(2026, 4, 20), valor, "Compra no cartao", pagadorId: null);
     }
 
     // ── RemoverDaFatura ───────────────────────────────────────────────────────
@@ -410,13 +439,14 @@ public sealed class ContasPagarFluxoTests(CustomWebApplicationFactory factory)
         await CriarCompraCartaoAsync(client, fixture, 500m);
         var faturaId = await ObterFaturaIdAsync(client, "2026-04");
         (await client.PostAsJsonAsync($"/api/v1/contas-pagar/{id}/cancelar", new { })).EnsureSuccessStatusCode();
-        (await ObterTotalItensFaturaAsync(client, faturaId)).Should().Be(2);
+        // O cancelado aparece como o par compra + estorno (PRD-01): 3 linhas.
+        (await ObterTotalItensFaturaAsync(client, faturaId)).Should().Be(3);
         if (fecharFatura)
             (await client.PostAsync($"/api/v1/faturas/{faturaId}/fechar", null)).EnsureSuccessStatusCode();
 
         var response = await client.DeleteAsync($"/api/v1/contas-pagar/{id}/remover-da-fatura");
         response.StatusCode.Should().Be(fecharFatura ? HttpStatusCode.BadRequest : HttpStatusCode.NoContent);
-        (await ObterTotalItensFaturaAsync(client, faturaId)).Should().Be(fecharFatura ? 2 : 1);
+        (await ObterTotalItensFaturaAsync(client, faturaId)).Should().Be(fecharFatura ? 3 : 1);
         (await client.GetAsync($"/api/v1/contas-pagar/{id}")).StatusCode
             .Should().Be(fecharFatura ? HttpStatusCode.OK : HttpStatusCode.NotFound);
     }

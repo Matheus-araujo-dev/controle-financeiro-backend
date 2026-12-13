@@ -1,8 +1,7 @@
-using System.Globalization;
-using System.Text;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Application.Financeiro.Importacao;
+using ControleFinanceiro.Contracts.Common;
 using ControleFinanceiro.Contracts.Conciliacao;
 using ControleFinanceiro.Domain.Conciliacao;
 using ControleFinanceiro.Domain.Financeiro;
@@ -37,16 +36,22 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             _ => throw ValidationExceptionFactory.Create("Arquivo", "Formato nao suportado. Use OFX ou CSV.")
         };
 
-        var linhas = formato == FormatoArquivo.Ofx
-            ? ParseOfx(buffer)
-            : ParseCsv(buffer);
+        var (lidas, linhasIgnoradas) = formato == FormatoArquivo.Ofx ? (ParseOfx(buffer), 0) : ParseCsv(buffer);
+        // Lançamentos de valor zero não têm o que conciliar (ARQ-04: o item exige valor).
+        var linhas = lidas.Where(l => l.Valor != 0).ToList();
 
         if (linhas.Count == 0)
-            throw ValidationExceptionFactory.Create("Arquivo", "Nenhuma transacao encontrada no arquivo.");
+            throw ValidationExceptionFactory.Create(
+                "Arquivo",
+                formato == FormatoArquivo.Csv
+                    ? $"Nenhuma transação encontrada no arquivo. Formato aceito: {ExtratoCsvReader.FormatoAceito}"
+                    : "Nenhuma transação encontrada no arquivo.");
 
         var dataInicio = linhas.Min(l => l.Data);
         var dataFim = linhas.Max(l => l.Data);
-        var itens = linhas.Select(l => ItemConciliacao.Criar(l.Data, l.Descricao, l.Valor, l.Documento)).ToList();
+        var itens = linhas
+            .Select(l => ItemConciliacao.Criar(l.Data, string.IsNullOrWhiteSpace(l.Descricao) ? "(sem descrição)" : l.Descricao, l.Valor, l.Documento))
+            .ToList();
 
         var conciliacao = Domain.Conciliacao.Conciliacao.Criar(nomeArquivo, formato, contaBancariaId, dataInicio, dataFim, itens);
         dbContext.Conciliacoes.Add(conciliacao);
@@ -57,20 +62,51 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        return MapDetalhe(conciliacao);
+        // Linhas do CSV que não viraram transação são informadas, não descartadas em silêncio (LOG-09).
+        return MapDetalhe(conciliacao) with { LinhasIgnoradas = linhasIgnoradas };
     }
+
+    public const string NomeContaRemovida = "Conta removida";
 
     public async Task<IReadOnlyCollection<ConciliacaoResumoResponse>> ListarAsync(CancellationToken cancellationToken)
     {
-        return await dbContext.Conciliacoes.AsNoTracking().Where(c => c.FaturaId == null)
-            .OrderByDescending(c => c.CreatedAtUtc)
-            .Take(50)
-            .Select(c => new ConciliacaoResumoResponse(
-                c.Id, c.NomeArquivo, c.Formato.ToString(), c.ContaBancariaId!.Value,
-                c.DataInicio, c.DataFim, c.TotalItens, c.ItensConciliados,
-                c.Status.ToString(), c.CreatedAtUtc))
+        return await Projetar(dbContext.Conciliacoes.AsNoTracking().Where(c => c.FaturaId == null)
+                .OrderByDescending(c => c.CreatedAtUtc).ThenBy(c => c.Id)
+                .Take(50))
             .ToArrayAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// PERF-08 (frontend): paginação e busca no servidor, com o nome da conta bancária na resposta
+    /// (a tela baixava tudo e fazia um GET por conta).
+    /// </summary>
+    public async Task<PagedResult<ConciliacaoResumoResponse>> ListarPaginadoAsync(
+        ConciliacaoListQueryRequest query, CancellationToken cancellationToken)
+    {
+        var consulta = dbContext.Conciliacoes.AsNoTracking().Where(c => c.FaturaId == null);
+        if (!string.IsNullOrWhiteSpace(query.Busca))
+        {
+            var padrao = $"%{query.Busca.Trim().ToLowerInvariant()}%";
+            consulta = consulta.Where(c => EF.Functions.Like(c.NomeArquivo.ToLower(), padrao));
+        }
+        if (query.ContaBancariaId is { } contaId)
+            consulta = consulta.Where(c => c.ContaBancariaId == contaId);
+
+        var total = await consulta.CountAsync(cancellationToken);
+        var (pagina, tamanho) = PageRequest.Normalizar(query.Page, query.PageSize);
+        var itens = await Projetar(consulta
+                .OrderByDescending(c => c.CreatedAtUtc).ThenBy(c => c.Id)
+                .Skip((pagina - 1) * tamanho).Take(tamanho))
+            .ToArrayAsync(cancellationToken);
+        return PagedResult<ConciliacaoResumoResponse>.Create(itens, pagina, tamanho, total);
+    }
+
+    private IQueryable<ConciliacaoResumoResponse> Projetar(IQueryable<Domain.Conciliacao.Conciliacao> consulta) =>
+        consulta.Select(c => new ConciliacaoResumoResponse(
+            c.Id, c.NomeArquivo, c.Formato.ToString(), c.ContaBancariaId!.Value,
+            c.DataInicio, c.DataFim, c.TotalItens, c.ItensConciliados,
+            c.Status.ToString(), c.CreatedAtUtc,
+            dbContext.ContasBancarias.Where(b => b.Id == c.ContaBancariaId).Select(b => b.Nome).FirstOrDefault() ?? NomeContaRemovida));
 
     public async Task<ConciliacaoDetalheResponse?> ObterAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -88,6 +124,9 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             .SingleOrDefaultAsync(c => c.Id == conciliacaoId && c.FaturaId == null, cancellationToken);
         if (conciliacao is null) return false;
 
+        if (request.MovimentacaoId is { } movimentacaoId)
+            await ValidarMovimentacaoAsync(conciliacao, itemId, movimentacaoId, cancellationToken);
+
         conciliacao.ConciliarItem(itemId, request.MovimentacaoId);
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;
@@ -103,6 +142,33 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
         conciliacao.IgnorarItem(itemId);
         await dbContext.SaveChangesAsync(cancellationToken);
         return true;
+    }
+
+    /// <summary>
+    /// A movimentação vinculada tem de existir no workspace, ser da conta bancária do extrato, não estar
+    /// cancelada e não estar vinculada a outro item de conciliação bancária (LOG-08).
+    /// </summary>
+    private async Task ValidarMovimentacaoAsync(
+        Domain.Conciliacao.Conciliacao conciliacao,
+        Guid itemId,
+        Guid movimentacaoId,
+        CancellationToken cancellationToken)
+    {
+        var movimentacao = await dbContext.MovimentacoesFinanceiras.AsNoTracking()
+            .Where(m => m.Id == movimentacaoId)
+            .Select(m => new { m.ContaBancariaId, m.StatusMovimentacaoId })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (movimentacao is null)
+            throw ValidationExceptionFactory.Create("MovimentacaoId", "Movimentação não encontrada.");
+        if (movimentacao.ContaBancariaId != conciliacao.ContaBancariaId)
+            throw ValidationExceptionFactory.Create("MovimentacaoId", "A movimentação não pertence à conta bancária do extrato.");
+        if (movimentacao.StatusMovimentacaoId == StatusMovimentacao.CanceladaId)
+            throw ValidationExceptionFactory.Create("MovimentacaoId", "A movimentação está cancelada.");
+
+        var jaVinculada = await dbContext.ItensConciliacao.AsNoTracking()
+            .AnyAsync(i => i.MovimentacaoVinculadaId == movimentacaoId && i.Id != itemId, cancellationToken);
+        if (jaVinculada)
+            throw ValidationExceptionFactory.Create("MovimentacaoId", "A movimentação já está vinculada a outro item do extrato.");
     }
 
     private async Task<IReadOnlyList<MovimentacaoFinanceira>> CarregarMovimentacoesAsync(
@@ -182,29 +248,10 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             .ToList();
     }
 
-    internal static IReadOnlyList<TransacaoExtrato> ParseCsv(MemoryStream buffer)
+    internal static (IReadOnlyList<TransacaoExtrato> Transacoes, int LinhasIgnoradas) ParseCsv(MemoryStream buffer)
     {
-        var text = Encoding.UTF8.GetString(buffer.ToArray());
-        var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        if (lines.Length < 2) return [];
-
-        var result = new List<TransacaoExtrato>();
-        // Skip header
-        foreach (var line in lines.Skip(1))
-        {
-            var cols = line.Split(';');
-            if (cols.Length < 3) cols = line.Split(',');
-            if (cols.Length < 3) continue;
-
-            if (DateOnly.TryParse(cols[0].Trim().Trim('"'), CultureInfo.GetCultureInfo("pt-BR"), out var data)
-                && ValorMonetarioParser.TryParse(cols[2].Trim().Trim('"'), out var valor))
-            {
-                var descricao = cols[1].Trim().Trim('"');
-                var documento = cols.Length > 3 ? cols[3].Trim().Trim('"') : null;
-                result.Add(new TransacaoExtrato(data, descricao, valor, string.IsNullOrWhiteSpace(documento) ? null : documento));
-            }
-        }
-        return result;
+        var lido = ExtratoCsvReader.Ler(buffer.ToArray());
+        return (lido.Transacoes.Select(t => new TransacaoExtrato(t.Data, t.Descricao, t.Valor, t.Documento)).ToList(), lido.LinhasIgnoradas);
     }
 
     private static ConciliacaoDetalheResponse MapDetalhe(Domain.Conciliacao.Conciliacao c) => new(

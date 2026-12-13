@@ -257,6 +257,11 @@ public sealed class ImportacaoWhatsappAprovacaoService(
             chavesContaPagarFatura.Add(new FaturaKey(competenciaAtual.Key, competenciaAtual.Value.Competencia));
         }
 
+        // PERF-02: as séries (parcelas e recorrências) já lançadas dos itens vêm numa consulta só, em vez de
+        // um AnyAsync por parcela/mês projetado. As contas criadas aqui só são gravadas no fim, então o
+        // resultado é o mesmo das consultas individuais.
+        var seriesExistentes = await CarregarSeriesExistentesAsync(itensPreparados, cancellationToken);
+
         foreach (var preparado in itensPreparados)
         {
             var item = preparado.Item;
@@ -285,12 +290,12 @@ public sealed class ImportacaoWhatsappAprovacaoService(
 
                     chavesAfetadas.Add(new FaturaKey(cartao.Id, competencia.Competencia));
 
-                    if (await ParcelaImportadaJaExisteAsync(
+                    if (ParcelaImportadaJaExiste(
+                            seriesExistentes,
                             cartao.Id,
                             chaveSerie,
                             numeroParcela,
-                            infoParcelamento.QuantidadeParcelas,
-                            cancellationToken))
+                            infoParcelamento.QuantidadeParcelas))
                     {
                         continue;
                     }
@@ -361,11 +366,11 @@ public sealed class ImportacaoWhatsappAprovacaoService(
                             competencia.DataVencimento,
                             cancellationToken);
                     }
-                    else if (await CompraRecorrenteImportadaJaExisteAsync(
+                    else if (CompraRecorrenteImportadaJaExiste(
+                                 seriesExistentes,
                                  cartao.Id,
                                  chaveSerieRecorrente,
-                                 competencia.DataVencimento,
-                                 cancellationToken))
+                                 competencia.DataVencimento))
                     {
                         continue;
                     }
@@ -582,8 +587,16 @@ public sealed class ImportacaoWhatsappAprovacaoService(
             .ToDictionaryAsync(x => x.Id, cancellationToken);
 
         var cartaoIds = chavesAfetadas.Select(chave => chave.CartaoId).ToArray();
+        // Só o intervalo de vencimentos das competências afetadas (PERF-02), não todo o histórico dos cartões.
+        var intervalos = chavesAfetadas
+            .Select(chave => FaturaCartaoCompetencia.IntervaloDeVencimentos(
+                chave.Competencia, cartoes[chave.CartaoId].DiaFechamentoFatura, cartoes[chave.CartaoId].DiaVencimentoFatura))
+            .ToArray();
+        var vencimentoMinimo = intervalos.Min(x => x.Inicio);
+        var vencimentoMaximo = intervalos.Max(x => x.Fim);
         var contasCartao = await dbContext.ContasPagar
-            .Where(x => x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId)
+            .Where(x => x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId &&
+                        x.DataVencimento >= vencimentoMinimo && x.DataVencimento <= vencimentoMaximo)
             .WhereIn(x => x.CartaoId!.Value, cartaoIds)
             .ToListAsync(cancellationToken);
 
@@ -684,7 +697,6 @@ public sealed class ImportacaoWhatsappAprovacaoService(
                     valorMulta: 0m,
                     descricao: descricaoFatura,
                     observacao: contaPagarFatura.Observacao,
-                    statusContaId: contaPagarFatura.StatusContaId,
                     rateios: rateiosAgrupados);
 
                 contaPagarFatura.VincularFaturaCartao(fatura.Id);
@@ -737,44 +749,71 @@ public sealed class ImportacaoWhatsappAprovacaoService(
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task<bool> ParcelaImportadaJaExisteAsync(
+    private sealed record SerieExistente(Guid CartaoId, string Chave, int NumeroParcela, int QuantidadeParcelas, DateOnly DataVencimento);
+
+    private async Task<IReadOnlyList<SerieExistente>> CarregarSeriesExistentesAsync(
+        IReadOnlyCollection<ItemImportadoPreparado> itens,
+        CancellationToken cancellationToken)
+    {
+        var chaves = itens
+            .SelectMany(x => new[]
+            {
+                x.Payload.GetParcelamentoCompraCartaoInfo() is not null ? x.Payload.BuildInstallmentSeriesKey() : null,
+                x.Item.MarcarComoRecorrente ? x.Payload.BuildRecurringSeriesKey() : null
+            })
+            .Where(chave => !string.IsNullOrWhiteSpace(chave))
+            .Select(chave => chave!)
+            .Distinct()
+            .ToArray();
+        if (chaves.Length == 0)
+        {
+            return [];
+        }
+
+        var cartaoIds = itens.Select(x => x.Cartao.Id).Distinct().ToArray();
+        return await dbContext.ContasPagar
+            .AsNoTracking()
+            .Where(x => x.CartaoId != null &&
+                        cartaoIds.Contains(x.CartaoId.Value) &&
+                        x.ChaveSerieImportacaoCartao != null &&
+                        chaves.Contains(x.ChaveSerieImportacaoCartao) &&
+                        x.StatusContaId != StatusConta.CanceladaId)
+            .Select(x => new SerieExistente(x.CartaoId!.Value, x.ChaveSerieImportacaoCartao!, x.NumeroParcela, x.QuantidadeParcelas, x.DataVencimento))
+            .ToListAsync(cancellationToken);
+    }
+
+    private static bool ParcelaImportadaJaExiste(
+        IReadOnlyList<SerieExistente> series,
         Guid cartaoId,
         string? chaveSerie,
         int numeroParcela,
-        int quantidadeParcelas,
-        CancellationToken cancellationToken)
+        int quantidadeParcelas)
     {
         if (string.IsNullOrWhiteSpace(chaveSerie))
         {
             return false;
         }
 
-        return await dbContext.ContasPagar.AnyAsync(
-            x => x.CartaoId == cartaoId &&
-                 x.ChaveSerieImportacaoCartao == chaveSerie &&
-                 x.NumeroParcela == numeroParcela &&
-                 x.QuantidadeParcelas == quantidadeParcelas &&
-                 x.StatusContaId != StatusConta.CanceladaId,
-            cancellationToken);
+        return series.Any(x => x.CartaoId == cartaoId &&
+                               x.Chave == chaveSerie &&
+                               x.NumeroParcela == numeroParcela &&
+                               x.QuantidadeParcelas == quantidadeParcelas);
     }
 
-    private async Task<bool> CompraRecorrenteImportadaJaExisteAsync(
+    private static bool CompraRecorrenteImportadaJaExiste(
+        IReadOnlyList<SerieExistente> series,
         Guid cartaoId,
         string? chaveSerie,
-        DateOnly dataVencimento,
-        CancellationToken cancellationToken)
+        DateOnly dataVencimento)
     {
         if (string.IsNullOrWhiteSpace(chaveSerie))
         {
             return false;
         }
 
-        return await dbContext.ContasPagar.AnyAsync(
-            x => x.CartaoId == cartaoId &&
-                 x.ChaveSerieImportacaoCartao == chaveSerie &&
-                 x.DataVencimento == dataVencimento &&
-                 x.StatusContaId != StatusConta.CanceladaId,
-            cancellationToken);
+        return series.Any(x => x.CartaoId == cartaoId &&
+                               x.Chave == chaveSerie &&
+                               x.DataVencimento == dataVencimento);
     }
 
     private async Task RemoverCompraRecorrenteProjetadaAsync(

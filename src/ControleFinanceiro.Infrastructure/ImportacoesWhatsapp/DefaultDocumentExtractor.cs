@@ -1,12 +1,16 @@
 using System.Text;
 using ControleFinanceiro.Application.ImportacoesWhatsapp;
-using ControleFinanceiro.Infrastructure.Anexos;
-using Microsoft.AspNetCore.Hosting;
 
 namespace ControleFinanceiro.Infrastructure.ImportacoesWhatsapp;
 
-public sealed class DefaultDocumentExtractor(IWebHostEnvironment environment) : IDocumentExtractor
+/// <summary>
+/// Extrai o texto da importação. O arquivo vem do <see cref="IFileStorage"/> pela chave gravada na
+/// importação (no banco por padrão, ARQ-02), e não de um caminho em disco.
+/// </summary>
+public sealed class DefaultDocumentExtractor(IFileStorage fileStorage) : IDocumentExtractor
 {
+    private const int TamanhoMaximoBytes = 10 * 1024 * 1024;
+
     public async Task<DocumentExtractionResult> ExtractAsync(DocumentExtractionRequest request, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(request.TextoBruto))
@@ -19,20 +23,26 @@ public sealed class DefaultDocumentExtractor(IWebHostEnvironment environment) : 
             return new DocumentExtractionResult(false, null, null, "Não foi possível localizar conteúdo para extração.");
         }
 
-        var absolutePath = ResolveAbsolutePath(request.CaminhoArquivo);
-        if (!File.Exists(absolutePath))
+        byte[] bytes;
+        try
         {
+            await using var stream = await fileStorage.AbrirLeituraAsync(request.CaminhoArquivo, cancellationToken);
+            bytes = await LerLimitadoAsync(stream, cancellationToken);
+        }
+        catch (FileNotFoundException)
+        {
+            // Inclui importações antigas cujo arquivo estava no disco do container (perdido no deploy).
             return new DocumentExtractionResult(false, null, null, "Arquivo informado não foi encontrado para extração.");
         }
 
         if (request.MimeType?.Equals("text/plain", StringComparison.OrdinalIgnoreCase) == true)
         {
-            return await ExtractPlainTextAsync(absolutePath, cancellationToken);
+            return ExtractPlainText(bytes);
         }
 
         if (IsPdf(request))
         {
-            return await ExtractPdfAsync(absolutePath, cancellationToken);
+            return ExtractPdf(bytes);
         }
 
         var description = request.MimeType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true
@@ -42,10 +52,20 @@ public sealed class DefaultDocumentExtractor(IWebHostEnvironment environment) : 
         return new DocumentExtractionResult(true, description, 0.78m, null);
     }
 
-    // Só lê arquivos dentro da raiz da aplicação, mesmo que o caminho venha absoluto (SEG-38).
-    private string ResolveAbsolutePath(string relativeOrAbsolutePath) =>
-        CaminhoArmazenamento.ResolverDentroDaRaiz(
-            environment.ContentRootPath, relativeOrAbsolutePath, "Caminho do documento fora da área de armazenamento.");
+    private static async Task<byte[]> LerLimitadoAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        using var memoria = new MemoryStream();
+        var buffer = new byte[81920];
+        int lidos;
+        while ((lidos = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            if (memoria.Length + lidos > TamanhoMaximoBytes)
+                throw new InvalidOperationException("Arquivo da importação excede o limite de leitura.");
+            memoria.Write(buffer, 0, lidos);
+        }
+
+        return memoria.ToArray();
+    }
 
     private static bool IsPdf(DocumentExtractionRequest request)
     {
@@ -53,18 +73,16 @@ public sealed class DefaultDocumentExtractor(IWebHostEnvironment environment) : 
                request.NomeArquivo?.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) == true;
     }
 
-    private static async Task<DocumentExtractionResult> ExtractPlainTextAsync(string absolutePath, CancellationToken cancellationToken)
+    private static DocumentExtractionResult ExtractPlainText(byte[] bytes)
     {
-        var bytes = await File.ReadAllBytesAsync(absolutePath, cancellationToken);
         var text = Encoding.UTF8.GetString(bytes).Trim();
         return string.IsNullOrWhiteSpace(text)
             ? new DocumentExtractionResult(false, null, null, "Arquivo informado não possui texto legível.")
             : new DocumentExtractionResult(true, text, 0.90m, null);
     }
 
-    private static async Task<DocumentExtractionResult> ExtractPdfAsync(string absolutePath, CancellationToken cancellationToken)
+    private static DocumentExtractionResult ExtractPdf(byte[] bytes)
     {
-        var bytes = await File.ReadAllBytesAsync(absolutePath, cancellationToken);
         var tokens = PdfTextTokenizer.ExtractTokens(bytes);
 
         if (tokens.Count == 0)
@@ -72,12 +90,26 @@ public sealed class DefaultDocumentExtractor(IWebHostEnvironment environment) : 
             return new DocumentExtractionResult(false, null, null, "Arquivo informado não possui texto legível.");
         }
 
-        var normalizedText = CardInvoiceTextNormalizer.TryNormalize(tokens, out var text)
+        var normalizedText = TryNormalizeInvoice(tokens, out var text)
             ? text
             : string.Join(Environment.NewLine, tokens);
 
         return string.IsNullOrWhiteSpace(normalizedText)
             ? new DocumentExtractionResult(false, null, null, "Não foi possível extrair conteúdo útil do PDF informado.")
             : new DocumentExtractionResult(true, normalizedText, CardInvoiceTextNormalizer.IsInvoiceText(normalizedText) ? 0.93m : 0.88m, null);
+    }
+
+    /// <summary>LOG-22: falha do reconhecimento de fatura não derruba a extração; fica o texto bruto.</summary>
+    private static bool TryNormalizeInvoice(IReadOnlyCollection<string> tokens, out string text)
+    {
+        try
+        {
+            return CardInvoiceTextNormalizer.TryNormalize(tokens, out text);
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or IndexOutOfRangeException)
+        {
+            text = string.Empty;
+            return false;
+        }
     }
 }

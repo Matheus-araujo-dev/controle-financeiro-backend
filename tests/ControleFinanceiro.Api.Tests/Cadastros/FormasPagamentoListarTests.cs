@@ -133,8 +133,15 @@ public sealed class FormasPagamentoListarTests(CustomWebApplicationFactory facto
 
         var result = await client.GetFromJsonAsync<PagedResponse<FormaPagamentoResumo>>(
             "/api/v1/formas-pagamento?sortBy=tipo&sortDirection=Asc&page=1&pageSize=50");
+        var desc = await client.GetFromJsonAsync<PagedResponse<FormaPagamentoResumo>>(
+            "/api/v1/formas-pagamento?sortBy=tipo&sortDirection=Desc&page=1&pageSize=50");
 
-        result!.Items.Should().NotBeEmpty();
+        var nomesAsc = result!.Items.Select(x => x.Nome).ToList();
+        var nomesDesc = desc!.Items.Select(x => x.Nome).ToList();
+        nomesAsc.Should().Contain(["ZZ Pix", "AA Dinheiro"]);
+        (nomesAsc.IndexOf("ZZ Pix") < nomesAsc.IndexOf("AA Dinheiro"))
+            .Should().NotBe(nomesDesc.IndexOf("ZZ Pix") < nomesDesc.IndexOf("AA Dinheiro"),
+                "inverter a direção da ordenação por tipo inverte a posição de tipos diferentes");
     }
 
     [Fact]
@@ -149,8 +156,8 @@ public sealed class FormasPagamentoListarTests(CustomWebApplicationFactory facto
         var result = await client.GetFromJsonAsync<PagedResponse<FormaPagamentoResumo>>(
             "/api/v1/formas-pagamento?sortBy=ehcartao&sortDirection=Desc&page=1&pageSize=50");
 
-        result!.Items.Should().NotBeEmpty();
-        result.Items.First().EhCartao.Should().BeTrue();
+        result!.Items.Select(x => x.EhCartao).Should().BeInDescendingOrder("true vem antes de false na ordem decrescente");
+        result.Items.Should().Contain(x => !x.EhCartao);
     }
 
     [Fact]
@@ -165,8 +172,8 @@ public sealed class FormasPagamentoListarTests(CustomWebApplicationFactory facto
         var result = await client.GetFromJsonAsync<PagedResponse<FormaPagamentoResumo>>(
             "/api/v1/formas-pagamento?sortBy=baixarautomaticamente&sortDirection=Desc&page=1&pageSize=50");
 
-        result!.Items.Should().NotBeEmpty();
-        result.Items.First().BaixarAutomaticamente.Should().BeTrue();
+        result!.Items.Select(x => x.BaixarAutomaticamente).Should().BeInDescendingOrder("true vem antes de false na ordem decrescente");
+        result.Items.Should().Contain(x => !x.BaixarAutomaticamente);
     }
 
     [Fact]
@@ -181,8 +188,8 @@ public sealed class FormasPagamentoListarTests(CustomWebApplicationFactory facto
         var result = await client.GetFromJsonAsync<PagedResponse<FormaPagamentoResumo>>(
             "/api/v1/formas-pagamento?sortBy=ativo&sortDirection=Desc&page=1&pageSize=50");
 
-        result!.Items.Should().NotBeEmpty();
-        result.Items.First().Ativo.Should().BeTrue();
+        result!.Items.Select(x => x.Ativo).Should().BeInDescendingOrder("true vem antes de false na ordem decrescente");
+        result.Items.Should().Contain(x => !x.Ativo);
     }
 
     [Fact]
@@ -197,7 +204,9 @@ public sealed class FormasPagamentoListarTests(CustomWebApplicationFactory facto
         var result = await client.GetFromJsonAsync<PagedResponse<FormaPagamentoResumo>>(
             "/api/v1/formas-pagamento?sortBy=nome&sortDirection=Desc&page=1&pageSize=50");
 
-        result!.Items.Should().NotBeEmpty();
+        var nomes = result!.Items.Select(x => x.Nome).ToList();
+        nomes.IndexOf("ZZZ Nome").Should().BeLessThan(nomes.IndexOf("AAA Nome"));
+        nomes.IndexOf("AAA Nome").Should().BeGreaterThanOrEqualTo(0);
     }
 
     [Fact]

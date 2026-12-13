@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Cache;
 using ControleFinanceiro.Application.Common.Pagination;
 using ControleFinanceiro.Application.Common.Persistence;
@@ -42,8 +43,8 @@ public sealed class FormaPagamentoAppService
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
-            consulta = consulta.Where(x => EF.Functions.Like(x.Nome.ToLower(), termo));
+            var termo = PadraoLike.Contem(query.Search);
+            consulta = consulta.Where(x => EF.Functions.Like(x.Nome.ToLower(), termo, PadraoLike.Escape));
         }
 
         if (query.Tipo.HasValue)
@@ -144,7 +145,7 @@ public sealed class FormaPagamentoAppService
         }
         catch (ArgumentException exception)
         {
-            throw ValidationExceptionFactory.Create("Nome", exception.Message);
+            throw ConverterParaValidacao(exception);
         }
 
         _dbContext.FormasPagamento.Add(formaPagamento);
@@ -181,7 +182,7 @@ public sealed class FormaPagamentoAppService
         }
         catch (ArgumentException exception)
         {
-            throw ValidationExceptionFactory.Create("Nome", exception.Message);
+            throw ConverterParaValidacao(exception);
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -202,6 +203,10 @@ public sealed class FormaPagamentoAppService
             throw ValidationExceptionFactory.Create("Nome", "Já existe uma forma de pagamento com este nome.");
     }
 
+    /// <summary>CC-07: só o erro do nome vai para "Nome"; o resto fica em "Request".</summary>
+    private static Exception ConverterParaValidacao(ArgumentException exception) =>
+        ValidationExceptionFactory.Create(exception.ParamName == "nome" ? "Nome" : "Request", exception.Message);
+
     private static TipoFormaPagamento MapearTipo(FormaPagamentoTipo tipo)
     {
         return tipo switch
@@ -213,7 +218,8 @@ public sealed class FormaPagamentoAppService
             FormaPagamentoTipo.Debito => TipoFormaPagamento.Debito,
             FormaPagamentoTipo.Credito => TipoFormaPagamento.Credito,
             FormaPagamentoTipo.Outro => TipoFormaPagamento.Outro,
-            _ => throw new ArgumentOutOfRangeException(nameof(tipo))
+            // LOG-31: valor fora do enum vindo da query string/corpo é erro de validação (400), não 500.
+            _ => throw ValidationExceptionFactory.Create("Tipo", "Tipo de forma de pagamento inválido.")
         };
     }
 

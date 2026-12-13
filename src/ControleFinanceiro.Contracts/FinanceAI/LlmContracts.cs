@@ -47,7 +47,11 @@ public sealed record MuseSolicitacaoPendenteResponse(
 
 public sealed record ResponderMuseSolicitacaoRequest(
     [Required] Guid SolicitacaoId,
-    [Required] string CompletionJson);
+    [Required, StringLength(ResponderMuseSolicitacaoRequest.TamanhoMaximoCompletionJson)] string CompletionJson)
+{
+    /// <summary>Teto do JSON devolvido pelo worker (PERF-09): 256 mil caracteres.</summary>
+    public const int TamanhoMaximoCompletionJson = 256 * 1024;
+}
 
 public sealed record MuseSolicitacaoRespostaResponse(
     Guid SolicitacaoId,

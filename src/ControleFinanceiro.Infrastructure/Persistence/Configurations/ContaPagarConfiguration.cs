@@ -17,7 +17,7 @@ public sealed class ContaPagarConfiguration : IEntityTypeConfiguration<ContaPaga
         builder.ToTable("contas_pagar");
 
         builder.HasKey(x => x.Id);
-        builder.Property(x => x.UpdatedAtUtc).IsConcurrencyToken();
+        // Concorrência otimista só pelo ConcurrencyStamp (AppDbContext), como ContaReceber (CC-11).
 
         builder.Property(x => x.NumeroDocumento)
             .HasMaxLength(80);
@@ -45,8 +45,11 @@ public sealed class ContaPagarConfiguration : IEntityTypeConfiguration<ContaPaga
 
         builder.Ignore(x => x.Rateios);
 
-        builder.HasIndex(x => x.DataVencimento);
-        builder.HasIndex(x => x.DataEmissao);
+        // PERF-11: toda consulta filtra pela família (filtro de tenant), então os índices de data
+        // começam por FamiliaId.
+        builder.HasIndex("FamiliaId", "DataVencimento");
+        builder.HasIndex("FamiliaId", "StatusContaId", "DataVencimento");
+        builder.HasIndex("FamiliaId", "DataEmissao");
         builder.HasIndex(x => x.RegraRecorrenciaId);
         // INT-09: uma ocorrência gerada por regra e mês; gerações simultâneas não duplicam.
         builder.HasIndex(x => new { x.RegraRecorrenciaId, x.CompetenciaRecorrencia })
@@ -55,7 +58,6 @@ public sealed class ContaPagarConfiguration : IEntityTypeConfiguration<ContaPaga
         builder.HasIndex(x => x.PagadorId);
         builder.HasIndex(x => x.GrupoParcelamentoId);
 
-        builder.HasIndex("StatusContaId", "DataVencimento");
         builder.HasIndex("RecebedorId", "StatusContaId");
         // Sincronização/liquidação de fatura filtra por CartaoId + StatusContaId.
         builder.HasIndex(x => new { x.CartaoId, x.StatusContaId })
@@ -66,7 +68,6 @@ public sealed class ContaPagarConfiguration : IEntityTypeConfiguration<ContaPaga
             .HasDatabaseName("UX_contas_pagar_chave_importacao_cartao")
             .IsUnique()
             .HasFilter("\"CartaoId\" IS NOT NULL AND \"ChaveSerieImportacaoCartao\" IS NOT NULL");
-        builder.HasIndex(x => x.Descricao);
         builder.HasIndex(x => x.NumeroDocumento);
 
         builder.HasOne<Pessoa>()

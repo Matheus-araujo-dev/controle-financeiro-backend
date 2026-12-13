@@ -112,8 +112,6 @@ public sealed class AlertasVencimentoService(
         if (usuariosAlerta.Count == 0) return;
 
         var competencia = hoje.ToString("yyyy-MM");
-        var inicioMes = new DateOnly(hoje.Year, hoje.Month, 1);
-        var fimMes = inicioMes.AddMonths(1).AddDays(-1);
 
         // Agrupa por família para não repetir consultas pesadas
         var familias = usuariosAlerta.GroupBy(u => u.FamiliaId);
@@ -122,49 +120,18 @@ public sealed class AlertasVencimentoService(
         {
             var familiaId = grupo.Key;
 
-            var metas = await (
-                from m in db.MetasOrcamento
-                join cg in db.ContasGerenciais on m.ContaGerencialId equals cg.Id
-                where m.FamiliaId == familiaId && m.Competencia == competencia
-                select new
-                {
-                    m.ContaGerencialId,
-                    m.ValorMeta,
-                    CategoriaNome = cg.Descricao
-                })
-                .AsNoTracking()
-                .ToListAsync(cancellationToken);
-
-            if (metas.Count == 0) continue;
-
-            // Calcula o realizado por categoria via RateioContaGerencial
-            var realizados = await (
-                from r in db.RateiosContaGerencial
-                join cp in db.ContasPagar on r.ContaPagarId equals cp.Id
-                where r.FamiliaId == familiaId
-                   && r.ContaPagarId.HasValue
-                   && cp.StatusContaId != StatusConta.CanceladaId
-                   && cp.DataVencimento >= inicioMes
-                   && cp.DataVencimento <= fimMes
-                group r.Valor by r.ContaGerencialId into g
-                select new { ContaGerencialId = g.Key, Total = g.Sum() })
-                .AsNoTracking()
-                .ToListAsync(cancellationToken);
-
-            var realizadoMap = realizados.ToDictionary(x => x.ContaGerencialId, x => x.Total);
+            var metas = await MetasOrcamentoEmAlerta.ConsultarAsync(db, familiaId, hoje, cancellationToken);
 
             foreach (var meta in metas)
             {
-                var realizado = realizadoMap.GetValueOrDefault(meta.ContaGerencialId, 0m);
-                var percentual = meta.ValorMeta > 0 ? realizado / meta.ValorMeta : 0m;
+                var realizado = meta.Realizado;
+                var percentual = meta.Percentual;
 
-                if (percentual < 0.90m) continue;
-
-                var chave = $"{meta.ContaGerencialId}:{competencia}";
+                var chave = meta.ChaveAviso(competencia);
 
                 foreach (var usuario in grupo)
                 {
-                    if (await JaEnviouAsync(usuario.Telefone, AlertaWhatsappEnviado.TipoLimiteCategoria, chave, hoje, cancellationToken))
+                    if (await JaEnviouAsync(usuario.Telefone, AlertaWhatsappEnviado.TipoLimiteCategoria, chave, null, cancellationToken))
                         continue;
 
                     var emoji = percentual >= 1m ? "🚨" : "⚠️";
@@ -186,12 +153,13 @@ public sealed class AlertasVencimentoService(
     // ─── Helpers ─────────────────────────────────────────────────────────────
 
     private Task<bool> JaEnviouAsync(
-        string telefone, string tipo, string chave, DateOnly dataEnvio, CancellationToken cancellationToken) =>
+        string telefone, string tipo, string chave, DateOnly? dataEnvio, CancellationToken cancellationToken) =>
+        // Sem data: o aviso vale para qualquer dia (LOG-16, limite de orçamento por faixa e competência).
         db.AlertasWhatsappEnviados.AnyAsync(
             a => a.Telefone == telefone
               && a.TipoAlerta == tipo
               && a.ChaveReferencia == chave
-              && a.DataEnvio == dataEnvio,
+              && (dataEnvio == null || a.DataEnvio == dataEnvio),
             cancellationToken);
 
     private async Task RegistrarEnvioAsync(

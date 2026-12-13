@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using ControleFinanceiro.Api.Tests.Infrastructure;
+using ControleFinanceiro.Contracts.ImportacoesWhatsapp;
 using FluentAssertions;
 
 namespace ControleFinanceiro.Api.Tests.Importacoes;
@@ -95,5 +96,15 @@ public sealed class ImportacoesWhatsappBranchesTests(CustomWebApplicationFactory
         });
 
         resposta.StatusCode.Should().Be(HttpStatusCode.Created);
+        var criada = await resposta.LerAsync<ImportacaoWhatsappDetalheResponse>();
+        criada.TipoOrigemCodigo.Should().BeEquivalentTo("IMAGEM");
+        criada.Remetente.Should().Be("5511990001122");
+        criada.NomeArquivo.Should().Be("recibo.jpg");
+        criada.MimeType.Should().Be("image/jpeg");
+        criada.StatusCodigo.Should().Be("PENDENTE_REVISAO", "a imagem fica aguardando revisão do usuário");
+
+        var persistida = await client.ObterAsync<ImportacaoWhatsappDetalheResponse>($"/api/v1/importacoes-whatsapp/{criada.Id}");
+        persistida.StatusCodigo.Should().Be(criada.StatusCodigo);
+        persistida.Itens.Should().HaveCount(criada.Itens.Count);
     }
 }

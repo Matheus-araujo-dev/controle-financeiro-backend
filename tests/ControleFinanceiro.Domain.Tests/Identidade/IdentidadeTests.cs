@@ -11,7 +11,8 @@ public sealed class UsuarioTests
         var usuario = Usuario.Criar("google-sub-1", "  USER@example.com  ", "  Maria  ", "  http://avatar  ");
 
         usuario.GoogleSubject.Should().Be("google-sub-1");
-        usuario.Email.Should().Be("USER@example.com");
+        // LOG-18: mesma normalização do convite (minúsculas), para o convite casar no login.
+        usuario.Email.Should().Be("user@example.com");
         usuario.Nome.Should().Be("Maria");
         usuario.AvatarUrl.Should().Be("http://avatar");
         usuario.Ativo.Should().BeTrue();
@@ -132,8 +133,10 @@ public sealed class MembroFamiliaTests
     [Fact]
     public void AlterarPapel_DeveAtualizar()
     {
-        var membro = MembroFamilia.Criar(Guid.NewGuid(), Guid.NewGuid(), PapelFamilia.Membro);
-        membro.AlterarPapel(PapelFamilia.Administrador);
+        var familia = Familia.Criar("Silva");
+        familia.AdicionarMembro(Guid.NewGuid(), PapelFamilia.Administrador);
+        var membro = familia.AdicionarMembro(Guid.NewGuid(), PapelFamilia.Membro);
+        familia.AlterarPapelMembro(membro.Id, PapelFamilia.Administrador);
         membro.Papel.Should().Be(PapelFamilia.Administrador);
     }
 }

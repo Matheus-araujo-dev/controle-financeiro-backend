@@ -1,15 +1,15 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
-using ControleFinanceiro.Domain.Cadastros.Cartoes;
-using Microsoft.EntityFrameworkCore;
+using ControleFinanceiro.Application.Cadastros.Cartoes;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Contracts.Cadastros.Cartoes;
+using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarCartaoTool(IAppDbContext db) : IFinanceTool
+/// <summary>Adaptador do agente para cartões: delega ao <see cref="CartaoAppService"/> (ARQ-01).</summary>
+public sealed class GerenciarCartaoTool(CartaoAppService cartoes, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_cartao";
-    public string Description => "Gerencia cartões de crédito: criar novo ou atualizar existente. Para listar, use listar_cartoes.";
+    public string Description => "Gerencia cartões de crédito: criar novo ou atualizar existente. Os cartões cadastrados vêm em carregar_contexto.";
     public string InputSchema => """
         {
           "type": "object",
@@ -31,104 +31,53 @@ public sealed class GerenciarCartaoTool(IAppDbContext db) : IFinanceTool
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var acao = input?["acao"]?.GetValue<string>();
-
-        try
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        return args.Texto("acao") switch
         {
-            return acao switch
-            {
-                "criar" => await CriarAsync(input!, cancellationToken),
-                "atualizar" => await AtualizarAsync(input!, cancellationToken),
-                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: criar ou atualizar." })
-            };
-        }
-        catch (InvalidOperationException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
+            "criar" => await CriarAsync(args, cancellationToken),
+            "atualizar" => await AtualizarAsync(args, cancellationToken),
+            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar")
+        };
     }
 
-    private async Task<string> CriarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> CriarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        var nome = input["nome"]?.GetValue<string>();
-        var bandeira = input["bandeira"]?.GetValue<string>();
-        var numeroFinal = input["numeroFinal"]?.GetValue<string>();
-        var diaFechamento = input["diaFechamentoFatura"]?.GetValue<int>() ?? 0;
-        var diaVencimento = input["diaVencimentoFatura"]?.GetValue<int>() ?? 0;
-        var ativo = input["ativo"]?.GetValue<bool>() ?? true;
-        var limiteCredito = input["limiteCredito"]?.GetValue<decimal>();
+        var cartao = await cartoes.CriarAsync(new CriarCartaoRequest(
+            args.TextoObrigatorio("nome", "Nome do cartão é obrigatório."),
+            args.TextoObrigatorio("bandeira", "Bandeira do cartão é obrigatória."),
+            args.TextoObrigatorio("numeroFinal", "Informe os 4 últimos dígitos do cartão."),
+            args.Inteiro("diaFechamentoFatura", 1, 31) ?? 0,
+            args.Inteiro("diaVencimentoFatura", 1, 31) ?? 0,
+            args.Id("contaBancariaPagamentoPadraoId"),
+            args.Decimal("limiteCredito", 0),
+            args.Booleano("ativo") ?? true), ct);
 
-        if (string.IsNullOrWhiteSpace(nome))
-            return JsonSerializer.Serialize(new { erro = "Nome do cartão é obrigatório." });
-        if (string.IsNullOrWhiteSpace(bandeira))
-            return JsonSerializer.Serialize(new { erro = "Bandeira é obrigatória." });
-        if (string.IsNullOrWhiteSpace(numeroFinal) || numeroFinal.Length != 4)
-            return JsonSerializer.Serialize(new { erro = "Número final deve ter exatamente 4 dígitos." });
-
-        Guid? contaBancariaId = null;
-        var contaBancariaIdStr = input["contaBancariaPagamentoPadraoId"]?.GetValue<string>();
-        if (Guid.TryParse(contaBancariaIdStr, out var cbId))
-        {
-            if (!await db.ContasBancarias.AsNoTracking().AnyAsync(c => c.Id == cbId, ct))
-                return JsonSerializer.Serialize(new { erro = "Conta bancária de pagamento não encontrada." });
-            contaBancariaId = cbId;
-        }
-
-        var cartao = Cartao.Criar(nome, bandeira, numeroFinal, diaFechamento, diaVencimento,
-            contaBancariaId, limiteCredito, ativo);
-
-        db.Cartoes.Add(cartao);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            cartaoId = cartao.Id,
-            mensagem = $"Cartão '{nome}' ({bandeira} final {numeroFinal}) criado com sucesso."
-        });
+        return RespostaFerramenta.Sucesso($"Cartão '{cartao.Nome}' criado com sucesso.", new { cartaoId = cartao.Id });
     }
 
-    private async Task<string> AtualizarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> AtualizarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        if (!Guid.TryParse(input["cartaoId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "cartaoId é obrigatório." });
+        var id = args.IdObrigatorio("cartaoId");
+        var atual = await cartoes.ObterPorIdAsync(id, ct);
+        if (atual is null)
+            return RespostaFerramenta.NaoEncontrado("cartaoId", "Cartão não encontrado.");
 
-        var cartao = await db.Cartoes.FirstOrDefaultAsync(c => c.Id == id, ct);
-        if (cartao is null)
-            return JsonSerializer.Serialize(new { erro = "Cartão não encontrado." });
+        var cartao = await cartoes.AtualizarAsync(id, new AtualizarCartaoRequest(
+            args.Texto("nome") ?? atual.Nome,
+            args.Texto("bandeira") ?? atual.Bandeira,
+            args.Texto("numeroFinal") ?? atual.NumeroFinal,
+            args.Inteiro("diaFechamentoFatura", 1, 31) ?? atual.DiaFechamentoFatura,
+            args.Inteiro("diaVencimentoFatura", 1, 31) ?? atual.DiaVencimentoFatura,
+            args.Id("contaBancariaPagamentoPadraoId") ?? atual.ContaBancariaPagamentoPadraoId,
+            args.Decimal("limiteCredito", 0) ?? atual.LimiteCredito,
+            args.Booleano("ativo") ?? atual.Ativo,
+            atual.Icone,
+            atual.Cor,
+            atual.RecebedorPadraoFaturaId,
+            atual.FormaPagamentoPadraoFaturaId), ct);
 
-        var nome = input["nome"]?.GetValue<string>() ?? cartao.Nome;
-        var bandeira = input["bandeira"]?.GetValue<string>() ?? cartao.Bandeira;
-        var numeroFinal = input["numeroFinal"]?.GetValue<string>() ?? cartao.NumeroFinal;
-        var diaFechamento = input["diaFechamentoFatura"]?.GetValue<int>() ?? cartao.DiaFechamentoFatura;
-        var diaVencimento = input["diaVencimentoFatura"]?.GetValue<int>() ?? cartao.DiaVencimentoFatura;
-        var ativo = input["ativo"]?.GetValue<bool>() ?? cartao.Ativo;
-        var limiteCredito = input["limiteCredito"]?.GetValue<decimal>() ?? cartao.LimiteCredito;
-
-        Guid? contaBancariaId = cartao.ContaBancariaPagamentoPadraoId;
-        var contaBancariaIdStr = input["contaBancariaPagamentoPadraoId"]?.GetValue<string>();
-        if (Guid.TryParse(contaBancariaIdStr, out var cbId))
-        {
-            if (!await db.ContasBancarias.AsNoTracking().AnyAsync(c => c.Id == cbId, ct))
-                return JsonSerializer.Serialize(new { erro = "Conta bancária de pagamento não encontrada." });
-            contaBancariaId = cbId;
-        }
-
-        cartao.Atualizar(nome, bandeira, numeroFinal, diaFechamento, diaVencimento,
-            contaBancariaId, limiteCredito, ativo);
-
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            cartaoId = cartao.Id,
-            mensagem = $"Cartão '{nome}' atualizado com sucesso."
-        });
+        return cartao is null
+            ? RespostaFerramenta.NaoEncontrado("cartaoId", "Cartão não encontrado.")
+            : RespostaFerramenta.Sucesso($"Cartão '{cartao.Nome}' atualizado com sucesso.", new { cartaoId = cartao.Id });
     }
 }

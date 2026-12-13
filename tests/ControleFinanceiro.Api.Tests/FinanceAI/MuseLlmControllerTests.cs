@@ -91,6 +91,39 @@ public sealed class MuseLlmControllerTests(CustomWebApplicationFactory factory)
     }
 
     [Fact]
+    public async Task ListarPendentes_DeveLimitarAsDezMaisAntigas()
+    {
+        await _factory.ResetDatabaseAsync();
+        var ids = new List<Guid>();
+        for (var i = 0; i < 12; i++)
+            ids.Add(await SemearPendenteAsync(FamiliaDev, DateTime.UtcNow.AddMinutes(10)));
+        var rawKey = await CriarChaveAgenteAsync();
+        using var client = CriarClienteComApiKey(rawKey);
+
+        var pendentes = await client.GetFromJsonAsync<List<MuseSolicitacaoPendenteResponse>>("/api/v1/agente/muse/pendentes");
+
+        pendentes.Should().HaveCount(10);
+        pendentes!.Select(p => p.Id).Should().BeEquivalentTo(ids.Take(10));
+    }
+
+    [Fact]
+    public async Task Responder_CompletionJsonAcimaDoLimite_DeveRetornar400()
+    {
+        await _factory.ResetDatabaseAsync();
+        var id = await SemearPendenteAsync(FamiliaDev, DateTime.UtcNow.AddMinutes(10));
+        var rawKey = await CriarChaveAgenteAsync();
+        using var client = CriarClienteComApiKey(rawKey);
+        var texto = new string('a', ResponderMuseSolicitacaoRequest.TamanhoMaximoCompletionJson);
+        var completion = $$"""{"text":"{{texto}}","toolCalls":[],"usage":{"inputTokens":1,"outputTokens":2},"stopReason":"end_turn"}""";
+
+        var response = await client.PostAsJsonAsync(
+            "/api/v1/agente/muse/responder",
+            new ResponderMuseSolicitacaoRequest(id, completion));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task ListarPendentes_ComJwt_DeveRetornar403()
     {
         await _factory.ResetDatabaseAsync();

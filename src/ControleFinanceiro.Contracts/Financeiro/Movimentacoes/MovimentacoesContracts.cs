@@ -55,7 +55,17 @@ public sealed record MovimentacaoListSummaryResponse(
     int TotalRegistros,
     decimal TotalEntradas,
     decimal TotalSaidas,
-    decimal SaldoLiquido);
+    decimal SaldoLiquido,
+    /// <summary>Totais por conta bancária sobre todos os registros filtrados (inclui transferências).</summary>
+    IReadOnlyCollection<MovimentacaoResumoContaBancariaResponse>? PorContaBancaria = null);
+
+public sealed record MovimentacaoResumoContaBancariaResponse(
+    Guid? ContaBancariaId,
+    string? ContaBancariaNome,
+    int TotalRegistros,
+    decimal TotalEntradas,
+    decimal TotalSaidas,
+    decimal Saldo);
 
 public sealed record MovimentacaoListResponse(
     IReadOnlyCollection<MovimentacaoResumoResponse> Items,

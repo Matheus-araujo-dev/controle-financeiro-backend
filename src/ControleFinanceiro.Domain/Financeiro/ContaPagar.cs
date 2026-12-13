@@ -1,15 +1,9 @@
-using System.Text.RegularExpressions;
-using ControleFinanceiro.Domain.Financeiro.Events;
 using ControleFinanceiro.SharedKernel.Common;
 
 namespace ControleFinanceiro.Domain.Financeiro;
 
 public sealed class ContaPagar : TenantEntity
 {
-    private static readonly Regex ParcelaDescricaoRegex = new(
-        @"(?<!\d)(?<atual>\d{1,2})\s*/\s*(?<total>\d{1,2})(?!\d)",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
     private readonly List<RateioContaGerencial> _rateios = [];
 
     private ContaPagar()
@@ -92,6 +86,9 @@ public sealed class ContaPagar : TenantEntity
 
     public IReadOnlyCollection<RateioContaGerencial> Rateios => _rateios;
 
+    /// <summary>Conta que paga uma fatura de cartão (criada por <see cref="CriarParaFatura"/>): não tem rateios próprios.</summary>
+    public bool EhPagamentoDeFatura => FaturaCartaoId.HasValue && !CartaoId.HasValue;
+
     public static ContaPagar Criar(
         string? numeroDocumento,
         DateOnly dataEmissao,
@@ -145,21 +142,14 @@ public sealed class ContaPagar : TenantEntity
             dataCompra);
         conta.SubstituirRateios(rateios);
         conta.CompetenciaRecorrencia = CalcularCompetenciaRecorrencia(origem, regraRecorrenciaId, dataVencimento);
-        conta.AddDomainEvent(new ContaPagarCriadaEvent(
-            conta.Id,
-            conta.NumeroDocumento,
-            conta.RecebedorId,
-            conta.Descricao,
-            conta.ValorLiquido,
-            conta.DataVencimento,
-            conta.QuantidadeParcelas,
-            conta.NumeroParcela,
-            conta.GrupoParcelamentoId,
-            conta.EhRecorrente,
-            conta.RegraRecorrenciaId));
         return conta;
     }
 
+    /// <summary>
+    /// Conta a pagar que representa o pagamento de uma fatura de cartão (ARQ-11). É a única
+    /// conta sem rateios: as categorias estão nas compras da fatura, e ratear o total de novo
+    /// contaria a despesa em dobro. Identificada por <see cref="EhPagamentoDeFatura"/>.
+    /// </summary>
     public static ContaPagar CriarParaFatura(
         Guid recebedorId,
         DateOnly dataVencimento,
@@ -238,7 +228,7 @@ public sealed class ContaPagar : TenantEntity
                     origemCompraPlanejadaId,
                     descricao,
                     observacao,
-                    statusContaId,
+                    StatusParaVencimento(statusContaId, dataVencimento, dataAtual),
                     ehRecorrente,
                     regraRecorrenciaId,
                     origem,
@@ -260,11 +250,7 @@ public sealed class ContaPagar : TenantEntity
         for (var index = 0; index < quantidadeParcelas; index++)
         {
             var dataVenc = dataVencimento.AddMonths(index);
-            var statusParaParcela = dataAtual.HasValue &&
-                (dataVenc.Year > dataAtual.Value.Year ||
-                 (dataVenc.Year == dataAtual.Value.Year && dataVenc.Month > dataAtual.Value.Month))
-                ? StatusConta.FuturoId
-                : statusContaId;
+            var statusParaParcela = StatusParaVencimento(statusContaId, dataVenc, dataAtual);
 
             // O líquido da parcela é derivado dos componentes já distribuídos (e não de uma
             // distribuição própria): assim ele bate com o que a parcela recalcula e a soma fecha no total.
@@ -468,14 +454,15 @@ public sealed class ContaPagar : TenantEntity
 
         return parcelas;
     }
-    private static string AjustarDescricaoParcela(string descricao, int numeroParcela, int quantidadeParcelas)
-    {
-        if (string.IsNullOrWhiteSpace(descricao))
-            return descricao;
 
-        var semMarcador = ParcelaDescricaoRegex.Replace(descricao, string.Empty).Trim();
-        return $"{semMarcador} {numeroParcela}/{quantidadeParcelas}";
-    }
+    private static string AjustarDescricaoParcela(string descricao, int numeroParcela, int quantidadeParcelas)
+        => ContaFinanceiraRegras.AjustarDescricaoParcela(descricao, numeroParcela, quantidadeParcelas);
+
+    // Conta com vencimento em mês posterior ao atual nasce "Futuro" (parcelada ou não).
+    private static Guid StatusParaVencimento(Guid statusContaId, DateOnly dataVencimento, DateOnly? dataAtual) =>
+        dataAtual.HasValue && ContaFinanceiraRegras.VencimentoEmMesFuturo(dataVencimento, dataAtual.Value)
+            ? StatusConta.FuturoId
+            : statusContaId;
 
     public void Atualizar(
         string? numeroDocumento,
@@ -492,14 +479,17 @@ public sealed class ContaPagar : TenantEntity
         decimal valorMulta,
         string descricao,
         string? observacao,
-        Guid statusContaId,
         IReadOnlyCollection<RateioPlano> rateios,
         DateOnly? dataCompra = null)
     {
-        if (StatusContaId == StatusConta.LiquidadaId || StatusContaId == StatusConta.CanceladaId)
-        {
-            throw new InvalidOperationException("Não é permitido editar contas liquidadas ou canceladas.");
-        }
+        ContaFinanceiraRegras.GarantirEditavel(StatusContaId);
+
+        // A edição não decide o status (ARQ-03/INT-33): ele só alterna entre "Em fatura" e
+        // "Pendente" quando o cartão entra ou sai da conta; os demais estados — inclusive o
+        // pagamento parcial — são preservados.
+        var statusContaId = cartaoId.HasValue && StatusContaId != StatusConta.ParcialId
+            ? StatusConta.EmFaturaId
+            : StatusContaId == StatusConta.EmFaturaId ? StatusConta.PendenteId : StatusContaId;
 
         DefinirCampos(
             numeroDocumento,
@@ -530,10 +520,7 @@ public sealed class ContaPagar : TenantEntity
 
     public void VincularRecorrencia(Guid regraRecorrenciaId)
     {
-        if (StatusContaId == StatusConta.LiquidadaId || StatusContaId == StatusConta.CanceladaId)
-        {
-            throw new InvalidOperationException("Não é permitido editar contas liquidadas ou canceladas.");
-        }
+        ContaFinanceiraRegras.GarantirEditavel(StatusContaId);
 
         if (regraRecorrenciaId == Guid.Empty)
         {
@@ -544,17 +531,24 @@ public sealed class ContaPagar : TenantEntity
         RegraRecorrenciaId = regraRecorrenciaId;
     }
 
-    public void Liquidar(DateOnly dataLiquidacao, Guid contaBancariaId, Guid statusContaLiquidadaId)
+    /// <summary>Quita a conta (inclusive o restante de uma conta com pagamento parcial).</summary>
+    public void Liquidar(DateOnly dataLiquidacao, Guid contaBancariaId)
     {
-        if (StatusContaId == StatusConta.CanceladaId)
-        {
-            throw new InvalidOperationException("Conta cancelada não pode ser liquidada.");
-        }
+        ContaFinanceiraRegras.GarantirPodeLiquidar(StatusContaId);
 
         DataLiquidacao = dataLiquidacao;
         ContaBancariaId = contaBancariaId;
-        StatusContaId = statusContaLiquidadaId;
-        AddDomainEvent(new ContaPagarLiquidadaEvent(Id, ValorLiquido, dataLiquidacao, contaBancariaId, Descricao));
+        StatusContaId = StatusConta.LiquidadaId;
+    }
+
+    /// <summary>Registra um pagamento que não quita a conta: ela fica "Parcial" e não emite o evento de liquidação.</summary>
+    public void RegistrarPagamentoParcial(DateOnly dataLiquidacao, Guid contaBancariaId)
+    {
+        ContaFinanceiraRegras.GarantirPodeLiquidar(StatusContaId);
+
+        DataLiquidacao = dataLiquidacao;
+        ContaBancariaId = contaBancariaId;
+        StatusContaId = StatusConta.ParcialId;
     }
 
     public void AjustarValorConciliacaoFatura(decimal valorFatura, IReadOnlyCollection<RateioPlano> rateios)
@@ -580,10 +574,7 @@ public sealed class ContaPagar : TenantEntity
 
     public void AtualizarValorLiquido(decimal novoValorLiquido, IReadOnlyCollection<RateioPlano> rateios)
     {
-        if (StatusContaId == StatusConta.LiquidadaId || StatusContaId == StatusConta.CanceladaId)
-        {
-            throw new InvalidOperationException("Não é permitido editar contas liquidadas ou canceladas.");
-        }
+        ContaFinanceiraRegras.GarantirEditavel(StatusContaId);
 
         if (novoValorLiquido <= 0)
         {
@@ -601,16 +592,16 @@ public sealed class ContaPagar : TenantEntity
         SubstituirRateios(rateios);
     }
 
-    public void Estornar(Guid statusContaPendenteId)
+    /// <summary>
+    /// Desfaz a liquidação: compra de cartão volta para "Em fatura" e as demais para "Pendente".
+    /// A conta bancária é mantida como a prevista para o próximo pagamento.
+    /// </summary>
+    public void Estornar()
     {
-        if (StatusContaId != StatusConta.LiquidadaId && StatusContaId != StatusConta.ParcialId)
-        {
-            throw new InvalidOperationException("Apenas contas liquidadas ou com pagamento parcial podem ser estornadas.");
-        }
+        ContaFinanceiraRegras.GarantirPodeEstornar(StatusContaId);
 
-        StatusContaId = statusContaPendenteId;
+        StatusContaId = CartaoId.HasValue ? StatusConta.EmFaturaId : StatusConta.PendenteId;
         DataLiquidacao = null;
-        ContaBancariaId = null;
     }
 
     public bool CanceladaPorPausaRecorrencia { get; private set; }
@@ -619,7 +610,7 @@ public sealed class ContaPagar : TenantEntity
     {
         // Ocorrências de cartão nascem EmFatura (fatura futura); as demais, Futuro.
         if (StatusContaId != StatusConta.FuturoId && StatusContaId != StatusConta.EmFaturaId) return;
-        Cancelar(StatusConta.CanceladaId);
+        Cancelar();
         CanceladaPorPausaRecorrencia = true;
     }
 
@@ -636,7 +627,7 @@ public sealed class ContaPagar : TenantEntity
     /// </summary>
     public void RemoverDaFatura()
     {
-        Cancelar(StatusConta.CanceladaId);
+        Cancelar();
         RemovidaDaFatura = true;
     }
 
@@ -645,19 +636,21 @@ public sealed class ContaPagar : TenantEntity
             ? new DateOnly(dataVencimento.Year, dataVencimento.Month, 1)
             : null;
 
-    public void Cancelar(Guid statusContaCanceladaId)
+    public void Cancelar()
     {
-        if (StatusContaId == StatusConta.LiquidadaId)
-        {
-            throw new InvalidOperationException("Conta liquidada não pode ser cancelada.");
-        }
-
-        StatusContaId = statusContaCanceladaId;
+        if (ContaFinanceiraRegras.GarantirPodeCancelar(StatusContaId))
+            StatusContaId = StatusConta.CanceladaId;
     }
 
     public void DefinirGrupoReembolso(Guid grupoReembolsoId)
     {
         GrupoReembolsoId = grupoReembolsoId;
+    }
+
+    /// <summary>Desfaz o vínculo com um reembolso cancelado, liberando a conta para um novo (PRD-02).</summary>
+    public void LimparGrupoReembolso()
+    {
+        GrupoReembolsoId = null;
     }
 
     public void DefinirGrupoPagadores(Guid grupoPagadoresId)
@@ -848,19 +841,7 @@ public sealed class ContaPagar : TenantEntity
     }
 
     private static void ValidarRateios(IReadOnlyCollection<RateioPlano> rateios, decimal valorLiquido)
-    {
-        if (rateios.Count == 0)
-        {
-            throw new ArgumentException("Ao menos um rateio é obrigatório.", nameof(rateios));
-        }
-
-        var totalRateio = rateios.Sum(x => x.Valor);
-
-        if (totalRateio != valorLiquido)
-        {
-            throw new ArgumentException("A soma dos rateios deve fechar exatamente o valor líquido.", nameof(rateios));
-        }
-    }
+        => ContaFinanceiraRegras.ValidarRateios(rateios, valorLiquido);
 
     private static decimal CalcularValorLiquido(decimal valorOriginal, decimal valorDesconto, decimal valorJuros, decimal valorMulta)
         => CalculoFinanceiro.ValorLiquido(valorOriginal, valorDesconto, valorJuros, valorMulta);

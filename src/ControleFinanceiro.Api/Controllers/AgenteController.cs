@@ -62,33 +62,10 @@ public sealed class AgenteController(
         if (arquivo is not null && LimitesAnexoAgente.Validar(arquivo.FileName, arquivo.Length) is { } anexoGrande)
             return BadRequestResponse(anexoGrande, "arquivo");
 
-        string? tempPath = null;
-        string? fileName = null;
+        using var anexo = await AnexoTemporario.SalvarAsync(arquivo, cancellationToken);
 
-        if (arquivo is { Length: > 0 })
-        {
-            fileName = arquivo.FileName;
-            tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}{Path.GetExtension(fileName)}");
-            await using var fs = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write);
-            await arquivo.CopyToAsync(fs, cancellationToken);
-        }
-
-        try
-        {
-            var agentRequest = new AgentRequest(mensagem, conversaId)
-            {
-                ArquivoAnexoPath = tempPath,
-                ArquivoAnexoNome = fileName
-            };
-
-            var result = await agentService.ProcessarAsync(agentRequest, cancellationToken);
-            return Ok(MapResponse(result));
-        }
-        finally
-        {
-            if (tempPath is not null && System.IO.File.Exists(tempPath))
-                System.IO.File.Delete(tempPath);
-        }
+        var result = await agentService.ProcessarAsync(ComAnexo(mensagem, conversaId, anexo), cancellationToken);
+        return Ok(MapResponse(result));
     }
 
     [HttpGet("conversas")]
@@ -106,7 +83,8 @@ public sealed class AgenteController(
             {
                 c.Id,
                 c.CreatedAtUtc,
-                UltimaMensagem = c.Mensagens.OrderByDescending(m => m.CreatedAtUtc).FirstOrDefault()
+                UltimaMensagem = c.Mensagens.OrderByDescending(m => m.CreatedAtUtc).FirstOrDefault(),
+                TotalMensagens = c.Mensagens.Count()
             })
             .ToListAsync(cancellationToken);
 
@@ -117,7 +95,7 @@ public sealed class AgenteController(
             c.UltimaMensagem?.Conteudo != null
                 ? (c.UltimaMensagem.Conteudo.Length > 100 ? c.UltimaMensagem.Conteudo[..100] + "..." : c.UltimaMensagem.Conteudo)
                 : null,
-            0)).ToList();
+            c.TotalMensagens)).ToList();
 
         return Ok(resultado);
     }
@@ -211,7 +189,7 @@ public sealed class AgenteController(
     {
         if (string.IsNullOrWhiteSpace(mensagem))
         {
-            Response.StatusCode = StatusCodes.Status400BadRequest;
+            await BadRequestResponse("Mensagem é obrigatória.", "mensagem").ExecuteResultAsync(ControllerContext);
             return;
         }
 
@@ -221,40 +199,17 @@ public sealed class AgenteController(
             return;
         }
 
-        string? tempPath = null;
-        string? fileName = null;
-
-        if (arquivo is { Length: > 0 })
-        {
-            fileName = arquivo.FileName;
-            tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}{Path.GetExtension(fileName)}");
-            await using var fs = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write);
-            await arquivo.CopyToAsync(fs, cancellationToken);
-        }
+        using var anexo = await AnexoTemporario.SalvarAsync(arquivo, cancellationToken);
 
         SetSseHeaders();
 
-        try
-        {
-            var agentRequest = new AgentRequest(mensagem, conversaId)
-            {
-                ArquivoAnexoPath = tempPath,
-                ArquivoAnexoNome = fileName
-            };
+        var result = await ExecuteStreamAsync(ComAnexo(mensagem, conversaId, anexo), cancellationToken);
 
-            var result = await ExecuteStreamAsync(agentRequest, cancellationToken);
-
-            if (result is not null)
-            {
-                var finalJson = System.Text.Json.JsonSerializer.Serialize(MapResponse(result), SseJsonOptions);
-                await Response.WriteAsync($"event: resultado\ndata: {finalJson}\n\n", cancellationToken);
-                await Response.Body.FlushAsync(cancellationToken);
-            }
-        }
-        finally
+        if (result is not null)
         {
-            if (tempPath is not null && System.IO.File.Exists(tempPath))
-                System.IO.File.Delete(tempPath);
+            var finalJson = System.Text.Json.JsonSerializer.Serialize(MapResponse(result), SseJsonOptions);
+            await Response.WriteAsync($"event: resultado\ndata: {finalJson}\n\n", cancellationToken);
+            await Response.Body.FlushAsync(cancellationToken);
         }
     }
 
@@ -277,6 +232,55 @@ public sealed class AgenteController(
         catch (FileNotFoundException)
         {
             return NotFound();
+        }
+    }
+
+    private static AgentRequest ComAnexo(string mensagem, Guid? conversaId, AnexoTemporario? anexo) =>
+        new(mensagem, conversaId)
+        {
+            ArquivoAnexoPath = anexo?.Caminho,
+            ArquivoAnexoNome = anexo?.NomeOriginal
+        };
+
+    /// <summary>
+    /// Arquivo enviado com a pergunta, gravado num caminho temporário enquanto o agente o lê e
+    /// apagado no fim da requisição (CC-05: um só caminho para as rotas com e sem streaming).
+    /// </summary>
+    private sealed class AnexoTemporario : IDisposable
+    {
+        private AnexoTemporario(string caminho, string nomeOriginal)
+        {
+            Caminho = caminho;
+            NomeOriginal = nomeOriginal;
+        }
+
+        public string Caminho { get; }
+        public string NomeOriginal { get; }
+
+        public static async Task<AnexoTemporario?> SalvarAsync(IFormFile? arquivo, CancellationToken cancellationToken)
+        {
+            if (arquivo is not { Length: > 0 })
+                return null;
+
+            var caminho = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}{Path.GetExtension(arquivo.FileName)}");
+            var anexo = new AnexoTemporario(caminho, arquivo.FileName);
+            try
+            {
+                await using var fs = new FileStream(caminho, FileMode.CreateNew, FileAccess.Write);
+                await arquivo.CopyToAsync(fs, cancellationToken);
+                return anexo;
+            }
+            catch
+            {
+                anexo.Dispose();
+                throw;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (System.IO.File.Exists(Caminho))
+                System.IO.File.Delete(Caminho);
         }
     }
 

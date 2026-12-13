@@ -47,30 +47,69 @@ public sealed class HeuristicMatchingService : IHeuristicMatchingService
         IReadOnlyCollection<ContaGerencialHeuristicaData> contas,
         string textoNormalizado)
     {
-        return EncontrarContaPorCategoria(contas, textoNormalizado, ["SUPERMERCADO"], ["SUPERMERC", "SUPERKIT", "SUPERMERCADOS", "SACOLAO"])
-            ?? EncontrarContaPorCategoria(contas, textoNormalizado, ["FARMACIA", "DROGARIA"], ["FARMAC", "DROGAR", "ARAUJO", "PACHECO", "ULTRAFARMA", "PAGUE MENOS", "DROGA RAIA"])
-            ?? EncontrarContaPorCategoria(contas, textoNormalizado, ["COMBUST", "POSTO"], ["POSTO", "COMBUST", "IPIRANGA", "SHELL", "ALE", "PETROBRAS"])
-            ?? EncontrarContaPorCategoria(contas, textoNormalizado, ["APP TAXI", "TAXI", "ONIBUS", "TRANSPORTE"], ["UBER", "99", "CABIFY", "TAXI"])
-            ?? EncontrarContaPorCategoria(contas, textoNormalizado, ["LANCHES", "DELIVERY"], ["IFOOD", "RAPPI", "DELIVERY", "PIZZA", "BURGER", "BURGUER", "LANCH"])
-            ?? EncontrarContaPorCategoria(contas, textoNormalizado, ["RESTAUR"], ["RESTAUR", "SKALLA", "CHURRASC"]);
+        // PRD-08: os marcadores casam por palavra inteira; o sufixo "*" indica prefixo de palavra
+        // ("SUPERMERC*" casa "SUPERMERCADO", mas "ALE" não casa "ALEXANDRE" nem "GALERIA").
+        var tokens = textoNormalizado.Split(' ');
+        return EncontrarContaPorCategoria(contas, tokens, ["SUPERMERCADO"], ["SUPERMERC*", "SUPERKIT", "SACOLAO*"])
+            ?? EncontrarContaPorCategoria(contas, tokens, ["FARMACIA", "DROGARIA"], ["FARMAC*", "DROGAR*", "ARAUJO", "PACHECO", "ULTRAFARMA", "PAGUE MENOS", "DROGA RAIA"])
+            ?? EncontrarContaPorCategoria(contas, tokens, ["COMBUST", "POSTO"], ["POSTO", "COMBUST*", "IPIRANGA", "SHELL", "ALE", "PETROBRAS"])
+            ?? EncontrarContaPorCategoria(contas, tokens, ["APP TAXI", "TAXI", "ONIBUS", "TRANSPORTE"], ["UBER", "99", "99APP", "99POP", "CABIFY", "TAXI"])
+            ?? EncontrarContaPorCategoria(contas, tokens, ["LANCHES", "DELIVERY"], ["IFOOD*", "RAPPI", "DELIVERY", "PIZZA*", "BURGER*", "BURGUER*", "LANCH*"])
+            ?? EncontrarContaPorCategoria(contas, tokens, ["RESTAUR"], ["RESTAUR*", "SKALLA", "CHURRASC*"]);
     }
 
     private static ContaGerencialHeuristicaData? EncontrarContaPorCategoria(
         IReadOnlyCollection<ContaGerencialHeuristicaData> contas,
-        string textoNormalizado,
+        string[] tokens,
         IReadOnlyCollection<string> marcadoresConta,
         IReadOnlyCollection<string> marcadoresLancamento)
     {
-        if (!marcadoresLancamento.Any(marcador => textoNormalizado.Contains(marcador, StringComparison.Ordinal)))
+        if (!marcadoresLancamento.Any(marcador => ContemMarcador(tokens, marcador)))
         {
             return null;
         }
 
+        // Na descrição da conta gerencial os marcadores são radicais ("COMBUST", "RESTAUR"):
+        // casam no início de uma palavra, nunca no meio ("POSTO" não casa "IMPOSTOS").
         return contas.FirstOrDefault(conta =>
         {
-            var descricaoNormalizada = NormalizarTextoHeuristico(conta.Descricao);
-            return marcadoresConta.Any(marcador => descricaoNormalizada.Contains(marcador, StringComparison.Ordinal));
+            var tokensConta = NormalizarTextoHeuristico(conta.Descricao).Split(' ');
+            return marcadoresConta.Any(marcador => ContemMarcador(tokensConta, marcador + "*"));
         });
+    }
+
+    /// <summary>
+    /// Verifica se a sequência de palavras do marcador aparece em <paramref name="tokens"/>. Cada
+    /// palavra tem de ser igual; com sufixo "*", a última palavra pode ser só o início da palavra.
+    /// </summary>
+    internal static bool ContemMarcador(string[] tokens, string marcador)
+    {
+        var prefixo = marcador.EndsWith('*');
+        var palavras = marcador.TrimEnd('*').Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (palavras.Length == 0)
+        {
+            return false;
+        }
+
+        for (var inicio = 0; inicio + palavras.Length <= tokens.Length; inicio++)
+        {
+            var casou = true;
+            for (var i = 0; i < palavras.Length && casou; i++)
+            {
+                var token = tokens[inicio + i];
+                var ultima = i == palavras.Length - 1;
+                casou = ultima && prefixo
+                    ? token.StartsWith(palavras[i], StringComparison.Ordinal)
+                    : string.Equals(token, palavras[i], StringComparison.Ordinal);
+            }
+
+            if (casou)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string NormalizarTextoHeuristico(string? valor)

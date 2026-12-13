@@ -12,16 +12,7 @@ public sealed class TransferenciasControllerTests(CustomWebApplicationFactory fa
 
     private static async Task<Guid> CriarContaBancariaAsync(HttpClient client, string nome)
     {
-        var resp = await client.PostAsJsonAsync("/api/v1/contas-bancarias", new
-        {
-            nome,
-            banco = "Banco Teste",
-            saldoInicial = 5000m,
-            dataSaldoInicial = "2026-01-01"
-        });
-        resp.EnsureSuccessStatusCode();
-        var obj = await resp.Content.ReadFromJsonAsync<ContaBancariaTransfResponse>();
-        return obj!.Id;
+        return await client.CriarContaBancariaAsync(nome, saldoInicial: 5000m);
     }
 
     [Fact]
@@ -130,6 +121,31 @@ public sealed class TransferenciasControllerTests(CustomWebApplicationFactory fa
         var criada = await createResp.Content.ReadFromJsonAsync<TransferenciaResumoResponse>();
 
         var deleteResp = await client.DeleteAsync($"/api/v1/transferencias/{criada!.Id}");
+
+        deleteResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var cancelada = await deleteResp.Content.ReadFromJsonAsync<TransferenciaResumoResponse>();
+        cancelada!.Cancelada.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Delete_DeveCancelarTransferencia_PeloPostCancelar()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var origemId = await CriarContaBancariaAsync(client, "Conta C");
+        var destinoId = await CriarContaBancariaAsync(client, "Conta D");
+
+        var createResp = await client.PostAsJsonAsync("/api/v1/transferencias", new
+        {
+            contaBancariaOrigemId = origemId,
+            contaBancariaDestinoId = destinoId,
+            valor = 100m,
+            dataTransferencia = "2026-07-05"
+        });
+        var criada = await createResp.Content.ReadFromJsonAsync<TransferenciaResumoResponse>();
+
+        var deleteResp = await client.PostAsync($"/api/v1/transferencias/{criada!.Id}/cancelar", null);
 
         deleteResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var cancelada = await deleteResp.Content.ReadFromJsonAsync<TransferenciaResumoResponse>();

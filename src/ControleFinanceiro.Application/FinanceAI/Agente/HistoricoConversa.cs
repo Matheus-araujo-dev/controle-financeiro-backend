@@ -53,8 +53,15 @@ public static class HistoricoConversa
         ordenadas = ordenadas.Skip(inicio).ToList();
 
         var corte = InicioTurnosComFerramentas(ordenadas);
-        var porTurno = chamadas
-            .Where(c => corte.HasValue && c.CreatedAtUtc >= corte.Value)
+        var recentes = chamadas.Where(c => corte.HasValue && c.CreatedAtUtc >= corte.Value).ToList();
+        // LOG-28: o turno de uma chamada é a resposta do assistente que ela referencia (MensagemId).
+        // Registros antigos, sem MensagemId, continuam associados pelo mesmo CreatedAtUtc.
+        var porMensagem = recentes
+            .Where(c => c.MensagemId.HasValue)
+            .GroupBy(c => c.MensagemId!.Value)
+            .ToDictionary(g => g.Key, g => g.OrderBy(c => c.Id).ToList());
+        var porHorario = recentes
+            .Where(c => !c.MensagemId.HasValue)
             .GroupBy(c => c.CreatedAtUtc)
             .ToDictionary(g => g.Key, g => g.OrderBy(c => c.Id).ToList());
 
@@ -74,7 +81,8 @@ public static class HistoricoConversa
             if (resultado.Count == 0)
                 continue;
 
-            if (porTurno.TryGetValue(mensagem.CreatedAtUtc, out var doTurno) && resultado[^1].Role == LlmRole.User)
+            var doTurno = porMensagem.GetValueOrDefault(mensagem.Id) ?? porHorario.GetValueOrDefault(mensagem.CreatedAtUtc);
+            if (doTurno is not null && resultado[^1].Role == LlmRole.User)
             {
                 foreach (var chamada in doTurno)
                 {

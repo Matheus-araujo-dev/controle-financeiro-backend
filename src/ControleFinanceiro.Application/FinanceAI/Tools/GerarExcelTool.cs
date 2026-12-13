@@ -74,7 +74,7 @@ public sealed class GerarExcelTool(IContentGenerator contentGenerator) : IFinanc
         if (context.FileService is null)
             return JsonSerializer.Serialize(new { erro = "Serviço de arquivos não disponível." });
 
-        var nomeArquivo = $"{SanitizeFileName(titulo)}-{DateTime.UtcNow:yyyyMMddHHmmss}.xlsx";
+        var nomeArquivo = NomeArquivoGerado.Criar(titulo, "xlsx");
         var fileOutput = await context.FileService.SalvarAsync(context.FamiliaId, nomeArquivo, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes, cancellationToken);
         context.ArquivosGerados.Add(fileOutput);
 
@@ -86,9 +86,4 @@ public sealed class GerarExcelTool(IContentGenerator contentGenerator) : IFinanc
             mensagem = $"Planilha '{titulo}' gerada com {planilhas.Count} aba(s) e {totalLinhas} linha(s) de dados."
         });
     }
-
-    private static string SanitizeFileName(string name) =>
-        string.Concat(name.Where(c => !Path.GetInvalidFileNameChars().Contains(c)))
-            .Replace(' ', '-')
-            .ToLowerInvariant();
 }

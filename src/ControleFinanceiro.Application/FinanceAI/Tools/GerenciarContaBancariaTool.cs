@@ -1,18 +1,16 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Cadastros.ContasBancarias;
 using ControleFinanceiro.Application.FinanceAI.Agente;
-using ControleFinanceiro.Domain.Cadastros.ContasBancarias;
+using ControleFinanceiro.Contracts.Cadastros.ContasBancarias;
 using ControleFinanceiro.Domain.Identidade;
 using ControleFinanceiro.SharedKernel.Abstractions;
-using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarContaBancariaTool(IAppDbContext db, IClock clock) : IFinanceTool
+/// <summary>Adaptador do agente para contas bancárias: delega ao <see cref="ContaBancariaAppService"/> (ARQ-01).</summary>
+public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_conta_bancaria";
-    public string Description => "Gerencia contas bancárias: criar nova ou atualizar existente. Para listar, use listar_contas_bancarias.";
+    public string Description => "Gerencia contas bancárias: criar nova ou atualizar existente. As contas cadastradas vêm em carregar_contexto.";
     public string InputSchema => """
         {
           "type": "object",
@@ -35,103 +33,66 @@ public sealed class GerenciarContaBancariaTool(IAppDbContext db, IClock clock) :
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var acao = input?["acao"]?.GetValue<string>();
-
-        try
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        return args.Texto("acao") switch
         {
-            return acao switch
-            {
-                "criar" => await CriarAsync(input!, cancellationToken),
-                "atualizar" => await AtualizarAsync(input!, context, cancellationToken),
-                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: criar ou atualizar." })
-            };
-        }
-        catch (InvalidOperationException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
+            "criar" => await CriarAsync(args, cancellationToken),
+            "atualizar" => await AtualizarAsync(args, context, cancellationToken),
+            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar")
+        };
     }
 
-    private async Task<string> CriarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> CriarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        var nome = input["nome"]?.GetValue<string>();
-        var banco = input["banco"]?.GetValue<string>();
+        var conta = await contas.CriarAsync(new CriarContaBancariaRequest(
+            args.TextoObrigatorio("nome", "Nome da conta é obrigatório."),
+            args.TextoObrigatorio("banco", "Banco é obrigatório."),
+            args.Texto("agencia"),
+            args.Texto("numeroConta"),
+            args.Texto("tipoConta"),
+            args.Decimal("saldoInicial") ?? 0m,
+            args.Data("dataSaldoInicial") ?? DataReferencia.Hoje(clock),
+            args.Decimal("limiteCartoesCompartilhado", 0),
+            args.Booleano("ativo") ?? true), ct);
 
-        if (string.IsNullOrWhiteSpace(nome))
-            return JsonSerializer.Serialize(new { erro = "Nome da conta é obrigatório." });
-        if (string.IsNullOrWhiteSpace(banco))
-            return JsonSerializer.Serialize(new { erro = "Nome do banco é obrigatório." });
-
-        var agencia = input["agencia"]?.GetValue<string>();
-        var numeroConta = input["numeroConta"]?.GetValue<string>();
-        var tipoConta = input["tipoConta"]?.GetValue<string>();
-        var saldoInicial = input["saldoInicial"]?.GetValue<decimal>() ?? 0;
-        var dataSaldoInicial = DateOnly.TryParse(input["dataSaldoInicial"]?.GetValue<string>(), out var d)
-            ? d : DataReferencia.Hoje(clock);
-        var limiteCompartilhado = input["limiteCartoesCompartilhado"]?.GetValue<decimal>();
-        var ativo = input["ativo"]?.GetValue<bool>() ?? true;
-
-        var conta = ContaBancaria.Criar(nome, banco, agencia, numeroConta, tipoConta,
-            saldoInicial, dataSaldoInicial, limiteCompartilhado, ativo);
-
-        db.ContasBancarias.Add(conta);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            contaBancariaId = conta.Id,
-            mensagem = $"Conta bancária '{nome}' ({banco}) criada com sucesso."
-        });
+        return RespostaFerramenta.Sucesso($"Conta bancária '{conta.Nome}' criada com sucesso.", new { contaBancariaId = conta.Id });
     }
 
-    private async Task<string> AtualizarAsync(JsonNode input, ToolContext context, CancellationToken ct)
+    private async Task<string> AtualizarAsync(ArgumentosFerramenta args, ToolContext context, CancellationToken ct)
     {
-        if (!Guid.TryParse(input["contaBancariaId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "contaBancariaId é obrigatório." });
+        var id = args.IdObrigatorio("contaBancariaId");
+        var atual = await contas.ObterPorIdAsync(id, ct);
+        if (atual is null)
+            return RespostaFerramenta.NaoEncontrado("contaBancariaId", "Conta bancária não encontrada.");
 
-        var conta = await db.ContasBancarias.FirstOrDefaultAsync(c => c.Id == id, ct);
-        if (conta is null)
-            return JsonSerializer.Serialize(new { erro = "Conta bancária não encontrada." });
-
-        var nome = input["nome"]?.GetValue<string>() ?? conta.Nome;
-        var banco = input["banco"]?.GetValue<string>() ?? conta.Banco;
-        var agencia = input["agencia"]?.GetValue<string>() ?? conta.Agencia;
-        var numeroConta = input["numeroConta"]?.GetValue<string>() ?? conta.NumeroConta;
-        var tipoConta = input["tipoConta"]?.GetValue<string>() ?? conta.TipoConta;
-        var saldoInicial = input["saldoInicial"]?.GetValue<decimal>() ?? conta.SaldoInicial;
-        var dataSaldoInicial = DateOnly.TryParse(input["dataSaldoInicial"]?.GetValue<string>(), out var d)
-            ? d : conta.DataSaldoInicial;
-        var limiteCompartilhado = input["limiteCartoesCompartilhado"]?.GetValue<decimal>() ?? conta.LimiteCartoesCompartilhado;
-        var ativo = input["ativo"]?.GetValue<bool>() ?? conta.Ativo;
-
-        // O saldo inicial reescreve o saldo de todo o histórico da conta: só o
-        // Administrador altera (SEG-13). Membro atualiza os demais dados.
+        // O saldo inicial reescreve o saldo de todo o histórico da conta: só o Administrador
+        // altera (SEG-13). Membro atualiza os demais dados.
+        var saldoInicial = args.Decimal("saldoInicial") ?? atual.SaldoInicial;
+        var dataSaldoInicial = args.Data("dataSaldoInicial") ?? atual.DataSaldoInicial;
         if (context.Papel != PapelFamilia.Administrador
-            && (saldoInicial != conta.SaldoInicial || dataSaldoInicial != conta.DataSaldoInicial))
+            && (saldoInicial != atual.SaldoInicial || dataSaldoInicial != atual.DataSaldoInicial))
         {
-            return JsonSerializer.Serialize(new
-            {
-                erro = "Apenas administradores da família podem alterar o saldo inicial de uma conta bancária.",
-                codigo = CodigoErroFerramenta.Permissao
-            });
+            return ErroFerramenta.Criar(
+                CodigoErroFerramenta.Permissao,
+                "Apenas administradores da família podem alterar o saldo inicial de uma conta bancária.",
+                "saldoInicial");
         }
 
-        conta.Atualizar(nome, banco, agencia, numeroConta, tipoConta,
-            saldoInicial, dataSaldoInicial, limiteCompartilhado, ativo);
+        var conta = await contas.AtualizarAsync(id, new AtualizarContaBancariaRequest(
+            args.Texto("nome") ?? atual.Nome,
+            args.Texto("banco") ?? atual.Banco,
+            args.Texto("agencia") ?? atual.Agencia,
+            args.Texto("numeroConta") ?? atual.NumeroConta,
+            args.Texto("tipoConta") ?? atual.TipoConta,
+            saldoInicial,
+            dataSaldoInicial,
+            args.Decimal("limiteCartoesCompartilhado", 0) ?? atual.LimiteCartoesCompartilhado,
+            args.Booleano("ativo") ?? atual.Ativo,
+            atual.Icone,
+            atual.Cor), ct);
 
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            contaBancariaId = conta.Id,
-            mensagem = $"Conta bancária '{nome}' atualizada com sucesso."
-        });
+        return conta is null
+            ? RespostaFerramenta.NaoEncontrado("contaBancariaId", "Conta bancária não encontrada.")
+            : RespostaFerramenta.Sucesso($"Conta bancária '{conta.Nome}' atualizada com sucesso.", new { contaBancariaId = conta.Id });
     }
 }

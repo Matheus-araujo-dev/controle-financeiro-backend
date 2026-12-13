@@ -188,19 +188,8 @@ public sealed class LiquidacaoMeiosPagamentoTests(CustomWebApplicationFactory fa
 
     private static async Task<Guid> CriarContaBancariaAsync(HttpClient client)
     {
-        var response = await client.PostAsJsonAsync("/api/v1/contas-bancarias", new
-        {
-            nome = "Conta secundaria",
-            banco = "Banco Exemplo",
-            agencia = "0001",
-            numeroConta = "12345-7",
-            tipoConta = "Corrente",
-            saldoInicial = 1000m,
-            dataSaldoInicial = "2026-04-01",
-            ativo = true
-        });
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<IdResponse>())!.Id;
+        return await client.CriarContaBancariaAsync(
+            "Conta secundaria", "Banco Exemplo", 1000m, new DateOnly(2026, 4, 1), "0001", "12345-7", "Corrente");
     }
 
     private static async Task<List<MovimentacaoResumo>> ListarRealizadasAsync(HttpClient client, string recurso, Guid contaId)

@@ -57,7 +57,8 @@ public sealed class AlertasEmailPushService(
                 sub.Endpoint,
                 sub.P256dh,
                 sub.Auth,
-                SubscriptionId = sub.Id
+                SubscriptionId = sub.Id,
+                Subscription = sub
             })
             .AsNoTracking()
             .ToListAsync(ct);
@@ -96,8 +97,8 @@ public sealed class AlertasEmailPushService(
             var diasTexto = u.PushDiasAntecedencia == 1 ? "amanhã" : $"em {u.PushDiasAntecedencia} dias";
             var corpo = $"{contas.Count} conta(s) vencendo {diasTexto} — Total: R$ {total:N2}";
 
-            // Create a lightweight PushSubscription instance for the service interface
-            var sub = CriarPushSubscriptionTemp(u.SubscriptionId, u.UsuarioId, u.FamiliaId, u.Endpoint, u.P256dh, u.Auth);
+            // A inscrição real (com o Id gravado), carregada sem rastreamento (LOG-29).
+            var sub = u.Subscription;
             var resultado = await push.EnviarAsync(sub, $"🔔 Vencimento {dataAlvo:dd/MM}", corpo, ct);
             await TratarResultadoPushAsync(resultado, u.SubscriptionId, u.UsuarioId, AlertaDigitalEnviado.TipoVencimento, chave, hoje, ct);
         }
@@ -108,8 +109,6 @@ public sealed class AlertasEmailPushService(
     private async Task ProcessarLimitesCategoriaAsync(DateOnly hoje, CancellationToken ct)
     {
         var competencia = hoje.ToString("yyyy-MM");
-        var inicioMes = new DateOnly(hoje.Year, hoje.Month, 1);
-        var fimMes = inicioMes.AddMonths(1).AddDays(-1);
 
         var usuariosEmail = await (
             from cfg in db.ConfiguracoesNotificacao
@@ -122,7 +121,7 @@ public sealed class AlertasEmailPushService(
             from cfg in db.ConfiguracoesNotificacao
             join sub in db.PushSubscriptions on cfg.UsuarioId equals sub.UsuarioId
             where cfg.PushAtivo && cfg.PushLimiteCategoria && sub.Ativo
-            select new { cfg.UsuarioId, cfg.FamiliaId, sub.Endpoint, sub.P256dh, sub.Auth, SubscriptionId = sub.Id })
+            select new { cfg.UsuarioId, cfg.FamiliaId, sub.Endpoint, sub.P256dh, sub.Auth, SubscriptionId = sub.Id, Subscription = sub })
             .AsNoTracking()
             .ToListAsync(ct);
 
@@ -132,38 +131,14 @@ public sealed class AlertasEmailPushService(
 
         foreach (var familiaId in todasFamilias)
         {
-            var metas = await (
-                from m in db.MetasOrcamento
-                join cg in db.ContasGerenciais on m.ContaGerencialId equals cg.Id
-                where m.FamiliaId == familiaId && m.Competencia == competencia
-                select new { m.ContaGerencialId, m.ValorMeta, CategoriaNome = cg.Descricao })
-                .AsNoTracking()
-                .ToListAsync(ct);
-
-            if (metas.Count == 0) continue;
-
-            var realizados = await (
-                from r in db.RateiosContaGerencial
-                join cp in db.ContasPagar on r.ContaPagarId equals cp.Id
-                where r.FamiliaId == familiaId
-                   && r.ContaPagarId.HasValue
-                   && cp.StatusContaId != StatusConta.CanceladaId
-                   && cp.DataVencimento >= inicioMes
-                   && cp.DataVencimento <= fimMes
-                group r.Valor by r.ContaGerencialId into g
-                select new { ContaGerencialId = g.Key, Total = g.Sum() })
-                .AsNoTracking()
-                .ToListAsync(ct);
-
-            var realizadoMap = realizados.ToDictionary(x => x.ContaGerencialId, x => x.Total);
+            var metas = await MetasOrcamentoEmAlerta.ConsultarAsync(db, familiaId, hoje, ct);
 
             foreach (var meta in metas)
             {
-                var realizado = realizadoMap.GetValueOrDefault(meta.ContaGerencialId, 0m);
-                var percentual = meta.ValorMeta > 0 ? realizado / meta.ValorMeta : 0m;
-                if (percentual < 0.90m) continue;
+                var realizado = meta.Realizado;
+                var percentual = meta.Percentual;
 
-                var chaveBase = $"{meta.ContaGerencialId}:{competencia}";
+                var chaveBase = meta.ChaveAviso(competencia);
                 var emoji = percentual >= 1m ? "🚨" : "⚠️";
                 var pct = (percentual * 100m).ToString("N0");
 
@@ -171,7 +146,7 @@ public sealed class AlertasEmailPushService(
                 foreach (var u in usuariosEmail.Where(x => x.FamiliaId == familiaId))
                 {
                     var chave = $"email:{chaveBase}";
-                    if (await JaEnviouAsync(u.UsuarioId, AlertaDigitalEnviado.CanalEmail, AlertaDigitalEnviado.TipoLimiteCategoria, chave, hoje, ct))
+                    if (await JaEnviouAsync(u.UsuarioId, AlertaDigitalEnviado.CanalEmail, AlertaDigitalEnviado.TipoLimiteCategoria, chave, null, ct))
                         continue;
 
                     var html = $"<p>{emoji} <strong>Alerta de orçamento — {WebUtility.HtmlEncode(meta.CategoriaNome)}</strong></p>" +
@@ -187,11 +162,11 @@ public sealed class AlertasEmailPushService(
                 foreach (var u in usuariosPush.Where(x => x.FamiliaId == familiaId))
                 {
                     var chave = $"push:{u.SubscriptionId}:{chaveBase}";
-                    if (await JaEnviouAsync(u.UsuarioId, AlertaDigitalEnviado.CanalPush, AlertaDigitalEnviado.TipoLimiteCategoria, chave, hoje, ct))
+                    if (await JaEnviouAsync(u.UsuarioId, AlertaDigitalEnviado.CanalPush, AlertaDigitalEnviado.TipoLimiteCategoria, chave, null, ct))
                         continue;
 
                     var corpo = $"Realizado: R$ {realizado:N2} de R$ {meta.ValorMeta:N2} ({pct}%)";
-                    var sub = CriarPushSubscriptionTemp(u.SubscriptionId, u.UsuarioId, u.FamiliaId, u.Endpoint, u.P256dh, u.Auth);
+                    var sub = u.Subscription;
                     var resultado = await push.EnviarAsync(sub, $"{emoji} {meta.CategoriaNome}", corpo, ct);
                     await TratarResultadoPushAsync(resultado, u.SubscriptionId, u.UsuarioId, AlertaDigitalEnviado.TipoLimiteCategoria, chave, hoje, ct);
                 }
@@ -243,13 +218,14 @@ public sealed class AlertasEmailPushService(
     }
 
     private Task<bool> JaEnviouAsync(
-        Guid usuarioId, string canal, string tipo, string chave, DateOnly dataEnvio, CancellationToken ct) =>
+        Guid usuarioId, string canal, string tipo, string chave, DateOnly? dataEnvio, CancellationToken ct) =>
+        // Sem data: o aviso vale para qualquer dia (LOG-16, limite de orçamento por faixa e competência).
         db.AlertasDigitaisEnviados.AnyAsync(
             a => a.UsuarioId == usuarioId
               && a.Canal == canal
               && a.TipoAlerta == tipo
               && a.ChaveReferencia == chave
-              && a.DataEnvio == dataEnvio,
+              && (dataEnvio == null || a.DataEnvio == dataEnvio),
             ct);
 
     private async Task RegistrarEnvioAsync(
@@ -291,13 +267,5 @@ public sealed class AlertasEmailPushService(
             inscricao.Desativar();
             await db.SaveChangesAsync(ct);
         }
-    }
-
-    // Cria uma instância temporária de PushSubscription apenas para passar ao serviço
-    private static PushSubscription CriarPushSubscriptionTemp(
-        Guid id, Guid usuarioId, Guid familiaId, string endpoint, string p256dh, string auth)
-    {
-        var sub = PushSubscription.Registrar(familiaId, usuarioId, endpoint, p256dh, auth);
-        return sub;
     }
 }

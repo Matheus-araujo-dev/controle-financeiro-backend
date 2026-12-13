@@ -12,16 +12,7 @@ public sealed class PlanosControllerTests(CustomWebApplicationFactory factory) :
 
     private static async Task<Guid> CriarContaBancariaAsync(HttpClient client, string nome = "Caixa Plano")
     {
-        var resp = await client.PostAsJsonAsync("/api/v1/contas-bancarias", new
-        {
-            nome,
-            banco = "Banco Teste",
-            saldoInicial = 0m,
-            dataSaldoInicial = "2026-01-01"
-        });
-        resp.EnsureSuccessStatusCode();
-        var obj = await resp.Content.ReadFromJsonAsync<ContaBancariaResumoResponse>();
-        return obj!.Id;
+        return await client.CriarContaBancariaAsync(nome);
     }
 
     [Fact]
@@ -203,6 +194,29 @@ public sealed class PlanosControllerTests(CustomWebApplicationFactory factory) :
         var criado = await createResp.Content.ReadFromJsonAsync<PlanoResumoResponse>();
 
         var deleteResp = await client.DeleteAsync($"/api/v1/planos/{criado!.Id}");
+
+        deleteResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var plano = await deleteResp.Content.ReadFromJsonAsync<PlanoResumoResponse>();
+        plano!.Cancelado.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Delete_DeveCancelarPlano_PeloPostCancelar()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var contaId = await CriarContaBancariaAsync(client);
+        var createResp = await client.PostAsJsonAsync("/api/v1/planos", new
+        {
+            nome = "Plano Cancelar",
+            valorMensal = 150m,
+            numParcelas = 3,
+            contaBancariaCaixaId = contaId
+        });
+        var criado = await createResp.Content.ReadFromJsonAsync<PlanoResumoResponse>();
+
+        var deleteResp = await client.PostAsync($"/api/v1/planos/{criado!.Id}/cancelar", null);
 
         deleteResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var plano = await deleteResp.Content.ReadFromJsonAsync<PlanoResumoResponse>();

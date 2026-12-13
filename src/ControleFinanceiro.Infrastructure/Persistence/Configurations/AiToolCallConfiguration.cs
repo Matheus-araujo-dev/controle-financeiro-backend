@@ -21,5 +21,10 @@ public sealed class AiToolCallConfiguration : IEntityTypeConfiguration<AiToolCal
             .IsRequired();
 
         builder.HasIndex(x => x.ConversaId);
+        builder.HasIndex(x => x.MensagemId);
+        builder.HasOne<AiMensagem>()
+            .WithMany()
+            .HasForeignKey(x => x.MensagemId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }

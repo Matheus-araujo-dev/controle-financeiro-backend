@@ -84,7 +84,7 @@ public static class FaturaCartaoCompetencia
         }
 
         return new Resultado(
-            $"{competenciaBase.Year:D4}-{competenciaBase.Month:D2}",
+            Competencia.De(competenciaBase).ToString(),
             dataFechamento,
             dataVencimento);
     }
@@ -110,7 +110,7 @@ public static class FaturaCartaoCompetencia
         var dataFechamento = CriarDataSegura(competenciaBase.Year, competenciaBase.Month, diaFechamento);
 
         return new Resultado(
-            $"{competenciaBase.Year:D4}-{competenciaBase.Month:D2}",
+            Competencia.De(competenciaBase).ToString(),
             dataFechamento,
             dataVencimento);
     }
@@ -122,8 +122,7 @@ public static class FaturaCartaoCompetencia
     /// </summary>
     public static (DateOnly Inicio, DateOnly Fim) IntervaloDeVencimentos(string competencia, int diaFechamento, int diaVencimento)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(competencia);
-        var mes = DateOnly.ParseExact(competencia.Trim() + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var mes = Competencia.Parse(competencia, nameof(competencia)).PrimeiroDia;
         if (diaVencimento <= diaFechamento)
         {
             mes = mes.AddMonths(1);

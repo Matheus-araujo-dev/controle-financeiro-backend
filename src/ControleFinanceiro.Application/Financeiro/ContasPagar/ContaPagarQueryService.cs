@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Cache;
 using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Common.Pagination;
@@ -39,7 +40,9 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
             join recebedor in dbContext.Pessoas.AsNoTracking() on conta.RecebedorId equals recebedor.Id
             join forma in dbContext.FormasPagamento.AsNoTracking() on conta.FormaPagamentoId equals forma.Id
             join status in dbContext.StatusContas.AsNoTracking() on conta.StatusContaId equals status.Id
-            where !conta.CartaoId.HasValue || incluirEmFatura
+            // PRD-06: compra de cartão só entra quando o filtro pede EM_FATURA, e só as que estão EM_FATURA
+            // (as liquidadas pela fatura já estão na conta da fatura).
+            where !conta.CartaoId.HasValue || (incluirEmFatura && conta.StatusContaId == StatusConta.EmFaturaId)
             select new
             {
                 conta.Id,
@@ -63,28 +66,36 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
                 conta.QuantidadeParcelas,
                 conta.NumeroParcela,
                 conta.GrupoParcelamentoId,
-                conta.EhRecorrente
+                conta.EhRecorrente,
+                // Já pago das contas PARCIAL (PRD-06): os totais em aberto usam o saldo, não o valor cheio.
+                ValorPagoParcial = conta.StatusContaId == StatusConta.ParcialId
+                    ? dbContext.MovimentacoesFinanceiras
+                        .Where(m => m.ContaPagarId == conta.Id &&
+                                    m.Natureza == NaturezaMovimentacao.Realizada &&
+                                    m.StatusMovimentacaoId != StatusMovimentacao.CanceladaId)
+                        .Sum(m => (decimal?)m.Valor) ?? 0m
+                    : 0m
             };
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
+            var termo = PadraoLike.Contem(query.Search);
             consulta = consulta.Where(x =>
-                EF.Functions.Like(x.Descricao.ToLower(), termo) ||
-                (x.NumeroDocumento != null && EF.Functions.Like(x.NumeroDocumento.ToLower(), termo)) ||
-                EF.Functions.Like(x.RecebedorNome.ToLower(), termo));
+                EF.Functions.Like(x.Descricao.ToLower(), termo, PadraoLike.Escape) ||
+                (x.NumeroDocumento != null && EF.Functions.Like(x.NumeroDocumento.ToLower(), termo, PadraoLike.Escape)) ||
+                EF.Functions.Like(x.RecebedorNome.ToLower(), termo, PadraoLike.Escape));
         }
 
         if (!string.IsNullOrWhiteSpace(query.NumeroDocumento))
         {
-            var termo = $"%{query.NumeroDocumento.Trim().ToLower()}%";
-            consulta = consulta.Where(x => x.NumeroDocumento != null && EF.Functions.Like(x.NumeroDocumento.ToLower(), termo));
+            var termo = PadraoLike.Contem(query.NumeroDocumento);
+            consulta = consulta.Where(x => x.NumeroDocumento != null && EF.Functions.Like(x.NumeroDocumento.ToLower(), termo, PadraoLike.Escape));
         }
 
         if (!string.IsNullOrWhiteSpace(query.Descricao))
         {
-            var termo = $"%{query.Descricao.Trim().ToLower()}%";
-            consulta = consulta.Where(x => EF.Functions.Like(x.Descricao.ToLower(), termo));
+            var termo = PadraoLike.Contem(query.Descricao);
+            consulta = consulta.Where(x => EF.Functions.Like(x.Descricao.ToLower(), termo, PadraoLike.Escape));
         }
 
         var recebedorIds = NormalizarIds(query.RecebedorId, query.RecebedorIds);
@@ -211,13 +222,13 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
             .Select(g => new
             {
                 Pendente = g.Sum(x => x.StatusCodigo == "PENDENTE" || x.StatusCodigo == "VENCIDA" || x.StatusCodigo == "PARCIAL"
-                    ? x.ValorLiquido
+                    ? x.ValorLiquido - x.ValorPagoParcial
                     : 0m),
                 Vencido = g.Sum(x => x.DataVencimento < hoje && (x.StatusCodigo == "PENDENTE" || x.StatusCodigo == "VENCIDA" || x.StatusCodigo == "PARCIAL")
-                    ? x.ValorLiquido
+                    ? x.ValorLiquido - x.ValorPagoParcial
                     : 0m),
                 VencendoHoje = g.Sum(x => x.DataVencimento == hoje && (x.StatusCodigo == "PENDENTE" || x.StatusCodigo == "VENCIDA" || x.StatusCodigo == "PARCIAL")
-                    ? x.ValorLiquido
+                    ? x.ValorLiquido - x.ValorPagoParcial
                     : 0m),
                 Liquidado = g.Sum(x => x.StatusCodigo == "LIQUIDADA" ? x.ValorLiquido : 0m)
             })
@@ -227,7 +238,8 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
         var totalVencendoHoje = resumo?.VencendoHoje ?? 0m;
         var totalLiquidado = resumo?.Liquidado ?? 0m;
 
-        var paginados = await consulta.ApplyPagination(query).ToArrayAsync(cancellationToken);
+        // Desempate por Id (PRD-06): sem ele, itens com a mesma chave de ordenação repetiam ou sumiam entre páginas.
+        var paginados = await consulta.DesempatarPor(x => x.Id).ApplyPagination(query).ToArrayAsync(cancellationToken);
 
         // Batch ValorPago only for PARCIAL items (1 extra round-trip at most per page)
         var parcialIds = paginados.Where(x => x.StatusCodigo == "PARCIAL").Select(x => x.Id).ToArray();
@@ -624,7 +636,10 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
         ContaPagarCursorQueryRequest query,
         CancellationToken cancellationToken)
     {
-        var incluirEmFaturaCursor = query.StatusCodigos?.Contains("EM_FATURA") ?? false;
+        // LOG-26: status normalizados como na listagem paginada, com o status efetivo VENCIDA.
+        var statusCodigosCursor = NormalizarStatusCodigos(null, query.StatusCodigos);
+        var incluirEmFaturaCursor = statusCodigosCursor.Contains("EM_FATURA");
+        var hojeCursor = DataReferencia.Hoje(clock);
 
         var consultaBase =
             from conta in dbContext.ContasPagar.AsNoTracking()
@@ -655,10 +670,10 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
+            var termo = PadraoLike.Contem(query.Search);
             consultaBase = consultaBase.Where(x =>
-                EF.Functions.Like(x.Descricao.ToLower(), termo) ||
-                EF.Functions.Like(x.RecebedorNome.ToLower(), termo));
+                EF.Functions.Like(x.Descricao.ToLower(), termo, PadraoLike.Escape) ||
+                EF.Functions.Like(x.RecebedorNome.ToLower(), termo, PadraoLike.Escape));
         }
 
         if (query.RecebedorId.HasValue)
@@ -670,8 +685,16 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
         if (query.DataVencimentoFinal.HasValue)
             consultaBase = consultaBase.Where(x => x.DataVencimento <= query.DataVencimentoFinal.Value);
 
-        if (query.StatusCodigos is { Length: > 0 })
-            consultaBase = consultaBase.Where(x => query.StatusCodigos.Contains(x.StatusCodigo));
+        if (statusCodigosCursor.Length > 0)
+        {
+            var statusFiltrados = statusCodigosCursor.Where(status => status != "VENCIDA").ToArray();
+            consultaBase = statusCodigosCursor.Contains("VENCIDA")
+                ? consultaBase.Where(x =>
+                    statusFiltrados.Contains(x.StatusCodigo) ||
+                    x.StatusCodigo == "VENCIDA" ||
+                    (x.StatusCodigo == "PENDENTE" && x.DataVencimento < hojeCursor))
+                : consultaBase.Where(x => statusFiltrados.Contains(x.StatusCodigo));
+        }
 
         // Aplica cursor: WHERE (DataVencimento, Id) > (cursorDate, cursorId)
         var cursor = CursorPaginationHelper.DecodeCursor(query.AfterCursor);
@@ -691,26 +714,28 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
         var pageSize = query.NormalizedPageSize;
         var rows = await consultaBase.Take(pageSize + 1).ToListAsync(cancellationToken);
 
-        var items = rows.Select(x => new ContaPagarResumoResponse(
-            x.Id,
-            x.NumeroDocumento,
-            x.Descricao,
-            x.RecebedorId,
-            x.RecebedorNome,
+        var items = rows
+            .Select(x => (x, Status: ResolverStatusEfetivo(x.StatusCodigo, x.StatusNome, x.DataVencimento, hojeCursor)))
+            .Select(par => new ContaPagarResumoResponse(
+            par.x.Id,
+            par.x.NumeroDocumento,
+            par.x.Descricao,
+            par.x.RecebedorId,
+            par.x.RecebedorNome,
             null,
-            x.DataEmissao,
-            x.DataVencimento,
-            x.DataLiquidacao,
-            x.FormaPagamentoId,
-            x.FormaPagamentoNome,
-            x.ValorLiquido,
+            par.x.DataEmissao,
+            par.x.DataVencimento,
+            par.x.DataLiquidacao,
+            par.x.FormaPagamentoId,
+            par.x.FormaPagamentoNome,
+            par.x.ValorLiquido,
             null,
-            x.StatusCodigo,
-            x.StatusNome,
-            x.QuantidadeParcelas,
-            x.NumeroParcela,
-            x.GrupoParcelamentoId,
-            x.EhRecorrente)).ToList();
+            par.Status.Codigo,
+            par.Status.Nome,
+            par.x.QuantidadeParcelas,
+            par.x.NumeroParcela,
+            par.x.GrupoParcelamentoId,
+            par.x.EhRecorrente)).ToList();
 
         return CursorPaginationHelper.FromList(
             items,

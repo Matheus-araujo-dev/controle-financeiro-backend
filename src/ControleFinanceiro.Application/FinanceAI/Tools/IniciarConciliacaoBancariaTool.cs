@@ -4,6 +4,8 @@ using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Conciliacao;
 using Microsoft.EntityFrameworkCore;
 
+using ControleFinanceiro.Application.FinanceAI.Agente;
+
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 public sealed class IniciarConciliacaoBancariaTool(IAppDbContext db, ConciliacaoAppService conciliacao) : IFinanceTool
@@ -88,16 +90,19 @@ public sealed class IniciarConciliacaoBancariaTool(IAppDbContext db, Conciliacao
                     ignorados = ignorados.Length,
                     comSugestao,
                     valorTotalPendente = pendentes.Sum(i => i.Valor),
-                    valorTotalConciliado = conciliados.Sum(i => i.Valor)
+                    valorTotalConciliado = conciliados.Sum(i => i.Valor),
+                    linhasIgnoradas = resultado.LinhasIgnoradas
                 },
                 instrucao = pendentes.Length > 0
                     ? $"Há {pendentes.Length} itens pendentes ({comSugestao} com sugestão de match). Use buscar_conciliacoes_bancarias com o conciliacaoId para ver os detalhes, e gerenciar_item_conciliacao_bancaria para conciliar ou ignorar cada item."
                     : "Todos os itens já foram processados."
             });
         }
-        catch (Exception ex) when (ex.Message.Contains("Formato") || ex.Message.Contains("Arquivo") || ex.Message.Contains("transacao"))
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or FormatException or InvalidDataException)
         {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
+            // CC-03: classifica pelo tipo da exceção, não pelo texto da mensagem.
+            return ErroFerramenta.Criar(CodigoErroFerramenta.RegraNegocio, ex.Message,
+                proximoPasso: "Explique o problema ao usuário e ajuste os dados com ele antes de tentar de novo.");
         }
     }
 }

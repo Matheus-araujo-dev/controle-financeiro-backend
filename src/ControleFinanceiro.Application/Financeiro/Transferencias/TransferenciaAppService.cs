@@ -82,20 +82,14 @@ public sealed class TransferenciaAppService(IAppDbContext dbContext)
         var page = Math.Max(1, query.Page);
         var totalPages = (int)Math.Ceiling(total / (double)pageSize);
 
-        var ids = await q
-            .OrderByDescending(x => x.DataTransferencia)
-            .ThenByDescending(x => x.CreatedAtUtc)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .Select(x => x.Id)
+        // Uma consulta para a página inteira, com os nomes das contas por join (PERF-06).
+        var items = await Projetar(q
+                .OrderByDescending(x => x.DataTransferencia)
+                .ThenByDescending(x => x.CreatedAtUtc)
+                .ThenBy(x => x.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize))
             .ToListAsync(cancellationToken);
-
-        var items = new List<TransferenciaResumoResponse>(ids.Count);
-        foreach (var id in ids)
-        {
-            var item = await ProjetarAsync(id, cancellationToken);
-            if (item is not null) items.Add(item);
-        }
 
         return new TransferenciaListResponse(items, page, pageSize, total, totalPages);
     }
@@ -131,12 +125,14 @@ public sealed class TransferenciaAppService(IAppDbContext dbContext)
         return await ProjetarAsync(id, cancellationToken);
     }
 
-    private async Task<TransferenciaResumoResponse?> ProjetarAsync(
+    private Task<TransferenciaResumoResponse?> ProjetarAsync(
         Guid id,
         CancellationToken cancellationToken)
+        => Projetar(dbContext.Transferencias.Where(x => x.Id == id)).SingleOrDefaultAsync(cancellationToken);
+
+    private IQueryable<TransferenciaResumoResponse> Projetar(IQueryable<Transferencia> transferencias)
     {
-        return await dbContext.Transferencias
-            .Where(x => x.Id == id)
+        return transferencias
             .Join(dbContext.ContasBancarias,
                 t => t.ContaBancariaOrigemId,
                 o => o.Id,
@@ -154,7 +150,6 @@ public sealed class TransferenciaAppService(IAppDbContext dbContext)
                     x.t.DataTransferencia,
                     x.t.Descricao,
                     x.t.Cancelada,
-                    x.t.CreatedAtUtc))
-            .SingleOrDefaultAsync(cancellationToken);
+                    x.t.CreatedAtUtc));
     }
 }

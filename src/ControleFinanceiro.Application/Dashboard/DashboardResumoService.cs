@@ -35,8 +35,8 @@ public sealed class DashboardResumoService(IAppDbContext dbContext, DashboardDbH
         var contaBancariaIds = query.ContaBancariaIds;
 
         var saldoAtual = await db.CalcularSaldoRealizadoAteAsync(DateOnly.MaxValue, contaBancariaIds, cancellationToken);
-        var totalAPagar = await CalcularTotalPendenteContasPagarAsync(dataFinal, cancellationToken);
-        var totalAReceber = await CalcularTotalPendenteContasReceberAsync(dataFinal, cancellationToken);
+        var totalAPagar = await CalcularTotalPendenteContasPagarAsync(dataFinal, contaBancariaIds, cancellationToken);
+        var totalAReceber = await CalcularTotalPendenteContasReceberAsync(dataFinal, contaBancariaIds, cancellationToken);
 
         var contasVencidas = await CarregarContasVencidasAsync(dataReferencia, cancellationToken);
         var contasAVencer = await CarregarContasAVencerAsync(dataReferencia, dataFinal, cancellationToken);
@@ -50,20 +50,40 @@ public sealed class DashboardResumoService(IAppDbContext dbContext, DashboardDbH
             contasVencidas, contasAVencer, movimentacoesRecentes);
     }
 
-    private async Task<decimal> CalcularTotalPendenteContasPagarAsync(DateOnly dataFinal, CancellationToken cancellationToken) =>
-        await db.ContasPagarSemDuplicarFatura()
+    // PRD-07: com filtro de contas bancárias, entram as contas daquela(s) conta(s) e as que ainda não
+    // têm conta bancária definida (podem ser pagas por qualquer uma). Os totais incluem as vencidas
+    // (sem limite inferior) de propósito: o atraso também sai do saldo projetado.
+    private async Task<decimal> CalcularTotalPendenteContasPagarAsync(
+        DateOnly dataFinal, IReadOnlyCollection<Guid>? contaBancariaIds, CancellationToken cancellationToken)
+    {
+        var consulta = db.ContasPagarSemDuplicarFatura()
             .Where(c => c.StatusContaId != StatusConta.LiquidadaId &&
                         c.StatusContaId != StatusConta.CanceladaId &&
-                        c.DataVencimento <= dataFinal)
+                        c.DataVencimento <= dataFinal);
+        if (contaBancariaIds is { Count: > 0 })
+        {
+            var ids = contaBancariaIds.ToArray();
+            consulta = consulta.Where(c => c.ContaBancariaId == null || ids.Contains(c.ContaBancariaId.Value));
+        }
 
-            .SumAsync(c => (decimal?)c.ValorLiquido, cancellationToken) ?? 0m;
+        return await consulta.SumAsync(c => (decimal?)c.ValorLiquido, cancellationToken) ?? 0m;
+    }
 
-    private async Task<decimal> CalcularTotalPendenteContasReceberAsync(DateOnly dataFinal, CancellationToken cancellationToken) =>
-        await dbContext.ContasReceber.AsNoTracking()
+    private async Task<decimal> CalcularTotalPendenteContasReceberAsync(
+        DateOnly dataFinal, IReadOnlyCollection<Guid>? contaBancariaIds, CancellationToken cancellationToken)
+    {
+        var consulta = dbContext.ContasReceber.AsNoTracking()
             .Where(c => c.StatusContaId != StatusConta.LiquidadaId &&
                         c.StatusContaId != StatusConta.CanceladaId &&
-                        c.DataVencimento <= dataFinal)
-            .SumAsync(c => (decimal?)c.ValorLiquido, cancellationToken) ?? 0m;
+                        c.DataVencimento <= dataFinal);
+        if (contaBancariaIds is { Count: > 0 })
+        {
+            var ids = contaBancariaIds.ToArray();
+            consulta = consulta.Where(c => c.ContaBancariaId == null || ids.Contains(c.ContaBancariaId.Value));
+        }
+
+        return await consulta.SumAsync(c => (decimal?)c.ValorLiquido, cancellationToken) ?? 0m;
+    }
 
     private async Task<IReadOnlyList<DashboardContaResumoResponse>> CarregarContasVencidasAsync(
         DateOnly dataReferencia, CancellationToken cancellationToken)

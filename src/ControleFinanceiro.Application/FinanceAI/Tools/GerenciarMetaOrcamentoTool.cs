@@ -1,22 +1,25 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
-using ControleFinanceiro.Domain.Financeiro;
-using Microsoft.EntityFrameworkCore;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.Financeiro.Orcamentos;
+using ControleFinanceiro.Contracts.Financeiro.Orcamentos;
+using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarMetaOrcamentoTool(IAppDbContext db) : IFinanceTool
+/// <summary>
+/// Adaptador do agente para metas de orçamento: delega ao <see cref="OrcamentoAppService"/>
+/// (ARQ-01), que só aceita categorias de despesa sem filhas, como na tela.
+/// </summary>
+public sealed class GerenciarMetaOrcamentoTool(OrcamentoAppService orcamentos, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_meta_orcamento";
-    public string Description => "Cria, atualiza ou exclui metas de orçamento por categoria e competência. Para consultar metas vs realizado, use buscar_metas_orcamento.";
+    public string Description => "Cria, atualiza ou exclui metas de orçamento por categoria e competência. Criar numa categoria/competência que já tem meta atualiza o valor. Para consultar metas vs realizado, use buscar_metas_orcamento.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
             "acao":              { "type": "string",  "enum": ["criar", "atualizar", "excluir"], "description": "Ação a executar" },
-            "metaId":            { "type": "string",  "description": "ID da meta (obrigatório para atualizar)" },
-            "contaGerencialId":  { "type": "string",  "description": "ID da categoria financeira (criar)" },
+            "metaId":            { "type": "string",  "description": "ID da meta (obrigatório para atualizar e excluir)" },
+            "contaGerencialId":  { "type": "string",  "description": "ID da categoria de despesa (criar)" },
             "competencia":       { "type": "string",  "description": "Competência no formato yyyy-MM (criar)" },
             "valorMeta":         { "type": "number",  "description": "Valor da meta em reais (criar e atualizar)" }
           },
@@ -26,110 +29,46 @@ public sealed class GerenciarMetaOrcamentoTool(IAppDbContext db) : IFinanceTool
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var acao = input?["acao"]?.GetValue<string>();
-
-        try
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        return args.Texto("acao") switch
         {
-            return acao switch
-            {
-                "criar" => await CriarAsync(input!, cancellationToken),
-                "atualizar" => await AtualizarAsync(input!, cancellationToken),
-                "excluir" => await ExcluirAsync(input!, cancellationToken),
-                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: criar, atualizar ou excluir." })
-            };
-        }
-        catch (InvalidOperationException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
+            "criar" => await SalvarAsync(
+                args.IdObrigatorio("contaGerencialId"),
+                args.TextoObrigatorio("competencia", "Competência é obrigatória (formato yyyy-MM)."),
+                args,
+                cancellationToken),
+            "atualizar" => await AtualizarAsync(args, cancellationToken),
+            "excluir" => await ExcluirAsync(args, cancellationToken),
+            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar", "excluir")
+        };
     }
 
-    private async Task<string> CriarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> AtualizarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        var contaGerencialIdStr = input["contaGerencialId"]?.GetValue<string>();
-        var competencia = input["competencia"]?.GetValue<string>();
-        var valorMeta = input["valorMeta"]?.GetValue<decimal>() ?? 0;
-
-        if (!Guid.TryParse(contaGerencialIdStr, out var contaGerencialId))
-            return JsonSerializer.Serialize(new { erro = "contaGerencialId é obrigatório e deve ser um ID válido." });
-
-        if (string.IsNullOrWhiteSpace(competencia))
-            return JsonSerializer.Serialize(new { erro = "Competência é obrigatória (formato yyyy-MM)." });
-
-        if (valorMeta <= 0)
-            return JsonSerializer.Serialize(new { erro = "Valor da meta deve ser maior que zero." });
-
-        var contaExiste = await db.ContasGerenciais.AsNoTracking()
-            .AnyAsync(c => c.Id == contaGerencialId, ct);
-        if (!contaExiste)
-            return JsonSerializer.Serialize(new { erro = "Categoria (conta gerencial) não encontrada. Use listar_categorias para obter o ID correto." });
-
-        var duplicada = await db.MetasOrcamento.AsNoTracking()
-            .AnyAsync(m => m.ContaGerencialId == contaGerencialId && m.Competencia == competencia.Trim(), ct);
-        if (duplicada)
-            return JsonSerializer.Serialize(new { erro = $"Já existe uma meta para esta categoria na competência {competencia}. Use a ação 'atualizar' para alterar o valor." });
-
-        var meta = MetaOrcamento.Criar(contaGerencialId, competencia, valorMeta);
-
-        db.MetasOrcamento.Add(meta);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            metaId = meta.Id,
-            mensagem = $"Meta de orçamento criada: R$ {valorMeta:N2} para competência {competencia}."
-        });
+        var meta = await orcamentos.ObterMetaAsync(args.IdObrigatorio("metaId"), ct);
+        return meta is null
+            ? RespostaFerramenta.NaoEncontrado("metaId", "Meta de orçamento não encontrada.")
+            : await SalvarAsync(meta.ContaGerencialId, meta.Competencia, args, ct);
     }
 
-    private async Task<string> AtualizarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> SalvarAsync(Guid contaGerencialId, string competencia, ArgumentosFerramenta args, CancellationToken ct)
     {
-        if (!Guid.TryParse(input["metaId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "metaId é obrigatório." });
+        var meta = await orcamentos.UpsertMetaAsync(
+            new UpsertMetaOrcamentoRequest(contaGerencialId, competencia, args.Decimal("valorMeta") ?? 0m),
+            ct);
 
-        var valorMeta = input["valorMeta"]?.GetValue<decimal>();
-        if (valorMeta is null || valorMeta <= 0)
-            return JsonSerializer.Serialize(new { erro = "Valor da meta deve ser maior que zero." });
-
-        var meta = await db.MetasOrcamento
-            .FirstOrDefaultAsync(m => m.Id == id, ct);
-
-        if (meta is null)
-            return JsonSerializer.Serialize(new { erro = "Meta de orçamento não encontrada." });
-
-        meta.Atualizar(valorMeta.Value);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            mensagem = $"Meta atualizada para R$ {valorMeta.Value:N2} na competência {meta.Competencia}."
-        });
+        return RespostaFerramenta.Sucesso(
+            $"Meta de orçamento salva: R$ {meta.ValorMeta:N2} para a competência {meta.Competencia}.",
+            new { metaId = meta.Id });
     }
 
-    private async Task<string> ExcluirAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> ExcluirAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        if (!Guid.TryParse(input["metaId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "metaId é obrigatório." });
+        var id = args.IdObrigatorio("metaId");
+        var meta = await orcamentos.ObterMetaAsync(id, ct);
+        if (meta is null || !await orcamentos.RemoverMetaAsync(id, ct))
+            return RespostaFerramenta.NaoEncontrado("metaId", "Meta de orçamento não encontrada.");
 
-        var meta = await db.MetasOrcamento
-            .FirstOrDefaultAsync(m => m.Id == id, ct);
-
-        if (meta is null)
-            return JsonSerializer.Serialize(new { erro = "Meta de orçamento não encontrada." });
-
-        db.MetasOrcamento.Remove(meta);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            mensagem = $"Meta de orçamento da competência {meta.Competencia} excluída."
-        });
+        return RespostaFerramenta.Sucesso($"Meta de orçamento da competência {meta.Competencia} excluída.");
     }
 }

@@ -68,7 +68,9 @@ O backend tem base sólida (ver seção 12): filtro global de tenant em todas as
 
 Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo problema. Além dos 186 itens acima, a seção 10 lista 67 itens de código morto e 43 de documentação desatualizada, que os relatórios trouxeram sem severidade (aqui tratados como BAIXO).
 
-**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais no PR #256 (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial no PR #258 (liquidar/estornar a conta da fatura passa a usar a competência por vencimento; falta persistir a competência/`FaturaCartaoId` no item). No PR #268 (plataforma): **SEG-09**, **SEG-10**, **INT-21**, **LOG-03**, **LOG-04** e **LOG-06** corrigidos, **LOG-05** e **LOG-07** concluídos (iniciados no #251) e **INT-08** parcial. No PR #266: **INT-07**, **INT-12**, **INT-14**, **LOG-01** e **LOG-02** corrigidos (e **INT-13** concluído). **INT-09**, **INT-10**, **INT-11**, **INT-15**, **INT-16** e **PERF-01** corrigidos no PR #267. Na limpeza da branch `claude/limpeza-backend`: **LIM-01** corrigido, **LIM-06** e **LIM-C67** parciais, **LIM-C62** a **LIM-C65** removidos. No PR #276 (segurança 2): **SEG-08**, **SEG-12** a **SEG-18**, **SEG-20** a **SEG-26**, **SEG-28** a **SEG-30**, **SEG-32**, **SEG-34** a **SEG-36**, **LOG-32** e **LIM-02** a **LIM-07** corrigidos; **SEG-11**, **SEG-37** e **SEG-38** parciais; validação do `nonce` do login Google no backend (opcional até o frontend enviar). No PR #275 (integridade): **INT-06**, **INT-08**, **INT-13** e **INT-23** a **INT-41**, **INT-43** a **INT-46** corrigidos; **INT-01** continua parcial (falta só apurar o dano em produção). Os demais estão **Aberto**.
+**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais no PR #256 (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial no PR #258 (liquidar/estornar a conta da fatura passa a usar a competência por vencimento; falta persistir a competência/`FaturaCartaoId` no item). No PR #268 (plataforma): **SEG-09**, **SEG-10**, **INT-21**, **LOG-03**, **LOG-04** e **LOG-06** corrigidos, **LOG-05** e **LOG-07** concluídos (iniciados no #251) e **INT-08** parcial. No PR #266: **INT-07**, **INT-12**, **INT-14**, **LOG-01** e **LOG-02** corrigidos (e **INT-13** concluído). **INT-09**, **INT-10**, **INT-11**, **INT-15**, **INT-16** e **PERF-01** corrigidos no PR #267. Na limpeza da branch `claude/limpeza-backend`: **LIM-01** corrigido, **LIM-06** e **LIM-C67** parciais, **LIM-C62** a **LIM-C65** removidos. No PR #276 (segurança 2): **SEG-08**, **SEG-12** a **SEG-18**, **SEG-20** a **SEG-26**, **SEG-28** a **SEG-30**, **SEG-32**, **SEG-34** a **SEG-36**, **LOG-32** e **LIM-02** a **LIM-07** corrigidos; **SEG-11**, **SEG-37** e **SEG-38** parciais; validação do `nonce` do login Google no backend (opcional até o frontend enviar). No PR #275 (integridade): **INT-06**, **INT-08**, **INT-13** e **INT-23** a **INT-41**, **INT-43** a **INT-46** corrigidos; **INT-01** continua parcial (falta só apurar o dano em produção). **LOG-12** corrigido no PR #277. No PR #279 (lógica): **LOG-08** a **LOG-11**, **LOG-13** a **LOG-20**, **LOG-22** a **LOG-31**, **LOG-33** e **LOG-34** corrigidos (**LOG-09** e **LOG-33** concluídos; **LOG-24** já resolvido pelo LOG-05, com teste de regressão). No PR #282 (testes): **TST-01** a **TST-07** e **TST-09** a **TST-12** corrigidos, **TST-08** parcial e **LIM-C67** concluído. Os demais estão **Aberto**.
+
+**Dependências do frontend atendidas no PR #281:** ARQ-01 — `ProxyReverso:MaximoSaltos` (padrão 1; use 2 com o rewrite same-origin da Vercel), `ProxyReverso:RedesConhecidas`/`ProxiesConhecidos` e `Auth:RefreshCookieSameSite` (`Lax`/`Strict`/`None`; vazio mantém `None` em produção); o CORS continua. API-12 — o cookie da troca de workspace já usava o mesmo `RefreshTokenCookie` do login (LOG-32), então segue a mesma configuração. ARQ-02 — `cancelarContaVinculada` nos cancelamentos e `propagarParaVinculada` nas edições de contas a pagar e a receber, numa transação (descrição, vencimento e valores; rateios redistribuídos na proporção; vinculada liquidada, cancelada ou em fatura dá 400 e desfaz tudo). PERF-08 — `GET /conciliacoes/paginado?page&pageSize&busca&contaBancariaId` e `contaBancariaNome` no resumo. BUG-20 — `summary.porContaBancaria` em `GET /movimentacoes` (todas as páginas, transferências incluídas). PROD-01 — `valorCompra` opcional em `RealizarCompraPlanejadaRequest`. API-13 — `aPagar`/`aReceber` no resumo financeiro da pessoa, do ponto de vista dela (pagadora ou recebedora de contas a pagar e a receber) e `direcao` em `contasRecentes`; os campos antigos foram mantidos.
 
 **Contrato de liquidação (achado API-02 da revisão do frontend):** a tela de liquidação permite dividir o pagamento em mais de um meio/conta, mas o contrato não tinha campo para isso e a divisão era descartada. No PR #258, `LiquidarContaPagarRequest` e `LiquidarContaReceberRequest` ganharam o campo opcional `meiosPagamento` (`[{ contaBancariaId, valor, formaPagamentoId? }]`): cada item gera uma movimentação realizada na sua conta bancária, a soma precisa ser igual a `valorLiquidacao` (e ao valor efetivamente movimentado, no caso da conta gerada pela fatura) e `contaBancariaId` do request precisa ser uma das contas da lista. Sem o campo (ou com lista vazia) o comportamento é o anterior. Não houve migration: o domínio já aceitava várias movimentações realizadas por conta (liquidação parcial). Limite conhecido: a forma de pagamento por meio é só validada, não persistida — `MovimentacaoFinanceira` não tem `FormaPagamentoId`, como já acontecia com `formaPagamentoId` do request.
 
@@ -147,7 +149,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** ligar de fato (action filter que resolve `IValidator<T>` e devolve o `ApiErrorResponse` padrão; regras hoje dormentes passam a rejeitar requests) — recomendado — ou apagar validators, testes e os dois pacotes.
 
 ### SEG-11 — Auditoria e logs gravam segredos e payloads grandes, sem retenção
-- **Severidade:** MÉDIO · **Status:** Parcial no PR #276 (redação por nome e por sufixo — `Hash`, `Secret`, `Senha`/`Password` — mais os campos citados e dados pessoais por entidade; textos acima de 1.000 caracteres omitidos; `AiMensagem`, `AiToolCall`, `RefreshToken`, `MuseLlmSolicitacao`, `ConfirmacaoAgente` e `ConsumoLlmDiario` fora da auditoria; `Modified` grava só as propriedades alteradas; o enricher de log mascara em profundidade. Falta: prazo de retenção da tabela de auditoria, que depende de decisão do dono; a exclusão de entidades é por lista negativa, não allowlist)
+- **Severidade:** MÉDIO · **Status:** Parcial no PR #276 (redação por nome e por sufixo — `Hash`, `Secret`, `Senha`/`Password` — mais os campos citados e dados pessoais por entidade; textos acima de 1.000 caracteres omitidos; `AiMensagem`, `AiToolCall`, `RefreshToken`, `MuseLlmSolicitacao`, `ConfirmacaoAgente` e `ConsumoLlmDiario` fora da auditoria; `Modified` grava só as propriedades alteradas; o enricher de log mascara em profundidade. Retenção no PR #281: a limpeza diária apaga auditoria com mais de `RetencaoDados:AuditoriaDias` (padrão 365), ligada por padrão (`RetencaoDados:Habilitada`). Falta: a exclusão de entidades é por lista negativa, não allowlist)
 - **Onde:** `SharedKernel/Common/AuditTrailEntry.cs:43-84, 100-107`; `SharedKernel/Logging/SensitiveDataEnricher.cs:10-28, 34-40`; `Infra/Persistence/AppDbContext.cs:312-395`
 - **Problema:** toda `AuditableEntity` gera linha com o objeto inteiro antes e depois; a redação casa nome exato de propriedade. Ficam em claro: `ApiKey.KeyHash`/`KeyPrefix`, `RefreshToken.TokenHash`/`SubstituidoPorTokenHash`, `ConviteFamilia.TokenHash`/`EmailConvidado`, `ConfiguracaoLlm.ChaveProtegida`, `PushSubscription.Endpoint`/`P256dh`/`Auth`, `WhatsappUsuario.Telefone`, `Usuario.Email`/`GoogleSubject`, `ImportacaoWhatsapp.Remetente`/`TextoBruto`, `AiMensagem.Conteudo`. `MuseLlmSolicitacao.RequestJson/ResponseJson` e `ItemImportadoWhatsapp.PayloadSugeridoJson` são copiados duas vezes a cada mudança de status. O enricher de log só mascara escalares de primeiro nível com nome exato ("Email", "Telefone", "Cpf", "TokenHash" passam).
 - **Impacto:** quem lê a tabela de auditoria ou um dump obtém hashes de refresh token e API key, o segredo do push e o ciphertext da chave de LLM, mesmo depois de apagados na origem. A tabela cresce sem limite.
@@ -182,7 +184,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** limitar o lote (ex.: 20 itens), contar cada `tools/call` e usar política própria.
 
 ### SEG-16 — Arquivos gerados pelo agente nunca são apagados; geradores sem limites
-- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (limpeza diária remove arquivos gerados com mais de 7 dias; limites de 4000 px e 1.000 pontos no gráfico, 50 mil linhas/100 colunas/20 abas no Excel, 50 slides e 200 mil caracteres no PDF; datas do Excel só em formatos explícitos (ISO e dd/MM/aaaa). O armazenamento ainda é o disco do container — volume/bucket fica com ARQ-02)
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #276 (limpeza diária remove arquivos gerados com mais de 7 dias; limites de 4000 px e 1.000 pontos no gráfico, 50 mil linhas/100 colunas/20 abas no Excel, 50 slides e 200 mil caracteres no PDF; datas do Excel só em formatos explícitos (ISO e dd/MM/aaaa). Desde o PR #280 (ARQ-02) esses arquivos ficam no PostgreSQL e a limpeza os apaga lá)
 - **Onde:** `Infra/FinanceAI/LocalAgentFileService.cs:7,15`; `App/FinanceAI/Tools/GerarGraficoTool.cs`, `GerarExcelTool.cs`, `GerarPdfTool.cs`, `GerarApresentacaoTool.cs`; `Infra/FinanceAI/ContentGenerationService.cs:129`
 - **Problema:** `App_Data/agente-gerados` é caminho relativo no container e não há limpeza; `largura`/`altura` do gráfico, número de linhas e de slides não têm teto; `DateTime.TryParse` dependente de cultura converte textos em data no Excel.
 - **Impacto:** link de relatório quebra após redeploy (ver ARQ-02); um pedido de gráfico 20000x20000 aloca memória suficiente para derrubar o container.
@@ -341,7 +343,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** limitar o correlation id a ~64 caracteres `[A-Za-z0-9-]`; manter só um HSTS; atualizar `UltimoUso` no máximo uma vez por minuto por chave; exigir header customizado ou checar `Origin` no logout; falhar o startup fora de Development se CORS estiver vazio.
 
 ### SEG-38 — Detalhes menores de infraestrutura
-- **Severidade:** BAIXO · **Status:** Parcial no PR #276 (connection string pelo `NpgsqlConnectionStringBuilder` com porta padrão, unescape e `sslmode` da URL, sem `Trust Server Certificate`; circuit breaker próprio do cliente compatível; mensagem do Google genérica e `email_verified`; contenção de caminho no extrator e no armazenamento; OCR com concorrência limitada; regex do final do cartão aceita os formatos comuns; handlers não logam descrição e valor. Falta: retenção e limpeza dos arquivos de importação, que depende de decisão do dono)
+- **Severidade:** BAIXO · **Status:** Parcial no PR #276 (connection string pelo `NpgsqlConnectionStringBuilder` com porta padrão, unescape e `sslmode` da URL, sem `Trust Server Certificate`; circuit breaker próprio do cliente compatível; mensagem do Google genérica e `email_verified`; contenção de caminho no extrator e no armazenamento; OCR com concorrência limitada; regex do final do cartão aceita os formatos comuns; handlers não logam descrição e valor. Retenção no PR #281: a limpeza diária apaga, por `IFileStorage.RemoverAsync`, o arquivo das importações com mais de `RetencaoDados:ArquivosImportacaoDias` (padrão 90) e limpa `CaminhoArquivo`; ligada por padrão. Usa o `IFileStorage` do PR #280: no provedor padrão (PostgreSQL) `BancoImportFileStorage.RemoverAsync` apaga a linha de `arquivos_armazenados` pela chave `banco:{id}` gravada em `CaminhoArquivo`, sem depender do workspace; caminhos antigos de `App_Data` só têm o `CaminhoArquivo` limpo. O PR também registra o `LimpezaPeriodicaService`, que não estava no contêiner, então a limpeza diária falhava sempre)
 - **Onde e problema:**
   - `Infra/DependencyInjection.cs:269`: `Trust Server Certificate=true` fixo; `uri.Port` vira `-1` se a URL não trouxer porta; usuário não passa por `UnescapeDataString`.
   - `Infra/DependencyInjection.cs:214-216`: o cliente compatível compartilha o circuit breaker do outro provedor; nenhum dos dois define timeout.
@@ -741,91 +743,91 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** `AddScoped<IEmailAlertaService>(sp => sp.GetRequiredService<ResendEmailService>())` (idem `IPushAlertaService`) ou `AddHttpClient<IEmailAlertaService, ResendEmailService>`; definir `Timeout`; mover o header para dentro do serviço (hoje a ApiKey é capturada no startup, `:179`).
 
 ### LOG-08 — Conciliar item bancário não valida a movimentação
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (`ConciliarItemAsync` exige movimentação existente, da conta do extrato, não cancelada e sem vínculo com outro item; senão 400)
 - **Onde:** `App/Conciliacao/ConciliacaoAppService.cs:84-94`; `Domain/Conciliacao/ItemConciliacao.cs:76-80`
 - **Problema:** `request.MovimentacaoId` é gravado sem verificar que existe, pertence à conta bancária da conciliação, não está cancelada nem já vinculada; `Conciliar` não checa o status atual do item (ver ARQ-04). `InvalidOperationException` do domínio não é convertida em validação.
 - **Impacto:** a mesma movimentação pode ser ligada a dois itens; um id inexistente marca o item como conciliado.
 - **Correção recomendada:** carregar a movimentação (tenant + conta bancária), checar unicidade dentro da conciliação e status `Pendente`.
 
 ### LOG-09 — CSV de extrato: formato rígido e conversão de valor que corrompe decimais com ponto
-- **Severidade:** MÉDIO · **Status:** Parcial (PR #256) — o valor usa `ValorMonetarioParser` (ponto ou vírgula decimal); formato rígido de colunas e linhas ignoradas em silêncio continuam abertos
+- **Severidade:** MÉDIO · **Status:** Corrigido nos PRs #256 (valor por `ValorMonetarioParser`) e #279 (`ExtratoCsvReader`: colunas pelo cabeçalho — data, descrição/histórico, valor ou crédito/débito, documento —, aspas, separador `;`, `,` ou tab, UTF-8 com recuo para Latin-1; a resposta traz `linhasIgnoradas` e o erro de arquivo vazio explica o formato aceito)
 - **Onde:** `App/Conciliacao/ConciliacaoAppService.cs:196-219`
 - **Problema:** assume colunas fixas `data;descricao;valor;documento`, split ingênuo e `Replace(".", "")` no valor.
 - **Impacto:** `1234.56` vira `123456`. CSV separado por vírgula com `1.234,56` é partido em colunas erradas. Linhas não reconhecidas são descartadas em silêncio. O formato aceito não está descrito na mensagem de erro nem em docs.
 - **Correção recomendada:** detectar o formato do número pelo último separador, usar parser CSV com aspas e devolver a contagem de linhas ignoradas.
 
 ### LOG-10 — Parse do payload sugerido depende da cultura do servidor
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (valores por `ValorMonetarioParser` e datas por `TryParseExact` com cultura invariante)
 - **Onde:** `App/ImportacoesWhatsapp/ImportacaoWhatsappSuggestionPayload.cs:154, 166`
 - **Problema:** `decimal.TryParse(string)` e `DateOnly.TryParse(string)` sem cultura.
 - **Impacto:** `"1.234,56"` ou `"10/03/2026"` mudam de resultado conforme a cultura do processo. Risco latente: o formato real emitido pelo extrator não foi verificado.
 - **Correção recomendada:** `CultureInfo.InvariantCulture` + `TryParseExact("yyyy-MM-dd")`, com fallback pt-BR explícito.
 
 ### LOG-11 — `stop_reason = max_tokens` não é tratado (padrão de 1024 tokens)
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (chamada de ferramenta cortada por `max_tokens` não é executada e o modelo é avisado; texto cortado é continuado até 2 vezes e, se ainda cortado, recebe aviso; `length` do provedor OpenAI-compatível mapeado; `MaxTokens` padrão 4096)
 - **Onde:** `App/FinanceAI/FinanceAgentService.cs:85`; `App/FinanceAI/LlmOptions.cs:24`; `Infra/FinanceAI/AnthropicLlmClient.cs:29`; `Infra/FinanceAI/OpenAiCompatibleLlmClient.cs:88-93`
 - **Problema:** resposta cortada por limite de tokens é tratada como resposta final; chamada de ferramenta cortada chega com JSON incompleto.
 - **Impacto:** `confirmar_importacao_fatura_cartao` e `gerar_excel` exigem que o modelo reemita todos os itens; fatura com 60 linhas não cabe em 1024 tokens → texto cortado ou erro de JSON inválido, sem explicação.
 - **Correção recomendada:** detectar `max_tokens`/`length`; anexar aviso e pedir continuação; para ferramentas de lote, guardar a prévia no servidor e confirmar por ID; subir o padrão para ~4096.
 
 ### LOG-12 — Ferramenta `gerenciar_compra_planejada` usa o ID do usuário como `pagadorId`
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (`pagadorId` obrigatório, resolvido por nome via `ResolvedorArgumentos` e validado pelo serviço; nunca o ID do usuário)
 - **Onde:** `App/FinanceAI/Tools/GerenciarCompraPlaneiadaTool.cs:112-113`
 - **Problema:** `pagadorId` omitido vira `context.UsuarioId`, mas o campo é FK de pessoa (`Infra/Persistence/Configurations/PlanejamentoCompraConfiguration.cs:50`). No WhatsApp sem usuário vinculado e em API key o valor é `Guid.Empty`.
 - **Impacto:** "planeja a compra de uma TV" sem pagador falha por FK, com erro genérico para o modelo.
 - **Correção recomendada:** aceitar `pagador` por nome via `ResolvedorArgumentos`; quando omitido, gravar nulo ou pedir.
 
 ### LOG-13 — Ferramenta `buscar_dashboard` soma lançamentos cancelados
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (canceladas e contas consolidadas de fatura fora de anomalias, fluxo e resumo por categoria; `dias`/`meses` limitados; consulta de anomalias passou a ser traduzível)
 - **Onde:** `App/FinanceAI/Tools/BuscarDashboardTool.cs:66-69,98-110,144-150,179-185`
 - **Problema:** anomalias, fluxo de caixa, resumo por categoria e por responsável não excluem `StatusConta.CanceladaId`. `dias` e `meses` não têm limite.
 - **Impacto:** despesa cancelada de R$ 2.000 continua no total da categoria e pode ser apontada como anomalia; o número diverge de `buscar_gastos_por_categoria`.
 - **Correção recomendada:** mesmo filtro de status das demais; limitar `dias` (≤ 365) e `meses` (≤ 24); idealmente usar só o `DashboardAppService`.
 
 ### LOG-14 — Ferramenta `gerar_relatorio`: "por responsável" agrupa por fornecedor e vencidos só contam Pendente
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (responsável = `PagadorId`; vencidas incluem Pendente/Parcial com vencimento passado e usam o saldo restante; Parcial conta como pendente)
 - **Onde:** `App/FinanceAI/Tools/GerarRelatorioTool.cs:58-66,71-81`
 - **Problema:** `despesasPorResponsavel` agrupa por `RecebedorId`. Vencidas filtram `PendenteId` com vencimento < hoje, mas o job (`App/Financeiro/Status/AtualizacaoStatusContasService.cs:29,37`) muda essas contas para `VencidaId`. A descrição promete "evolução do saldo", não retornada.
 - **Impacto:** "responsáveis" aparecem como supermercado e posto; depois que o job roda, o total de vencidas fica próximo de zero.
 - **Correção recomendada:** agrupar por `PagadorId`; considerar `VencidaId` e `ParcialId`; ajustar a descrição.
 
 ### LOG-15 — Ferramenta `projetar_fluxo_caixa` ignora contas Vencidas, Parciais, Futuras e Em fatura
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (Pendente, Vencida, Parcial, Futuro e Em fatura, sem duplicar a conta consolidada da fatura, pelo saldo restante; atrasadas entram no dia de hoje)
 - **Onde:** `App/FinanceAI/Tools/ProjetarFluxoCaixaTool.cs` (filtro só `StatusConta.PendenteId`); conjunto correto em `App/FinanceAI/Agente/Operacoes/LiquidarLancamentoOperacao.cs:221`
 - **Problema:** a projeção considera apenas Pendente.
 - **Impacto:** recorrências futuras, compras no cartão e contas atrasadas ficam fora; a projeção sai otimista.
 - **Correção recomendada:** usar o conjunto de status em aberto (Pendente, Vencida, Parcial com saldo, Futuro) e incluir faturas abertas.
 
 ### LOG-16 — Alerta de limite de orçamento é reenviado todo dia
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (deduplicação do aviso de orçamento por meta, competência e faixa 90/100%, sem a data)
 - **Onde:** `App/FinanceAI/AlertasVencimentoService.cs` e `App/FinanceAI/AlertasEmailPushService.cs` (`JaEnviouAsync` inclui `DataEnvio == hoje`)
 - **Problema:** a deduplicação vale só para o mesmo dia.
 - **Impacto:** categoria passa de 90% no dia 10: o mesmo aviso chega por WhatsApp, e-mail e push todos os dias até o fim do mês.
 - **Correção recomendada:** deduplicar por (tipo, categoria, competência, faixa 90%/100%) sem a data.
 
 ### LOG-17 — Ferramenta `criar_item_conciliacao` deixa pessoa órfã e busca recebedor sensível a maiúsculas
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido nos PRs #277 (busca do recebedor sem diferenciar maiúsculas) e #279 (item e sessão conferidos — item pendente da sessão, fatura aberta — antes de cadastrar o recebedor)
 - **Onde:** `App/FinanceAI/Tools/CriarItemConciliacaoTool.cs:61-63,75-76,169`
 - **Problema:** `p.Nome.Contains(recebedorNome)` vira LIKE sensível a maiúsculas no PostgreSQL, inclui inativos e não tem ordem; se não achar, cria a pessoa e salva antes de validar categoria/forma de pagamento. O schema diz que pagador omitido "usa o usuário logado", mas o código passa nulo.
 - **Impacto:** "padaria do zé" não encontra "Padaria do Zé" e cria cadastro duplicado, que fica gravado mesmo se a categoria for inválida.
 - **Correção recomendada:** usar `ReferenciaResolver`, validar tudo antes do primeiro `SaveChanges` e corrigir o schema.
 
 ### LOG-18 — Normalização de e-mail divergente entre `Usuario` e `ConviteFamilia`
-- **Severidade:** MÉDIO (um relatório classificou como BAIXO) · **Status:** Aberto
+- **Severidade:** MÉDIO (um relatório classificou como BAIXO) · **Status:** Corrigido no PR #279 (`Usuario` grava e-mail em minúsculas como `ConviteFamilia`; migration `UsuarioEmailMinusculo` normaliza os existentes)
 - **Onde:** `Domain/Identidade/Usuario.cs:52` (`Trim`); `Domain/Identidade/ConviteFamilia.cs:59-60` e `App/Identidade/FamiliaAppService.cs:151` (minúsculas); comparações em `App/Identidade/AuthAppService.cs:125` e `FamiliaAppService.cs:154, 165`
 - **Problema:** o convite é normalizado para minúsculas, o e-mail do usuário não.
 - **Impacto:** conta que devolve `Joao.Silva@empresa.com` → convite para `joao.silva@empresa.com` não casa no login (usuário ganha workspace novo), a checagem "já é membro" não detecta e o limite de 3 participações não é verificado.
 - **Correção recomendada:** normalizar `Usuario.Email` para minúsculas em `AtualizarPerfil` + migration de `lower(email)`.
 
 ### LOG-19 — `ApplyPagination` reordena por reflexão e descarta a ordenação montada pelo service
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (`ApplyPagination` só pagina; mantém a ordenação do serviço e acrescenta `Id` como desempate)
 - **Onde:** `App/Common/Pagination/QueryableExtensions.cs:11-28`; chamadas em `App/Cadastros/Cartoes/CartaoAppService.cs:62-85`, `ContasBancarias/ContaBancariaAppService.cs:84-109`, `FormasPagamento/FormaPagamentoAppService.cs:75-95`, `ContasGerenciais/ContaGerencialAppService.cs:87-146`, `Pessoas/PessoaAppService.cs:87-110`
 - **Problema:** os services montam `OrderBy(...).ThenBy(Nome)` e depois `ApplyPagination` aplica novo `OrderBy` pela propriedade de mesmo nome, substituindo a ordenação. Aceita qualquer propriedade pública da entidade.
 - **Impacto:** `sortBy=ativo` em Pessoas: desempate some e itens repetem/somem entre páginas; `sortBy=codigo` em Contas Gerenciais: tratamento de nulos (linhas 89-97) descartado; `sortBy` em propriedade não mapeável → 500. `FaturaCartaoAppService.cs:196` já contorna passando `SortBy = null`.
 - **Correção recomendada:** separar `ApplyPaging` (só Skip/Take) para quem já ordena; ordenação dinâmica só com allowlist e desempate por `Id`.
 
 ### LOG-20 — Qualquer `OperationCanceledException` é tratado como "cliente desconectou"
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (499 só com `RequestAborted` cancelado; timeout de dependência vira 504 `TIMEOUT` com log)
 - **Onde:** `Api/Middleware/ExceptionHandlingMiddleware.cs:56-61`
 - **Problema:** o `catch` não confere `context.RequestAborted.IsCancellationRequested`; `HttpClient` lança `TaskCanceledException` em timeout com o cliente ainda conectado.
 - **Impacto:** timeout no provedor de LLM, no BCB ou na bridge → 499 com corpo vazio e nada no log.
@@ -839,69 +841,69 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** transformar em `IAsyncResourceFilter` lendo bytes crus; idealmente unificar os dois filtros.
 
 ### LOG-22 — `PdfTextTokenizer` derruba a extração em PDFs comuns e não limita descompressão
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (CMap UTF-16BE com pares substitutos e dígitos sobrando; faixas em substitutos ignoradas; escape octal acima de 255; descompressão limitada a 20 MB por stream e 60 MB no total; `(` sem fechamento encerra a varredura do stream; erro inesperado vira lista vazia — "PDF sem texto legível"; datas inválidas como "45/67" ignoradas no normalizador de fatura). O tokenizer foi mantido: o leitor Bradesco ainda depende dele
 - **Onde:** `Infra/ImportacoesWhatsapp/PdfTextTokenizer.cs:163` e `:361`, `:359-361`, `:78-87`, `:207-290`; chamadas sem `try` em `DefaultDocumentExtractor.cs:66-83` e `BradescoPdfFaturaReader.cs:54`; `CardInvoiceTextNormalizer.cs:563,604,619,673`
 - **Problema:** (1) CMap ToUnicode com par substituto (qualquer emoji) ou alvo com número de dígitos hex não múltiplo de 4 → `ArgumentOutOfRangeException`; (2) `ZLibStream.CopyTo` sem teto; (3) cada `(` sem fechamento varre até o fim do stream (custo quadrático). Idem `new DateOnly(...)` com dia/mês inválido (token "45/67").
 - **Impacto:** PDF legítimo com emoji no mapa de fontes vira 500; PDF malicioso de usuário autenticado consome memória/CPU do único container.
 - **Correção recomendada:** try/catch devolvendo falha amigável; limitar saída descomprimida (ex.: 20 MB) e pular streams de imagem; tratar surrogates. Melhor: remover o tokenizer e usar só PdfPig.
 
 ### LOG-23 — Jobs de alerta usam hora local do servidor e pulam o dia se houver restart
-- **Severidade:** MÉDIO (a parte do job de WhatsApp foi classificada como BAIXO) · **Status:** Aberto
+- **Severidade:** MÉDIO (a parte do job de WhatsApp foi classificada como BAIXO) · **Status:** Corrigido no PR #279 (`AgendaDiaria` no horário de Brasília; na subida, se o horário do dia já passou, roda na hora)
 - **Onde:** `Infra/Alertas/AlertasEmailPushHostedService.cs:22-24`, `:55-60`; `Infra/FinanceAI/AlertasWhatsappHostedService.cs:24,60`; `Api/appsettings.json:77` (`HoraExecucao: 8`)
 - **Problema:** `DateTime.Now` no container é UTC; 8h vira 5h em Brasília. Se o processo sobe depois do horário (deploy às 08:10 UTC), a próxima execução é só no dia seguinte. Sem lock entre instâncias.
 - **Impacto:** alertas de vencimento de madrugada; dia de deploy sem alerta.
 - **Correção recomendada:** calcular com `TimeZoneInfo` (`America/Sao_Paulo`); na subida, executar imediatamente se o horário do dia já passou (depois de corrigir o índice único de INT-21).
 
 ### LOG-24 — Liquidar conta cancelada resulta em 500
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido nos PRs #251/#268 (via LOG-05: 422 `BUSINESS_RULE`); teste de regressão no PR #279
 - **Onde:** `App/Financeiro/ContasPagar/ContaPagarLiquidacaoService.cs:27-28,58,99`; `App/Financeiro/ContasReceber/ContaReceberLiquidacaoService.cs:28-29,53,77`
 - **Problema:** só `LIQUIDADA` é barrada com erro de validação; para `CANCELADA` o domínio lança sem conversão. O mesmo vale para `regra.Encerrar` com data anterior ao início (`ContaPagarRecorrenciaService.cs:303`).
 - **Impacto:** erro 500 em fluxo de usuário.
 - **Correção recomendada:** validar status antes ou converter com `helper.ConverterParaValidacao`.
 
 ### LOG-25 — Investimentos: paginação sem limites e indicadores nulos em cache
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (página ≥ 1 e tamanho 1–100; indicadores do BCB por cliente tipado na Infrastructure com timeout de 10 s; cache de 6 h só com todos os indicadores, 30 min se parcial e nenhum se todos nulos)
 - **Onde:** `App/Financeiro/Investimentos/InvestimentoAppService.cs:120-127,154-205`
 - **Problema:** `PageSize = 0` ou `Page = 0` geram divisão por zero / `Skip` negativo. Se as três chamadas ao BCB falharem, o resultado nulo fica 6h em cache. `new HttpClient` e chamada HTTP externa dentro da camada Application.
 - **Impacto:** erro em parâmetros inválidos; indicadores vazios por horas após falha transitória.
 - **Correção recomendada:** clamp de página; não cachear resultado todo nulo; mover para client em Infrastructure via `IHttpClientFactory`.
 
 ### LOG-26 — Pequenos desvios em consultas
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (filtro explícito por `CANCELADA` funciona; ordenação por quantidade de itens usa a contagem; cursor normaliza status e aplica VENCIDA efetiva; busca de planos sem diferenciar maiúsculas)
 - **Onde e problema:** `App/Financeiro/Movimentacoes/MovimentacaoFinanceiraAppService.cs:58,96-100` (filtrar por `CANCELADA` nunca retorna nada); `App/Financeiro/Faturas/FaturaCartaoAppService.cs:187-189` (ordenar por "quantidadeitens" ordena por valor); `App/Financeiro/ContasPagar/ContaPagarQueryService.cs:625,671-672` (cursor compara status sem normalizar e não aplica o status efetivo VENCIDA); `App/Financeiro/Planos/PlanoAppService.cs:62` (busca sensível a maiúsculas).
 - **Impacto:** filtros e ordenações que não fazem o que o nome diz.
 - **Correção recomendada:** ajustes pontuais.
 
 ### LOG-27 — Tokens contados em dobro por chamada de ferramenta e total de mensagens fixo em 0
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (tokens da rodada só na primeira chamada; consumo do turno gravado na mensagem do assistente — colunas `TokensEntrada`/`TokensSaida`; `TotalMensagens` preenchido na lista de conversas)
 - **Onde:** `App/FinanceAI/FinanceAgentService.cs:113-114`; `Api/Controllers/AgenteController.cs:113`
 - **Problema:** cada chamada da rodada recebe o uso de tokens da rodada inteira; o último campo de `ConversaResumoResponse` é sempre 0.
 - **Impacto:** soma de custo por `AiToolCall` inflada; lista de conversas com contagem zerada.
 - **Correção recomendada:** gravar o uso por rodada (na mensagem) e preencher a contagem real.
 
 ### LOG-28 — `HistoricoConversa` associa chamadas de ferramenta por igualdade exata de `CreatedAtUtc`
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (`ai_tool_calls.MensagemId` liga a chamada à mensagem do turno; histórico agrupa por ela, com recuo por horário para registros antigos)
 - **Onde:** `App/FinanceAI/Agente/HistoricoConversa.cs`
 - **Problema:** o vínculo entre mensagem do assistente e suas chamadas depende de timestamps idênticos, não de chave.
 - **Impacto:** qualquer mudança que grave os registros em momentos diferentes (como INT-41) quebra o reenvio das chamadas e o "sim" deixa de encontrar a operação pendente.
 - **Correção recomendada:** gravar `MensagemId` (ou índice de turno) em `AiToolCall`.
 
 ### LOG-29 — Pequenos defeitos pontuais no agente
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (valor numérico fora de faixa ou acima de 999.999.999,99 vira pendência; `mesReferencia` dos insights validado como `yyyy-MM` (400); "documento" do WhatsApp recusado com orientação; `CriarPushSubscriptionTemp` removido). O segundo `Replace` já era o espaço não separável (agora escrito como `\u00A0`) e `contaPaiId` inválido já retornava erro desde o PR #277
 - **Onde:** `App/FinanceAI/Agente/Operacoes/DadosOperacao.cs:41-42,150-151`; `App/FinanceAI/Tools/GerenciarCategoriaTool.cs`; `App/FinanceAI/FinanceInsightsService.cs`; `App/FinanceAI/AlertasEmailPushService.cs:263-268`; `App/FinanceAI/WhatsappMensagemService.cs`
 - **Problema:** `GetValue<decimal>()` lança para número fora da faixa e não há teto de valor; dois `Replace` de espaço idênticos (um deveria ser o espaço não separável); `contaPaiId` inválido é ignorado em silêncio; `mesReferencia` livre entra na chave de cache e no prompt; `CriarPushSubscriptionTemp` ignora o parâmetro `id`; tipo "documento" do WhatsApp não é tratado embora o prompt cite PDFs.
 - **Impacto:** valor "1e30" gera erro técnico; categoria criada na raiz quando o pai foi digitado errado; PDF enviado pelo WhatsApp fica sem resposta útil.
 - **Correção recomendada:** validar faixa de valor, devolver erro para `contaPaiId` inválido, validar `mesReferencia` como `yyyy-MM`, tratar ou recusar documento explicitamente.
 
 ### LOG-30 — Pessoa aceita contas gerenciais padrão sem validar existência/tenant
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (`ContaGerencialDespesaId`/`ReceitaId` validados com `ContaGerencialLancamentoValidator` — existência no tenant, conta filha e tipo — ao criar e atualizar)
 - **Onde:** `App/Cadastros/Pessoas/PessoaAppService.cs:221-222, 285-286` (comparar com `CartaoAppService.cs:275-318`); `Infra/Persistence/Configurations/PessoaConfiguration.cs:47-48` (sem FK)
 - **Problema:** `ContaGerencialDespesaId`/`ContaGerencialReceitaId` são gravados direto do request.
 - **Impacto:** ID inexistente, de outro tenant ou de conta-pai/tipo errado fica salvo e é sugerido depois como rateio padrão, falhando na criação da conta.
 - **Correção recomendada:** reutilizar `ContaGerencialLancamentoValidator.ValidarContaLancavelPorTipoAsync`.
 
 ### LOG-31 — Filtros por enum inválido e curingas LIKE não tratados
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (todas as buscas `LIKE` usam `PadraoLike` com escape de `%`, `_` e `\`; tipo fora do enum vira 400 — o binding já recusava, e o mapeamento no serviço agora também lança erro de validação)
 - **Onde:** `App/Cadastros/FormasPagamento/FormaPagamentoAppService.cs:51, 56`; `ContasGerenciais/ContaGerencialAppService.cs:31, 36`; `Pessoas/PessoaAppService.cs:145-150`; buscas `EF.Functions.Like` em todos os `ListarAsync` (ex.: `CartaoAppService.cs:23`)
 - **Problema:** `MapearTipo` lança `ArgumentOutOfRangeException` para valor fora do enum, fora de try/catch de validação; o termo de busca não escapa `%` e `_`.
 - **Impacto:** `GET formas-pagamento?tipo=99` → 500. Buscar "50%" ou "a_b" retorna resultados errados.
@@ -915,14 +917,14 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** um `RefreshTokenCookie` único (Set/Clear) usado pelos dois controllers, com validade de `Auth:RefreshTokenDays` em vez do `AddDays(30)` fixo.
 
 ### LOG-33 — Texto com encoding corrompido devolvido ao cliente
-- **Severidade:** BAIXO · **Status:** Parcial — PR #248 corrige `FamiliasController`; demais pontos abertos
+- **Severidade:** BAIXO · **Status:** Corrigido nos PRs #248 (`FamiliasController`) e #279 (`Program.cs`; `AuthAppService` já estava correto; `charset = utf-8` já no `.editorconfig`; teste varre `src` contra mojibake e U+FFFD)
 - **Onde:** `Api/Controllers/FamiliasController.cs:46,57,68,92,104,116,138,147` (8 ocorrências de U+FFFD); `Api/Program.cs:37`; `App/Identidade/AuthAppService.cs:35, 65, 70, 73` (a linha 87 está correta)
 - **Problema:** literais salvos com encoding errado ("Fam�lia n�o encontrada.", "UsuÃ¡rio desativado", "SessÃ£o expirada").
 - **Impacto:** mensagens corrompidas na tela em 401, convite inválido e família inexistente.
 - **Correção recomendada:** reescrever os literais e fixar `charset = utf-8` no `.editorconfig`.
 
 ### LOG-34 — Corpo acima do limite e resposta já iniciada caem no handler genérico
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (`BadHttpRequestException` devolve o próprio status — 413 para corpo grande; com a resposta já iniciada só registra o erro)
 - **Onde:** `Api/Middleware/ExceptionHandlingMiddleware.cs:92-103,115-131`
 - **Problema:** (a) `BadHttpRequestException` vira 500 em vez do `StatusCode` da exceção (413/400); (b) `WriteErrorAsync` não confere `Response.HasStarted`.
 - **Impacto:** upload de anexo de 13 MB → 500 em vez de 413; erro no meio do stream do agente gera segundo stack trace.
@@ -933,126 +935,126 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 ## 6. Arquitetura e DDD
 
 ### ARQ-01 — Cerca de 20 ferramentas de escrita do agente não usam o pipeline novo e duplicam regra de negócio
-- **Severidade:** ALTO · **Status:** Parcial no PR #269 (`alterar_lancamento`, `cancelar_lancamento` e `gerenciar_fatura` migradas para o pipeline de operações; `confirmar_importacao_fatura` passa a delegar ao `ImportacaoFaturaService`; `criar_reembolso` já delegava. Todas as escritas restantes ficam sob a confirmação em código. Faltam: `criar_item_conciliacao` e as `gerenciar_*` de cadastro, plano, recorrência, meta, investimento e compra planejada, que ainda gravam direto no domínio; `gerenciar_fechamento` depende de `ICurrentUser`, ausente no WhatsApp)
+- **Severidade:** ALTO · **Status:** Corrigido no PR #277 (complementa o #269: `gerenciar_pessoa`, `gerenciar_categoria`, `gerenciar_forma_pagamento`, `gerenciar_cartao`, `gerenciar_conta_bancaria`, `gerenciar_plano`, `gerenciar_investimento`, `gerenciar_compra_planejada`, `gerenciar_recorrencia`, `gerenciar_meta_orcamento`, `gerenciar_fechamento` e `criar_item_conciliacao` delegam aos app services das telas, leem argumentos por `ArgumentosFerramenta` e respondem por `RespostaFerramenta`/`ErroFerramenta`; a confirmação continua no `ExecutorFerramentas`. `gerenciar_fechamento` passa o usuário explicitamente, sem `ICurrentUser`, e ganhou `fechar`/`reabrir`)
 - **Onde:** `App/FinanceAI/Tools/*.cs` (ex.: `GerenciarInvestimentoTool`, `GerenciarPlanoTool`, `GerenciarRecorrenciaTool`, `GerenciarFechamentoTool`, `GerenciarCartaoTool`, `GerenciarCategoriaTool`, `GerenciarContaBancariaTool`, `GerenciarFormaPagamentoTool`, `GerenciarMetaOrcamentoTool`, `GerenciarCompraPlaneiadaTool`, `ConfirmarImportacaoFaturaCartaoTool`, `CriarReembolsoTool`); pipeline novo em `App/FinanceAI/Agente/ExecutorFerramentas.cs` e `App/FinanceAI/Agente/Operacoes/OperacaoTool.cs`
 - **Problema:** nenhuma ferramenta em `Tools/` usa `AgenteJson`, `ErroFerramenta` ou `IOperacaoAgente`. Todas fazem `JsonNode.Parse` + `GetValue<T>()` à mão, devolvem `{ erro = "..." }` sem estrutura, chamam entidades de domínio e `SaveChanges` direto. O pipeline novo cobre só 4 operações. INT-17, INT-18 e INT-19 são consequência direta. A documentação afirma o contrário.
 - **Impacto:** cada regra nova nas telas precisa ser lembrada em dois lugares; o modelo recebe dois formatos de erro e dois protocolos de escrita.
 - **Correção recomendada:** migrar por prioridade para `IOperacaoAgente` delegando aos app services: 1) fatura, cancelar, alterar; 2) importação de fatura e reembolso; 3) cadastros `gerenciar_*` (adaptador genérico com resumo + confirmação).
 
 ### ARQ-02 — Estado em disco local do container: anexos, importações, arquivos do agente e logs
-- **Severidade:** ALTO (um relatório classificou como MÉDIO) · **Status:** Aberto
+- **Severidade:** ALTO (um relatório classificou como MÉDIO) · **Status:** Corrigido no PR #280 (o dono confirmou que o serviço no Railway não tem volume. Sem custo nem serviço novo, o conteúdo de anexos, arquivos de importação do WhatsApp e arquivos gerados pelo agente fica no próprio PostgreSQL, tabela `arquivos_armazenados` (`bytea` com `STORAGE EXTERNAL`, isolada por família pelo filtro de tenant), atrás de `IAnexoFileStorage`, `IFileStorage` e `IAgentFileService`; leitura em blocos de 1 MB com `substr` (download com `Range` sem carregar o arquivo inteiro); OCR/pypdf seguem em diretório temporário; limpeza de 7 dias do agente apaga no banco e `IFileStorage.RemoverAsync` fica para a retenção de 90 dias das importações (SEG-38). Registros antigos apontando para `App_Data` respondem 404 amigável. `Armazenamento:Provedor=Local` mantém o disco para desenvolvimento. Chaves do Data Protection (LOG-03) e logs sem sink de arquivo fora de Development (ARQ-09) já estavam resolvidos. Ver `docs/ARMAZENAMENTO_DE_ARQUIVOS.md`)
 - **Onde:** `Infra/Anexos/LocalAnexoFileStorage.cs:20-22`; `Infra/ImportacoesWhatsapp/LocalImportFileStorage.cs:29-34`; `Infra/FinanceAI/LocalAgentFileService.cs:7`; `Infra/DependencyInjection.cs:210`; `Dockerfile` (sem `VOLUME`); logs em arquivo em `Api/Program.cs:50-56`
 - **Problema:** tudo vai para `App_Data/...` relativo a `/app`, e as chaves do Data Protection ficam no keyring padrão do container. Não há volume declarado no Dockerfile nem no `railway.toml`. **Não foi possível confirmar se existe volume no serviço em produção.**
 - **Impacto:** se não houver volume, cada deploy apaga anexos e comprovantes enquanto os registros continuam no banco (`GET /anexos/{id}/conteudo` passa a dar 404/500; `FileNotFoundException` em `LocalAnexoFileStorage.cs:64`) e troca as chaves do Data Protection (ver LOG-03). O sink de arquivo do Serilog (até 30 × 10 MB) é inútil nesse cenário.
 - **Correção recomendada:** confirmar no Railway; montar volume em `/app/App_Data` e apontar storage + `PersistKeysToFileSystem` para ele, ou `PersistKeysToDbContext<AppDbContext>` e bucket compatível com S3 para arquivos. Remover o sink de arquivo em produção.
 
 ### ARQ-03 — Máquina de estados de ContaPagar/ContaReceber não é protegida pelo agregado
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Parcial no PR #277 (transições só pelo agregado: `Liquidar`, `RegistrarPagamentoParcial`, `Cancelar` e `Estornar` com guardas em `ContaFinanceiraRegras`; `Atualizar` não recebe mais status. Mantido: a conta bancária planejada e a da liquidação continuam no mesmo campo — separar exige coluna nova e migration, e o estorno preserva o valor em vez de apagá-lo)
 - **Onde:** `Domain/Financeiro/ContaPagar.cs:521-532, 524, 578-588, 607-615, 746-751`; `Domain/Financeiro/ContaReceber.cs:251-279, 297-308, 333-343, 361-369, 437`
 - **Problema:** `Liquidar(data, conta, statusContaLiquidadaId)` aceita qualquer Guid e não barra conta já liquidada; é chamado com `ParcialId` (`ContaPagarLiquidacaoService.cs:85, 99`) e ainda emite `ContaPagarLiquidadaEvent` com o valor cheio (de novo em `:182`). `Atualizar(..., statusContaId, ...)` grava o status recebido. `Cancelar(statusContaCanceladaId)` aceita qualquer Guid e permite cancelar conta Parcial. `Estornar` zera `ContaBancariaId`, apagando a conta bancária planejada.
 - **Impacto:** hoje a Application evita os piores casos (`LiquidacaoService.cs:27`, `SharedHelper.cs:272-273`), mas qualquer caminho novo (ferramenta do agente, importação) corrompe estado sem o domínio reclamar.
 - **Correção recomendada:** `Liquidar(data, conta)`, `RegistrarPagamentoParcial(...)`, `Cancelar()`, `Estornar()` sem parâmetro de status; `Atualizar` sem status; guardar a conta bancária prevista separada da de liquidação.
 
 ### ARQ-04 — Conciliação: itens mudam de estado sem guarda e o progresso tem duas implementações
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (`ItemConciliacao` com guardas de transição; o progresso da `Conciliacao` tem uma só implementação, `AtualizarProgresso`)
 - **Onde:** `Domain/Conciliacao/ItemConciliacao.cs:54-68, 76-86`; `Domain/Conciliacao/Conciliacao.cs:83-106`
 - **Problema:** `Conciliar` não verifica o status atual. `Ignorar` só barra item com `ContaPagarVinculadaId`, então um item de extrato conciliado pode ser ignorado. `ItemConciliacao.Criar` é público e sem validação (descrição nula → `NullReferenceException`, valor 0 aceito). `ConciliarItem`/`IgnorarItem` repetem o cálculo de `AtualizarProgresso` sem o ramo que volta para EmRevisao.
 - **Impacto:** reprocessar o mesmo item troca a movimentação vinculada silenciosamente; não há operação de desfazer.
 - **Correção recomendada:** guarda "somente Pendente" em `Conciliar`/`Ignorar` (idempotente para o mesmo id), `AtualizarProgresso()` nos três métodos, validar em `Criar`.
 
 ### ARQ-05 — `PlanejamentoCompra` aceita qualquer status em `Atualizar` e reverte sem guardas
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (`PlanejamentoCompra.Atualizar` não recebe status; mudanças de status só por transições com guarda, usadas pelo `PlanejamentoCompraAppService.AlterarStatusAsync`)
 - **Onde:** `Domain/PlanejamentoCompras/PlanejamentoCompra.cs:85-142, 161-183`
 - **Problema:** `Criar`/`Atualizar` gravam o `status` recebido. `ReverterParaPlanejada` e `CancelarPlanejamento` apagam o vínculo com a conta a pagar sem checar nada. `MarcarComoConvertidaEmContaPagar` usa `DateTime.UtcNow` interno.
 - **Impacto:** a ferramenta do agente (`GerenciarCompraPlaneiadaTool.cs:200-212`) cancela ou reverte uma compra já convertida, e a conta a pagar gerada fica órfã.
 - **Correção recomendada:** tirar `status` de `Atualizar`; exigir conta desvinculada ou cancelada para reverter/cancelar.
 
 ### ARQ-06 — ContasPagar e ContasReceber (Application) são cópias que já divergiram
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (divergências de contas a receber resolvidas: edição que cria recorrência gera as ocorrências na mesma transação; liquidação com "atualizar recorrência" atualiza as ocorrências seguintes; edição da 1ª parcela, ou com o novo `AtualizarParcelasFuturas`, propaga; pagador/recebedor validados pelos papéis; pausa respeita `aPartirDe`; `GerarOcorrenciasAsync` já delegava a `GerarPorRegraAsync`. Extraído o que era idêntico na configuração de recorrência para `RecorrenciaContaConfiguracao`; o restante dos pares segue separado, para extrair aos poucos)
 - **Onde:** pares `ContaPagar*`/`ContaReceber*` em `App/Financeiro/` (QueryService, SharedHelper, RecorrenciaService, LiquidacaoService, CriacaoService)
 - **Problema:** mesma lógica mantida duas vezes. Divergências já existentes: ContaReceber `AtualizarAsync` com nova recorrência não gera ocorrências (`ContaReceberRecorrenciaService.cs:38-44,84` vs `ContaPagarRecorrenciaService.cs:122-128`); `GerarOcorrenciasAsync` de CR duplica `GerarPorRegraAsync` (`:150-165` vs `:171-187`); CR não atualiza ocorrências futuras ao liquidar com `AtualizarRecorrencia` (CP faz em `ContaPagarLiquidacaoService.cs:61-66`); `aPartirDe` é ignorado em CR (`:190-200`); CR não propaga edição para parcelas; CR não valida `EhPagador`/`EhRecebedor`.
 - **Impacto:** cada correção precisa ser feita duas vezes e metade é esquecida. (Duplicação equivalente no domínio: CC-02.)
 - **Correção recomendada:** extrair gradualmente o que é idêntico, começando pelos pontos tocados pelas correções deste documento.
 
 ### ARQ-07 — Anexos: arquivo gravado antes do banco, tipo confiado ao cliente, persistência em disco local
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido nos PRs #277 e #280 (o `Anexo` é criado antes e seu `Id` é a chave no storage; o arquivo é apagado se o `SaveChanges` falhar; assinatura do conteúdo (magic bytes) conferida contra a extensão/MIME; workspace resolvido como no restante da API. (e) corrigido no PR #280: o conteúdo do anexo fica no PostgreSQL (ver ARQ-02), a chave é `banco:{anexoId}` e a exclusão apaga o conteúdo; anexo cujo arquivo se perdeu responde 404 amigável)
 - **Onde:** `App/Anexos/AnexoAppService.cs:55-76, 106-110, 126-147`; `Infra/Anexos/LocalAnexoFileStorage.cs:20-21`
 - **Problema:** (a) o arquivo é salvo antes do `SaveChangesAsync` (órfão em disco se o banco falhar; idem na exclusão); (b) o `Guid.NewGuid()` passado ao storage não é o `Id` do `Anexo`; (c) MIME e extensão vêm do cliente, sem checar assinatura do conteúdo; (d) usa `currentUser.FamiliaId`, enquanto outros pontos usam `dbContext.WorkspaceCorrente ?? WorkspaceId ?? FamiliaId` (`DashboardDbHelpers.cs:152`); (e) storage em disco do container (ver ARQ-02; não verificado).
 - **Impacto:** arquivos órfãos; conteúdo arbitrário servido com o MIME declarado (mitigado: download como attachment e autenticado); perda de anexos se (e) se confirmar.
 - **Correção recomendada:** criar o `Anexo` antes e usar seu `Id` no caminho; apagar o arquivo se o `SaveChanges` falhar; validar magic bytes.
 
 ### ARQ-08 — Migrations rodam em background depois de a API aceitar tráfego, e a falha final é engolida
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (`/health/ready` fica não pronto até as migrations terminarem e reporta a falha; o Railway usa `/health/ready` como healthcheck)
 - **Onde:** `Api/BackgroundServices/MigrationStartupService.cs:11-18,44-54`; `railway.toml:5` (`healthcheckPath = "/health/live"`)
 - **Problema:** `StartAsync` só registra um callback em `ApplicationStarted` que dispara `Task.Run`. O `throw` da linha 53 acontece numa task descartada. O healthcheck só tem o check `self`.
 - **Impacto:** deploy com migration nova: a versão é promovida assim que `/health/live` responde; durante a migration (ou para sempre, se falhar nas 5 tentativas) o código novo roda contra o schema antigo. Os workers também começam antes do schema estar pronto.
 - **Correção recomendada:** aplicar migrations de forma síncrona antes de `app.Run()` (falhando o startup), ou health check "migrations" e apontar o Railway para `/health/ready`.
 
 ### ARQ-09 — Serilog ignora a configuração: produção loga em Debug
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (`SerilogConfiguracao` lê o nível da configuração por ambiente; fora de Development o padrão é Information e o formato é JSON compacto)
 - **Onde:** `Api/Program.cs:41-59`; `Api/appsettings.Production.json:8-14`; `Api/appsettings.json:26-31`
 - **Problema:** o logger é montado em código com `MinimumLevel.Debug()` e sem `ReadFrom.Configuration`; a seção `Logging:LogLevel` só vale para o provider padrão, que o Serilog substitui.
 - **Impacto:** todo `LogDebug` sai em produção, inclusive o que registra telefone (`WhatsappMensagemService.cs:30`). O console usa template de texto e o arquivo (efêmero) é o que sai em JSON — invertido para quem coleta stdout.
 - **Correção recomendada:** nível mínimo por ambiente (`Information` em produção); console com `CompactJsonFormatter` em produção; remover o sink de arquivo ou a seção `Logging` morta.
 
 ### ARQ-10 — Controllers com acesso direto ao DbContext e regra de negócio
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (`AlertasController` e `PerfilWhatsappController` delegam a `NotificacaoAppService` e `PerfilWhatsappAppService`; a geração do QR do WhatsApp fica no controller por ser ponte com a infraestrutura)
 - **Onde:** `Api/Controllers/AlertasController.cs:19-164`; `Api/Controllers/PerfilWhatsappController.cs:17-162`
 - **Problema:** os dois injetam `IAppDbContext`, fazem consultas, criam entidades e decidem valores padrão (`AlertasController.cs:39`; `PerfilWhatsappController.cs:116`). São os únicos fora do padrão "controller fino + app service", e é onde mora SEG-04.
 - **Impacto:** defaults duplicados com o domínio podem divergir; regra não testável sem HTTP. Com API key, `currentUser.UserId` é o Id da chave (`ApiKeyAuthenticationHandler.cs:108`): `PUT /alertas/configuracao` ou `PUT /perfil/whatsapp` estouram em FK → 500.
 - **Correção recomendada:** extrair `NotificacaoAppService` e `PerfilWhatsappAppService`; neles, rejeitar `auth_method=api_key` com 403.
 
 ### ARQ-11 — `CriarParaFatura` cria conta sem rateios; conta única ignora `dataAtual`
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (a conta criada para a fatura recebe rateio e respeita a data informada; o pagamento de fatura é reconhecido por `EhPagamentoDeFatura`, sem novo valor de origem)
 - **Onde:** `Domain/Financeiro/ContaPagar.cs:152-180, 206-235`
 - **Problema:** `CriarParaFatura` não chama `SubstituirRateios`, contra a invariante "Ao menos um rateio é obrigatório" (`:777`), e nasce com `Origem = Manual` e sem evento. Em `CriarParcelas` com `quantidadeParcelas <= 1`, `dataAtual` é ignorado: conta única com vencimento em mês futuro fica Pendente, enquanto parcelada fica Futuro.
 - **Impacto:** qualquer código que assuma `Rateios.Any()` quebra na conta da fatura (provavelmente intencional, mas não explícito).
 - **Correção recomendada:** marcar o caso (`Origem = Fatura` ou flag) e aplicar a regra de Futuro também à conta única.
 
 ### ARQ-12 — FaturaCartao: reabrir pagamento perde o estado "Fechada"; no-ops silenciosos; competência sem validação
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (value object `Competencia` valida a competência na `FaturaCartao` e nos demais pontos que a recebem; `ReabrirPagamento(hoje)` volta para Fechada quando o fechamento já passou; `AtualizarDadosGerados` em fatura fechada/paga recalcula o total e devolve `false`, em vez de sair em silêncio; a fatura não exige mais total positivo)
 - **Onde:** `Domain/Financeiro/FaturaCartao.cs:43-56, 62-75, 113-123, 148-159`; `Domain/Financeiro/FechamentoMensal.cs:106-118`; `Domain/Financeiro/MetaOrcamento.cs:45-65`
 - **Problema:** `ReabrirPagamento` sempre volta para Aberta; `AtualizarDadosGerados` pode então re-datá-la. `AtualizarDadosGerados`/`AtualizarValorTotal` retornam em silêncio para Paga/Fechada. `ValorTotal > 0` impede fatura só de créditos. A competência "yyyy-MM" é validada em dois lugares com código copiado e não é validada em `FaturaCartao`.
 - **Impacto:** estado de fatura inconsistente após estorno; validações duplicadas.
 - **Correção recomendada:** value object `Competencia` (ano, mês, `Proxima()`, `ToString()`), usado também em `FaturaCartaoCompetencia`; `ReabrirPagamento` voltar para Fechada quando `DataFechamento` já passou.
 
 ### ARQ-13 — Identidade: `Familia` sem invariantes de membros; revogação de refresh token não idempotente
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (`Familia.AlterarPapelMembro`/`RemoverMembro` com a regra do último administrador; `RefreshToken.Revogar` idempotente; `ConviteFamilia.MarcarExpirado` só age em pendentes)
 - **Onde:** `Domain/Identidade/Familia.cs:36-46`; `Domain/Identidade/MembroFamilia.cs:46`; `Domain/Identidade/RefreshToken.cs:44-48`; `Domain/Identidade/ConviteFamilia.cs:93`
 - **Problema:** `Familia` não tem remover membro nem regra de "último administrador"; `AlterarPapel` é chamado direto no membro (`FamiliaAppService.cs:307`). `RefreshToken.Revogar` sobrescreve a data de revogação original. `MarcarExpirado` não checa status. (A parte de normalização de e-mail do mesmo achado está em LOG-18.)
 - **Impacto:** invariantes de família dependem só da Application.
 - **Correção recomendada:** mover `AlterarPapel`/`RemoverMembro` para `Familia` com a regra do último admin; `Revogar` idempotente.
 
 ### ARQ-14 — SharedKernel carrega infraestrutura e abstrações duplicadas
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (`LogHandler` removido; `SensitiveDataEnricher` foi para a Api; SharedKernel sem Serilog/Logging; eventos de domínio removidos com ARQ-15)
 - **Onde:** `SharedKernel/ControleFinanceiro.SharedKernel.csproj:8-9`; `SharedKernel/Abstractions/LogHandler.cs:58-75`; `Domain/Events/IDomainEvent.cs:6`; `Domain/Events/DomainEventBase.cs:7-16`
 - **Problema:** o kernel (e, por transitividade, o Domain) referencia Serilog e Microsoft.Extensions.Logging. `LogHandler` com correlationId cria um `CorrelationScope` vazio. Existem dois `IDomainEvent`. `DomainEventBase` cria um `IClock` estático privado que só embrulha `DateTime.UtcNow`.
 - **Impacto:** dependências de infraestrutura no núcleo e abstrações redundantes.
 - **Correção recomendada:** mover `SensitiveDataEnricher` para Api/Infrastructure, remover `LogHandler`, manter um só `IDomainEvent`, usar `DateTimeOffset.UtcNow` direto.
 
 ### ARQ-15 — Eventos de domínio existem só para log e são assimétricos
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (os eventos só alimentavam log: removidos junto com handlers e dispatcher)
 - **Onde:** `Domain/Financeiro/Events/*.cs`; `Domain/Financeiro/ContaPagar.cs:137-148`; `Domain/Financeiro/ContaReceber.cs:122-123`; `Infra/Events/DomainEventDispatcher.cs`; `Infra/Events/Handlers/*` (ex.: `ContaPagarCriadaEventHandler.cs:12-20`); `Infra/Persistence/AppDbContext.cs:167-181`, `:155-160`
 - **Problema:** os três handlers apenas logam (com descrição e valor). `ContaReceber` não tem evento de criação; estorno e cancelamento não geram evento; os efeitos reais são orquestrados à mão nos serviços. O dispatcher usa `dynamic` + reflexão a cada `SaveChangesAsync`, depois do save; exceção num handler futuro devolveria 500 com dado já gravado. O `SaveChanges` síncrono não despacha nem limpa eventos.
 - **Impacto:** infraestrutura sem consumidor real e com semântica de falha indefinida.
 - **Correção recomendada:** remover eventos, handlers e dispatcher até existir consumidor real (mais barato), ou usá-los para um efeito real e definir a semântica de falha.
 
 ### ARQ-16 — Registro de DI por convenção largo demais e com exceções manuais
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (a convenção registra só `*AppService`, `*CommandService` e `*QueryService`; os demais serviços de apoio são registrados explicitamente; teste resolve todos os controllers e ferramentas)
 - **Onde:** `App/DependencyInjection.cs:19-25, 29-76`
 - **Problema:** qualquer classe pública terminada em "Service"/"EventHandler" vira Scoped. Isso inclui `InMemoryFeatureFlagService` (também Singleton via `AddFeatureFlags`) e `LookupCacheService` (duas vezes). Helpers fora do sufixo precisam de registro manual.
 - **Impacto:** lifetime errado passa despercebido (origem de PERF-05).
 - **Correção recomendada:** restringir a `*AppService`/`*QueryService`/`*CommandService` e registrar o resto explicitamente; teste que resolve todos os controllers.
 
 ### ARQ-17 — Contracts referencia Domain e mistura dois padrões de enum
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (Contracts não referencia mais Domain; `TipoInvestimento`/`LiquidezInvestimento` próprios do contrato — mesmos nomes e valores no OpenAPI —, mapeados no `InvestimentoAppService`)
 - **Onde:** `Contracts/ControleFinanceiro.Contracts.csproj:8`; único uso em `Contracts/Financeiro/Investimentos/InvestimentosContracts.cs:1`
 - **Problema:** Cadastros duplica enums no contrato e mapeia à mão (ex.: ~30 linhas em `FormaPagamentoAppService.cs:205-233`), enquanto Investimentos expõe enums do domínio.
 - **Impacto:** dependência indevida de Contracts em Domain.
 - **Correção recomendada:** mover os dois enums de investimento para Contracts e remover a referência.
 
 ### ARQ-18 — Observabilidade: exportador OTLP aponta para localhost em produção; health checks decorativos
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (exportador OTLP só com endpoint configurado; tag `url.query` removida; health check decorativo de logging removido)
 - **Onde:** `Api/appsettings.json:32-37` (não sobrescrito em `appsettings.Production.json:15-17`); `Api/Configuration/ObservabilityExtensions.cs:50,68-74`; `Api/Program.cs:122-123`
 - **Problema:** salvo override por variável de ambiente (não visível no repositório), o exportador de traces tenta `localhost:4317` e falha em silêncio; métricas só têm exportador de console, desligado em produção. `url.query` é gravado como tag de trace. Os checks `self` e `logging` sempre retornam Healthy.
 - **Impacto:** nenhuma métrica ou trace sai; query string inteira em trace.
@@ -1063,70 +1065,70 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 ## 7. Clean code e boas práticas
 
 ### CC-01 — Erros de tipo e de faixa das ferramentas antigas viram "REGRA_NEGOCIO" com mensagem do .NET; schemas divergem do código
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (leitor compartilhado `ArgumentosFerramenta`: aceita "6", "45,90", "15/12/2026" e devolve VALIDACAO com o campo para tipo/faixa inválidos; consultas e cadastros do agente migrados; schemas alinhados ao código — mês/ano opcionais, `comparar_meses` exige `mes1`/`mes2`, status `parcial` documentado)
 - **Onde:** `App/FinanceAI/Agente/ExecutorFerramentas.cs:118`; ferramentas `BuscarContasAPagarTool`, `BuscarContasAReceberTool`, `BuscarGastosPorCategoriaTool`, `BuscarGastosPorMembroTool`, `BuscarMovimentacoesTool`, `BuscarResumoMensalTool`, `CompararMesesTool`, `BuscarFaturasCartaoTool`
 - **Problema:** `GetValue<int>()` com `"6"` e `new DateOnly(ano, 13, 1)` lançam exceções em inglês que o executor classifica como regra de negócio. Schemas marcam `mes`/`ano` como `required` embora o código tenha padrão; `limite` só tem teto; status `parcial` é aceito mas não documentado; `DateOnly.TryParse` depende de cultura e ignora data inválida.
 - **Impacto:** o modelo recebe mensagens técnicas do .NET como se fossem regra do sistema.
 - **Correção recomendada:** leitor de argumentos compartilhado (int/decimal/data ISO tolerantes, com faixa) que lance `ErroFerramenta` de validação; alinhar `required` ao código.
 
 ### CC-02 — ContaPagar e ContaReceber (domínio) duplicam ~400 linhas; regex de parcela remove datas da descrição
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (regras de status e o regex de parcela em `ContaFinanceiraRegras`, compartilhado pelas duas entidades; o regex não remove mais datas da descrição. As entidades seguem separadas por mapearem tabelas distintas)
 - **Onde:** `Domain/Financeiro/ContaPagar.cs:9-11, 445-452, 505-519, 555-588, 768-791`; `Domain/Financeiro/ContaReceber.cs:9-11, 281-343, 465-507`
 - **Problema:** `Liquidar`, `Estornar`, `Cancelar`, `AtualizarValorLiquido`, `ValidarRateios`, `AjustarDescricaoParcela`, pausa/retomada e vínculo de conta contrária são cópias. O regex `\d{1,2}/\d{1,2}` apaga qualquer "n/m" da descrição.
 - **Impacto:** "Ingresso show 10/12" em 3x vira "Ingresso show 1/3", "… 2/3", "… 3/3"; correções precisam ser feitas duas vezes.
 - **Correção recomendada:** extrair um tipo interno compartilhado (valores + rateios) e remover só marcador no fim da string com total igual à quantidade de parcelas.
 
 ### CC-03 — Tratamento de exceção por texto da mensagem
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (as ferramentas de conciliação tratam exceções por tipo e devolvem `ErroFerramenta`; o executor mapeia `KeyNotFoundException`, `FormatException` e `InvalidCastException` por tipo)
 - **Onde:** `App/FinanceAI/Tools/CriarItemConciliacaoTool.cs:169`, `IgnorarItemConciliacaoTool.cs:47`, `VincularItemConciliacaoTool.cs:59`, `IniciarConciliacaoBancariaTool.cs:98`, `IniciarConciliacaoFaturaTool.cs:107`
 - **Problema:** filtros `when (ex.Message.Contains("conta") ...)` decidem o que é erro de negócio.
 - **Impacto:** mudar o texto de uma mensagem no serviço muda o comportamento da ferramenta.
 - **Correção recomendada:** capturar o tipo de exceção de validação dos serviços.
 
 ### CC-04 — Ferramentas redundantes e descrições que contradizem o protocolo novo
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (anotações MCP derivadas de `FerramentasSomenteLeitura`; `listar_meios_pagamento` removida; descrições das `listar_*` apontam para `carregar_contexto` e as `gerenciar_*` não mandam mais listar)
 - **Onde:** `App/FinanceAI/Tools/ListarCategoriasTool.cs`, `ListarMeiosPagamentoTool.cs`, `ListarCartoesTool.cs`, `ListarContasBancariasTool.cs`, `ListarPessoasTool.cs:28` versus `App/FinanceAI/Agente/CarregarContextoTool.cs`; `Api/Mcp/McpServidor.cs:39-40`
 - **Problema:** cinco listagens se sobrepõem a `carregar_contexto`; `listar_meios_pagamento` ainda instrui a buscar IDs antes de criar lançamento, o oposto do protocolo por nomes. No MCP as anotações são por prefixo de nome: `criar_`, `confirmar_`, `importar_`, `vincular_` saem sem `destructiveHint`, e `gerenciar_*` com ação `listar` sai como destrutiva.
 - **Impacto:** mais definições por rodada (custo) e o modelo às vezes segue o fluxo antigo.
 - **Correção recomendada:** remover as listagens cobertas pelo contexto (ou reduzir a uma `buscar_cadastro`) e declarar leitura/escrita na própria ferramenta.
 
 ### CC-05 — Duplicações relevantes no agente
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (`SaldoContasBancarias` para as três ferramentas de saldo — `buscar_saldo_atual` passou a aplicar o filtro `contaBancariaId`; `ItensFaturaAgente` para preview e confirmação de importação; `NomeArquivoGerado` para as `gerar_*`; `MetasOrcamentoEmAlerta` para os alertas de WhatsApp/e-mail/push, sem contar a conta consolidada da fatura; upload temporário único no `AgenteController`)
 - **Onde:** cálculo de saldo em `App/FinanceAI/Tools/BuscarSaldoAtualTool.cs:34-45`, `BuscarResumoMensalTool.cs:73-97`, `ProjetarFluxoCaixaTool.cs:40-53`; ~60 linhas iguais entre `ImportarFaturaCartaoTool.cs` e `ConfirmarImportacaoFaturaCartaoTool.cs`; `SanitizeFileName` em 3 ferramentas `Gerar*`; consulta de metas/realizado em `AlertasVencimentoService.cs` e `AlertasEmailPushService.cs`; `PerguntarComArquivo` e `PerguntarStreamComArquivo` em `Api/Controllers/AgenteController.cs`
 - **Problema:** a mesma regra em vários lugares já divergiu (filtros de status diferentes).
 - **Impacto:** saldo calculado de três formas.
 - **Correção recomendada:** serviço de saldo, helper de parsing de fatura, helper de nome de arquivo e método comum de upload.
 
 ### CC-06 — Sugestões por LLM na conciliação: lista sem limite, falha silenciosa e chamada dentro do upload
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Parcial no PR #277 (sugestões em lotes de 40, cada lote com log e fallback heurístico em caso de falha; confiança limitada a 0..1; o catch do auto-sugerir loga. Pendente: tirar a sugestão do request de upload, o que exige um job em segundo plano)
 - **Onde:** `App/Conciliacao/ConciliacaoSugestaoService.cs:88-99, 175`; `App/Conciliacao/ConciliacaoFaturaAppService.cs:64, 69-97`
 - **Problema:** todos os itens pendentes vão em um único prompt; com fatura grande a resposta pode truncar e todas as sugestões são descartadas. `AutoSugerirAsync` tem `catch` vazio e roda dentro do request de upload. `confianca` do LLM não é limitada a 0..1.
 - **Impacto:** sugestões perdidas sem diagnóstico; upload mais lento.
 - **Correção recomendada:** lotes de ~40, log no catch, limitar a confiança.
 
 ### CC-07 — Erros de domínio atribuídos ao campo errado
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (erros de domínio de conta bancária e forma de pagamento vão para o campo do request — `Nome` etc. — em vez de um campo genérico)
 - **Onde:** `App/Cadastros/ContasBancarias/ContaBancariaAppService.cs:361-370`; `App/Cadastros/FormasPagamento/FormaPagamentoAppService.cs:145-148, 182-185`
 - **Problema:** o campo padrão do erro é "Nome", inclusive para tipo inválido ou data do saldo inicial.
 - **Impacto:** erro aparece no formulário sob o campo Nome.
 - **Correção recomendada:** default "Request" como nos demais services.
 
 ### CC-08 — Emissão de sessão duplicada entre `AuthAppService` e `FamiliaAppService`
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (`SessaoEmissor` único, usado por `AuthAppService` e `FamiliaAppService`)
 - **Onde:** `App/Identidade/AuthAppService.cs:182-213` e `App/Identidade/FamiliaAppService.cs:421-448`
 - **Problema:** o mesmo método existe nos dois services. (As mensagens com encoding corrompido do mesmo achado estão em LOG-33.)
 - **Impacto:** qualquer mudança na sessão precisa ser feita em dois lugares.
 - **Correção recomendada:** extrair um `SessaoEmissor` usado pelos dois.
 
 ### CC-09 — Erro de permissão devolvido como 400 `VALIDATION_ERROR`
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (`ForbiddenException` → 403 `FORBIDDEN` na API e `PERMISSAO` no agente; API key recusada com 403 em perfil/alertas, chaves de API, configuração de LLM e família)
 - **Onde:** `App/Identidade/ApiKeyAppService.cs:98-103`, `App/Identidade/FamiliaAppService.cs:383-388`, `App/FinanceAI/ConfiguracaoLlmAppService.cs:188`; contraste com `Forbid()` em `Api/Controllers/ApiKeysController.cs:39-40`
 - **Problema:** "Apenas administradores..." sai como `ApplicationValidationException` → 400.
 - **Impacto:** o frontend não distingue permissão de validação.
 - **Correção recomendada:** `ForbiddenException` mapeada para 403 `FORBIDDEN` (some junto com SEG-02).
 
 ### CC-10 — Inconsistências REST pontuais
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Parcial (PR #281: `POST /planos/{id}/cancelar` e `POST /transferencias/{id}/cancelar` ao lado do `DELETE`; `POST` para conciliar/ignorar item de conciliação bancária ao lado do `PATCH`; `comparativo-mensal` responde 400 fora de 2..12 meses. Os aliases antigos (`DELETE` de cancelar e de `remover-da-fatura`, `PATCH` da conciliação) ficam até o frontend trocar as chamadas. `PATCH` de ativar/inativar em Pessoas foi mantido: é o padrão de todos os cadastros (pessoas, formas de pagamento, contas, cartões, contas gerenciais). `security/me` continua devolvendo `Mode` por compatibilidade; o frontend não usa o endpoint e a remoção fica com LIM-C49. Antes, Parcial no PR #277: `AnexosController` com `BadRequestResponse`; `RecorrenciasController` com `NotFoundResponse`; `[Authorize]` duplicado removido do `SecurityController`; validação única de `mesReferencia` no Dashboard. Pendente por depender do contrato com o frontend: alias `POST`/`DELETE` de `remover-da-fatura`, `DELETE` que cancela em Planos/Transferências e `PATCH` para ações; `security/me` ainda devolve `Mode`, só a usuários autenticados; `comparativo-mensal` limita `Meses` a 2..12 em vez de rejeitar)
 - **Onde e problema:**
   - `Api/Controllers/ContasPagarController.cs:157-158`: a mesma ação responde a `POST` e `DELETE` em `{id}/remover-da-fatura`.
   - `RecorrenciasController.cs:28`: `NotFound()` sem corpo; `AnexosController.cs:41`: `BadRequest` com string crua.
@@ -1138,7 +1140,7 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** padronizar ao tocar em cada controller; conferir o frontend antes de remover o alias `DELETE`/`POST`.
 
 ### CC-11 — Dois tokens de concorrência na mesma entidade
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #277 (`UpdatedAtUtc` deixou de ser token de concorrência em `ContaPagar` e `FaturaCartao`; fica só o `xmin`. Sem mudança relacional, sem migration)
 - **Onde:** `Infra/Persistence/Configurations/ContaPagarConfiguration.cs:20`, `FaturaCartaoConfiguration.cs:14` (`UpdatedAtUtc.IsConcurrencyToken()`) + `Infra/Persistence/AppDbContext.cs:236-259` (`ConcurrencyStamp`)
 - **Problema:** redundante; `ContaReceber` e `MovimentacaoFinanceira` só têm o stamp. Sem bug observado.
 - **Impacto:** nenhum observado.
@@ -1156,70 +1158,70 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** sincronizar apenas nos comandos que alteram compras de cartão (ou num job), e só as competências afetadas; persistir `FaturaCartaoId`/competência no item (ver INT-06) para filtrar no banco.
 
 ### PERF-02 — Consultas que carregam o histórico inteiro a cada requisição (importações e dashboards)
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #281 (comparativo mensal agrupa por ano/mês no banco; itens importados só os não materializados; projeção de recorrências só com as contas da janela mais o modelo de cada regra; previsão heurística filtra o histórico pelas chaves de aprendizado/série e por janela de datas; aprovação pré-carrega as séries existentes numa consulta e carrega as contas do cartão só no intervalo de vencimentos)
 - **Onde:** `App/ImportacoesWhatsapp/HeuristicPredictionService.cs:158-181` (via `ImportacaoWhatsappQueryService.cs:190-191`); `App/Dashboard/DashboardDbHelpers.cs:150-205` e `246-256`; `App/Dashboard/DashboardComparativoMensalService.cs:27-39`; `App/ImportacoesWhatsapp/ImportacaoWhatsappAprovacaoService.cs:240-258` e `521-524`
 - **Problema:** o detalhe da importação recarrega e faz parse do JSON de todos os itens de cartão já aprovados da família, e é devolvido após cada confirmar/rejeitar item (80 itens = 80 vezes). Fluxo de caixa e central de previsão carregam todos os itens importados confirmados e todas as contas de regras ativas, sem janela de datas. Comparativo mensal materializa entidades completas de até 12 meses. Aprovação faz um `AnyAsync` por parcela e carga rastreada de todas as contas dos cartões.
 - **Impacto:** latência cresce com o tempo de uso; tolerável hoje, segundos por clique em 2–3 anos.
 - **Correção recomendada:** filtrar histórico pelas chaves de aprendizado/série dos itens atuais; `GroupBy` no banco no comparativo; limitar por data nas projeções; pré-carregar chaves de série numa consulta.
 
 ### PERF-03 — Agente: histórico inteiro carregado a cada turno e saídas de ferramenta sem teto
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #281 (o turno carrega só as últimas mensagens da conversa; saída de ferramenta acima de 12 mil caracteres vira `{sucesso, truncado, aviso: "use filtros", parcial}`, inclusive o que é gravado em `AiToolCall`)
 - **Onde:** `App/FinanceAI/FinanceAgentService.cs:217-221` (`Include(c => c.Mensagens)`), `:113-114`; `App/FinanceAI/Agente/ExecutorFerramentas.cs`
 - **Problema:** todas as mensagens da conversa são carregadas para usar 24; a saída de uma listagem sem paginação (`ListarPessoasTool`, compras planejadas, `buscar_movimentacoes`) entra inteira no contexto da rodada e é gravada inteira em `AiToolCall` (o corte de 3.000 caracteres só vale para histórico).
 - **Impacto:** conversa longa no WhatsApp fica cada vez mais lenta; uma listagem grande consome dezenas de milhares de tokens por rodada.
 - **Correção recomendada:** carregar só as últimas N mensagens; truncar saída de ferramenta (ex.: 12 mil caracteres) com aviso "use filtros"; paginar as listagens.
 
 ### PERF-04 — `PageSize` sem limite superior em toda listagem paginada
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #281 (`PageRequest.Normalizar` com teto de 1.000 itens, usado por `NormalizedPageSize` e `PagedResult.Create`; o teto é 1.000 e não 200 porque o frontend popula selects com `pageSize` até 1.000; Investimentos normaliza página e tamanho — Planos e Transferências já limitavam a 100)
 - **Onde:** `Contracts/Common/PageRequest.cs:9`; `Contracts/Common/PagedResult.cs:12`; `App/Common/Pagination/QueryableExtensions.cs:30-31`. (`CursorPageRequest.cs:10` limita a 200; `InvestimentoListQuery`, `PlanoListQuery` e `TransferenciaListQuery` nem herdam de `PageRequest`.)
 - **Problema:** `NormalizedPageSize` só trata `< 1`.
 - **Impacto:** `GET /api/v1/contas-pagar?pageSize=1000000` materializa a tabela inteira do tenant; um único cliente derruba a instância.
 - **Correção recomendada:** `Math.Clamp(PageSize, 1, 200)` em `NormalizedPageSize` e em `PagedResult.Create` (verificar se o frontend usa pageSize alto para popular selects).
 
 ### PERF-05 — `LookupCacheService` é Scoped: não cacheia entre requisições e abre um DbContext extra por lookup
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #281 (status de conta/movimentação em `IMemoryCache`, compartilhado entre requisições; formas de pagamento e contas gerenciais lidas pelo `dbContext` da requisição e memorizadas por workspace na própria requisição; nenhum DbContext extra)
 - **Onde:** `App/DependencyInjection.cs:19`; `App/Common/Cache/LookupCacheService.cs:19, 36, 225-227, 329-332, 383-386`
 - **Problema:** a classe guarda cache em campo de instância com expiração de 30 minutos, mas é `AddScoped`. Cada primeiro acesso cria novo escopo e novo `AppDbContext` para ler a tabela inteira.
 - **Impacto:** uma listagem abre até 3 conexões adicionais e não reaproveita nada; os `Refresh*Async` de `FormaPagamentoAppService.cs:153/189` são inócuos; 4 classes internas quase idênticas (~210 linhas).
 - **Correção recomendada:** `IMemoryCache` com chave por workspace e invalidação nos CRUDs (hoje `ContaGerencialAppService` não invalida nada), ou remover a camada e consultar o `dbContext` da requisição.
 
 ### PERF-06 — N+1 e consultas em sequência no módulo financeiro
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #281 (Planos e Transferências listam numa única consulta projetada, com desempate por `Id`; removidas as consultas de movimento econômico em `ContaPagarSharedHelper`, `ContaPagarLiquidacaoService` e `ContaPagarRecorrenciaService`. Detalhe de conta, fechamento mensal e recorrências ficam como estão, como a recomendação indica, até aparecerem em medição)
 - **Onde:** `App/Financeiro/Transferencias/TransferenciaAppService.cs:93-98` e `Planos/PlanoAppService.cs:82-87` (uma consulta por item, até 100 por página); `ContasPagar/ContaPagarRecorrenciaService.cs:273-279,312-318`; `ContaPagarSharedHelper.cs:421-426`; `ContaPagarLiquidacaoService.cs:270-271`; `ContaPagarQueryService.cs:364-425` (~12 consultas por detalhe, após todo comando); `Fechamentos/FechamentoMensalAppService.cs:68-80` (~16 agregações); `Recorrencias/RecorrenciaAppService.cs:103-135` (pagina em memória)
 - **Problema:** consultas por item e sequências longas de consultas por requisição.
 - **Impacto:** latência desnecessária em listagens e detalhes.
 - **Correção recomendada:** projetar a lista numa única consulta com join em Transferência/Plano; remover as consultas de movimento econômico (código morto, ver seção 10); demais só se aparecerem em medição.
 
 ### PERF-07 — `liquidar_lancamento` carrega até 1000 candidatos em memória
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #281 (busca em duas fases: primeiro na janela de ±60 dias do vencimento, depois fora dela só se nada casar; filtro de cartão no banco; no máximo 300 candidatos)
 - **Onde:** `App/FinanceAI/Agente/Operacoes/LiquidarLancamentoOperacao.cs` (`MaximoCandidatos = 1000`, subconsulta de soma por linha)
 - **Problema:** a seleção por similaridade é feita em memória sobre até 1000 contas abertas.
 - **Impacto:** família com muitas recorrências futuras paga essa consulta a cada tentativa de baixa.
 - **Correção recomendada:** filtrar antes por tipo, janela de vencimento e termo da descrição.
 
 ### PERF-08 — Retry automático de POST ao provedor de LLM
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #281 (`RetryPolicyLlm`: uma única nova tentativa, só para falha de rede, 429 ou 529, nos clientes de LLM e de transcrição; a bridge do WhatsApp mantém a política anterior)
 - **Onde:** `Infra/FinanceAI/HttpResiliencePolicies.cs`
 - **Problema:** 3 tentativas em 5xx para chamada não idempotente e cobrada.
 - **Impacto:** resposta gerada e cobrada, mas perdida por 502, é refeita até 3 vezes dentro de um laço de até 15 rodadas.
 - **Correção recomendada:** 1 retry só para 429/529/timeout de conexão.
 
 ### PERF-09 — Endpoint de pendentes do Muse sem `Take` e resposta sem limite de tamanho
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #281 (pendentes limitados a 10 por consulta, em ordem estável; `CompletionJson` limitado a 256 KB; o cliente tem orçamento total de 180 s e falha com 503 quando ele acaba)
 - **Onde:** `Api/Controllers/MuseLlmController.cs:50-55,97`; `Infra/FinanceAI/MuseLlmClient.cs:30,70-103`
 - **Problema:** lista todas as solicitações pendentes da família com o `RequestJson` completo; `CompletionJson` só é validado como desserializável. `MuseLlmClient` segura a requisição HTTP do usuário por até 120 s por rodada.
 - **Impacto:** worker parado recebe um payload grande de uma vez; com 15 rodadas, ultrapassa qualquer timeout de proxy.
 - **Correção recomendada:** `Take(10)` ordenado por criação, ignorar expiradas, limitar tamanho da resposta.
 
 ### PERF-10 — `WhereIn` com mais de 50 valores usa Join com coleção em memória, testado só em LINQ-to-Objects
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #281 (`WhereIn` usa sempre `Contains`, traduzido para `= ANY(@p)` no PostgreSQL; teste contra o banco real com 60 valores)
 - **Onde:** `App/Common/Extensions/QueryableExtensions.cs:34-39`; teste em `tests/ControleFinanceiro.Application.Tests/Common/Extensions/QueryableExtensionsTests.cs:30-35`
 - **Problema:** o ramo "lista grande" faz `query.Join(valueList.AsQueryable(), …)`; não foi verificado se o provider traduz esse Join. A sobrecarga anulável (linhas 42-66) não tem esse ramo.
 - **Impacto:** risco de exceção de tradução com mais de 50 IDs (ex.: `ImportacaoWhatsappSharedHelper.cs:48`).
 - **Correção recomendada:** remover o ramo e usar sempre `Contains`, ou cobrir com teste de integração.
 
 ### PERF-11 — Índices de `contas_pagar` pouco úteis para o padrão de consulta
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #281 (migration `IndicesContasPagarPorFamilia`: troca os índices isolados de `DataVencimento`, `DataEmissao`, `Descricao` e `(StatusContaId, DataVencimento)` por `(FamiliaId, DataVencimento)`, `(FamiliaId, StatusContaId, DataVencimento)` e `(FamiliaId, DataEmissao)`; só índices)
 - **Onde:** `Infra/Persistence/Configurations/ContaPagarConfiguration.cs:43-64`, `:114-120`; `Infra/Persistence/AppDbContext.cs:276-277`
 - **Problema:** ~17 índices na tabela mais escrita, quase todos de coluna única sem `FamiliaId` à frente. `HasIndex(Descricao)` (`:62`) é b-tree, não serve para busca por trecho.
 - **Impacto:** irrelevante no volume atual; custo de escrita nas importações em lote.
@@ -1230,42 +1232,42 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 ## 9. Testes e CI
 
 ### TST-01 — Isolamento de tenant via HTTP só é testado para `Pessoas`
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #282 (`Identidade/TenantIsolationRotasTests`: cenário completo na família A e família B real por SelfJwt; 17 leituras por id → 404, 24 listagens/dashboards sem nenhum id de A, 17 escritas → 404 sem alterar A, upload de anexo → 404; `TenantIsolationServicosTests` para `ExecuteUpdate` e `IgnoreQueryFilters`; `TenantQueryFilterModelTests` exige filtro + índice por `FamiliaId` em toda `ITenantEntity` e justificativa para entidade com `FamiliaId` fora do filtro. Achou bug: `InvestimentoAppService` respondia 400 para investimento de outra família/inexistente; agora 404)
 - **Onde:** `tests/ControleFinanceiro.Api.Tests/Identidade/TenantIsolationTests.cs:38-76`; `tests/ControleFinanceiro.Infrastructure.Tests/Persistence/TenantAndRefreshSecurityTests.cs:11-37`
 - **Problema:** não existe teste em que o usuário da família B tenta ler ou agir sobre conta, fatura, movimentação, transferência, investimento, plano, conciliação, importação ou anexo da família A, nem teste de dashboard com duas famílias. Sem teste de `ExecuteUpdate/ExecuteDelete` nem de serviços com `IgnoreQueryFilters`.
 - **Impacto:** uma query nova com `IgnoreQueryFilters()` ou um endpoint que busca por ID em tabela sem `FamiliaId` vaza dados e a suíte fica verde. O filtro global está validado para 1 de ~40 entidades.
 - **Correção recomendada:** `[Theory]` que cria o cenário completo na família A e percorre uma tabela de rotas com token da família B esperando 404/lista vazia; teste de modelo que afirma que toda `TenantEntity` tem query filter.
 
 ### TST-02 — Gate de 80% é inflado: ~7.900 linhas de código de produto excluídas da cobertura
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #282 (exclusões do FinanceAI removidas de `coverlet.runsettings`; medido com as quatro suítes, já com o develop do PR #279: 83,2% de linhas e 67,9% de ramos; gate do CI em 83/67 como catraca)
 - **Onde:** `coverlet.runsettings:14`
 - **Problema:** são 21 + 58 arquivos (7.876 linhas, ~16% do src) em `App/FinanceAI/*.cs` e `App/FinanceAI/Tools/*.cs`, inclusive as ferramentas que gravam dados financeiros. Contradiz `docs/IMPLEMENTATION_PLAN_2026_09.md:13`.
 - **Impacto:** os 82,3% reportados não dizem nada sobre o caminho pelo qual o agente/MCP altera lançamentos; a margem real do gate é desconhecida.
 - **Correção recomendada:** remover as duas exclusões, medir o número real e, se cair abaixo de 80%, baixar o threshold temporariamente para o valor medido (catraca: só sobe). Priorizar testes das ferramentas de escrita.
 
 ### TST-03 — Migrations nunca são executadas em banco nos testes nem no CI
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #282 (`Persistence/MigrationsEmBancoVazioTests`, PostgreSQL: `MigrationStartupService` aplica todas as migrations num banco vazio, sem pendências e sem `HasPendingModelChanges`, e as colunas do banco migrado batem com as do `EnsureCreated`; `Migrate` → `Migrate(0)` → `Migrate` exercita o `Down`)
 - **Onde:** `tests/ControleFinanceiro.Api.Tests/Infrastructure/CustomWebApplicationFactory.cs:118,160-161,174`; `tests/ControleFinanceiro.Infrastructure.Tests/Persistence/AppDbContextModelTests.cs:26-36`; `.github/workflows/ci.yml`
 - **Problema:** o Postgres do CI é criado a partir do modelo (`EnsureCreated`), não das migrations. SQL manual, ordem, `Down` e diferenças entre snapshot e migrations não são exercitados. `MigrationStartupService` tem 0% de cobertura.
 - **Impacto:** migration com SQL inválido passa em todo o CI e só falha em produção, em background (ver ARQ-08).
 - **Correção recomendada:** passo `dotnet ef database update` no job de teste, ou teste que faz `Database.MigrateAsync()` num banco vazio e depois confere `HasPendingModelChanges()`.
 
 ### TST-04 — Suíte de API recria o banco inteiro a cada teste e roda 100% sequencial
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #282 (schema criado uma vez por fábrica no `CreateHost`; reset por `TRUNCATE ... RESTART IDENTITY CASCADE` preservando seeds, histórico de migrations e chaves do Data Protection; `EnsureCreated` fora do `ConfigureServices`; `DbGate` removido; paralelismo por classe ligado. A `Api.Tests` passou de ~8–10 min para ~3 min)
 - **Onde:** `tests/ControleFinanceiro.Api.Tests/Infrastructure/CustomWebApplicationFactory.cs:152-167`, `:116-118`, `:122-125`, `:21`, `:182-193`; `tests/ControleFinanceiro.Api.Tests/AssemblyInfo.cs:6`
 - **Problema:** `EnsureDeleted` + `EnsureCreated` chamado 405 vezes em 521 testes; schema criado 2x por classe (72 classes com `IClassFixture` + 14 `new`); paralelismo desligado com justificativa obsoleta. `DbGate` é redundante; `EnsureCreatedWithRetryAsync` é código morto e nenhum "WithRetry" faz retry.
 - **Impacto:** execução local de ~10 min em SQLite; pior em Postgres no CI. É o maior custo do pipeline.
 - **Correção recomendada:** (1) reset por `TRUNCATE ... RESTART IDENTITY CASCADE` (ou Respawn) + re-seed de status; (2) remover o `EnsureCreated` de dentro de `ConfigureServices`; (3) reativar paralelismo por classe e remover `DbGate`.
 
 ### TST-05 — Testes que só verificam status HTTP em regras financeiras
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #282 (recorrências com valor/data/status/quantidade e propagação às futuras; ordenação conferida nas listagens; o teste de fatura fechada agora tenta o PUT e confere que nada mudou; workers, dashboards e webhook de imagem com assert do efeito gravado)
 - **Onde (exemplos verificados):** `tests/…/Financeiro/ContasPagarRecorrenciaTests.cs:46-61`, `:64-91`; `tests/…/Financeiro/ContasReceberRecorrenciaTests.cs:46-79`; `tests/…/Cadastros/ContasGerenciaisListarTests.cs:155-306`; `FormasPagamentoListarTests.cs:126,189`; `tests/…/Financeiro/FaturasBloqueioEPaginacaoTests.cs` (teste que termina em `:113`; comentário em `:107-111`); `tests/…/Dashboard/DashboardResponsaveisEPrevisaoTests.cs`; `DashboardControllerTests.cs:999`; `tests/…/Importacoes/ImportacoesWhatsappBranchesTests.cs:82-98`; `tests/…/BackgroundServices/BackgroundWorkersTests.cs:61-97`
 - **Problema:** 124 de 1.167 testes têm como único assert status/não-nulo; ~75 são 401/403/404 legítimos, os demais (~45) sobem cobertura sem proteger comportamento. `AtualizarContaPagar_QuandoFaturaFechada_DeveRetornar400` não tenta atualizar nada. Os testes de workers passam mesmo se a iteração falhar.
 - **Impacto:** um bug que inverta a ordenação ou não propague o novo valor às ocorrências futuras passa.
 - **Correção recomendada:** asserts de ordenação (`BeInAscendingOrder`), de valor/status/quantidade nas recorrências, renomear ou apagar o teste de fatura fechada, assert sobre efeito nos workers.
 
 ### TST-06 — Lacunas de cobertura em regras financeiras críticas
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #282 (fronteiras de `FaturaCartaoCompetencia`, 21 testes de operações de `ContaPagar`, `LocalAnexoFileStorage` e ciclo de vida de anexos pela API, `RequireFamiliaIdFilter`, resumo financeiro da pessoa, pagamento concorrente da mesma fatura, `LlmApiKeyProtector`, `WhatsappOutboundService`, `GoogleTokenValidator`, `DocumentReaderService`, `ContentGenerationService` e `SugerirAsync` da conciliação; liquidação acima do saldo após parcial já tinha teste do INT-32. Achou bug: `id_token` do Google malformado gerava 500; agora 401. Seguem perto de 70%: `ContaPagarQueryService`, `ImportacaoWhatsappRevisaoService` e `ContaGerencialLancamentoValidator`)
 - **Onde / o que falta:**
   - `FaturaCartaoCompetencia.Calcular`: `tests/…/Domain.Tests/Financeiro/FaturaCartaoCompetenciaTests.cs:9-12` não tem compra no próprio dia do fechamento, virada dezembro→janeiro, nem fechamento/vencimento 29–31 em mês curto; `CalcularPorDataVencimento` tem só 2 casos.
   - `ContaPagar` (792 linhas, 22 métodos públicos, 25 `throw`): 13 testes; sem teste para `Cancelar`, `AtualizarValorLiquido`, pausa/retomada de recorrência, `VincularFaturaCartao`, `CriarParcelasCartaoImportadas`, `VincularContaContraria`. `ContaReceber` (508 linhas) tem 26.
@@ -1277,42 +1279,42 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** priorizar fronteiras de competência, Anexos + filtros de auth, `ContaPagar` no domínio, `PdfFaturaParser`.
 
 ### TST-07 — CI compila duas vezes, sem cache, sem cancelamento e com "security scan" que não falha em erro
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #282 (job único de build e teste, cache NuGet, `concurrency` com `cancel-in-progress`, `timeout-minutes`, `permissions: contents: read`, actions fixadas por SHA; job `security` roda `scripts/vulnerability-gate.ps1` sobre a `.sln` e falha com exit code, `problems` ou severidade >= High)
 - **Onde:** `.github/workflows/ci.yml:10-25`, `:27-72`, `:14-19,53-58,93-98`, `:63-68`, `:100-109`; `scripts/coverage-gate.ps1:27`; `Directory.Build.props:9-18`
 - **Problema:** (1) o job `build` não entrega nada ao `test`; (2) cada job faz restore do zero; (3) pushes seguidos rodam pipelines completos em paralelo; (4) no job `security`, `$LASTEXITCODE` nunca é checado e só `src/` é varrido; (5) sem `permissions: contents: read`, `concurrency` e `timeout-minutes`; actions por tag móvel.
 - **Impacto:** pipeline mais lento que o necessário; job de segurança pode ficar verde com o comando falhando.
 - **Correção recomendada:** remover o job `build` (ou unificar no `test` em Release); cache NuGet; `concurrency` com `cancel-in-progress`; `timeout-minutes: 30`; `permissions: contents: read`; checar exit code e rodar sobre a `.sln`.
 
 ### TST-08 — Duplicação pesada de setup e DTOs locais nos testes de API
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Parcial (PR #282): `Infrastructure/ApiTestClient` com os DTOs de Contracts e os helpers duplicados (6 `CriarCompraCartaoAsync`, 4 `CriarContaBancariaAsync`, 4 `CriarContaGerencialAsync`) delegando para ele; os testes reescritos neste PR usam os records de Contracts. Faltam os ~70 POSTs inline de conta a pagar e os records locais restantes, a migrar quando cada arquivo for alterado, como a própria recomendação propõe
 - **Onde:** 24 declarações de records privados de resposta; helpers repetidos — `CriarCompraCartaoAsync` (4x, ex.: `FaturasBloqueioEPaginacaoTests.cs:159-188`), `CriarContaGerencialAsync` (4x), `CriarContaPagarAsync` (3x), `CriarContaBancariaAsync` (3x), `CriarCompraPlanejadaAsync` (3x); 72 `PostAsJsonAsync("/api/v1/contas-pagar", new { ... })` inline; padrão reset + client + seed copiado em ~400 testes
 - **Problema:** os testes usam objetos anônimos e records locais em vez dos DTOs de `ControleFinanceiro.Contracts`.
 - **Impacto:** renomear um campo do contrato não quebra a compilação dos testes, só o runtime; um campo obrigatório novo em conta a pagar = 72 edições.
 - **Correção recomendada:** `ApiTestClient`/extensões em `Api.Tests/Infrastructure` usando os records de Contracts; classe base com reset + seed. Migrar aos poucos.
 
 ### TST-09 — Só 3 testes exigem Postgres; o resto cai em SQLite silenciosamente
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #282 (`TestDatabaseProvider` registra o provider escolhido, não tem senha padrão e, com `CI=true` ou `CF_TEST_REQUIRE_POSTGRES=1`, falha se o PostgreSQL estiver indisponível ou com `CF_TEST_FORCE_SQLITE=1`)
 - **Onde:** `tests/ControleFinanceiro.Api.Tests/Infrastructure/CustomWebApplicationFactory.cs:46-70` (senha default em `:56`); `FinanceInsightsServiceTests.cs:38,56`; `FinanceToolsQueryTests.cs:16`
 - **Problema:** sem Postgres local, a suíte passa em SQLite, que não reproduz `decimal` em ORDER BY/SUM, case-sensitivity de `LIKE/ILIKE`, `ExecuteUpdate` com tipos do provider nem transação serializável. Não há aviso do provider usado.
 - **Impacto:** verde local com bug que só o CI pega; se o service container cair, o CI passaria em SQLite sem ninguém notar.
 - **Correção recomendada:** logar o provider usado e falhar se `CI=true` e Postgres indisponível.
 
 ### TST-10 — `scripts/quality-gate.ps1` tem verificação de vulnerabilidade inócua e numeração quebrada
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #282 (`scripts/quality-gate.ps1` removido; a verificação de vulnerabilidade virou `scripts/vulnerability-gate.ps1`, usada pelo CI; `coverage-gate.ps1` é o gate de cobertura)
 - **Onde:** `scripts/quality-gate.ps1:18,22,30,38,47,55`; `:48-52`; `:19`
 - **Problema:** `dotnet list package --vulnerable` retorna 0 mesmo com vulnerabilidades, então o passo 5 não verifica nada. O script mata qualquer processo `ControleFinanceiro.Api` da máquina e não é usado pelo CI.
 - **Impacto:** falsa sensação de verificação.
 - **Correção recomendada:** reutilizar a lógica do CI ou apagar o script e documentar `coverage-gate.ps1` como único gate.
 
 ### TST-11 — `coverage-gate.ps1` mede só linhas; cobertura de ramos está em 68,3%
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #282 (`coverage-gate.ps1` lê `summary.branchcoverage` e reprova abaixo de `-BranchThreshold`; CI em 67%)
 - **Onde:** `scripts/coverage-gate.ps1:86-97`; `TestResults/coverage-report/Summary.txt`
 - **Problema:** em código financeiro os bugs moram nos ramos; 1/3 dos ramos nunca executa e o gate não olha.
 - **Impacto:** ramos de regra financeira sem proteção.
 - **Correção recomendada:** ler também `summary.branchcoverage` e travar no valor atual (ex.: 65) como catraca.
 
 ### TST-12 — `.editorconfig` mínimo e `AnalysisLevel=latest` sem `AnalysisMode`
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #282 (Central Package Management em `Directory.Packages.props` com pinning transitivo, que também leva o pin de `Microsoft.Bcl.Cryptography`; `AnalysisMode` explícito; `.editorconfig` com convenções de C# e sem forçar LF; CA2016 vale no build)
 - **Onde:** `.editorconfig:1-9`; `Directory.Build.props:3-6`, `:20`
 - **Problema:** sem regras C#, o `TreatWarningsAsErrors` só pega o conjunto default; `end_of_line = lf` conflita com dev em Windows (vários arquivos têm BOM). `PackageReference` de `Microsoft.Bcl.Cryptography` em `Directory.Build.props` entra em todos os projetos; versões repetidas nos 4 csproj de teste.
 - **Impacto:** inconsistência de estilo e de versões.
@@ -1382,7 +1384,7 @@ Itens listados nas seções de limpeza dos relatórios, verificados por grep em 
 | LIM-C03 | `SharedKernel/Common/Specification.cs`; `Domain/Financeiro/Specifications/ContaPagarSpecifications.cs` (7 specs) | Usados só em `SpecificationTests.cs` | Remover |
 | LIM-C04 | `SharedKernel/Abstractions/ILogHandler.cs` e `LogHandler.cs` | Usados só em testes | Remover |
 | LIM-C05 | Classe `AuditTrailEntry` em `SharedKernel/Common/AuditTrailEntry.cs:7-20`; `Serialize`/`Deserialize` (`:30-41`) | A usada é `Infra/Persistence/AuditTrailEntry.cs`; os dois métodos não têm chamadas | Manter só `AuditTrailSerializer.Sanitize` |
-| LIM-C06 | `Domain/Financeiro/MovimentacaoFinanceira.cs:101-119` (`CriarCompraCartaoEconomica`), `:163-183` (`AtualizarEconomicaContaPagar`); `App/Financeiro/ContasPagar/ContaPagarSharedHelper.cs:261-266` (`CancelarMovimentacaoEconomicaAsync`) e usos em `ContaPagarRecorrenciaService.cs:95,117,182,276-278,315-317`, `ContaPagarLiquidacaoService.cs:190-192` | Nunca existe linha com `Natureza = Economica`; é código morto com consulta ao banco | Remover (resolve parte de PERF-06) |
+| LIM-C06 | `Domain/Financeiro/MovimentacaoFinanceira.cs:101-119` (`CriarCompraCartaoEconomica`), `:163-183` (`AtualizarEconomicaContaPagar`); `App/Financeiro/ContasPagar/ContaPagarSharedHelper.cs:261-266` (`CancelarMovimentacaoEconomicaAsync`) e usos em `ContaPagarRecorrenciaService.cs:95,117,182,276-278,315-317`, `ContaPagarLiquidacaoService.cs:190-192` | Nunca existe linha com `Natureza = Economica`; é código morto com consulta ao banco | Remover (resolve parte de PERF-06). **Parcial no PR #281:** as consultas ao banco foram removidas (PERF-06); os métodos de domínio ficam até a limpeza de código morto |
 | LIM-C07 | `Domain/Identidade/ConviteFamilia.cs:93` (`MarcarExpirado`); `StatusConviteFamilia.Expirado` | Sem chamadas; expiração é calculada por data | Remover |
 | LIM-C08 | `StatusConciliacao.Cancelada` | Nunca atribuído nem lido | Remover |
 | LIM-C09 | `StatusImportacaoWhatsapp.Rejeitado`; `ImportacaoWhatsapp.RejeitadoEmUtc` | Nenhum método os atribui; só aparecem em mapeamentos (`ImportacaoWhatsappQueryService.cs:300, 356, 371`) | Remover ou implementar |
@@ -1443,7 +1445,7 @@ Itens listados nas seções de limpeza dos relatórios, verificados por grep em 
 | LIM-C64 | `tests/ControleFinanceiro.Domain.Tests/Builders/PessoaBuilder.cs` (81) e `ContaGerencialBuilder.cs` (85) | Nenhuma referência | **Removido** (branch `claude/limpeza-backend`) |
 | LIM-C65 | `tests/ControleFinanceiro.Domain.Tests/Abstractions/InMemoryLogHandler.cs` (75) | Nenhuma referência | **Removido** (branch `claude/limpeza-backend`) — `ILogHandler`/`LogHandler` (LIM-C04) continuam |
 | LIM-C66 | `tests/ControleFinanceiro.Domain.Tests/Builders/ContaPagarBuilder.cs` (225) | Usado só em `SpecificationTests.cs:15,139` | Manter ou enxugar (sai com LIM-C03) |
-| LIM-C67 | `CustomWebApplicationFactory.EnsureCreatedWithRetryAsync` (`:182-193`); `DbGate` | Não chamado; redundante com paralelismo desligado | **Parcial** (branch `claude/limpeza-backend`): `EnsureCreatedWithRetryAsync` removido; `DbGate` continua, pois é usado por `ResetDatabaseAsync`, `DisposeAsync` e `EnsureCreatedWithRetry` (ver TST-04) |
+| LIM-C67 | `CustomWebApplicationFactory.EnsureCreatedWithRetryAsync` (`:182-193`); `DbGate` | Não chamado; redundante com paralelismo desligado | **Corrigido** (branch `claude/limpeza-backend` e PR #282): `EnsureCreatedWithRetryAsync` removido na limpeza; `DbGate` removido no TST-04 |
 
 ### 10.2 Documentação e comentários desatualizados
 
@@ -1500,63 +1502,63 @@ Todos tratados como **BAIXO**, status **Aberto**. Documentos do repositório de 
 ## 11. Melhorias de produto/fluxo
 
 ### PRD-01 — Lista de itens da fatura não soma o total da fatura
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #281 (item cancelado aparece como a compra, com o próprio status, mais a linha "Estorno: ..." negativa com `ehEstorno = true`; a soma das linhas bate com o total. `totalItems` passa a contar as duas linhas)
 - **Onde:** `App/Financeiro/Faturas/FaturaCartaoAppService.cs:751-777` versus `:548,574`
 - **Problema:** item cancelado é exibido apenas como linha "Estorno" com valor negativo, mas o total da fatura já exclui cancelados.
 - **Impacto:** fatura com compras de 100 e 50, a de 50 cancelada: total = 100; itens listados = 100 e −50 (soma 50).
 - **Correção recomendada:** omitir cancelados da lista, exibir o par compra + estorno, ou marcar o cancelado fora da soma (alinhar com o frontend).
 
 ### PRD-02 — Reembolso não pode ser refeito
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #281 (`POST /api/v1/reembolsos/{grupoReembolsoId}/cancelar` cancela as contas a receber abertas e libera as contas a pagar; recusa com 400 se alguma já foi recebida. Recriar com o grupo sem conta a receber ativa libera as contas; o parcelado só usa as parcelas a partir da atual que não estão canceladas)
 - **Onde:** `App/Financeiro/Reembolsos/ReembolsoAppService.cs:55-56,146-147`, `:61-64`
 - **Problema:** a mensagem manda "cancelar o reembolso existente", mas nenhum código limpa `GrupoReembolsoId` da ContaPagar. Cancelar as contas a receber não libera a origem. Com `ParcelarIgual` a partir da parcela 5/10, o reembolso é espalhado por todas as 10 parcelas, inclusive pagas e canceladas.
 - **Impacto:** reembolso criado com valor errado fica definitivo, salvo `RemoverDaFatura`, que apaga tudo.
 - **Correção recomendada:** operação "cancelar reembolso" que cancela as ContasReceber abertas do grupo e limpa o grupo nas ContasPagar; ou permitir novo reembolso quando todas as CR do grupo estão canceladas.
 
 ### PRD-03 — Sugestão por histórico usa só a primeira palavra da descrição
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #281 (as duas palavras mais específicas, sem as genéricas — "compra", "pagamento", "pix"... — e sem acento; pré-filtro no banco e comparação por início de palavra; sugestão por descrição exige maioria dos lançamentos)
 - **Onde:** `App/FinanceAI/Agente/Operacoes/SugestaoLancamentoService.cs:47,78,117-123`
 - **Problema:** o termo de busca é a primeira palavra com 3+ letras, comparada por LIKE com `Descricao.ToLower()` (sem remover acento do lado do banco).
 - **Impacto:** "Conta de luz" busca por "conta" e casa com "Conta de água"; o resumo mostra fornecedor/categoria errados como "sugerido pelo histórico". "agua" não encontra "Água".
 - **Correção recomendada:** ignorar palavras genéricas, usar as duas mais específicas, comparar com `unaccent`/coluna normalizada e só sugerir acima de um limiar.
 
 ### PRD-04 — Ferramenta `gerenciar_pessoa` cria todo mundo como "membro da família"
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #281 (sem tipo informado, `gerenciar_pessoa` cria recebedor, não pagador; descrição do schema atualizada)
 - **Onde:** `App/FinanceAI/Tools/GerenciarPessoaTool.cs:73-74`; definição de membro em `App/FinanceAI/Agente/CarregarContextoTool.cs:46`, `ResumoCadastroPrompt.cs:39`, `Operacoes/PlanejadorLancamento.cs:121`
 - **Problema:** `ehPagador` e `ehRecebedor` têm padrão `true`; "membro" é definido como `EhPagador && EhRecebedor`.
 - **Impacto:** "cadastra a Padaria do Zé" cria uma pessoa que aparece na lista de membros e vira candidata a pagador.
 - **Correção recomendada:** padrão `ehRecebedor=true`, `ehPagador=false`, ou exigir o tipo no schema.
 
 ### PRD-05 — Ferramenta `buscar_saldo_atual` anuncia filtro `contaBancariaId` que não existe
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (`buscar_saldo_atual` lê `contaBancariaId` e o executor resolve nomes); teste de filtro por nome no PR #281
 - **Onde:** `App/FinanceAI/Tools/BuscarSaldoAtualTool.cs:34-45`
 - **Problema:** schema e descrição oferecem o filtro; o código nunca lê o `inputJson` e devolve todas as contas.
 - **Impacto:** "qual o saldo da conta X?" devolve todas as contas; o modelo pode somar tudo; tokens desnecessários.
 - **Correção recomendada:** implementar o filtro (aceitando nome) ou remover do schema.
 
 ### PRD-06 — Totais da listagem de contas
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #281 (Pendente/Vencido/Vence hoje somam o saldo em aberto das parciais; em contas a pagar a exceção de cartão só vale para `EM_FATURA`, então compras liquidadas não somam com a fatura; ordenação desempata por `Id`, inclusive a por nome de coluna)
 - **Onde:** `App/Financeiro/ContasPagar/ContaPagarQueryService.cs:41,211-220`; `App/Financeiro/ContasReceber/ContaReceberQueryService.cs:169-175`
 - **Problema:** "Pendente/Vencido" soma o valor cheio de contas `PARCIAL`, não o saldo. Em ContaPagar, pedir `EM_FATURA` remove o filtro de cartão do resumo inteiro, e "Liquidado" soma compras de cartão e também a conta da fatura. Ordenação sem desempate por `Id` pode repetir ou pular itens entre páginas.
 - **Impacto:** totais do topo da listagem não batem com o que o usuário deve.
 - **Correção recomendada:** subtrair pagamentos parciais; aplicar a exceção de cartão só ao status `EM_FATURA`; `ThenBy(Id)`.
 
 ### PRD-07 — Resumo do dashboard: totais a pagar/receber ignoram o filtro de contas bancárias e incluem todo o atraso
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #281 (com `contaBancariaIds`, os totais somam as contas daquelas contas bancárias e as que não têm conta definida; o atraso continua incluído de propósito, porque também sai do saldo projetado)
 - **Onde:** `App/Dashboard/DashboardResumoService.cs:36-38, 44, 52-65`
 - **Problema:** `saldoAtual` respeita `ContaBancariaIds`, mas `totalAPagar`/`totalAReceber` não; os totais somam tudo com vencimento ≤ data final, sem limite inferior.
 - **Impacto:** filtrando uma conta, o "saldo projetado" subtrai as contas a pagar de todas as contas.
 - **Correção recomendada:** aplicar o filtro quando a conta tiver `ContaBancariaId`, ou sinalizar que os totais são globais.
 
 ### PRD-08 — Heurística de categoria casa por substring curta
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #281 (marcadores casam por palavra inteira; prefixo só onde marcado, como `SUPERMERC*`; na conta gerencial casam no início de palavra, então "POSTO" não casa "Impostos")
 - **Onde:** `App/ImportacoesWhatsapp/HeuristicMatchingService.cs:50-55, 64, 72`
 - **Problema:** marcadores como `"ALE"`, `"99"`, `"POSTO"` são testados com `Contains`.
 - **Impacto:** "GALERIA", "VALE REFEICAO", "ALEXANDRE" → Combustível; qualquer descrição com "99" → Transporte; "POSTO" casa com a conta gerencial "Impostos". É sugestão (confiança 0,67), mas vem pré-preenchida.
 - **Correção recomendada:** casar por token inteiro.
 
 ### PRD-09 — `criar_lancamento` ajusta a data de emissão futura sem avisar
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #281 (aviso no resumo: "A data dd/MM/aaaa é futura: o lançamento fica com emissão hoje (...) e vencimento em dd/MM")
 - **Onde:** `App/FinanceAI/Agente/Operacoes/CriarDespesaOperacao.cs:163`
 - **Problema:** `emissao = data <= hoje ? data : hoje`, enquanto o resumo mostra a data informada.
 - **Impacto:** o usuário confirma o resumo com a data de amanhã e o registro fica com emissão de hoje.

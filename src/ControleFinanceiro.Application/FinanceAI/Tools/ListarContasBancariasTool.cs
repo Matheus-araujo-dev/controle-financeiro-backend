@@ -8,7 +8,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class ListarContasBancariasTool(IAppDbContext db) : IFinanceTool
 {
     public string Name => "listar_contas_bancarias";
-    public string Description => "Lista todas as contas bancárias da família, com banco, agência, número e saldo inicial.";
+    public string Description => "Detalhes das contas bancárias (banco, agência, número, saldo inicial). Os nomes já vêm em carregar_contexto; para saldo atual use buscar_saldo_atual.";
     public string InputSchema => """{"type":"object","properties":{"apenasAtivas":{"type":"boolean","description":"Se true (padrão), retorna apenas contas ativas."}},"required":[]}""";
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)

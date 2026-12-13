@@ -42,7 +42,6 @@ public static class FerramentasSomenteLeitura
         "listar_categorias",
         "listar_contas_bancarias",
         "listar_itens_pendentes_conciliacao",
-        "listar_meios_pagamento",
         "listar_pessoas",
         "listar_recorrencias",
         "projetar_fluxo_caixa"

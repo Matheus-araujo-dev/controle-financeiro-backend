@@ -1,12 +1,15 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
-using ControleFinanceiro.Domain.Financeiro;
-using Microsoft.EntityFrameworkCore;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.Financeiro.Planos;
+using ControleFinanceiro.Contracts.Financeiro.Planos;
+using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarPlanoTool(IAppDbContext db) : IFinanceTool
+/// <summary>
+/// Adaptador do agente para planos de economia: delega ao <see cref="PlanoAppService"/> (ARQ-01),
+/// inclusive o adiantamento de parcela, que gera a conta a pagar como na tela.
+/// </summary>
+public sealed class GerenciarPlanoTool(PlanoAppService planos, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_plano";
     public string Description => "Gerencia planos de economia: criar plano, adiantar parcela, retirar dinheiro ou cancelar. Para consultar planos, use buscar_planos.";
@@ -29,132 +32,39 @@ public sealed class GerenciarPlanoTool(IAppDbContext db) : IFinanceTool
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var acao = input?["acao"]?.GetValue<string>();
-
-        try
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        return args.Texto("acao") switch
         {
-            return acao switch
-            {
-                "criar" => await CriarAsync(input!, cancellationToken),
-                "adiantar_parcela" => await AdiantarParcelaAsync(input!, cancellationToken),
-                "retirar" => await RetirarAsync(input!, cancellationToken),
-                "cancelar" => await CancelarAsync(input!, cancellationToken),
-                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: criar, adiantar_parcela, retirar ou cancelar." })
-            };
-        }
-        catch (InvalidOperationException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
-        catch (ArgumentException ex)
-        {
-            return JsonSerializer.Serialize(new { erro = ex.Message });
-        }
+            "criar" => await CriarAsync(args, cancellationToken),
+            "adiantar_parcela" => Resultado(await planos.AdiantarParcelaAsync(args.IdObrigatorio("planoId"), cancellationToken),
+                p => $"Parcela adiantada. Progresso: {p.ParcelasPagas}/{p.NumParcelas}. Acumulado: R$ {p.TotalAcumulado:N2}."),
+            "retirar" => Resultado(await planos.RetirarDinheiroAsync(
+                    args.IdObrigatorio("planoId"),
+                    new RetirarDinheiroRequest(args.Decimal("valor") ?? 0m),
+                    cancellationToken),
+                p => $"Retirada realizada. Saldo acumulado restante: R$ {p.TotalAcumulado:N2}."),
+            "cancelar" => Resultado(await planos.CancelarAsync(args.IdObrigatorio("planoId"), cancellationToken),
+                p => $"Plano '{p.Nome}' cancelado. Acumulado final: R$ {p.TotalAcumulado:N2}."),
+            _ => RespostaFerramenta.AcaoInvalida("criar", "adiantar_parcela", "retirar", "cancelar")
+        };
     }
 
-    private async Task<string> CriarAsync(JsonNode input, CancellationToken ct)
+    private async Task<string> CriarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
-        var nome = input["nome"]?.GetValue<string>();
-        var descricao = input["descricao"]?.GetValue<string>();
-        var valorMensal = input["valorMensal"]?.GetValue<decimal>() ?? 0;
-        var numParcelas = input["numParcelas"]?.GetValue<int>() ?? 0;
-        var contaBancariaIdStr = input["contaBancariaId"]?.GetValue<string>();
+        var plano = await planos.CriarAsync(new CriarPlanoRequest(
+            args.TextoObrigatorio("nome", "Nome do plano é obrigatório."),
+            args.Texto("descricao"),
+            args.Decimal("valorMensal") ?? 0m,
+            args.Inteiro("numParcelas", 1) ?? 0,
+            args.IdObrigatorio("contaBancariaId")), ct);
 
-        if (string.IsNullOrWhiteSpace(nome))
-            return JsonSerializer.Serialize(new { erro = "Nome do plano é obrigatório." });
-
-        if (valorMensal <= 0)
-            return JsonSerializer.Serialize(new { erro = "Valor mensal deve ser maior que zero." });
-
-        if (numParcelas <= 0)
-            return JsonSerializer.Serialize(new { erro = "Número de parcelas deve ser maior que zero." });
-
-        if (!Guid.TryParse(contaBancariaIdStr, out var contaBancariaId))
-            return JsonSerializer.Serialize(new { erro = "contaBancariaId é obrigatório e deve ser um ID válido." });
-
-        var contaExiste = await db.ContasBancarias.AsNoTracking()
-            .AnyAsync(c => c.Id == contaBancariaId, ct);
-        if (!contaExiste)
-            return JsonSerializer.Serialize(new { erro = "Conta bancária não encontrada." });
-
-        var plano = Plano.Criar(nome, descricao, valorMensal, numParcelas, contaBancariaId);
-
-        db.Planos.Add(plano);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            planoId = plano.Id,
-            mensagem = $"Plano '{nome}' criado: R$ {valorMensal:N2}/mês x {numParcelas} parcelas = R$ {plano.ValorTotal:N2} total."
-        });
+        return RespostaFerramenta.Sucesso(
+            $"Plano '{plano.Nome}' criado: R$ {plano.ValorMensal:N2}/mês x {plano.NumParcelas} parcelas = R$ {plano.ValorTotal:N2} total.",
+            new { planoId = plano.Id });
     }
 
-    private async Task<string> AdiantarParcelaAsync(JsonNode input, CancellationToken ct)
-    {
-        if (!Guid.TryParse(input["planoId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "planoId é obrigatório." });
-
-        var plano = await db.Planos
-            .FirstOrDefaultAsync(p => p.Id == id, ct);
-
-        if (plano is null)
-            return JsonSerializer.Serialize(new { erro = "Plano não encontrado." });
-
-        plano.AdiantarParcela();
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            mensagem = $"Parcela adiantada. Progresso: {plano.ParcelasPagas}/{plano.NumParcelas}. Acumulado: R$ {plano.TotalAcumulado:N2}."
-        });
-    }
-
-    private async Task<string> RetirarAsync(JsonNode input, CancellationToken ct)
-    {
-        if (!Guid.TryParse(input["planoId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "planoId é obrigatório." });
-
-        var valor = input["valor"]?.GetValue<decimal>();
-        if (valor is null || valor <= 0)
-            return JsonSerializer.Serialize(new { erro = "Valor de retirada deve ser maior que zero." });
-
-        var plano = await db.Planos
-            .FirstOrDefaultAsync(p => p.Id == id, ct);
-
-        if (plano is null)
-            return JsonSerializer.Serialize(new { erro = "Plano não encontrado." });
-
-        plano.RetirarDinheiro(valor.Value);
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            mensagem = $"Retirada de R$ {valor.Value:N2} realizada. Saldo acumulado restante: R$ {plano.TotalAcumulado:N2}."
-        });
-    }
-
-    private async Task<string> CancelarAsync(JsonNode input, CancellationToken ct)
-    {
-        if (!Guid.TryParse(input["planoId"]?.GetValue<string>(), out var id))
-            return JsonSerializer.Serialize(new { erro = "planoId é obrigatório." });
-
-        var plano = await db.Planos
-            .FirstOrDefaultAsync(p => p.Id == id, ct);
-
-        if (plano is null)
-            return JsonSerializer.Serialize(new { erro = "Plano não encontrado." });
-
-        plano.Cancelar();
-        await db.SaveChangesAsync(ct);
-
-        return JsonSerializer.Serialize(new
-        {
-            sucesso = true,
-            mensagem = $"Plano '{plano.Nome}' cancelado. Acumulado final: R$ {plano.TotalAcumulado:N2}."
-        });
-    }
+    private static string Resultado(PlanoResumoResponse? plano, Func<PlanoResumoResponse, string> mensagem) =>
+        plano is null
+            ? RespostaFerramenta.NaoEncontrado("planoId", "Plano não encontrado.")
+            : RespostaFerramenta.Sucesso(mensagem(plano), new { planoId = plano.Id });
 }

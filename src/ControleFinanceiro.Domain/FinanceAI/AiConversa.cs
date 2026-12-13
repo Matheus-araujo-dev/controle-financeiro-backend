@@ -38,9 +38,9 @@ public sealed class AiConversa : TenantEntity
         return msg;
     }
 
-    public AiToolCall RegistrarToolCall(string nomeFerramenta, string inputJson, string outputJson, string status, int tokensEntrada, int tokensSaida, Guid? id = null)
+    public AiToolCall RegistrarToolCall(string nomeFerramenta, string inputJson, string outputJson, string status, int tokensEntrada, int tokensSaida, Guid? id = null, Guid? mensagemId = null)
     {
-        var tc = AiToolCall.Criar(Id, nomeFerramenta, inputJson, outputJson, status, tokensEntrada, tokensSaida, id);
+        var tc = AiToolCall.Criar(Id, nomeFerramenta, inputJson, outputJson, status, tokensEntrada, tokensSaida, id, mensagemId);
         _toolCalls.Add(tc);
         return tc;
     }

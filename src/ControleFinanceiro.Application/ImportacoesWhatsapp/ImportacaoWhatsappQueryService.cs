@@ -56,20 +56,20 @@ public sealed class ImportacaoWhatsappQueryService(
 
         if (!string.IsNullOrWhiteSpace(query.Remetente))
         {
-            var remetente = $"%{query.Remetente.Trim().ToLower()}%";
-            consulta = consulta.Where(x => EF.Functions.Like(x.Remetente.ToLower(), remetente));
+            var remetente = PadraoLike.Contem(query.Remetente);
+            consulta = consulta.Where(x => EF.Functions.Like(x.Remetente.ToLower(), remetente, PadraoLike.Escape));
         }
 
         if (!string.IsNullOrWhiteSpace(query.NomeArquivo))
         {
-            var nomeArquivo = $"%{query.NomeArquivo.Trim().ToLower()}%";
-            consulta = consulta.Where(x => x.NomeArquivo != null && EF.Functions.Like(x.NomeArquivo.ToLower(), nomeArquivo));
+            var nomeArquivo = PadraoLike.Contem(query.NomeArquivo);
+            consulta = consulta.Where(x => x.NomeArquivo != null && EF.Functions.Like(x.NomeArquivo.ToLower(), nomeArquivo, PadraoLike.Escape));
         }
 
         if (!string.IsNullOrWhiteSpace(query.MimeType))
         {
-            var mimeType = $"%{query.MimeType.Trim().ToLower()}%";
-            consulta = consulta.Where(x => x.MimeType != null && EF.Functions.Like(x.MimeType.ToLower(), mimeType));
+            var mimeType = PadraoLike.Contem(query.MimeType);
+            consulta = consulta.Where(x => x.MimeType != null && EF.Functions.Like(x.MimeType.ToLower(), mimeType, PadraoLike.Escape));
         }
 
         if (query.ConfiancaExtracaoMin.HasValue)

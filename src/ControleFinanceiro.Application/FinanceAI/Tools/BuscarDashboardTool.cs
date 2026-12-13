@@ -2,7 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Dashboard;
+using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Contracts.Dashboard;
+using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,6 +12,9 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService dashboardService, IClock clock) : IFinanceTool
 {
+    private const int MaximoDias = 365;
+    private const int MaximoMeses = 24;
+
     public string Name => "buscar_dashboard";
     public string Description => "Consulta dados do dashboard financeiro: anomalias, resumo geral, fluxo de caixa, categorias (resumo/série/lançamentos), responsáveis, central de previsão (resumo/itens) e comparativo mensal.";
     public string InputSchema => """
@@ -18,10 +23,10 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
           "properties": {
             "consulta":          { "type": "string", "enum": ["anomalias", "resumo", "fluxo_caixa", "contas_gerenciais_resumo", "contas_gerenciais_serie", "contas_gerenciais_lancamentos", "responsaveis_resumo", "central_previsao_resumo", "central_previsao_itens", "comparativo_mensal"], "description": "Tipo de consulta" },
             "competencia":       { "type": "string", "description": "Competência YYYY-MM (padrão: mês atual)" },
-            "dias":              { "type": "integer", "description": "Número de dias para projeção/análise (padrão: 30)" },
+            "dias":              { "type": "integer", "description": "Número de dias para projeção/análise (padrão: 30, máximo 365)" },
             "tipo":              { "type": "string", "description": "Tipo de conta gerencial: Despesa ou Receita (para contas_gerenciais_serie e lancamentos)" },
             "contaGerencialId":  { "type": "string", "description": "ID da conta gerencial (GUID) para filtrar série ou lançamentos" },
-            "meses":             { "type": "integer", "description": "Número de meses para comparativo mensal (padrão: 6)" }
+            "meses":             { "type": "integer", "description": "Número de meses para comparativo mensal (padrão: 6, máximo 24)" }
           },
           "required": ["consulta"]
         }
@@ -32,9 +37,10 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
         var input = JsonNode.Parse(inputJson);
         var consulta = input?["consulta"]?.GetValue<string>();
         var compStr = input?["competencia"]?.GetValue<string>();
-        var dias = input?["dias"]?.GetValue<int>() ?? 30;
+        // LOG-13: janelas limitadas (até 1 ano de dias e 2 anos de meses).
+        var dias = Math.Clamp(input?["dias"]?.GetValue<int>() ?? 30, 1, MaximoDias);
         var tipo = input?["tipo"]?.GetValue<string>();
-        var meses = input?["meses"]?.GetValue<int>() ?? 6;
+        var meses = Math.Clamp(input?["meses"]?.GetValue<int>() ?? 6, 1, MaximoMeses);
         Guid? contaGerencialId = Guid.TryParse(input?["contaGerencialId"]?.GetValue<string>(), out var cgId) ? cgId : null;
 
         try
@@ -64,11 +70,18 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
 
     private async Task<string> AnomaliaAsync((DateOnly inicio, DateOnly fim) periodo, CancellationToken ct)
     {
-        var contas = await db.ContasPagar
-            .AsNoTracking()
-            .Where(c => c.DataVencimento >= periodo.inicio && c.DataVencimento <= periodo.fim)
-            .Select(c => new { c.Id, c.Descricao, c.ValorLiquido, c.ContaBancariaId, RateioIds = c.Rateios.Select(r => r.ContaGerencialId).ToList() })
+        var contasPeriodo = await ContasPagarValidas(periodo)
+            .Select(c => new { c.Id, c.Descricao, c.ValorLiquido })
             .ToListAsync(ct);
+        var idsContas = contasPeriodo.Select(c => c.Id).ToList();
+        var rateiosPorConta = (await db.RateiosContaGerencial.AsNoTracking()
+                .Where(r => r.ContaPagarId.HasValue && idsContas.Contains(r.ContaPagarId.Value))
+                .Select(r => new { ContaPagarId = r.ContaPagarId!.Value, r.ContaGerencialId })
+                .ToListAsync(ct))
+            .ToLookup(r => r.ContaPagarId, r => r.ContaGerencialId);
+        var contas = contasPeriodo
+            .Select(c => new { c.Id, c.Descricao, c.ValorLiquido, RateioIds = rateiosPorConta[c.Id].ToList() })
+            .ToList();
 
         if (contas.Count == 0)
             return JsonSerializer.Serialize(new { total = 0, anomalias = Array.Empty<object>(), mensagem = "Nenhuma conta encontrada no período." });
@@ -96,16 +109,15 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
 
     private async Task<string> FluxoCaixaAsync((DateOnly inicio, DateOnly fim) periodo, CancellationToken ct)
     {
-        var pagar = await db.ContasPagar
-            .AsNoTracking()
-            .Where(c => c.DataVencimento >= periodo.inicio && c.DataVencimento <= periodo.fim)
+        var pagar = await ContasPagarValidas(periodo)
             .GroupBy(c => c.DataVencimento)
             .Select(g => new { Data = g.Key, Saidas = g.Sum(c => c.ValorLiquido) })
             .ToListAsync(ct);
 
         var receber = await db.ContasReceber
             .AsNoTracking()
-            .Where(c => c.DataVencimento >= periodo.inicio && c.DataVencimento <= periodo.fim)
+            .Where(c => c.DataVencimento >= periodo.inicio && c.DataVencimento <= periodo.fim
+                && c.StatusContaId != StatusConta.CanceladaId)
             .GroupBy(c => c.DataVencimento)
             .Select(g => new { Data = g.Key, Entradas = g.Sum(c => c.ValorLiquido) })
             .ToListAsync(ct);
@@ -142,10 +154,10 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
 
     private async Task<string> ResumoCategoriasAsync((DateOnly inicio, DateOnly fim) periodo, CancellationToken ct)
     {
-        var rateios = await db.ContasPagar
-            .AsNoTracking()
-            .Where(c => c.DataVencimento >= periodo.inicio && c.DataVencimento <= periodo.fim)
-            .SelectMany(c => c.Rateios)
+        var rateios = await (
+                from r in db.RateiosContaGerencial.AsNoTracking()
+                join c in ContasPagarValidas(periodo) on r.ContaPagarId equals (Guid?)c.Id
+                select r)
             .GroupBy(r => r.ContaGerencialId)
             .Select(g => new { ContaGerencialId = g.Key, Total = g.Sum(r => r.Valor) })
             .ToListAsync(ct);
@@ -177,10 +189,8 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
 
     private async Task<string> ResumoResponsaveisAsync((DateOnly inicio, DateOnly fim) periodo, CancellationToken ct)
     {
-        var gastos = await db.ContasPagar
-            .AsNoTracking()
-            .Where(c => c.DataVencimento >= periodo.inicio && c.DataVencimento <= periodo.fim
-                && c.PagadorId != null)
+        var gastos = await ContasPagarValidas(periodo)
+            .Where(c => c.PagadorId != null)
             .GroupBy(c => c.PagadorId!.Value)
             .Select(g => new { ResponsavelId = g.Key, Total = g.Sum(c => c.ValorLiquido), Quantidade = g.Count() })
             .ToListAsync(ct);
@@ -255,6 +265,16 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Contas a pagar do período que entram nos totais: sem canceladas (LOG-13) e sem a conta consolidada
+    /// da fatura, cujas compras já estão contadas — os mesmos critérios das telas.
+    /// </summary>
+    private IQueryable<ContaPagar> ContasPagarValidas((DateOnly inicio, DateOnly fim) periodo) =>
+        db.ContasPagar.AsNoTracking()
+            .SemContaConsolidadaDeFatura()
+            .Where(c => c.DataVencimento >= periodo.inicio && c.DataVencimento <= periodo.fim
+                && c.StatusContaId != StatusConta.CanceladaId);
 
     private (DateOnly inicio, DateOnly fim) ParseCompetencia(string? competencia)
     {

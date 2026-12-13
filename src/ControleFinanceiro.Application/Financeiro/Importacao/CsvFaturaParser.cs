@@ -86,56 +86,13 @@ public static class CsvFaturaParser
 
     // ─── Helpers ─────────────────────────────────────────────────────────────
 
-    private static char DetectarSeparador(string linha)
-    {
-        var pontoVirgulas = linha.Count(c => c == ';');
-        var virgulas = linha.Count(c => c == ',');
-        var tabs = linha.Count(c => c == '\t');
+    private static char DetectarSeparador(string linha) => CsvLeitura.DetectarSeparador(linha);
 
-        if (tabs > 0 && tabs >= pontoVirgulas && tabs >= virgulas) return '\t';
-        if (pontoVirgulas > virgulas) return ';';
-        return ',';
-    }
+    private static string[] SplitLinha(string linha, char sep) => CsvLeitura.SplitLinha(linha, sep);
 
-    private static string[] SplitLinha(string linha, char sep)
-    {
-        // Respeita aspas duplas (campos com vírgula dentro)
-        var resultado = new List<string>();
-        var dentroAspas = false;
-        var campo = new StringBuilder();
+    private static int EncontrarColuna(string[] colunas, string[] candidatos) => CsvLeitura.EncontrarColuna(colunas, candidatos);
 
-        foreach (var c in linha)
-        {
-            if (c == '"') { dentroAspas = !dentroAspas; continue; }
-            if (c == sep && !dentroAspas) { resultado.Add(campo.ToString()); campo.Clear(); continue; }
-            campo.Append(c);
-        }
-        resultado.Add(campo.ToString());
-        return resultado.ToArray();
-    }
-
-    private static int EncontrarColuna(string[] colunas, string[] candidatos)
-    {
-        for (var i = 0; i < colunas.Length; i++)
-        {
-            var nome = colunas[i].Trim().Trim('"').ToLowerInvariant();
-            if (candidatos.Any(c => nome.Contains(c)))
-                return i;
-        }
-        return -1;
-    }
-
-    private static bool TryParseData(string s, out DateOnly result)
-    {
-        result = default;
-        s = s.Trim();
-        foreach (var fmt in DateFormats)
-        {
-            if (DateOnly.TryParseExact(s, fmt, CultureInfo.InvariantCulture, DateTimeStyles.None, out result))
-                return true;
-        }
-        return false;
-    }
+    private static bool TryParseData(string s, out DateOnly result) => CsvLeitura.TryParseData(s, DateFormats, out result);
 
     private static bool TryParseValor(string s, out decimal result)
         => ValorMonetarioParser.TryParse(s, out result) && result != 0;

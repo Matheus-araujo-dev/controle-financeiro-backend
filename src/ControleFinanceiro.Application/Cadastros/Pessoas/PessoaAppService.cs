@@ -1,9 +1,11 @@
+using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Common.Pagination;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Cadastros.Pessoas;
 using ControleFinanceiro.Contracts.Common;
+using ControleFinanceiro.Domain.Cadastros.ContasGerenciais;
 using ControleFinanceiro.Domain.Cadastros.Pessoas;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,11 +22,11 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
+            var termo = PadraoLike.Contem(query.Search);
             consulta = consulta.Where(x =>
-                EF.Functions.Like(x.Nome.ToLower(), termo) ||
-                (x.CpfCnpj != null && EF.Functions.Like(x.CpfCnpj.ToLower(), termo)) ||
-                (x.Email != null && EF.Functions.Like(x.Email.ToLower(), termo)));
+                EF.Functions.Like(x.Nome.ToLower(), termo, PadraoLike.Escape) ||
+                (x.CpfCnpj != null && EF.Functions.Like(x.CpfCnpj.ToLower(), termo, PadraoLike.Escape)) ||
+                (x.Email != null && EF.Functions.Like(x.Email.ToLower(), termo, PadraoLike.Escape)));
         }
 
         var tipos = MapearTiposFiltro(query);
@@ -50,20 +52,20 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
 
         if (!string.IsNullOrWhiteSpace(query.Documento))
         {
-            var termoDoc = $"%{query.Documento.Trim().ToLower()}%";
-            consulta = consulta.Where(x => x.CpfCnpj != null && EF.Functions.Like(x.CpfCnpj.ToLower(), termoDoc));
+            var termoDoc = PadraoLike.Contem(query.Documento);
+            consulta = consulta.Where(x => x.CpfCnpj != null && EF.Functions.Like(x.CpfCnpj.ToLower(), termoDoc, PadraoLike.Escape));
         }
 
         if (!string.IsNullOrWhiteSpace(query.Email))
         {
-            var termoEmail = $"%{query.Email.Trim().ToLower()}%";
-            consulta = consulta.Where(x => x.Email != null && EF.Functions.Like(x.Email.ToLower(), termoEmail));
+            var termoEmail = PadraoLike.Contem(query.Email);
+            consulta = consulta.Where(x => x.Email != null && EF.Functions.Like(x.Email.ToLower(), termoEmail, PadraoLike.Escape));
         }
 
         if (!string.IsNullOrWhiteSpace(query.Telefone))
         {
-            var termoTelefone = $"%{query.Telefone.Trim().ToLower()}%";
-            consulta = consulta.Where(x => x.Telefone != null && EF.Functions.Like(x.Telefone.ToLower(), termoTelefone));
+            var termoTelefone = PadraoLike.Contem(query.Telefone);
+            consulta = consulta.Where(x => x.Telefone != null && EF.Functions.Like(x.Telefone.ToLower(), termoTelefone, PadraoLike.Escape));
         }
 
         // Totalizadores sobre o conjunto FILTRADO (antes da paginação).
@@ -177,6 +179,7 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
             throw ValidationExceptionFactory.Create("CpfCnpj", MensagemCpfCnpjDuplicado);
         }
 
+        await ValidarContasGerenciaisPadraoAsync(request.ContaGerencialDespesaId, request.ContaGerencialReceitaId, cancellationToken);
         var pessoa = CriarPessoa(request);
 
         dbContext.Pessoas.Add(pessoa);
@@ -206,6 +209,8 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
         {
             throw ValidationExceptionFactory.Create("CpfCnpj", MensagemCpfCnpjDuplicado);
         }
+
+        await ValidarContasGerenciaisPadraoAsync(request.ContaGerencialDespesaId, request.ContaGerencialReceitaId, cancellationToken);
 
         try
         {
@@ -270,6 +275,32 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
         return MapearDetalhe(pessoa);
     }
 
+    /// <summary>LOG-30: a conta padrão é sugerida depois como rateio; precisa existir no tenant, ser filha e do tipo certo.</summary>
+    private async Task ValidarContasGerenciaisPadraoAsync(Guid? despesaId, Guid? receitaId, CancellationToken cancellationToken)
+    {
+        if (despesaId.HasValue)
+            await ContaGerencialLancamentoValidator.ValidarContaLancavelPorTipoAsync(
+                dbContext,
+                despesaId.Value,
+                TipoContaGerencial.Despesa,
+                "ContaGerencialDespesaId",
+                "Conta gerencial de despesa não encontrada.",
+                "A conta gerencial de despesa padrão deve ser uma conta filha (lançável).",
+                "A conta gerencial de despesa padrão deve ser do tipo despesa.",
+                cancellationToken);
+
+        if (receitaId.HasValue)
+            await ContaGerencialLancamentoValidator.ValidarContaLancavelPorTipoAsync(
+                dbContext,
+                receitaId.Value,
+                TipoContaGerencial.Receita,
+                "ContaGerencialReceitaId",
+                "Conta gerencial de receita não encontrada.",
+                "A conta gerencial de receita padrão deve ser uma conta filha (lançável).",
+                "A conta gerencial de receita padrão deve ser do tipo receita.",
+                cancellationToken);
+    }
+
     private static Pessoa CriarPessoa(CriarPessoaRequest request)
     {
         try
@@ -324,7 +355,8 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
         {
             PessoaTipo.Fisica => TipoPessoa.Fisica,
             PessoaTipo.Juridica => TipoPessoa.Juridica,
-            _ => throw new ArgumentOutOfRangeException(nameof(tipoPessoa))
+            // LOG-31: valor fora do enum vindo da query string/corpo é erro de validação (400), não 500.
+            _ => throw ValidationExceptionFactory.Create("TipoPessoa", "Tipo de pessoa inválido.")
         };
     }
 

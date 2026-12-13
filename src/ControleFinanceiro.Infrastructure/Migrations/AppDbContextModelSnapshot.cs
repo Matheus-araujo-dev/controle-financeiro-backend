@@ -845,6 +845,12 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<int>("TokensEntrada")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TokensSaida")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -879,6 +885,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("MensagemId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("NomeFerramenta")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -908,6 +917,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ConversaId");
+
+                    b.HasIndex("MensagemId");
 
                     b.ToTable("ai_tool_calls", (string)null);
                 });
@@ -1584,7 +1595,6 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasColumnType("character varying(20)");
 
                     b.Property<DateTime>("UpdatedAtUtc")
-                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("UpdatedBy")
@@ -1875,7 +1885,6 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasColumnType("character varying(20)");
 
                     b.Property<DateTime>("UpdatedAtUtc")
-                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("UpdatedBy")
@@ -3280,6 +3289,11 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasForeignKey("ConversaId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("ControleFinanceiro.Domain.FinanceAI.AiMensagem", null)
+                        .WithMany()
+                        .HasForeignKey("MensagemId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.WhatsappConfigAlerta", b =>

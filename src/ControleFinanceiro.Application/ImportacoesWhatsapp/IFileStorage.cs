@@ -4,8 +4,8 @@ public interface IFileStorage
 {
     Task<FileStorageResult> SaveAsync(FileStorageRequest request, CancellationToken cancellationToken);
 
-    /// <summary>Apaga os arquivos de importação gravados antes do limite (SEG-38). Devolve quantas importações.</summary>
-    Task<int> RemoverAnterioresAsync(DateTime limiteUtc, CancellationToken cancellationToken);
+    /// <summary>Apaga o conteúdo (idempotente). Usado pela retenção dos arquivos de importação.</summary>
+    Task RemoverAsync(string caminhoArquivo, CancellationToken cancellationToken);
 }
 
 public sealed record FileStorageRequest(

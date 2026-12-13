@@ -45,35 +45,14 @@ public sealed class LocalImportFileStorage(IWebHostEnvironment environment) : IF
         return new FileStorageResult(relativePath.Replace('\\', '/'));
     }
 
-    public Task<int> RemoverAnterioresAsync(DateTime limiteUtc, CancellationToken cancellationToken)
+    // Provisório até o PR #280 (armazenamento no banco), que substitui esta classe e traz a mesma assinatura.
+    public Task RemoverAsync(string caminhoArquivo, CancellationToken cancellationToken)
     {
-        var raiz = Path.Combine(environment.ContentRootPath, "App_Data", "importacoes-whatsapp");
-        if (!Directory.Exists(raiz))
-            return Task.FromResult(0);
-
-        var removidos = 0;
-        foreach (var dirImportacao in Directory.EnumerateDirectories(raiz))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var maisRecente = Directory.EnumerateFiles(dirImportacao, "*", SearchOption.AllDirectories)
-                .Select(File.GetLastWriteTimeUtc)
-                .DefaultIfEmpty(Directory.GetLastWriteTimeUtc(dirImportacao))
-                .Max();
-            if (maisRecente >= limiteUtc)
-                continue;
-
-            try
-            {
-                Directory.Delete(dirImportacao, recursive: true);
-                removidos++;
-            }
-            catch (IOException)
-            {
-                // Arquivo em uso (processamento em andamento): fica para a próxima limpeza.
-            }
-        }
-
-        return Task.FromResult(removidos);
+        var absolutePath = CaminhoArmazenamento.ResolverDentroDaRaiz(
+            environment.ContentRootPath, caminhoArquivo, "Caminho de importação inválido.");
+        if (File.Exists(absolutePath))
+            File.Delete(absolutePath);
+        return Task.CompletedTask;
     }
 
     // Nome vazio, "." ou ".." virava caminho de diretório e a gravação falhava com 500 (SEG-38).

@@ -48,7 +48,7 @@ public sealed class LimpezaPeriodicaService(
             if (prazos.AuditoriaDias > 0)
                 auditoriaRemovida = await auditoria.RemoverAnterioresAsync(agora.AddDays(-prazos.AuditoriaDias), cancellationToken);
             if (prazos.ArquivosImportacaoDias > 0)
-                importacoesRemovidas = await arquivosImportacao.RemoverAnterioresAsync(agora.AddDays(-prazos.ArquivosImportacaoDias), cancellationToken);
+                importacoesRemovidas = await RemoverArquivosImportacaoAsync(agora.AddDays(-prazos.ArquivosImportacaoDias), cancellationToken);
         }
 
         logger.LogInformation(
@@ -58,5 +58,36 @@ public sealed class LimpezaPeriodicaService(
         logger.LogInformation(
             "Limpeza periódica: {Tokens} refresh tokens, {Confirmacoes} confirmações do agente e {Arquivos} arquivos gerados removidos.",
             tokens, confirmacoes, arquivosRemovidos);
+    }
+
+    private const int LoteArquivosImportacao = 200;
+
+    /// <summary>
+    /// Apaga, pelo <see cref="IFileStorage"/>, o arquivo das importações recebidas antes do limite e
+    /// esquece o caminho; a importação e os itens continuam. Roda sem workspace, então ignora o filtro de família.
+    /// </summary>
+    private async Task<int> RemoverArquivosImportacaoAsync(DateTime limiteUtc, CancellationToken cancellationToken)
+    {
+        var total = 0;
+        while (true)
+        {
+            var lote = await db.ImportacoesWhatsapp
+                .IgnoreQueryFilters()
+                .Where(i => i.CaminhoArquivo != null && i.CreatedAtUtc < limiteUtc)
+                .OrderBy(i => i.CreatedAtUtc)
+                .Take(LoteArquivosImportacao)
+                .ToListAsync(cancellationToken);
+            if (lote.Count == 0) return total;
+
+            foreach (var importacao in lote)
+            {
+                await arquivosImportacao.RemoverAsync(importacao.CaminhoArquivo!, cancellationToken);
+                importacao.DescartarArquivo();
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            total += lote.Count;
+            if (lote.Count < LoteArquivosImportacao) return total;
+        }
     }
 }

@@ -18014,6 +18014,10 @@
               "$ref": "#/components/schemas/ItemConciliacaoResponse"
             },
             "nullable": true
+          },
+          "linhasIgnoradas": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false

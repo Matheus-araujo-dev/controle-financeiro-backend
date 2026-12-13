@@ -86,9 +86,6 @@ public sealed class ContaPagar : TenantEntity
 
     public IReadOnlyCollection<RateioContaGerencial> Rateios => _rateios;
 
-    /// <summary>Conta que paga uma fatura de cartão (criada por <see cref="CriarParaFatura"/>): não tem rateios próprios.</summary>
-    public bool EhPagamentoDeFatura => FaturaCartaoId.HasValue && !CartaoId.HasValue;
-
     public static ContaPagar Criar(
         string? numeroDocumento,
         DateOnly dataEmissao,
@@ -148,7 +145,7 @@ public sealed class ContaPagar : TenantEntity
     /// <summary>
     /// Conta a pagar que representa o pagamento de uma fatura de cartão (ARQ-11). É a única
     /// conta sem rateios: as categorias estão nas compras da fatura, e ratear o total de novo
-    /// contaria a despesa em dobro. Identificada por <see cref="EhPagamentoDeFatura"/>.
+    /// contaria a despesa em dobro. Identificada por <see cref="EhContaDaFatura"/>.
     /// </summary>
     public static ContaPagar CriarParaFatura(
         Guid recebedorId,

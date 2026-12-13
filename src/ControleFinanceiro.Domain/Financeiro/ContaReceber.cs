@@ -478,7 +478,12 @@ public sealed class ContaReceber : TenantEntity
         GrupoRecebedoresId = grupoRecebedoresId;
     }
 
-    private static string AjustarDescricaoParcela(string descricao, int numeroParcela, int quantidadeParcelas)
+    /// <summary>
+    /// Descrição da parcela "x/N": troca só o marcador do fim da descrição; números no meio do
+    /// texto (datas, por exemplo) ficam. Regra única, usada também por quem monta parcelas fora do
+    /// agregado (reembolso).
+    /// </summary>
+    public static string AjustarDescricaoParcela(string descricao, int numeroParcela, int quantidadeParcelas)
         => ContaFinanceiraRegras.AjustarDescricaoParcela(descricao, numeroParcela, quantidadeParcelas);
 
     private static decimal CalcularValorLiquido(decimal valorOriginal, decimal valorDesconto, decimal valorJuros, decimal valorMulta)

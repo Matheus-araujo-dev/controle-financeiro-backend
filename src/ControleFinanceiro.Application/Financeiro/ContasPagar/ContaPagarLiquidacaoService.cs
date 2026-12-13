@@ -1,9 +1,12 @@
+using ControleFinanceiro.Application.Anexos;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
+using ControleFinanceiro.Domain.Anexos;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ControleFinanceiro.Application.Financeiro.ContasPagar;
 
@@ -20,7 +23,9 @@ public sealed class ContaPagarLiquidacaoService(
     IContaPagarQueryService queryService,
     ContaPagarSharedHelper helper,
     IContaPagarRecorrenciaService recorrenciaService,
-    IClock clock) : IContaPagarLiquidacaoService
+    IClock clock,
+    IAnexoFileStorage anexoStorage,
+    ILogger<ContaPagarLiquidacaoService> logger) : IContaPagarLiquidacaoService
 {
     public async Task<ContaPagarDetalheResponse?> LiquidarAsync(Guid id, LiquidarContaPagarRequest request, CancellationToken cancellationToken)
     {
@@ -47,7 +52,9 @@ public sealed class ContaPagarLiquidacaoService(
         var formaPagamento = await helper.LookupCache.GetFormaPagamentoByIdAsync(conta.FormaPagamentoId, cancellationToken)
             ?? throw new InvalidOperationException("FormaPagamento not found");
 
-        if ((formaPagamento.EhCartao || conta.CartaoId.HasValue) && !conta.FaturaCartaoId.HasValue)
+        // R2-BE-01: compra de cartão é sempre paga pela fatura, esteja ou não vinculada a uma
+        // (FaturaCartaoId). Só a conta da fatura (sem cartão próprio) é liquidada por aqui.
+        if (conta.CartaoId.HasValue || (formaPagamento.EhCartao && !conta.EhContaDaFatura))
             throw helper.CriarErroValidacao("CartaoId", "Compras em cartão devem ser liquidadas pela fatura.");
 
         var saldoJaLiquidado = await helper.CalcularSaldoLiquidadoAsync(conta.Id, cancellationToken);
@@ -109,7 +116,10 @@ public sealed class ContaPagarLiquidacaoService(
             {
                 statusFinal = saldoFinal < valorReferenciaConta ? StatusConta.ParcialId : StatusConta.LiquidadaId;
 
-                if (!deveAtualizarValor && conta.RegraRecorrenciaId.HasValue && request.AtualizarRecorrencia)
+                // R2-BE-05: só a quitação integral em um único pagamento representa o valor da conta.
+                // Pagamento parcial (ou a última parte de um) não vira o valor do modelo nem das futuras.
+                if (!deveAtualizarValor && statusFinal == StatusConta.LiquidadaId && saldoJaLiquidado == 0 &&
+                    conta.RegraRecorrenciaId.HasValue && request.AtualizarRecorrencia)
                 {
                     var novosRateios = await helper.RecalcularRateiosAsync(conta.Id, request.ValorLiquidacao, cancellationToken);
                     await helper.AtualizarTemplateRecorrenciaAsync(conta.RegraRecorrenciaId.Value, request.ValorLiquidacao, novosRateios, cancellationToken);
@@ -134,9 +144,9 @@ public sealed class ContaPagarLiquidacaoService(
         else
             conta.Liquidar(request.DataLiquidacao, request.ContaBancariaId);
 
-        if (conta.FaturaCartaoId.HasValue)
+        if (conta.EhContaDaFatura)
         {
-            var fatura = await dbContext.FaturasCartao.SingleAsync(x => x.Id == conta.FaturaCartaoId.Value, cancellationToken);
+            var fatura = await dbContext.FaturasCartao.SingleAsync(x => x.Id == conta.FaturaCartaoId!.Value, cancellationToken);
             if (fatura.Status != StatusFaturaCartao.Paga)
                 fatura.Pagar(request.DataLiquidacao, request.ContaBancariaId, conta.Observacao);
 
@@ -164,7 +174,7 @@ public sealed class ContaPagarLiquidacaoService(
         var conta = await dbContext.ContasPagar.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (conta is null) return null;
 
-        await BloquearSeFaturaFechadaOuPagaAsync(conta, cancellationToken);
+        await helper.BloquearSeFaturaFechadaOuPagaAsync([conta], cancellationToken);
 
         try { conta.Estornar(); }
         catch (InvalidOperationException ex) { throw helper.ConverterParaValidacao(ex); }
@@ -199,7 +209,7 @@ public sealed class ContaPagarLiquidacaoService(
         if (conta is null) return null;
 
         helper.GarantirQueNaoEhContaDaFatura(conta);
-        await BloquearSeFaturaFechadaOuPagaAsync(conta, cancellationToken);
+        await helper.BloquearSeFaturaFechadaOuPagaAsync([conta], cancellationToken);
 
         if (conta.StatusContaId == StatusConta.ParcialId)
         {
@@ -282,7 +292,7 @@ public sealed class ContaPagarLiquidacaoService(
             throw helper.ConverterParaValidacao(new InvalidOperationException("Este lançamento não está em uma fatura aberta."));
 
         // Validação 1: fatura da parcela atual não pode estar fechada ou paga
-        await BloquearSeFaturaFechadaOuPagaAsync(conta, cancellationToken);
+        await helper.BloquearSeFaturaFechadaOuPagaAsync([conta], cancellationToken);
 
         // Parcelas futuras do mesmo grupo de parcelamento
         var parcelasFuturas = conta.GrupoParcelamentoId.HasValue
@@ -291,15 +301,16 @@ public sealed class ContaPagarLiquidacaoService(
                 .ToListAsync(cancellationToken)
             : [];
 
-        // Validação 2: faturas das parcelas futuras também não podem estar fechadas ou pagas
-        foreach (var parcela in parcelasFuturas)
-            await BloquearSeFaturaFechadaOuPagaAsync(parcela, cancellationToken);
-
         // Todas as ContasPagar a excluir (atual + futuras)
         var todasContasPagar = new List<ContaPagar>(parcelasFuturas.Count + 1) { conta };
         todasContasPagar.AddRange(parcelasFuturas);
+        var idsContasPagar = todasContasPagar.Select(x => x.Id).ToList();
 
-        // Validação 3: reembolsos gerados por qualquer parcela não podem estar recebidos
+        // Validação 2: faturas das parcelas futuras também não podem estar fechadas ou pagas
+        // (uma consulta para todas as parcelas).
+        await helper.BloquearSeFaturaFechadaOuPagaAsync(parcelasFuturas, cancellationToken);
+
+        // Validação 3: reembolsos gerados pelas parcelas removidas não podem ter recebimento.
         var grupoReembolsoIds = todasContasPagar
             .Where(x => x.GrupoReembolsoId.HasValue)
             .Select(x => x.GrupoReembolsoId!.Value)
@@ -309,13 +320,23 @@ public sealed class ContaPagarLiquidacaoService(
         List<ContaReceber> contasReceberParaExcluir = [];
         if (grupoReembolsoIds.Count > 0)
         {
-            contasReceberParaExcluir = await dbContext.ContasReceber
+            var contasReceberDosGrupos = await dbContext.ContasReceber
                 .Where(x => x.GrupoReembolsoId.HasValue && grupoReembolsoIds.Contains(x.GrupoReembolsoId!.Value))
                 .ToListAsync(cancellationToken);
 
-            if (contasReceberParaExcluir.Any(x => x.StatusContaId == StatusConta.LiquidadaId))
-                throw helper.ConverterParaValidacao(new InvalidOperationException(
-                    "Não é possível remover este lançamento pois o reembolso gerado já foi recebido."));
+            // R2-BE-06: o grupo cobre a série inteira; só saem os reembolsos das parcelas removidas
+            // (vínculo pela conta contrária). Reembolso sem vínculo só sai junto com o grupo todo.
+            var gruposComParcelaRestante = await dbContext.ContasPagar.AsNoTracking()
+                .Where(x => x.GrupoReembolsoId.HasValue && grupoReembolsoIds.Contains(x.GrupoReembolsoId!.Value) &&
+                            !idsContasPagar.Contains(x.Id))
+                .Select(x => x.GrupoReembolsoId!.Value)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+            contasReceberParaExcluir = contasReceberDosGrupos
+                .Where(x => x.ContaVinculadaId.HasValue
+                    ? idsContasPagar.Contains(x.ContaVinculadaId.Value)
+                    : !gruposComParcelaRestante.Contains(x.GrupoReembolsoId!.Value))
+                .ToList();
         }
 
         // Excluir movimentos das ContasReceber de reembolso
@@ -325,6 +346,16 @@ public sealed class ContaPagarLiquidacaoService(
             var movimentosCr = await dbContext.MovimentacoesFinanceiras
                 .Where(x => x.ContaReceberId.HasValue && idsContasReceber.Contains(x.ContaReceberId.Value))
                 .ToListAsync(cancellationToken);
+
+            // R2-BE-06: recebimento parcial também é dinheiro que entrou; apagar a conta levaria a
+            // entrada efetivada junto e o saldo bancário mudaria sem rastro.
+            var temRecebimento =
+                contasReceberParaExcluir.Any(x => x.StatusContaId == StatusConta.LiquidadaId || x.StatusContaId == StatusConta.ParcialId) ||
+                movimentosCr.Any(x => x.Natureza == NaturezaMovimentacao.Realizada && x.StatusMovimentacaoId != StatusMovimentacao.CanceladaId);
+            if (temRecebimento)
+                throw helper.ConverterParaValidacao(new InvalidOperationException(
+                    "Não é possível remover este lançamento pois o reembolso gerado já tem recebimento registrado. Estorne o recebimento antes."));
+
             dbContext.MovimentacoesFinanceiras.RemoveRange(movimentosCr);
             dbContext.ContasReceber.RemoveRange(contasReceberParaExcluir);
         }
@@ -335,7 +366,6 @@ public sealed class ContaPagarLiquidacaoService(
         var recorrentes = todasContasPagar.Where(x => x.RegraRecorrenciaId.HasValue).ToList();
         var excluir = todasContasPagar.Where(x => !x.RegraRecorrenciaId.HasValue).ToList();
 
-        var idsContasPagar = todasContasPagar.Select(x => x.Id).ToList();
         var movimentosCp = await dbContext.MovimentacoesFinanceiras
             .Where(x => x.ContaPagarId.HasValue && idsContasPagar.Contains(x.ContaPagarId.Value))
             .ToListAsync(cancellationToken);
@@ -353,7 +383,17 @@ public sealed class ContaPagarLiquidacaoService(
         dbContext.MovimentacoesFinanceiras.RemoveRange(movimentosCp.Where(x => excluir.Any(e => e.Id == x.ContaPagarId)));
 
         dbContext.ContasPagar.RemoveRange(excluir);
+
+        // R2-BE-35: o vínculo de anexo não tem FK para a conta; sem isto o anexo (e o arquivo)
+        // ficaria para sempre no armazenamento, inacessível pela tela.
+        var arquivosOrfaos = new List<string>();
+        arquivosOrfaos.AddRange(await AnexoLimpeza.RemoverVinculosAsync(
+            dbContext, TipoEntidadeAnexo.ContaPagar, excluir.Select(x => x.Id).ToArray(), cancellationToken));
+        arquivosOrfaos.AddRange(await AnexoLimpeza.RemoverVinculosAsync(
+            dbContext, TipoEntidadeAnexo.ContaReceber, contasReceberParaExcluir.Select(x => x.Id).ToArray(), cancellationToken));
+
         await dbContext.SaveChangesAsync(cancellationToken);
+        await AnexoLimpeza.ApagarArquivosAsync(anexoStorage, arquivosOrfaos, logger);
         return true;
     }
 
@@ -365,27 +405,5 @@ public sealed class ContaPagarLiquidacaoService(
     {
         var cartao = await dbContext.Cartoes.AsNoTracking().SingleAsync(x => x.Id == fatura.CartaoId, cancellationToken);
         return await dbContext.ContasPagar.ItensAtivos(fatura, cartao).ToListAsync(cancellationToken);
-    }
-
-    private async Task BloquearSeFaturaFechadaOuPagaAsync(ContaPagar conta, CancellationToken cancellationToken)
-    {
-        if (!conta.CartaoId.HasValue) return;
-
-        var cartao = await dbContext.Cartoes.AsNoTracking()
-            .SingleOrDefaultAsync(x => x.Id == conta.CartaoId.Value, cancellationToken);
-        if (cartao is null) return;
-
-        var competencia = ItensDaFatura.CompetenciaDaCompra(conta.DataVencimento, cartao);
-
-        var fatura = await dbContext.FaturasCartao.AsNoTracking()
-            .FirstOrDefaultAsync(x => x.CartaoId == conta.CartaoId.Value && x.Competencia == competencia, cancellationToken);
-
-        if (fatura is null) return;
-
-        if (fatura.Status == StatusFaturaCartao.Fechada || fatura.Status == StatusFaturaCartao.Paga)
-        {
-            throw helper.ConverterParaValidacao(
-                new InvalidOperationException("Não é permitido editar ou cancelar lançamentos de faturas fechadas ou liquidadas."));
-        }
     }
 }

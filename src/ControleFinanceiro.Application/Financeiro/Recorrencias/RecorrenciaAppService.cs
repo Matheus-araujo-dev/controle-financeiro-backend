@@ -20,11 +20,7 @@ public sealed class RecorrenciaAppService(
     ILogger<RecorrenciaAppService> logger,
     IClock clock)
 {
-    private static DateOnly HorizonteSeisMeses(DateOnly referencia)
-    {
-        var horizonte = referencia.AddMonths(6);
-        return new DateOnly(horizonte.Year, horizonte.Month, DateTime.DaysInMonth(horizonte.Year, horizonte.Month));
-    }
+    private static DateOnly HorizonteSeisMeses(DateOnly referencia) => HorizonteRecorrencia.Limite(referencia);
 
     public async Task<GerarOcorrenciasResultResponse> GerarOcorrenciasRecorrentesNoMesAsync(DateOnly dataReferencia, CancellationToken cancellationToken)
     {

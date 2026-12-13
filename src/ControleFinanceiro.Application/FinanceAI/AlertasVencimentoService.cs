@@ -127,11 +127,11 @@ public sealed class AlertasVencimentoService(
                 var realizado = meta.Realizado;
                 var percentual = meta.Percentual;
 
-                var chave = $"{meta.ContaGerencialId}:{competencia}";
+                var chave = meta.ChaveAviso(competencia);
 
                 foreach (var usuario in grupo)
                 {
-                    if (await JaEnviouAsync(usuario.Telefone, AlertaWhatsappEnviado.TipoLimiteCategoria, chave, hoje, cancellationToken))
+                    if (await JaEnviouAsync(usuario.Telefone, AlertaWhatsappEnviado.TipoLimiteCategoria, chave, null, cancellationToken))
                         continue;
 
                     var emoji = percentual >= 1m ? "🚨" : "⚠️";
@@ -153,12 +153,13 @@ public sealed class AlertasVencimentoService(
     // ─── Helpers ─────────────────────────────────────────────────────────────
 
     private Task<bool> JaEnviouAsync(
-        string telefone, string tipo, string chave, DateOnly dataEnvio, CancellationToken cancellationToken) =>
+        string telefone, string tipo, string chave, DateOnly? dataEnvio, CancellationToken cancellationToken) =>
+        // Sem data: o aviso vale para qualquer dia (LOG-16, limite de orçamento por faixa e competência).
         db.AlertasWhatsappEnviados.AnyAsync(
             a => a.Telefone == telefone
               && a.TipoAlerta == tipo
               && a.ChaveReferencia == chave
-              && a.DataEnvio == dataEnvio,
+              && (dataEnvio == null || a.DataEnvio == dataEnvio),
             cancellationToken);
 
     private async Task RegistrarEnvioAsync(

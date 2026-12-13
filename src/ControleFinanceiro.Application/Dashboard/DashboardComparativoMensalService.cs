@@ -26,11 +26,14 @@ public sealed class DashboardComparativoMensalService(IAppDbContext dbContext, I
         var inicioRange = new DateOnly(hoje.Year, hoje.Month, 1).AddMonths(-(meses - 1));
         var fimRange = new DateOnly(hoje.Year, hoje.Month, DateTime.DaysInMonth(hoje.Year, hoje.Month));
 
+        // Soma por mês no banco (PERF-02): só (ano, mês, total) atravessa a rede.
         var receitasPorMes = await dbContext.ContasReceber
             .AsNoTracking()
             .Where(c => c.StatusContaId != StatusConta.CanceladaId &&
                         c.DataEmissao >= inicioRange &&
                         c.DataEmissao <= fimRange)
+            .GroupBy(c => new { c.DataEmissao.Year, c.DataEmissao.Month })
+            .Select(g => new { g.Key.Year, g.Key.Month, Total = g.Sum(c => c.ValorLiquido) })
             .ToListAsync(cancellationToken);
 
         var despesasPorMes = await dbContext.ContasPagar
@@ -39,15 +42,12 @@ public sealed class DashboardComparativoMensalService(IAppDbContext dbContext, I
             .Where(c => c.StatusContaId != StatusConta.CanceladaId &&
                         c.DataEmissao >= inicioRange &&
                         c.DataEmissao <= fimRange)
+            .GroupBy(c => new { c.DataEmissao.Year, c.DataEmissao.Month })
+            .Select(g => new { g.Key.Year, g.Key.Month, Total = g.Sum(c => c.ValorLiquido) })
             .ToListAsync(cancellationToken);
 
-        var receitasMap = receitasPorMes
-            .GroupBy(c => new DateOnly(c.DataEmissao.Year, c.DataEmissao.Month, 1))
-            .ToDictionary(g => g.Key, g => g.Sum(c => c.ValorLiquido));
-
-        var despesasMap = despesasPorMes
-            .GroupBy(c => new DateOnly(c.DataEmissao.Year, c.DataEmissao.Month, 1))
-            .ToDictionary(g => g.Key, g => g.Sum(c => c.ValorLiquido));
+        var receitasMap = receitasPorMes.ToDictionary(g => new DateOnly(g.Year, g.Month, 1), g => g.Total);
+        var despesasMap = despesasPorMes.ToDictionary(g => new DateOnly(g.Year, g.Month, 1), g => g.Total);
 
         var itens = new List<DashboardComparativoMensalItemResponse>(meses);
 

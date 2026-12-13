@@ -26,4 +26,11 @@ public sealed class AuthOptions
     public string JwtAudience { get; init; } = "controle-financeiro-api";
     public int AccessTokenMinutes { get; init; } = 30;
     public int RefreshTokenDays { get; init; } = 30;
+
+    /// <summary>
+    /// SameSite do cookie de refresh: "Lax", "Strict" ou "None". Vazio mantém o padrão (None em
+    /// produção, porque front e API ficam em sites diferentes; Strict fora dela). Com a API
+    /// same-origin (rewrite da Vercel), use "Lax" (ARQ-01 do frontend).
+    /// </summary>
+    public string? RefreshCookieSameSite { get; init; }
 }

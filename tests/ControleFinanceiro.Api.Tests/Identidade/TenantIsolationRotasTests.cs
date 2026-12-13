@@ -139,6 +139,16 @@ public sealed class TenantIsolationRotasTests(TenantIsolationRotasTests.CenarioD
             a => $"/api/v1/compras-planejadas/{a.CompraPlanejadaId}"),
         ["conciliacao-ignorar-item"] = new(HttpMethod.Patch, a => $"/api/v1/conciliacoes/{a.ConciliacaoId}/itens/{a.ConciliacaoItemId}/ignorar",
             (_, _) => null, a => $"/api/v1/conciliacoes/{a.ConciliacaoId}"),
+        // UX-W-22: criar o lançamento de um item do extrato de A, com cadastros de B.
+        ["conciliacao-criar-lancamento"] = new(HttpMethod.Post, a => $"/api/v1/conciliacoes/{a.ConciliacaoId}/itens/{a.ConciliacaoItemId}/criar-lancamento",
+            (a, b) => new
+            {
+                descricao = "Lançamento de B",
+                contraparteId = b.PessoaId,
+                formaPagamentoId = b.FormaPagamentoId,
+                rateios = new[] { new { contaGerencialId = a.ContaGerencialId, valor = 1m } }
+            },
+            a => $"/api/v1/conciliacoes/{a.ConciliacaoId}"),
         ["anexo-excluir"] = new(HttpMethod.Delete, a => $"/api/v1/anexos/contas-pagar/{a.ContaPagarId}/{a.AnexoId}",
             (_, _) => null, a => $"/api/v1/anexos/contas-pagar/{a.ContaPagarId}"),
     };

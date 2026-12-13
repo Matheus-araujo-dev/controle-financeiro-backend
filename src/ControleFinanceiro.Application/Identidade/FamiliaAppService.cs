@@ -207,6 +207,46 @@ public sealed class FamiliaAppService(
         return true;
     }
 
+    /// <summary>
+    /// UX-W-29: o token do convite é guardado só como hash, então não há como devolver o link de um
+    /// convite pendente. Só o administrador gera um token novo; o anterior deixa de valer, a validade
+    /// recomeça e o token sai apenas nesta resposta. A troca fica na auditoria (sem o hash).
+    /// </summary>
+    public async Task<ConviteCriadoResponse?> RegenerarLinkConviteAsync(Guid conviteId, CancellationToken cancellationToken)
+    {
+        var familiaId = ExigirFamiliaAdministrada();
+
+        var convite = await dbContext.ConvitesFamilia
+            .SingleOrDefaultAsync(c => c.Id == conviteId && c.FamiliaId == familiaId, cancellationToken);
+        if (convite is null)
+        {
+            return null;
+        }
+
+        var token = tokenService.GenerateOpaqueToken();
+        try
+        {
+            convite.RegenerarToken(
+                tokenService.HashToken(token),
+                clock.UtcNow.AddHours(identidadeOptions.Value.ConviteExpiracaoHoras));
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new ApplicationValidationException(
+                exception.Message,
+                new Dictionary<string, string[]> { ["convite"] = [exception.Message] });
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return new ConviteCriadoResponse(
+            convite.Id,
+            convite.EmailConvidado,
+            convite.Papel.ToString(),
+            convite.ExpiraEmUtc,
+            token);
+    }
+
     public async Task<ConviteDetalhePublicoResponse?> ObterConvitePorTokenAsync(
         string token,
         CancellationToken cancellationToken)

@@ -12,7 +12,7 @@ namespace ControleFinanceiro.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1/conciliacoes")]
-public sealed class ConciliacoesController(ConciliacaoAppService service) : ApiControllerBase
+public sealed class ConciliacoesController(ConciliacaoAppService service, LancamentoItemExtratoAppService lancamentos) : ApiControllerBase
 {
     [HttpPost]
     [EnableRateLimiting(RateLimitPolicies.UploadPolicy)]
@@ -67,6 +67,23 @@ public sealed class ConciliacoesController(ConciliacaoAppService service) : ApiC
     {
         return await service.ConciliarItemAsync(conciliacaoId, itemId, request, cancellationToken)
             ? NoContent() : NotFoundResponse();
+    }
+
+    /// <summary>
+    /// UX-W-22: cria o lançamento de um item sem par (débito vira conta a pagar e crédito conta a
+    /// receber, liquidadas na conta do extrato) e concilia o item, numa transação.
+    /// </summary>
+    [HttpPost("{conciliacaoId:guid}/itens/{itemId:guid}/criar-lancamento")]
+    [ProducesResponseType(typeof(LancamentoItemExtratoResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<LancamentoItemExtratoResponse>> CriarLancamento(
+        Guid conciliacaoId, Guid itemId,
+        [FromBody] CriarLancamentoItemExtratoRequest request,
+        CancellationToken cancellationToken)
+    {
+        var response = await lancamentos.CriarAsync(conciliacaoId, itemId, request, cancellationToken);
+        return response is null ? NotFoundResponse() : StatusCode(StatusCodes.Status201Created, response);
     }
 
     [HttpPost("{conciliacaoId:guid}/itens/{itemId:guid}/ignorar")]

@@ -1564,6 +1564,22 @@ Todos tratados como **BAIXO**, status **Aberto**. Documentos do repositório de 
 - **Impacto:** o usuário confirma o resumo com a data de amanhã e o registro fica com emissão de hoje.
 - **Correção recomendada:** mostrar no resumo "emissão hoje, vencimento em dd/MM" quando houver ajuste.
 
+### 11.1 Dependências do frontend (itens parciais do PR #521 do frontend)
+
+### UX-W-22 — Conciliação bancária: sugestão sem dados da movimentação e sem "criar lançamento" a partir do item
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #284 (`ItemConciliacaoResponse` ganhou `sugestaoMovimentacao` e `movimentacaoVinculada` (id, data, valor, tipo, descrição, status), carregados numa consulta só para todos os itens; `POST /api/v1/conciliacoes/{conciliacaoId}/itens/{itemId}/criar-lancamento` cria, numa transação, a conta a pagar (débito) ou a receber (crédito) liquidada na conta bancária do extrato, na data e no valor do item, e concilia o item com a movimentação gerada. 404 para conciliação de outra família ou item inexistente; 400 para item já conciliado/ignorado, rateio que não fecha o valor, pessoa/forma/conta gerencial inválida)
+- **Onde:** `App/Conciliacao/ConciliacaoAppService.cs`, `App/Conciliacao/LancamentoItemExtratoAppService.cs`, `Api/Controllers/ConciliacoesController.cs`
+- **Problema:** a sugestão devolvia só `sugestaoMovimentacaoId` e `scoreSugestao`; a tela precisava de outra chamada por item para mostrar o par, e um item sem lançamento exigia criar a conta em outra tela e voltar para vincular.
+- **Correção aplicada:** ver status. A criação reaproveita `IContaPagarCriacaoService`/`IContaReceberCriacaoService` e os validators das contas, então valem as mesmas regras das telas.
+
+### UX-W-23 — Importação do WhatsApp: sem download do documento original
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #284 (`GET /api/v1/importacoes-whatsapp/{id}/documento`, autenticado, lê pelo `IFileStorage` do PR #280 com o filtro de família; sempre `Content-Disposition: attachment` com nome sem diretórios, aspas ou caracteres de controle (até 150 caracteres); `Content-Type` só de uma lista de tipos conhecidos (PDF, imagens, texto/CSV, planilhas, OFX), senão `application/octet-stream`; `nosniff` já vem do pipeline. 404 com mensagem quando a importação veio só como texto ou o arquivo foi removido pela retenção de 90 dias (SEG-38); 404 simples para importação inexistente ou de outra família)
+- **Onde:** `App/ImportacoesWhatsapp/ImportacaoWhatsappDocumentoQueryService.cs`, `Api/Controllers/ImportacoesWhatsappController.cs`
+
+### UX-W-29 — Convites: "copiar link" de convite pendente
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #284 (o token é guardado só como hash, então a listagem continua sem token; `POST /api/v1/familias/convites/{id}/regenerar-link`, só para administrador da família, gera token novo para convite pendente ou expirado, invalida o anterior, renova a validade e devolve o token apenas nessa resposta (`ConviteCriadoResponse`, o mesmo da criação). Convite aceito ou revogado → 400; de outra família → 404. A troca entra na trilha de auditoria como `Updated` de `ConviteFamilia`, com o hash mascarado)
+- **Onde:** `Domain/Identidade/ConviteFamilia.cs` (`RegenerarToken`), `App/Identidade/FamiliaAppService.cs`, `Api/Controllers/FamiliasController.cs`
+
 ---
 
 ## 12. Verificado e OK

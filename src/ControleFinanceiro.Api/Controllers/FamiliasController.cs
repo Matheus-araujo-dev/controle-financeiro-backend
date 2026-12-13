@@ -91,6 +91,21 @@ public sealed class FamiliasController(FamiliaAppService familiaAppService, Refr
         return revogado ? NoContent() : NotFoundResponse("Convite não encontrado.");
     }
 
+    /// <summary>
+    /// UX-W-29: gera um link novo para um convite pendente ou expirado (só administrador). O link
+    /// anterior deixa de valer e o token novo só aparece nesta resposta.
+    /// </summary>
+    [HttpPost("convites/{id:guid}/regenerar-link")]
+    [ProducesResponseType(typeof(ConviteCriadoResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ConviteCriadoResponse>> RegenerarLinkConvite(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await familiaAppService.RegenerarLinkConviteAsync(id, cancellationToken);
+        return response is null ? NotFoundResponse("Convite não encontrado.") : Ok(response);
+    }
+
     [AllowAnonymous]
     [HttpGet("convites/{token}")]
     [ProducesResponseType(typeof(ConviteDetalhePublicoResponse), StatusCodes.Status200OK)]

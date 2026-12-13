@@ -127,6 +127,22 @@ public sealed class DadosOperacaoTests
         dados.ErrosFormato.Should().ContainSingle(p => p.Campo == "v");
     }
 
+    [Theory]
+    [InlineData("""{"v":1e30}""")]
+    [InlineData("""{"v":2000000000}""")]
+    [InlineData("""{"v":"2.000.000.000,00"}""")]
+    public void Decimal_ForaDaFaixa_DeveVirarPendencia(string json)
+    {
+        var dados = Dados(json);
+
+        dados.Decimal("v").Should().BeNull();
+        dados.ErrosFormato.Should().ContainSingle(p => p.Campo == "v");
+    }
+
+    [Fact]
+    public void Decimal_ComEspacoNaoSeparavel_DeveSerAceito() =>
+        Dados("{\"v\":\"R$\u00A01.234,56\"}").Decimal("v").Should().Be(1234.56m);
+
     [Fact]
     public void Decimal_Ausente_NaoGeraPendencia()
     {

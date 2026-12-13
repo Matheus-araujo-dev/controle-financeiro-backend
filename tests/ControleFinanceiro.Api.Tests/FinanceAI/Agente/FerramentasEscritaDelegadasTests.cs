@@ -296,7 +296,7 @@ public sealed class FerramentasEscritaDelegadasTests(CustomWebApplicationFactory
         }
     }
 
-    // ── confirmar_importacao_fatura: delega ao ImportacaoFaturaService (INT-07) ──
+    // ── confirmar_importacao_fatura: delega ao fluxo único de importação (INT-07) ──
 
     private async Task<JsonObject> ConfirmarLegadaAsync(IServiceProvider services, string ferramenta, object argumentos)
     {
@@ -435,6 +435,80 @@ public sealed class FerramentasEscritaDelegadasTests(CustomWebApplicationFactory
             comPadrao["criadas"]!.GetValue<int>().Should().Be(1, comPadrao.ToJsonString());
             var verificacao = segundo.ServiceProvider.GetRequiredService<IAppDbContext>();
             (await verificacao.ContasPagar.AsNoTracking().SingleAsync(c => c.Descricao == "PADARIA")).PagadorId.Should().Be(f.PagadorId);
+        }
+    }
+
+    [Fact]
+    public async Task ImportarFaturaCartao_Previa_SegueAsRegrasDoFluxoUnico_SemGravarNada()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var dataCompra = DateTime.UtcNow.AddMonths(2).ToString("yyyy-MM-05");
+            await CriarCompraCartaoAsync(client, f, "Mercado lançado à mão", 120m, dataCompra);
+            var data = DateOnly.Parse(dataCompra);
+            var vencimento = new DateOnly(data.Year, data.Month, 20).ToString("dd/MM/yyyy");
+
+            var previa = await ChamarAsync(scope.ServiceProvider, "importar_fatura_cartao", new
+            {
+                cartaoNome = "Cartao Fase 3",
+                dataVencimentoFatura = vencimento,
+                itens = new[]
+                {
+                    new { dataTransacao = data.ToString("dd/MM/yyyy"), descricao = "MERCADO XYZ", valor = 120m },
+                    new { dataTransacao = data.ToString("dd/MM/yyyy"), descricao = "POSTO ABC", valor = 90m },
+                }
+            });
+
+            previa["totalItens"]!.GetValue<int>().Should().Be(2, previa.ToJsonString());
+            previa["novos"]!.GetValue<int>().Should().Be(2);
+            previa["possiveisDuplicatas"]!.GetValue<int>().Should().Be(1);
+            previa["itens"]!.AsArray().Single(i => i!["descricao"]!.GetValue<string>() == "MERCADO XYZ")!["possivelDuplicata"]!.GetValue<bool>().Should().BeTrue();
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.Conciliacoes.AsNoTracking().CountAsync()).Should().Be(0, "a prévia é somente leitura");
+            (await db.ContasPagar.AsNoTracking().CountAsync(c => c.CartaoId == f.CartaoId)).Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task IniciarConciliacaoFatura_ComArquivoAnexado_DetectaCartaoEFaturaEAbreARevisao()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            var caminho = Path.Combine(Path.GetTempPath(), $"fatura-{Guid.NewGuid():N}.csv");
+            await File.WriteAllTextAsync(caminho, "data,descricao,valor\n2026-04-05,PADARIA,\"35,90\"\n2026-04-06,POSTO,\"90,00\"");
+            try
+            {
+                var tool = scope.ServiceProvider.GetServices<IFinanceTool>().Single(t => t.Name == "iniciar_conciliacao_fatura");
+                var contexto = Contexto() with { ArquivoAnexoPath = caminho, ArquivoAnexoNome = "fatura.csv" };
+
+                var resposta = JsonNode.Parse(await tool.ExecuteAsync("{}", contexto, CancellationToken.None))!.AsObject();
+
+                resposta["erro"].Should().BeNull(resposta.ToJsonString());
+                resposta["cartao"]!.GetValue<string>().Should().Be("Cartao Fase 3");
+                resposta["vencimento"]!.GetValue<string>().Should().Be("20/04/2026");
+                resposta["faturaCriada"]!.GetValue<bool>().Should().BeTrue();
+                resposta["resumo"]!["pendentes"]!.GetValue<int>().Should().Be(2);
+                var conciliacaoId = resposta["conciliacaoId"]!.GetValue<Guid>();
+                await using var novo = NovoEscopo();
+                var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+                var fatura = await db.FaturasCartao.AsNoTracking().SingleAsync();
+                fatura.CartaoId.Should().Be(f.CartaoId);
+                (await db.Conciliacoes.AsNoTracking().SingleAsync(c => c.Id == conciliacaoId)).FaturaId.Should().Be(fatura.Id);
+
+                // Sem arquivo anexado e com cartão desconhecido: erro para o agente, nada criado.
+                var semArquivo = JsonNode.Parse(await tool.ExecuteAsync("{}", Contexto(), CancellationToken.None))!.AsObject();
+                semArquivo["erro"].Should().NotBeNull();
+                var cartaoErrado = JsonNode.Parse(await tool.ExecuteAsync("""{"cartaoNome":"Inexistente"}""", contexto, CancellationToken.None))!.AsObject();
+                cartaoErrado["cartoesDisponiveis"].Should().NotBeNull(cartaoErrado.ToJsonString());
+            }
+            finally
+            {
+                File.Delete(caminho);
+            }
         }
     }
 

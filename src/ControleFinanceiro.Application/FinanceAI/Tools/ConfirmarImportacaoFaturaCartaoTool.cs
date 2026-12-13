@@ -22,7 +22,7 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
     IReferenciaResolver referencias) : IFinanceTool
 {
     public string Name => "confirmar_importacao_fatura";
-    public string Description => "Confirma a importação de lançamentos novos de uma fatura de cartão. Use APÓS o preview (importar_fatura_cartao) e APÓS o usuário confirmar, informando recebedor e conta gerencial. Apenas Administradores podem confirmar.";
+    public string Description => "Confirma a importação de lançamentos novos de uma fatura de cartão. Use APÓS o preview (importar_fatura_cartao) e APÓS o usuário confirmar, informando recebedor e conta gerencial. O pagador vem de pagadorNome; sem ele vale o que já foi aprendido para o estabelecimento, o pagador padrão do cartão ou o único pagador ativo. Apenas Administradores podem confirmar.";
     public string InputSchema => """
         {
           "type": "object",

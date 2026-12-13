@@ -163,10 +163,16 @@ public sealed class AppDbContext(
 
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
 
+    /// <summary>
+    /// Versão síncrona: só o repositório de chaves do Data Protection (EF Core) a usa, e ele não tem
+    /// alternativa assíncrona. As guardas consultam o banco de forma assíncrona; aqui são aguardadas
+    /// de forma bloqueante (R2-BE-18, mantido de propósito). O código do produto usa SaveChangesAsync.
+    /// </summary>
     public override int SaveChanges()
     {
         GarantirCompetenciasAbertasAsync(CancellationToken.None).GetAwaiter().GetResult();
         SincronizarFaturasCartaoAsync(CancellationToken.None).GetAwaiter().GetResult();
+        MarcarContasComRateioAlterado();
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
         return base.SaveChanges();
@@ -176,6 +182,7 @@ public sealed class AppDbContext(
     {
         await GarantirCompetenciasAbertasAsync(cancellationToken);
         await SincronizarFaturasCartaoAsync(cancellationToken);
+        MarcarContasComRateioAlterado();
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
         return await base.SaveChangesAsync(cancellationToken);
@@ -403,6 +410,35 @@ public sealed class AppDbContext(
             }
 
             entry.Property(ConcurrencyStampProperty).CurrentValue = Guid.NewGuid();
+        }
+    }
+
+    /// <summary>
+    /// R2-BE-17: os rateios não são mapeados na conta (<c>Ignore(Rateios)</c>); quando só eles mudam,
+    /// a conta rastreada continuaria "Unchanged" e a gravação não renovaria o token de concorrência
+    /// nem a data de alteração. Marca só <c>UpdatedAtUtc</c>, em vez de forçar a linha inteira como
+    /// modificada (o que inflava o UPDATE e a trilha de auditoria).
+    /// </summary>
+    private void MarcarContasComRateioAlterado()
+    {
+        var contaIds = ChangeTracker.Entries<RateioContaGerencial>()
+            .Where(e => e.State is EntityState.Added or EntityState.Deleted or EntityState.Modified)
+            .Select(e => e.Entity.ContaPagarId ?? e.Entity.ContaReceberId)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .ToHashSet();
+        if (contaIds.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var entry in ChangeTracker.Entries<AuditableEntity>())
+        {
+            if (entry.State == EntityState.Unchanged && entry.Entity is ContaPagar or ContaReceber &&
+                contaIds.Contains(entry.Entity.Id))
+            {
+                entry.Property(nameof(AuditableEntity.UpdatedAtUtc)).IsModified = true;
+            }
         }
     }
 

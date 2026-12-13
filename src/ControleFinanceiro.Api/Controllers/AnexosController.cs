@@ -1,4 +1,5 @@
-﻿using ControleFinanceiro.Application.Anexos;
+﻿using ControleFinanceiro.Api.Configuration;
+using ControleFinanceiro.Application.Anexos;
 using ControleFinanceiro.Contracts.Anexos;
 using ControleFinanceiro.Contracts.Errors;
 using Microsoft.AspNetCore.Authorization;
@@ -26,6 +27,7 @@ public sealed class AnexosController(AnexoAppService service) : ApiControllerBas
     }
 
     [HttpPost("{tipoEntidade}/{entidadeId:guid}")]
+    [EnableRateLimiting(RateLimitPolicies.UploadPolicy)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(12 * 1024 * 1024)]
     [ProducesResponseType(typeof(AnexoResponse), StatusCodes.Status201Created)]

@@ -23,6 +23,9 @@ public sealed class LimpezaPeriodicaService(
     IClock clock,
     ILogger<LimpezaPeriodicaService> logger)
 {
+    /// <summary>Dias que uma chave de idempotência fica guardada antes do expurgo.</summary>
+    public const int RetencaoChavesIdempotenciaDias = 7;
+
     public async Task ExecutarAsync(CancellationToken cancellationToken)
     {
         var agora = clock.UtcNow;
@@ -36,6 +39,14 @@ public sealed class LimpezaPeriodicaService(
         var confirmacoes = await db.ConfirmacoesAgente
             .IgnoreQueryFilters()
             .Where(c => c.ExpiraEmUtc < agora)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        // R2-BE-13: a chave só serve para repetir um envio recente (duplo clique, reenvio após
+        // timeout). Roda sem workspace, então ignora o filtro de família.
+        var limiteChaves = agora.AddDays(-RetencaoChavesIdempotenciaDias);
+        var chaves = await db.ChavesIdempotencia
+            .IgnoreQueryFilters()
+            .Where(c => c.CreatedAtUtc < limiteChaves)
             .ExecuteDeleteAsync(cancellationToken);
 
         var arquivosRemovidos = await arquivos.RemoverAnterioresAsync(agora - LimitesGeracaoConteudo.Retencao, cancellationToken);
@@ -56,8 +67,8 @@ public sealed class LimpezaPeriodicaService(
             auditoriaRemovida, importacoesRemovidas);
 
         logger.LogInformation(
-            "Limpeza periódica: {Tokens} refresh tokens, {Confirmacoes} confirmações do agente e {Arquivos} arquivos gerados removidos.",
-            tokens, confirmacoes, arquivosRemovidos);
+            "Limpeza periódica: {Tokens} refresh tokens, {Confirmacoes} confirmações do agente, {Chaves} chaves de idempotência e {Arquivos} arquivos gerados removidos.",
+            tokens, confirmacoes, chaves, arquivosRemovidos);
     }
 
     private const int LoteArquivosImportacao = 200;

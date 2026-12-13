@@ -1700,8 +1700,7 @@ Cada correção deve vir com o teste de regressão do caso descrito no item. Ite
 
 ## 14. Rodada 2 — Backend
 
-Segunda rodada de revisão (achados `R2-BE-01` a `R2-BE-48`), tratada no branch
-`claude/r2-backend-correcoes`. Status possíveis: **Corrigido**, **Corrigido em parte** (o que ficou de
+Segunda rodada de revisão (achados `R2-BE-01` a `R2-BE-48`). Status possíveis: **Corrigido**, **Corrigido em parte** (o que ficou de
 fora está descrito), **Documentado** (comportamento mantido, com o motivo) e **Pendente** (depende de
 migration, de decisão de produto ou de área em alteração por outro trabalho — com a mudança necessária).
 Nenhuma correção desta rodada altera o modelo EF nem cria migration.

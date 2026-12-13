@@ -29,6 +29,84 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
 
 
     [Fact]
+    public async Task GetResumo_FiltroDeContaBancaria_DeveRestringirTotaisAPagarEAReceber()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+
+        var outraContaResp = await client.PostAsJsonAsync("/api/v1/contas-bancarias", new
+        {
+            nome = "Outra conta",
+            banco = "Banco Exemplo",
+            agencia = "0002",
+            numeroConta = "99999-9",
+            tipoConta = "Corrente",
+            saldoInicial = 0m,
+            dataSaldoInicial = "2026-04-01",
+            ativo = true
+        });
+        outraContaResp.EnsureSuccessStatusCode();
+        var outraContaId = (await outraContaResp.Content.ReadFromJsonAsync<IdResponse>())!.Id;
+
+        async Task CriarPagarAsync(Guid? contaBancariaId, decimal valor, string descricao)
+        {
+            var resp = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
+            {
+                dataEmissao = "2026-04-04",
+                recebedorId = fixture.RecebedorId,
+                dataVencimento = "2026-04-08",
+                formaPagamentoId = fixture.FormaPagamentoManualId,
+                contaBancariaId,
+                valorOriginal = valor,
+                valorDesconto = 0m,
+                valorJuros = 0m,
+                valorMulta = 0m,
+                quantidadeParcelas = 1,
+                descricao,
+                rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor } }
+            });
+            resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        }
+
+        async Task CriarReceberAsync(Guid? contaBancariaId, decimal valor, string descricao)
+        {
+            var resp = await client.PostAsJsonAsync("/api/v1/contas-receber", new
+            {
+                dataEmissao = "2026-04-04",
+                pagadorId = fixture.PagadorId,
+                dataVencimento = "2026-04-09",
+                formaPagamentoId = fixture.FormaPagamentoManualId,
+                contaBancariaId,
+                valorOriginal = valor,
+                valorDesconto = 0m,
+                valorJuros = 0m,
+                valorMulta = 0m,
+                quantidadeParcelas = 1,
+                descricao,
+                rateios = new[] { new { contaGerencialId = fixture.ContaGerencialReceitaId, valor } }
+            });
+            resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        }
+
+        await CriarPagarAsync(fixture.ContaBancariaId, 50m, "Pagar na conta filtrada");
+        await CriarPagarAsync(null, 100m, "Pagar sem conta definida");
+        await CriarPagarAsync(outraContaId, 300m, "Pagar na outra conta");
+        await CriarReceberAsync(fixture.ContaBancariaId, 20m, "Receber na conta filtrada");
+        await CriarReceberAsync(outraContaId, 400m, "Receber na outra conta");
+
+        var global = await client.GetFromJsonAsync<DashboardResumoResponse>(
+            "/api/v1/dashboard/resumo?dataReferencia=2026-04-05&diasProjetados=10");
+        global!.TotalAPagar.Should().Be(450m);
+        global.TotalAReceber.Should().Be(420m);
+
+        var filtrado = await client.GetFromJsonAsync<DashboardResumoResponse>(
+            $"/api/v1/dashboard/resumo?dataReferencia=2026-04-05&diasProjetados=10&contaBancariaIds={fixture.ContaBancariaId}");
+        filtrado!.TotalAPagar.Should().Be(150m, "a conta de outra conta bancária não entra; a sem conta definida entra");
+        filtrado.TotalAReceber.Should().Be(20m);
+    }
+
+    [Fact]
     public async Task GetResumo_DeveConsolidarCardsListasMovimentosERisco()
     {
         await _factory.ResetDatabaseAsync();

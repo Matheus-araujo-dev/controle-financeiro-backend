@@ -39,7 +39,9 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
             join recebedor in dbContext.Pessoas.AsNoTracking() on conta.RecebedorId equals recebedor.Id
             join forma in dbContext.FormasPagamento.AsNoTracking() on conta.FormaPagamentoId equals forma.Id
             join status in dbContext.StatusContas.AsNoTracking() on conta.StatusContaId equals status.Id
-            where !conta.CartaoId.HasValue || incluirEmFatura
+            // PRD-06: compra de cartão só entra quando o filtro pede EM_FATURA, e só as que estão EM_FATURA
+            // (as liquidadas pela fatura já estão na conta da fatura).
+            where !conta.CartaoId.HasValue || (incluirEmFatura && conta.StatusContaId == StatusConta.EmFaturaId)
             select new
             {
                 conta.Id,
@@ -63,7 +65,15 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
                 conta.QuantidadeParcelas,
                 conta.NumeroParcela,
                 conta.GrupoParcelamentoId,
-                conta.EhRecorrente
+                conta.EhRecorrente,
+                // Já pago das contas PARCIAL (PRD-06): os totais em aberto usam o saldo, não o valor cheio.
+                ValorPagoParcial = conta.StatusContaId == StatusConta.ParcialId
+                    ? dbContext.MovimentacoesFinanceiras
+                        .Where(m => m.ContaPagarId == conta.Id &&
+                                    m.Natureza == NaturezaMovimentacao.Realizada &&
+                                    m.StatusMovimentacaoId != StatusMovimentacao.CanceladaId)
+                        .Sum(m => (decimal?)m.Valor) ?? 0m
+                    : 0m
             };
 
         if (!string.IsNullOrWhiteSpace(query.Search))
@@ -211,13 +221,13 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
             .Select(g => new
             {
                 Pendente = g.Sum(x => x.StatusCodigo == "PENDENTE" || x.StatusCodigo == "VENCIDA" || x.StatusCodigo == "PARCIAL"
-                    ? x.ValorLiquido
+                    ? x.ValorLiquido - x.ValorPagoParcial
                     : 0m),
                 Vencido = g.Sum(x => x.DataVencimento < hoje && (x.StatusCodigo == "PENDENTE" || x.StatusCodigo == "VENCIDA" || x.StatusCodigo == "PARCIAL")
-                    ? x.ValorLiquido
+                    ? x.ValorLiquido - x.ValorPagoParcial
                     : 0m),
                 VencendoHoje = g.Sum(x => x.DataVencimento == hoje && (x.StatusCodigo == "PENDENTE" || x.StatusCodigo == "VENCIDA" || x.StatusCodigo == "PARCIAL")
-                    ? x.ValorLiquido
+                    ? x.ValorLiquido - x.ValorPagoParcial
                     : 0m),
                 Liquidado = g.Sum(x => x.StatusCodigo == "LIQUIDADA" ? x.ValorLiquido : 0m)
             })
@@ -227,7 +237,8 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
         var totalVencendoHoje = resumo?.VencendoHoje ?? 0m;
         var totalLiquidado = resumo?.Liquidado ?? 0m;
 
-        var paginados = await consulta.ApplyPagination(query).ToArrayAsync(cancellationToken);
+        // Desempate por Id (PRD-06): sem ele, itens com a mesma chave de ordenação repetiam ou sumiam entre páginas.
+        var paginados = await consulta.DesempatarPor(x => x.Id).ApplyPagination(query).ToArrayAsync(cancellationToken);
 
         // Batch ValorPago only for PARCIAL items (1 extra round-trip at most per page)
         var parcialIds = paginados.Where(x => x.StatusCodigo == "PARCIAL").Select(x => x.Id).ToArray();

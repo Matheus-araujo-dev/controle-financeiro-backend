@@ -32,6 +32,32 @@ public sealed class FaturasBloqueioEPaginacaoTests(CustomWebApplicationFactory f
     }
 
     [Fact]
+    public async Task ListarItens_ComCompraCancelada_SomaDosItensDeveBaterComOTotalDaFatura()
+    {
+        // PRD-01: o cancelado aparece como o par compra + estorno, e a soma dos itens é o total da fatura.
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+
+        await CriarCompraCartaoAsync(client, fixture, "2026-04-05", 100m, "Compra A");
+        var canceladaId = await CriarCompraCartaoAsync(client, fixture, "2026-04-07", 50m, "Compra B");
+        (await client.PostAsJsonAsync($"/api/v1/contas-pagar/{canceladaId}/cancelar", new { })).EnsureSuccessStatusCode();
+
+        var faturas = await client.GetFromJsonAsync<FaturaListResponse>("/api/v1/faturas");
+        var fatura = faturas!.Items.Single(x => x.Competencia == "2026-04");
+        var resp = await client.GetFromJsonAsync<FaturaItensComEstornoResponse>($"/api/v1/faturas/{fatura.Id}/itens?pageSize=10");
+
+        resp!.Items.Sum(i => i.ValorLiquido).Should().Be(fatura.ValorTotal);
+        fatura.ValorTotal.Should().Be(100m);
+        resp.Items.Where(i => i.ContaPagarId == canceladaId).Select(i => (i.ValorLiquido, i.EhEstorno))
+            .Should().BeEquivalentTo(new[] { (50m, false), (-50m, true) });
+    }
+
+    private sealed record FaturaItemComEstornoResponse(Guid ContaPagarId, decimal ValorLiquido, bool EhEstorno);
+
+    private sealed record FaturaItensComEstornoResponse(IReadOnlyCollection<FaturaItemComEstornoResponse> Items);
+
+    [Fact]
     public async Task ListarItens_FaturaInexistente_DeveRetornar404()
     {
         await _factory.ResetDatabaseAsync();

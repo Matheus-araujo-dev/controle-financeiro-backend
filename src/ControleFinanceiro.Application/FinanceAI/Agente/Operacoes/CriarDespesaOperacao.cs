@@ -161,6 +161,8 @@ public sealed class CriarDespesaOperacao(
             return plano;
 
         var emissao = data <= hoje ? data : hoje;
+        if (emissao != data)
+            plano.Avisar($"A data {Formato.Data(data)} é futura: o lançamento fica com emissão hoje ({Formato.Data(hoje)}) e vencimento em {(forma.EhCartao ? data : vencimento).ToString("dd/MM", System.Globalization.CultureInfo.InvariantCulture)}.");
         var request = new CriarContaPagarRequest(
             OrigemCompraPlanejadaId: null,
             NumeroDocumento: null,

@@ -38,6 +38,12 @@ public sealed record CriarReembolsoContaPagarResponse(
     Guid GrupoReembolsoId,
     IReadOnlyList<ReembolsoContaResumo> ContasReceber);
 
+/// <summary>Resultado de cancelar um reembolso: as contas a receber abertas são canceladas e a origem é liberada.</summary>
+public sealed record CancelarReembolsoResponse(
+    Guid GrupoReembolsoId,
+    int ContasReceberCanceladas,
+    int ContasPagarLiberadas);
+
 /// <summary>Resumo de grupo de reembolso retornado no detalhe de ContaPagar/ContaReceber.</summary>
 public sealed record GrupoReembolsoInfo(
     Guid GrupoReembolsoId,

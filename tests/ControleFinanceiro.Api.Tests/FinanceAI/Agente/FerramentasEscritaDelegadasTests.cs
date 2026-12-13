@@ -307,12 +307,16 @@ public sealed class FerramentasEscritaDelegadasTests(CustomWebApplicationFactory
         return await ChamarAsync(services, ferramenta, comCodigo.ToJsonString());
     }
 
-    private static object ImportacaoDe(string dataCompra, string vencimento, params (string Descricao, decimal Valor)[] itens) => new
+    private static object ImportacaoDe(string dataCompra, string vencimento, params (string Descricao, decimal Valor)[] itens) =>
+        ImportacaoDe(dataCompra, vencimento, "Cliente Fase 3", itens);
+
+    private static object ImportacaoDe(string dataCompra, string vencimento, string? pagadorNome, (string Descricao, decimal Valor)[] itens) => new
     {
         cartaoNome = "Cartao Fase 3",
         dataVencimentoFatura = vencimento,
         recebedorNome = "Fornecedor Fase 3",
         contaGerencialNome = "Despesa Operacional",
+        pagadorNome,
         itens = itens.Select(i => new { dataTransacao = dataCompra, descricao = i.Descricao, valor = i.Valor }).ToArray()
     };
 
@@ -359,6 +363,78 @@ public sealed class FerramentasEscritaDelegadasTests(CustomWebApplicationFactory
             repetida["duplicadas"]!.GetValue<int>().Should().Be(1);
             var db = segundo.ServiceProvider.GetRequiredService<IAppDbContext>();
             (await db.ContasPagar.AsNoTracking().CountAsync(c => c.CartaoId == f.CartaoId && c.Descricao == "LIVRARIA")).Should().Be(1);
+        }
+    }
+
+    // Fluxo único: a ferramenta abre a mesma revisão da tela e cria as contas pelo lote — parcelas
+    // futuras, pagador e vínculo com a fatura seguem as regras da revisão.
+    [Fact]
+    public async Task ConfirmarImportacaoFatura_UsaOFluxoUnico_CriaRevisaoParcelasFuturasEPagador()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            var data = DateOnly.Parse(DateTime.UtcNow.AddMonths(2).ToString("yyyy-MM-05"));
+            var vencimento = new DateOnly(data.Year, data.Month, 20);
+            var argumentos = new
+            {
+                cartaoNome = "Cartao Fase 3",
+                dataVencimentoFatura = vencimento.ToString("dd/MM/yyyy"),
+                recebedorNome = "Fornecedor Fase 3",
+                contaGerencialNome = "Despesa Operacional",
+                pagadorNome = "Cliente Fase 3",
+                itens = new[] { new { dataTransacao = data.ToString("dd/MM/yyyy"), descricao = "MAGAZINE", valor = 100m, numeroParcela = 2, quantidadeParcelas = 4 } }
+            };
+
+            var resposta = await ConfirmarLegadaAsync(scope.ServiceProvider, "confirmar_importacao_fatura", argumentos);
+
+            resposta["sucesso"]!.GetValue<bool>().Should().BeTrue(resposta.ToJsonString());
+            resposta["criadas"]!.GetValue<int>().Should().Be(1);
+            var faturaId = resposta["faturaId"]!.GetValue<Guid>();
+            var conciliacaoId = resposta["conciliacaoId"]!.GetValue<Guid>();
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var contas = await db.ContasPagar.AsNoTracking().Where(c => c.CartaoId == f.CartaoId).OrderBy(c => c.NumeroParcela).ToListAsync();
+            contas.Select(c => c.NumeroParcela).Should().Equal(2, 3, 4);
+            contas.Should().OnlyContain(c => c.PagadorId == f.PagadorId && c.RecebedorId == f.RecebedorId && c.QuantidadeParcelas == 4);
+            contas[0].FaturaCartaoId.Should().Be(faturaId);
+            contas[0].DataVencimento.Should().Be(vencimento);
+            (await db.Conciliacoes.AsNoTracking().SingleAsync(c => c.Id == conciliacaoId)).FaturaId.Should().Be(faturaId);
+            (await db.ItensConciliacao.AsNoTracking().SingleAsync(i => i.ConciliacaoId == conciliacaoId)).ContaPagarVinculadaId.Should().Be(contas[0].Id);
+        }
+    }
+
+    [Fact]
+    public async Task ConfirmarImportacaoFatura_SemPagador_UsaOPadraoDoCartaoOuPedeOPagador()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            var data = DateOnly.Parse(DateTime.UtcNow.AddMonths(2).ToString("yyyy-MM-05"));
+            var vencimento = new DateOnly(data.Year, data.Month, 20).ToString("dd/MM/yyyy");
+
+            // Sem pagador informado, memorizado nem padrão no cartão (e com mais de um pagador na família): não cria.
+            var semPagador = await ConfirmarLegadaAsync(scope.ServiceProvider, "confirmar_importacao_fatura",
+                ImportacaoDe(data.ToString("dd/MM/yyyy"), vencimento, null, [("PADARIA", 30m)]));
+            semPagador["criadas"]!.GetValue<int>().Should().Be(0, semPagador.ToJsonString());
+            semPagador.ToJsonString().Should().Contain("pagador");
+
+            await using (var ajuste = NovoEscopo())
+            {
+                var db = ajuste.ServiceProvider.GetRequiredService<IAppDbContext>();
+                var cartao = await db.Cartoes.SingleAsync(c => c.Id == f.CartaoId);
+                cartao.Atualizar(cartao.Nome, cartao.Bandeira, cartao.NumeroFinal, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura,
+                    cartao.ContaBancariaPagamentoPadraoId, cartao.LimiteCredito, cartao.Ativo, cartao.Icone, cartao.Cor,
+                    cartao.RecebedorPadraoFaturaId, cartao.FormaPagamentoPadraoFaturaId, f.PagadorId);
+                await db.SaveChangesAsync();
+            }
+
+            await using var segundo = NovoEscopo();
+            var comPadrao = await ConfirmarLegadaAsync(segundo.ServiceProvider, "confirmar_importacao_fatura",
+                ImportacaoDe(data.ToString("dd/MM/yyyy"), vencimento, null, [("PADARIA", 30m)]));
+            comPadrao["criadas"]!.GetValue<int>().Should().Be(1, comPadrao.ToJsonString());
+            var verificacao = segundo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await verificacao.ContasPagar.AsNoTracking().SingleAsync(c => c.Descricao == "PADARIA")).PagadorId.Should().Be(f.PagadorId);
         }
     }
 

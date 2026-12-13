@@ -153,27 +153,20 @@ public sealed class FaturasBloqueioEPaginacaoTests(CustomWebApplicationFactory f
         using var client = _factory.CreateClient();
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
 
-        // Importar item (via confirmar importação) para que FaturaCartaoId seja setado
-        var importarPayload = new
-        {
-            cartaoId = fixture.CartaoId,
-            formaPagamentoId = fixture.FormaPagamentoCartaoId,
-            recebedorPadraoId = fixture.RecebedorId,
-            contaGerencialPadraoId = fixture.ContaGerencialDespesaId,
-            itens = new[]
+        // Importar o item pelo fluxo único (envio do arquivo + criação na revisão) para que FaturaCartaoId seja setado
+        var revisao = await ImportacaoFaturaTestes.AbrirRevisaoAsync(_factory, client,
+            System.Text.Encoding.UTF8.GetBytes("data,descricao,valor\n2026-04-05,Item importado bloqueio,\"80,00\""), "fatura.csv");
+        var criar = await client.PostAsJsonAsync(
+            $"/api/v1/faturas/{revisao.FaturaId}/conciliacoes/{revisao.Id}/itens/{revisao.Itens.Single().Id}/criar",
+            new
             {
-                new
-                {
-                    dataTransacao = "2026-04-05",
-                    descricao = "Item importado bloqueio",
-                    valor = 80m,
-                    chaveImportacao = "2026-04-05|item-importado-bloqueio|80"
-                }
-            }
-        };
-
-        var importar = await client.PostAsJsonAsync("/api/v1/faturas/importar/confirmar", importarPayload);
-        importar.StatusCode.Should().Be(HttpStatusCode.OK);
+                descricao = "Item importado bloqueio",
+                recebedorId = fixture.RecebedorId,
+                pagadorId = fixture.PagadorId,
+                formaPagamentoId = fixture.FormaPagamentoCartaoId,
+                rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor = 80m } }
+            });
+        criar.StatusCode.Should().Be(HttpStatusCode.NoContent, await criar.Content.ReadAsStringAsync());
 
         var faturas = await client.GetFromJsonAsync<FaturaListResponse>("/api/v1/faturas");
         var fatura = faturas!.Items.Single(x => x.Competencia == "2026-04");

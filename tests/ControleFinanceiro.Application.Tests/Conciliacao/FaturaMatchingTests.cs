@@ -19,9 +19,53 @@ public sealed class FaturaMatchingTests
         result.Should().HaveCount(2); result.Should().OnlyContain(x => !x.CorrespondenciaClara);
     }
     [Fact]
-    public void ParcelaOuSinalDiferentes_NaoSaoCandidatos()
+    public void SinalDiferente_NaoEhCandidato()
     {
-        FaturaMatching.Encontrar(Compra(33.33m), [Compra(-33.33m), Compra(33.33m, parcela: 3)]).Should().BeEmpty();
+        FaturaMatching.Encontrar(Compra(33.33m), [Compra(-33.33m)]).Should().BeEmpty();
+    }
+    [Fact]
+    public void ParcelaDiferente_EhCandidatoAConferir_NuncaPreSelecionado()
+    {
+        // R2-IMP-15: compra lançada à vista e parcelada pelo banco é oferecida, mas só "a conferir".
+        var resultado = FaturaMatching.Encontrar(Compra(33.33m), [Compra(33.33m, parcela: 3)]);
+        resultado.Should().ContainSingle();
+        resultado[0].ParcelamentoDivergente.Should().BeTrue();
+        resultado[0].CorrespondenciaClara.Should().BeFalse();
+    }
+    [Fact]
+    public void MesmoValorSemIdentidade_SoEhClaroNaMesmaData()
+    {
+        // R2-IMP-17: valor igual em estabelecimentos diferentes, a dois dias, não é pré-selecionado.
+        var item = new CompraComparavel(Guid.NewGuid(), new DateOnly(2026, 9, 3), "PADARIA CENTRAL", 50m, 1, 1);
+        var outraLoja = new CompraComparavel(Guid.NewGuid(), new DateOnly(2026, 9, 1), "POSTO SHELL", 50m, 1, 1);
+        var mesmaData = outraLoja with { Id = Guid.NewGuid(), Data = new DateOnly(2026, 9, 3) };
+        FaturaMatching.Encontrar(item, [outraLoja]).Should().OnlyContain(x => !x.CorrespondenciaClara);
+        FaturaMatching.Encontrar(item, [mesmaData]).Should().ContainSingle().Which.CorrespondenciaClara.Should().BeTrue();
+    }
+    [Fact]
+    public void PrefixoDeIntermediador_NaoImpedeIdentidade()
+    {
+        var item = new CompraComparavel(Guid.NewGuid(), new DateOnly(2026, 9, 3), "PAG*PADARIACENTRAL", 50m, 1, 1);
+        var conta = new CompraComparavel(Guid.NewGuid(), new DateOnly(2026, 9, 1), "Padaria Central", 50m, 1, 1);
+        FaturaMatching.Encontrar(item, [conta]).Should().ContainSingle().Which.CorrespondenciaClara.Should().BeTrue();
+    }
+    [Theory]
+    [InlineData("MP*MERCADINHO", "MERCADINHO")]
+    [InlineData("PAG*LOJA DO ZE 03/10", "LOJA DO ZE")]
+    [InlineData("Magazine Parcela 2 de 6", "MAGAZINE")]
+    [InlineData("NETFLIX.COM ago 26", "NETFLIX COM")]
+    public void ChaveDoEstabelecimento_IgnoraIntermediadorEParcela(string descricao, string outra)
+    {
+        EstabelecimentoKey.Normalizar(descricao).Should().Be(EstabelecimentoKey.Normalizar(outra));
+    }
+    [Theory]
+    [InlineData("OUTRA LOJA", "LOJA", false)]
+    [InlineData("PADARIA CENTRAL", "PADARIA CENTRAL LTDA", true)]
+    [InlineData("PADARIACENTRAL", "PADARIA CENTRAL", true)]
+    [InlineData("POSTO SHELL", "POSTO IPIRANGA", false)]
+    public void MesmoEstabelecimento_ExigeSemelhancaForte(string a, string b, bool esperado)
+    {
+        FaturaMatching.MesmoEstabelecimento(EstabelecimentoKey.Normalizar(a), EstabelecimentoKey.Normalizar(b)).Should().Be(esperado);
     }
     [Theory]
     [InlineData(33.38, 1)]

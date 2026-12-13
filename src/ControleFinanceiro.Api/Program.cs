@@ -157,6 +157,7 @@ builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.Reco
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.AtualizacaoStatusContasWorker>();
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.TransicaoStatusFuturoWorker>();
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.LimpezaSegurancaWorker>();
+builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.ImportacaoFaturaWorker>();
 builder.Services.AddControllers(options =>
     {
         options.Filters.Add<ControleFinanceiro.Api.Filters.PapelEscritaFilter>();

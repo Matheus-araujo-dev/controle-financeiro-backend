@@ -3,21 +3,21 @@ using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Cadastros.Pessoas;
 using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
-using ControleFinanceiro.Application.Financeiro.Importacao;
+using ControleFinanceiro.Application.Conciliacao;
 using ControleFinanceiro.Contracts.Cadastros.Pessoas;
-using ControleFinanceiro.Contracts.Financeiro.ImportacaoFatura;
 using Microsoft.EntityFrameworkCore;
 using ControleFinanceiro.Domain.Identidade;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 /// <summary>
-/// Resolve os nomes informados pelo agente e delega a gravação ao <see cref="ImportacaoFaturaService"/>,
-/// o mesmo da tela: chave de importação, deduplicação contra contas já lançadas no cartão (INT-07),
-/// bloqueio de fatura fechada e vencimento por item ficam num lugar só.
+/// Resolve os nomes informados pelo agente e delega a gravação ao fluxo único de importação
+/// (<see cref="ImportacaoFaturaAgenteAppService"/>), o mesmo da tela: abre a revisão da fatura e cria as
+/// contas pelo lote — chave de importação, deduplicação contra compras já lançadas no cartão (INT-07),
+/// parcelas futuras, memória do estabelecimento, pagador e bloqueio de fatura fechada ficam num lugar só.
 /// </summary>
 public sealed class ConfirmarImportacaoFaturaCartaoTool(
-    ImportacaoFaturaService importacao,
+    ImportacaoFaturaAgenteAppService importacao,
     PessoaAppService pessoas,
     IReferenciaResolver referencias) : IFinanceTool
 {
@@ -31,6 +31,7 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
             "dataVencimentoFatura": { "type": "string", "description": "Data de vencimento da fatura DD/MM/YYYY" },
             "recebedorNome": { "type": "string", "description": "Nome do recebedor padrão (fornecedor). Se não existir, será criado." },
             "contaGerencialNome": { "type": "string", "description": "Nome (descrição) da conta gerencial padrão para os lançamentos." },
+            "pagadorNome": { "type": "string", "description": "Nome do pagador (quem arca com as compras). Opcional: sem ele vale o pagador memorizado do estabelecimento, o pagador padrão do cartão ou o único pagador da família." },
             "itens": {
               "type": "array",
               "description": "Lançamentos a importar (apenas os novos, não os já importados)",
@@ -59,6 +60,7 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
         var vencimentoStr = input?["dataVencimentoFatura"]?.GetValue<string>();
         var recebedorNome = input?["recebedorNome"]?.GetValue<string>();
         var contaGerencialNome = input?["contaGerencialNome"]?.GetValue<string>();
+        var pagadorNome = input?["pagadorNome"]?.GetValue<string>();
         var itensNode = input?["itens"]?.AsArray();
 
         if (string.IsNullOrWhiteSpace(cartaoNome))
@@ -83,35 +85,35 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
             return ErroDeResolucao("Conta gerencial", contaGerencialNome, categoria);
         var contaGerencialId = categoria.Item.Id;
 
+        Guid? pagadorId = null;
+        if (!string.IsNullOrWhiteSpace(pagadorNome))
+        {
+            var pagador = await referencias.ResolverAsync(TipoReferencia.Pessoa, pagadorNome, cancellationToken);
+            if (pagador.Item is null)
+                return ErroDeResolucao("Pagador", pagadorNome, pagador);
+            pagadorId = pagador.Item.Id;
+        }
+
         var leitura = ItensFaturaAgente.LerItens(itensNode, vencimento);
         var invalidos = leitura.PosicoesInvalidas;
-        var itens = leitura.Itens
-            .Select(lido => new ImportacaoFaturaItemConfirmar(
-                lido.Item.DataTransacao, lido.Item.Descricao, lido.Item.Valor, lido.Chave,
-                DataVencimentoFatura: vencimento,
-                NumeroParcela: lido.Item.NumeroParcela,
-                QuantidadeParcelas: lido.Item.QuantidadeParcelas,
-                ImportarMesmoSeDuplicata: lido.ImportarMesmoSeDuplicata))
-            .ToList();
-
         if (invalidos.Count > 0)
             return JsonSerializer.Serialize(new
             {
                 erro = $"Itens sem data DD/MM/YYYY, descrição ou valor positivo: {string.Join(", ", invalidos)}. Corrija-os antes de confirmar."
             });
+        var itens = leitura.Itens
+            .Select(lido => new ItemFaturaAgente(lido.Item, lido.Chave, lido.ImportarMesmoSeDuplicata))
+            .ToList();
 
         var recebedor = await referencias.ResolverAsync(TipoReferencia.Pessoa, recebedorNome, cancellationToken);
         if (recebedor.Status == StatusResolucao.Ambigua)
             return ErroDeResolucao("Recebedor", recebedorNome, recebedor);
         var recebedorId = recebedor.Item?.Id ?? await CriarRecebedorAsync(recebedorNome, cancellationToken);
 
-        ConfirmarImportacaoFaturaResponse resultado;
+        ConfirmacaoFaturaAgente resultado;
         try
         {
-            resultado = await importacao.ConfirmarAsync(
-                new ConfirmarImportacaoFaturaRequest(cartao.Id, recebedorId, itens, ContaGerencialPadraoId: contaGerencialId),
-                context.FamiliaId,
-                cancellationToken);
+            resultado = await importacao.ConfirmarAsync(cartao.Id, vencimento, itens, recebedorId, contaGerencialId, pagadorId, cancellationToken);
         }
         catch (ApplicationValidationException ex)
         {
@@ -119,22 +121,27 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
         }
 
         var avisos = new List<string>();
-        if (resultado.ContasDuplicadas > 0)
-            avisos.Add($"{resultado.ContasDuplicadas} item(ns) já tinham sido importados e foram ignorados.");
-        if (resultado.ContasPossivelmenteDuplicadas > 0)
-            avisos.Add($"{resultado.ContasPossivelmenteDuplicadas} item(ns) batem com compras já lançadas no cartão (mesma data, valor e parcela) e NÃO foram importados. " +
-                       "Se o usuário confirmar que são compras diferentes, repita só esses itens com importarMesmoSeDuplicata=true.");
-        if (resultado.ItensEmFaturaFechada > 0)
-            avisos.Add($"{resultado.ItensEmFaturaFechada} item(ns) caem em fatura fechada ou paga e não foram importados; reabra a fatura antes, se for o caso.");
+        if (resultado.Duplicadas > 0)
+            avisos.Add($"{resultado.Duplicadas} item(ns) já tinham sido importados e foram ignorados.");
+        if (resultado.PossivelmenteDuplicadas > 0)
+            avisos.Add($"{resultado.PossivelmenteDuplicadas} item(ns) batem com compras já lançadas no cartão (data, valor e parcela) e NÃO foram importados. " +
+                       "Se o usuário confirmar que são compras diferentes, repita só esses itens com importarMesmoSeDuplicata=true; eles também ficam pendentes na revisão da fatura, na tela.");
+        if (resultado.EmFaturaFechada > 0)
+            avisos.Add($"{resultado.EmFaturaFechada} item(ns) caem em fatura fechada ou paga e não foram importados; reabra a fatura antes, se for o caso.");
+        if (resultado.Erros.Count > 0)
+            avisos.Add($"{resultado.Erros.Count} item(ns) não foram importados: {string.Join(" ", resultado.Erros.Take(10))}");
 
         return JsonSerializer.Serialize(new
         {
-            sucesso = true,
-            criadas = resultado.ContasCriadas,
-            duplicadas = resultado.ContasDuplicadas,
-            possivelmenteDuplicadas = resultado.ContasPossivelmenteDuplicadas,
-            emFaturaFechada = resultado.ItensEmFaturaFechada,
-            mensagem = $"Importação concluída: {resultado.ContasCriadas} lançamento(s) criado(s) no cartão {cartao.Nome}, vencimento {vencimento:dd/MM/yyyy}."
+            sucesso = resultado.Erros.Count == 0 || resultado.Criadas > 0,
+            faturaId = resultado.FaturaId,
+            conciliacaoId = resultado.ConciliacaoId,
+            criadas = resultado.Criadas,
+            duplicadas = resultado.Duplicadas,
+            possivelmenteDuplicadas = resultado.PossivelmenteDuplicadas,
+            emFaturaFechada = resultado.EmFaturaFechada,
+            comErro = resultado.Erros.Count,
+            mensagem = $"Importação concluída: {resultado.Criadas} lançamento(s) criado(s) no cartão {cartao.Nome}, vencimento {vencimento:dd/MM/yyyy}."
                 + (avisos.Count > 0 ? " " + string.Join(" ", avisos) : "")
         });
     }

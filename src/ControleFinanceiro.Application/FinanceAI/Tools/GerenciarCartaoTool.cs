@@ -74,7 +74,8 @@ public sealed class GerenciarCartaoTool(CartaoAppService cartoes, IClock clock) 
             atual.Icone,
             atual.Cor,
             atual.RecebedorPadraoFaturaId,
-            atual.FormaPagamentoPadraoFaturaId), ct);
+            atual.FormaPagamentoPadraoFaturaId,
+            atual.PagadorPadraoId), ct);
 
         return cartao is null
             ? RespostaFerramenta.NaoEncontrado("cartaoId", "Cartão não encontrado.")

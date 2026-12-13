@@ -16,11 +16,15 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
     IContaPagarRecorrenciaService recorrencias, IReembolsoAppService reembolsos, MemoriaEstabelecimentoAppService memoria,
     IClock clock)
 {
-    public async Task<bool> CriarAsync(Guid faturaId, Guid sessionId, Guid itemId, CriarItemFaturaRequest request, CancellationToken ct)
+    public Task<bool> CriarAsync(Guid faturaId, Guid sessionId, Guid itemId, CriarItemFaturaRequest request, CancellationToken ct)
+        => CriarAsync(new ContextoSessaoFatura(db, faturaId, sessionId), itemId, request, ct);
+
+    internal async Task<bool> CriarAsync(ContextoSessaoFatura contexto, Guid itemId, CriarItemFaturaRequest request, CancellationToken ct)
     {
+        var (faturaId, sessionId) = (contexto.FaturaId, contexto.SessaoId);
         try
         {
-            return await CriarCoreAsync(faturaId, sessionId, itemId, request, ct);
+            return await CriarCoreAsync(contexto, itemId, request, ct);
         }
         catch (DbUpdateException ex) when (ViolacaoDeUnicidade.Eh(ex))
         {
@@ -33,16 +37,18 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
         }
     }
 
-    private Task<bool> CriarCoreAsync(Guid faturaId, Guid sessionId, Guid itemId, CriarItemFaturaRequest request, CancellationToken ct)
-        => atomic.ExecutarAsync(async () =>
+    private Task<bool> CriarCoreAsync(ContextoSessaoFatura contexto, Guid itemId, CriarItemFaturaRequest request, CancellationToken ct)
+        => contexto.ExecutarAsync(atomic, async () =>
         {
-            var session = await db.Conciliacoes.Include(x => x.Itens).SingleOrDefaultAsync(x => x.Id == sessionId && x.FaturaId == faturaId, ct);
-            if (session is null) return false;
+            if (!await contexto.CarregarAsync(ct)) return false;
+            var session = contexto.Sessao!;
+            var fatura = contexto.Fatura!;
+            var faturaId = contexto.FaturaId;
             var item = session.Itens.SingleOrDefault(x => x.Id == itemId);
             if (item is null) return false;
             if (item.StatusItem == StatusItemConciliacao.Conciliado) return true;
             if (item.StatusItem != StatusItemConciliacao.Pendente) throw Erro("Este item já foi processado.");
-            var fatura = await db.FaturasCartao.SingleAsync(x => x.Id == faturaId, ct);
+            session.ExigirLeituraAceita();
             if (fatura.Status != StatusFaturaCartao.Aberta) throw Erro("Reabra a fatura antes de incluir lançamentos.");
             if (string.IsNullOrWhiteSpace(request.Descricao) || request.Descricao.Length > 200)
                 throw Erro("Informe uma descrição com até 200 caracteres.");
@@ -66,13 +72,17 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
             if (item.Valor < 0 && (request.Recorrencia is not null || request.Reembolso is not null))
                 throw Erro("Créditos de estorno não geram recorrência nem reembolso.");
 
-            for (var i = 1; i < responsaveisIds.Length; i++)
+            if (responsaveisIds.Length > 1)
             {
-                var resp = await db.Pessoas.AsNoTracking()
-                    .SingleOrDefaultAsync(x => x.Id == responsaveisIds[i], ct)
-                    ?? throw Erro($"Pagador não encontrado.");
-                if (!resp.EhPagador)
-                    throw Erro($"A pessoa '{resp.Nome}' não está marcada como pagador.");
+                // R2-IMP-06: os pagadores adicionais vêm numa consulta só (era uma por pagador).
+                var adicionaisIds = responsaveisIds.Skip(1).ToArray();
+                var adicionais = await db.Pessoas.AsNoTracking().Where(x => adicionaisIds.Contains(x.Id))
+                    .Select(x => new { x.Id, x.Nome, x.EhPagador }).ToDictionaryAsync(x => x.Id, ct);
+                foreach (var id in adicionaisIds)
+                {
+                    if (!adicionais.TryGetValue(id, out var resp)) throw Erro("Pagador não encontrado.");
+                    if (!resp.EhPagador) throw Erro($"A pessoa '{resp.Nome}' não está marcada como pagador.");
+                }
             }
 
             var template = new CriarContaPagarRequest(null, null, item.Data, responsaveisIds[0], request.RecebedorId,

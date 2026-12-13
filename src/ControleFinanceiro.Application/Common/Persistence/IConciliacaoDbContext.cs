@@ -9,4 +9,6 @@ public interface IConciliacaoDbContext
 
     DbSet<ItemConciliacao> ItensConciliacao { get; }
     DbSet<MemoriaEstabelecimento> MemoriasEstabelecimento { get; }
+
+    DbSet<ImportacaoFatura> ImportacoesFatura { get; }
 }

@@ -23,20 +23,31 @@ Regras atuais de isolamento por workspace (família) e de sessão. O histórico 
 ## Sessão
 
 - Access token JWT de curta duração com a claim `sid` (id do refresh token). A cada requisição, o servidor
-  confere no banco se o usuário continua ativo e membro do workspace com o mesmo papel; remover ou rebaixar um
-  membro tem efeito imediato (o frontend renova a sessão ou é deslogado).
+  confere no banco, em uma única consulta, se o usuário continua ativo, se é membro do workspace com o mesmo
+  papel e se a sessão do `sid` não foi revogada; remover ou rebaixar um membro, sair (logout), trocar de
+  workspace ou a detecção de reuso têm efeito imediato também sobre o access token em uso. Na rotação normal
+  do refresh token, o access token anterior ainda vale por 1 minuto, para não derrubar requisições em
+  andamento.
 - Refresh token em cookie HttpOnly, guardado só como hash. A rotação usa `RevogadoEmUtc` como token de
   concorrência: dois pedidos simultâneos com o mesmo token não geram dois sucessores.
 - Reuso: apresentar um refresh token já trocado revoga todas as sessões ativas do usuário.
 - Trocar ou criar workspace revoga o refresh token atual antes de emitir o novo. Logout exige origem do próprio
   site.
 - Remover um membro revoga os refresh tokens dele.
+- Criar workspace grava família, plano de contas padrão e nova sessão em uma transação, e só então revoga a
+  sessão anterior. O primeiro login grava usuário, família e plano de contas juntos.
+- Convites: criar um convite não consulta se o e-mail já tem cadastro (o limite de participações é conferido
+  no aceite) e cada família pode ter até 20 convites pendentes. O token do convite é mascarado no log de
+  requisições.
 - Login Google: exige `email_verified`; o `nonce`, quando enviado pelo cliente, precisa bater com o do ID token
   e só pode ser usado uma vez. Convites pendentes não são aceitos automaticamente: aparecem em
   `GET /api/v1/familias/convites-recebidos` para aceite explícito, e o aceite por token confere o e-mail do
   convidado. A família padrão só é entregue ao e-mail de `Identidade:FamiliaPadraoEmailDono`.
-- Limpeza diária (`LimpezaSegurancaWorker`): apaga refresh tokens vencidos, confirmações do agente vencidas e
-  arquivos gerados pelo agente além da retenção.
+- Limpeza diária (`LimpezaSegurancaWorker`): apaga refresh tokens vencidos, confirmações do agente vencidas,
+  chaves de idempotência com mais de 7 dias, vínculos de anexo cuja conta não existe mais e arquivos gerados
+  pelo agente além da retenção.
+- WhatsApp: o cadastro do número tem limite de requisições restrito e, além do intervalo de 1 minuto por
+  usuário, no máximo 2 outras contas conseguem mandar código ao mesmo número dentro desse intervalo.
 
 ## Compatibilidade
 

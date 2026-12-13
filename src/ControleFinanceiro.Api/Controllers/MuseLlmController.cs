@@ -37,6 +37,9 @@ public sealed class MuseLlmController(
         Converters = { new JsonStringEnumConverter() }
     };
 
+    /// <summary>Lote máximo por consulta do worker (PERF-09); as demais saem nas próximas.</summary>
+    private const int MaximoPendentesPorConsulta = 10;
+
     [HttpGet("pendentes")]
     [ProducesResponseType(typeof(IReadOnlyList<MuseSolicitacaoPendenteResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<MuseSolicitacaoPendenteResponse>>> ListarPendentes(
@@ -53,6 +56,8 @@ public sealed class MuseLlmController(
                 && s.Status == StatusMuseSolicitacao.Pendente
                 && s.ExpiraEm > agora)
             .OrderBy(s => s.CriadaEm)
+            .ThenBy(s => s.Id)
+            .Take(MaximoPendentesPorConsulta)
             .ToListAsync(cancellationToken);
 
         var resposta = pendentes.Select(s =>

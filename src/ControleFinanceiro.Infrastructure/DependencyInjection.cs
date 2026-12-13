@@ -152,6 +152,7 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, GerarPdfTool>();
         services.AddScoped<IFinanceTool, GerarApresentacaoTool>();
         services.AddScoped<IFinanceTool, LerDocumentoAnexoTool>();
+        services.AddScoped<IRetencaoAuditoria, RetencaoAuditoria>();
         services.AddScoped<IContentGenerator, ContentGenerationService>();
         services.AddScoped<IDocumentReaderService, DocumentReaderService>();
         services.AddScoped<IFinanceAgentService, FinanceAgentService>();
@@ -199,7 +200,10 @@ public static class DependencyInjection
             foreach (var client in new[] { "Anthropic", "OpenAiCompatible", "Whisper", "WhatsappBridge" })
             {
                 var logger = loggerFactory.CreateLogger($"HttpResilience.{client}");
-                registry.Add($"{client}.retry", HttpResiliencePolicies.RetryPolicy(logger, client));
+                // LLM e transcrição são POST cobrados: retry restrito (PERF-08). A bridge mantém o retry de transitórios.
+                registry.Add($"{client}.retry", client == "WhatsappBridge"
+                    ? HttpResiliencePolicies.RetryPolicy(logger, client)
+                    : HttpResiliencePolicies.RetryPolicyLlm(logger, client));
                 registry.Add($"{client}.cb", HttpResiliencePolicies.CircuitBreakerPolicy(logger, client));
             }
         });

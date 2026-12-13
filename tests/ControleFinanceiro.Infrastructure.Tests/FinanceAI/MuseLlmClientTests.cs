@@ -94,7 +94,7 @@ public sealed class MuseLlmClientTests
             return new BancoTeste(provider, arquivo, scopeLongo);
         }
 
-        public MuseLlmClient CriarClient(TimeSpan tempoMaximoEspera, TimeSpan intervaloPolling)
+        public MuseLlmClient CriarClient(TimeSpan tempoMaximoEspera, TimeSpan intervaloPolling, TimeSpan? tempoMaximoTotal = null)
         {
             var db = _scope.ServiceProvider.GetRequiredService<IAppDbContext>();
             var usuario = _provider.GetRequiredService<ICurrentUser>();
@@ -105,7 +105,15 @@ public sealed class MuseLlmClientTests
                 _provider.GetRequiredService<IClock>(),
                 NullLogger<MuseLlmClient>.Instance,
                 tempoMaximoEspera,
-                intervaloPolling);
+                intervaloPolling,
+                tempoMaximoTotal);
+        }
+
+        public async Task<int> ContarSolicitacoesAsync()
+        {
+            await using var scope = _provider.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            return await db.MuseLlmSolicitacoes.IgnoreQueryFilters().CountAsync();
         }
 
         public async Task<MuseLlmSolicitacao?> BuscarSolicitacaoAsync()
@@ -187,6 +195,23 @@ public sealed class MuseLlmClientTests
         var solicitacao = await banco.BuscarSolicitacaoAsync();
         solicitacao.Should().NotBeNull();
         solicitacao!.Status.Should().Be(StatusMuseSolicitacao.Expirada);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_DeveRespeitarTempoTotalDaRequisicaoEntreRodadas()
+    {
+        // PERF-09: o agente faz várias rodadas na mesma requisição; a espera somada não pode passar do teto.
+        await using var banco = await BancoTeste.CriarAsync(Guid.NewGuid());
+        var client = banco.CriarClient(TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(500));
+        var relogio = System.Diagnostics.Stopwatch.StartNew();
+
+        await ((Func<Task>)(() => client.CompleteAsync(PerguntaSimples(), CancellationToken.None)))
+            .Should().ThrowAsync<LlmUnavailableException>();
+        await ((Func<Task>)(() => client.CompleteAsync(PerguntaSimples(), CancellationToken.None)))
+            .Should().ThrowAsync<LlmUnavailableException>();
+
+        relogio.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
+        (await banco.ContarSolicitacoesAsync()).Should().Be(1, "a segunda rodada não deve nem ser enfileirada");
     }
 
     [Fact]

@@ -362,6 +362,38 @@ public sealed class ComprasPlanejadasControllerTests(CustomWebApplicationFactory
             item.Valor == 4500m);
     }
 
+    [Theory]
+    [InlineData(3650.40, 200)]
+    [InlineData(0, 400)]
+    [InlineData(-1, 400)]
+    public async Task PostRealizar_ComValorDaCompra_DeveGerarContaComOValorPago(decimal valorCompra, int statusEsperado)
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        var compraPlanejadaId = await CriarCompraPlanejadaAsync(client, fixture);
+
+        var realizarResponse = await client.PostAsJsonAsync($"/api/v1/compras-planejadas/{compraPlanejadaId}/realizar", new
+        {
+            dataCompra = "2026-05-02",
+            dataVencimento = "2026-05-25",
+            recebedorId = fixture.RecebedorId,
+            formaPagamentoId = fixture.FormaPagamentoManualId,
+            quantidadeParcelas = 1,
+            valorCompra
+        });
+
+        ((int)realizarResponse.StatusCode).Should().Be(statusEsperado, await realizarResponse.Content.ReadAsStringAsync());
+        if (statusEsperado != 200) return;
+
+        var detalhe = await client.GetFromJsonAsync<CompraPlanejadaDetalheResponse>($"/api/v1/compras-planejadas/{compraPlanejadaId}");
+        var conta = await client.GetFromJsonAsync<ContaPagarValorResponse>($"/api/v1/contas-pagar/{detalhe!.ContaPagarGeradaId}");
+        conta!.ValorLiquido.Should().Be(valorCompra);
+    }
+
+    private sealed record ContaPagarValorResponse(Guid Id, decimal ValorLiquido);
+
     [Fact]
     public async Task PostRealizar_QuandoFormaNaoBaixaAutomaticamente_DeveGerarContaPagarPendente()
     {

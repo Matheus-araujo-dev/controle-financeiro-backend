@@ -131,7 +131,20 @@ public sealed record PessoaResumoFinanceiroResponse(
     decimal TotalAReceberVencido,
     int QuantidadeContasReceber,
     decimal ReembolsoPendente,
-    IReadOnlyCollection<PessoaContaResumoResponse> ContasRecentes);
+    IReadOnlyCollection<PessoaContaResumoResponse> ContasRecentes,
+    /// <summary>
+    /// O que a pessoa deve: contas a pagar e a receber em que ela é a pagadora (API-13 do frontend).
+    /// Os campos TotalAPagar*/TotalAReceber* acima seguem a visão antiga (uma direção só).
+    /// </summary>
+    PessoaResumoDirecaoResponse? APagar = null,
+    /// <summary>O que a pessoa tem a receber: contas a pagar e a receber em que ela é a recebedora.</summary>
+    PessoaResumoDirecaoResponse? AReceber = null);
+
+public sealed record PessoaResumoDirecaoResponse(
+    decimal Pendente,
+    decimal Liquidado,
+    decimal Vencido,
+    int Quantidade);
 
 public sealed record PessoaContaResumoResponse(
     Guid Id,
@@ -139,4 +152,6 @@ public sealed record PessoaContaResumoResponse(
     string Descricao,
     DateOnly DataVencimento,
     decimal Valor,
-    string Status);
+    string Status,
+    /// <summary>"APagar" quando a pessoa é a pagadora da conta; "AReceber" quando é a recebedora.</summary>
+    string? Direcao = null);

@@ -23,6 +23,22 @@ public sealed class AppDbContextModelTests
     }
 
     [Fact]
+    public void ContasPagar_IndicesDeData_DevemComecarPelaFamilia()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql("Host=localhost;Database=test;Username=postgres;Password=postgres").Options;
+        using var context = new AppDbContext(options);
+        var indices = context.Model.FindEntityType(typeof(ControleFinanceiro.Domain.Financeiro.ContaPagar))!
+            .GetIndexes().Select(i => string.Join(",", i.Properties.Select(p => p.Name))).ToList();
+
+        indices.Should().Contain("FamiliaId,DataVencimento");
+        indices.Should().Contain("FamiliaId,StatusContaId,DataVencimento");
+        indices.Should().Contain("FamiliaId,DataEmissao");
+        indices.Should().NotContain(new[] { "DataVencimento", "DataEmissao", "Descricao", "StatusContaId,DataVencimento" },
+            "índices isolados sem a família à frente não servem às consultas, que sempre filtram por família");
+    }
+
+    [Fact]
     public void PostgreSql_ModeloAtual_DeveCorresponderAoSnapshotEMigrationGerarScript()
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()

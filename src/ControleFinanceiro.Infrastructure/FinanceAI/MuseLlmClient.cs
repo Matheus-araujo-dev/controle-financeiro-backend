@@ -25,9 +25,16 @@ public sealed class MuseLlmClient(
     IClock clock,
     ILogger<MuseLlmClient> logger,
     TimeSpan? tempoMaximoEspera = null,
-    TimeSpan? intervaloPolling = null) : ILlmClient
+    TimeSpan? intervaloPolling = null,
+    TimeSpan? tempoMaximoTotal = null) : ILlmClient
 {
     public static readonly TimeSpan TempoMaximoEsperaPadrao = TimeSpan.FromSeconds(120);
+
+    /// <summary>
+    /// Teto da espera somada de todas as rodadas na mesma requisição (o cliente é Scoped). Sem ele, 15 rodadas
+    /// de até 120 s seguravam a requisição do usuário além de qualquer timeout de proxy (PERF-09).
+    /// </summary>
+    public static readonly TimeSpan TempoMaximoTotalPadrao = TimeSpan.FromSeconds(180);
 
     public static readonly TimeSpan IntervaloPollingPadrao = TimeSpan.FromSeconds(2);
 
@@ -40,6 +47,8 @@ public sealed class MuseLlmClient(
 
     private readonly TimeSpan _tempoMaximoEspera = tempoMaximoEspera ?? TempoMaximoEsperaPadrao;
     private readonly TimeSpan _intervaloPolling = intervaloPolling ?? IntervaloPollingPadrao;
+    private readonly TimeSpan _tempoMaximoTotal = tempoMaximoTotal ?? TempoMaximoTotalPadrao;
+    private DateTime? _inicioPrimeiraRodada;
 
     public async Task<LlmCompletion> CompleteAsync(LlmRequest request, CancellationToken cancellationToken)
     {
@@ -47,7 +56,14 @@ public sealed class MuseLlmClient(
             ?? throw new InvalidOperationException("Família não identificada.");
 
         var criadaEm = clock.UtcNow;
+        _inicioPrimeiraRodada ??= criadaEm;
+        var limiteTotal = _inicioPrimeiraRodada.Value + _tempoMaximoTotal;
+        if (criadaEm >= limiteTotal)
+            throw new LlmUnavailableException(503, "tempo total de espera pelo worker Muse esgotado nesta requisição");
+
         var expiraEm = criadaEm + _tempoMaximoEspera;
+        if (expiraEm > limiteTotal)
+            expiraEm = limiteTotal;
         var requestJson = JsonSerializer.Serialize(request, JsonOpts);
 
         Guid solicitacaoId;

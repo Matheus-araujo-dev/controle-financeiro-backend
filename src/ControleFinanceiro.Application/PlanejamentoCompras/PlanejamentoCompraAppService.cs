@@ -346,6 +346,13 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
             throw ValidationExceptionFactory.Create("QuantidadeParcelas", "Esta compra planejada não está marcada como parcelável.");
         }
 
+        if (request.ValorCompra is <= 0)
+        {
+            throw ValidationExceptionFactory.Create("ValorCompra", "O valor da compra deve ser maior que zero.");
+        }
+
+        var valorCompra = request.ValorCompra ?? compra.ValorEstimado;
+
         var formaPagamento = await dbContext.FormasPagamento
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == request.FormaPagamentoId, cancellationToken);
@@ -372,14 +379,14 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
                 request.CartaoId,
                 request.ContaBancariaId,
                 formaPagamento.BaixarAutomaticamente && !formaPagamento.EhCartao ? request.DataCompra : null,
-                compra.ValorEstimado,
+                valorCompra,
                 0m,
                 0m,
                 0m,
                 request.QuantidadeParcelas,
                 string.IsNullOrWhiteSpace(request.Descricao) ? compra.Titulo : request.Descricao.Trim(),
                 string.IsNullOrWhiteSpace(request.Observacao) ? compra.Observacao : request.Observacao.Trim(),
-                [new RateioRequest(compra.ContaGerencialId, compra.ValorEstimado)],
+                [new RateioRequest(compra.ContaGerencialId, valorCompra)],
                 null),
             cancellationToken);
 

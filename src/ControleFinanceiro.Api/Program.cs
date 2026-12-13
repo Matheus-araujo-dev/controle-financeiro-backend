@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.HttpOverrides;
+﻿using ControleFinanceiro.Api.Authentication;
 using ControleFinanceiro.Api.Configuration;
 using ControleFinanceiro.Api.Extensions;
 using ControleFinanceiro.Api.Middleware;
@@ -44,6 +44,8 @@ Log.Logger = SerilogConfiguracao
 builder.Host.UseSerilog();
 
 builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.SectionName));
+builder.Services.Configure<ControleFinanceiro.Application.Common.RetencaoDadosOptions>(
+    builder.Configuration.GetSection(ControleFinanceiro.Application.Common.RetencaoDadosOptions.SectionName));
 builder.Services.Configure<WhatsappWebhookOptions>(builder.Configuration.GetSection(WhatsappWebhookOptions.SectionName));
 builder.Services.AddFeatureFlags(builder.Configuration);
 builder.Services.AddObservability(builder.Configuration);
@@ -211,14 +213,13 @@ var app = builder.Build();
 
 // A API fica atrás do proxy de borda da hospedagem: sem isto, todo cliente anônimo aparece
 // com o IP do proxy e divide o mesmo balde de rate limit (login e refresh incluídos).
-var forwardedHeaders = new ForwardedHeadersOptions
-{
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
-    ForwardLimit = 1
-};
-forwardedHeaders.KnownIPNetworks.Clear();
-forwardedHeaders.KnownProxies.Clear();
-app.UseForwardedHeaders(forwardedHeaders);
+// Saltos e redes confiáveis vêm de ProxyReverso (ARQ-01 do frontend: Vercel + borda = 2 saltos).
+var proxyReverso = app.Configuration.GetSection(ProxyReversoOptions.SectionName).Get<ProxyReversoOptions>()
+    ?? new ProxyReversoOptions();
+app.UseForwardedHeaders(proxyReverso.CriarOpcoes());
+// Valor inválido em Auth:RefreshCookieSameSite falha na subida, não no primeiro login.
+RefreshTokenCookie.ResolverSameSite(
+    app.Configuration[$"{AuthOptions.SectionName}:{nameof(AuthOptions.RefreshCookieSameSite)}"], app.Environment.IsProduction());
 
 app.UseResponseCompression();
 

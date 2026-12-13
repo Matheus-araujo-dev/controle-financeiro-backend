@@ -647,6 +647,12 @@ public sealed class ContaPagar : TenantEntity
         GrupoReembolsoId = grupoReembolsoId;
     }
 
+    /// <summary>Desfaz o vínculo com um reembolso cancelado, liberando a conta para um novo (PRD-02).</summary>
+    public void LimparGrupoReembolso()
+    {
+        GrupoReembolsoId = null;
+    }
+
     public void DefinirGrupoPagadores(Guid grupoPagadoresId)
     {
         GrupoPagadoresId = grupoPagadoresId;

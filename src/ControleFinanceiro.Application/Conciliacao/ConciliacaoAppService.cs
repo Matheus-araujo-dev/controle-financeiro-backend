@@ -1,6 +1,7 @@
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Application.Financeiro.Importacao;
+using ControleFinanceiro.Contracts.Common;
 using ControleFinanceiro.Contracts.Conciliacao;
 using ControleFinanceiro.Domain.Conciliacao;
 using ControleFinanceiro.Domain.Financeiro;
@@ -65,17 +66,47 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
         return MapDetalhe(conciliacao) with { LinhasIgnoradas = linhasIgnoradas };
     }
 
+    public const string NomeContaRemovida = "Conta removida";
+
     public async Task<IReadOnlyCollection<ConciliacaoResumoResponse>> ListarAsync(CancellationToken cancellationToken)
     {
-        return await dbContext.Conciliacoes.AsNoTracking().Where(c => c.FaturaId == null)
-            .OrderByDescending(c => c.CreatedAtUtc)
-            .Take(50)
-            .Select(c => new ConciliacaoResumoResponse(
-                c.Id, c.NomeArquivo, c.Formato.ToString(), c.ContaBancariaId!.Value,
-                c.DataInicio, c.DataFim, c.TotalItens, c.ItensConciliados,
-                c.Status.ToString(), c.CreatedAtUtc))
+        return await Projetar(dbContext.Conciliacoes.AsNoTracking().Where(c => c.FaturaId == null)
+                .OrderByDescending(c => c.CreatedAtUtc).ThenBy(c => c.Id)
+                .Take(50))
             .ToArrayAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// PERF-08 (frontend): paginação e busca no servidor, com o nome da conta bancária na resposta
+    /// (a tela baixava tudo e fazia um GET por conta).
+    /// </summary>
+    public async Task<PagedResult<ConciliacaoResumoResponse>> ListarPaginadoAsync(
+        ConciliacaoListQueryRequest query, CancellationToken cancellationToken)
+    {
+        var consulta = dbContext.Conciliacoes.AsNoTracking().Where(c => c.FaturaId == null);
+        if (!string.IsNullOrWhiteSpace(query.Busca))
+        {
+            var padrao = $"%{query.Busca.Trim().ToLowerInvariant()}%";
+            consulta = consulta.Where(c => EF.Functions.Like(c.NomeArquivo.ToLower(), padrao));
+        }
+        if (query.ContaBancariaId is { } contaId)
+            consulta = consulta.Where(c => c.ContaBancariaId == contaId);
+
+        var total = await consulta.CountAsync(cancellationToken);
+        var (pagina, tamanho) = PageRequest.Normalizar(query.Page, query.PageSize);
+        var itens = await Projetar(consulta
+                .OrderByDescending(c => c.CreatedAtUtc).ThenBy(c => c.Id)
+                .Skip((pagina - 1) * tamanho).Take(tamanho))
+            .ToArrayAsync(cancellationToken);
+        return PagedResult<ConciliacaoResumoResponse>.Create(itens, pagina, tamanho, total);
+    }
+
+    private IQueryable<ConciliacaoResumoResponse> Projetar(IQueryable<Domain.Conciliacao.Conciliacao> consulta) =>
+        consulta.Select(c => new ConciliacaoResumoResponse(
+            c.Id, c.NomeArquivo, c.Formato.ToString(), c.ContaBancariaId!.Value,
+            c.DataInicio, c.DataFim, c.TotalItens, c.ItensConciliados,
+            c.Status.ToString(), c.CreatedAtUtc,
+            dbContext.ContasBancarias.Where(b => b.Id == c.ContaBancariaId).Select(b => b.Nome).FirstOrDefault() ?? NomeContaRemovida));
 
     public async Task<ConciliacaoDetalheResponse?> ObterAsync(Guid id, CancellationToken cancellationToken)
     {

@@ -635,20 +635,20 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
         var resultado = new List<FaturaItemResponse>(filtrados.Length);
         foreach (var conta in filtrados)
         {
-            if (!conta.EhCancelada)
-            {
-                resultado.Add(new FaturaItemResponse(
-                    conta.Id,
-                    conta.Descricao,
-                    conta.RecebedorNome,
-                    conta.PagadorNome,
-                    conta.DataCompra ?? conta.DataEmissao,
-                    conta.ValorLiquido,
-                    conta.StatusCodigo,
-                    conta.NumeroParcela,
-                    conta.QuantidadeParcelas));
-            }
-            else
+            // PRD-01: o cancelado entra como o par compra + estorno (soma zero), para a soma dos itens
+            // bater com o total da fatura, que já exclui cancelados.
+            resultado.Add(new FaturaItemResponse(
+                conta.Id,
+                conta.Descricao,
+                conta.RecebedorNome,
+                conta.PagadorNome,
+                conta.DataCompra ?? conta.DataEmissao,
+                conta.ValorLiquido,
+                conta.StatusCodigo,
+                conta.NumeroParcela,
+                conta.QuantidadeParcelas));
+
+            if (conta.EhCancelada)
             {
                 resultado.Add(new FaturaItemResponse(
                     conta.Id,

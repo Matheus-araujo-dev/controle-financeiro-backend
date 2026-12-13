@@ -27,9 +27,8 @@ public sealed class QueryableExtensionsTests
     }
 
     [Fact]
-    public void WhereIn_ListaGrande_DeveFiltrarPorJoin()
+    public void WhereIn_ListaGrande_DeveFiltrar()
     {
-        // > 50 valores aciona o caminho de Join (otimização para listas grandes).
         var valores = Enumerable.Range(1, 60).ToList();
 
         var resultado = Itens(100).WhereIn(x => x.Id, valores).ToList();
@@ -51,5 +50,19 @@ public sealed class QueryableExtensionsTests
         var resultado = ItensNullable(5).WhereIn(x => x.NullableId, Array.Empty<int>());
 
         resultado.Should().HaveCount(5);
+    }
+}
+
+public sealed class QueryableExtensionsListaGrandeTests
+{
+    private sealed record Item(int Id);
+
+    [Fact]
+    public void WhereIn_ListaGrande_DeveUsarContainsENaoJoinComColecaoEmMemoria()
+    {
+        var consulta = Enumerable.Range(1, 100).Select(i => new Item(i)).AsQueryable()
+            .WhereIn(x => x.Id, Enumerable.Range(1, 60));
+
+        consulta.Expression.ToString().Should().NotContain("Join").And.Contain("Contains");
     }
 }

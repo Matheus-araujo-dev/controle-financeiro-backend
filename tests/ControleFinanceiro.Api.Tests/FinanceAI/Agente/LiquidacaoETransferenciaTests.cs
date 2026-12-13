@@ -56,6 +56,23 @@ public sealed class LiquidacaoETransferenciaTests(CustomWebApplicationFactory fa
     }
 
     [Fact]
+    public async Task Liquidar_LancamentoForaDaJanelaDeVencimento_AindaDeveSerEncontrado()
+    {
+        // PERF-07: a busca começa pela janela de vencimento, mas não pode perder um lançamento distante.
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var id = await CriarDespesaAsync(scope.ServiceProvider, "Seguro anual do carro", 2400m,
+                new { vencimento = DateTime.UtcNow.AddDays(200).ToString("yyyy-MM-dd") });
+            await CriarDespesaAsync(scope.ServiceProvider, "Mensalidade academia", 120m);
+
+            var concluido = await ConfirmarAsync(scope.ServiceProvider, "liquidar_lancamento", new { lancamento = "seguro anual do carro" });
+
+            concluido["resultado"]!["id"]!.GetValue<string>().Should().Be(id.ToString());
+        }
+    }
+
+    [Fact]
     public async Task Liquidar_ValorMenor_DeveSerParcialEDepoisLimitarAoSaldo()
     {
         var (scope, _) = await PrepararAsync();

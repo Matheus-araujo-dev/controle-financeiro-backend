@@ -68,7 +68,7 @@ O backend tem base sólida (ver seção 12): filtro global de tenant em todas as
 
 Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo problema. Além dos 186 itens acima, a seção 10 lista 67 itens de código morto e 43 de documentação desatualizada, que os relatórios trouxeram sem severidade (aqui tratados como BAIXO).
 
-**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais no PR #256 (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial no PR #258 (liquidar/estornar a conta da fatura passa a usar a competência por vencimento; falta persistir a competência/`FaturaCartaoId` no item). No PR #268 (plataforma): **SEG-09**, **SEG-10**, **INT-21**, **LOG-03**, **LOG-04** e **LOG-06** corrigidos, **LOG-05** e **LOG-07** concluídos (iniciados no #251) e **INT-08** parcial. No PR #266: **INT-07**, **INT-12**, **INT-14**, **LOG-01** e **LOG-02** corrigidos (e **INT-13** concluído). **INT-09**, **INT-10**, **INT-11**, **INT-15**, **INT-16** e **PERF-01** corrigidos no PR #267. Na limpeza da branch `claude/limpeza-backend`: **LIM-01** corrigido, **LIM-06** e **LIM-C67** parciais, **LIM-C62** a **LIM-C65** removidos. No PR #276 (segurança 2): **SEG-08**, **SEG-12** a **SEG-18**, **SEG-20** a **SEG-26**, **SEG-28** a **SEG-30**, **SEG-32**, **SEG-34** a **SEG-36**, **LOG-32** e **LIM-02** a **LIM-07** corrigidos; **SEG-11**, **SEG-37** e **SEG-38** parciais; validação do `nonce` do login Google no backend (opcional até o frontend enviar). No PR #275 (integridade): **INT-06**, **INT-08**, **INT-13** e **INT-23** a **INT-41**, **INT-43** a **INT-46** corrigidos; **INT-01** continua parcial (falta só apurar o dano em produção). **LOG-12** corrigido no PR #277. No PR #279 (lógica): **LOG-08** a **LOG-11**, **LOG-13** a **LOG-20**, **LOG-22** a **LOG-31**, **LOG-33** e **LOG-34** corrigidos (**LOG-09** e **LOG-33** concluídos; **LOG-24** já resolvido pelo LOG-05, com teste de regressão). Os demais estão **Aberto**.
+**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais no PR #256 (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial no PR #258 (liquidar/estornar a conta da fatura passa a usar a competência por vencimento; falta persistir a competência/`FaturaCartaoId` no item). No PR #268 (plataforma): **SEG-09**, **SEG-10**, **INT-21**, **LOG-03**, **LOG-04** e **LOG-06** corrigidos, **LOG-05** e **LOG-07** concluídos (iniciados no #251) e **INT-08** parcial. No PR #266: **INT-07**, **INT-12**, **INT-14**, **LOG-01** e **LOG-02** corrigidos (e **INT-13** concluído). **INT-09**, **INT-10**, **INT-11**, **INT-15**, **INT-16** e **PERF-01** corrigidos no PR #267. Na limpeza da branch `claude/limpeza-backend`: **LIM-01** corrigido, **LIM-06** e **LIM-C67** parciais, **LIM-C62** a **LIM-C65** removidos. No PR #276 (segurança 2): **SEG-08**, **SEG-12** a **SEG-18**, **SEG-20** a **SEG-26**, **SEG-28** a **SEG-30**, **SEG-32**, **SEG-34** a **SEG-36**, **LOG-32** e **LIM-02** a **LIM-07** corrigidos; **SEG-11**, **SEG-37** e **SEG-38** parciais; validação do `nonce` do login Google no backend (opcional até o frontend enviar). No PR #275 (integridade): **INT-06**, **INT-08**, **INT-13** e **INT-23** a **INT-41**, **INT-43** a **INT-46** corrigidos; **INT-01** continua parcial (falta só apurar o dano em produção). **LOG-12** corrigido no PR #277. No PR #279 (lógica): **LOG-08** a **LOG-11**, **LOG-13** a **LOG-20**, **LOG-22** a **LOG-31**, **LOG-33** e **LOG-34** corrigidos (**LOG-09** e **LOG-33** concluídos; **LOG-24** já resolvido pelo LOG-05, com teste de regressão). No PR #282 (testes): **TST-01** a **TST-07** e **TST-09** a **TST-12** corrigidos, **TST-08** parcial e **LIM-C67** concluído. Os demais estão **Aberto**.
 
 **Contrato de liquidação (achado API-02 da revisão do frontend):** a tela de liquidação permite dividir o pagamento em mais de um meio/conta, mas o contrato não tinha campo para isso e a divisão era descartada. No PR #258, `LiquidarContaPagarRequest` e `LiquidarContaReceberRequest` ganharam o campo opcional `meiosPagamento` (`[{ contaBancariaId, valor, formaPagamentoId? }]`): cada item gera uma movimentação realizada na sua conta bancária, a soma precisa ser igual a `valorLiquidacao` (e ao valor efetivamente movimentado, no caso da conta gerada pela fatura) e `contaBancariaId` do request precisa ser uma das contas da lista. Sem o campo (ou com lista vazia) o comportamento é o anterior. Não houve migration: o domínio já aceitava várias movimentações realizadas por conta (liquidação parcial). Limite conhecido: a forma de pagamento por meio é só validada, não persistida — `MovimentacaoFinanceira` não tem `FormaPagamentoId`, como já acontecia com `formaPagamentoId` do request.
 
@@ -1230,42 +1230,42 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 ## 9. Testes e CI
 
 ### TST-01 — Isolamento de tenant via HTTP só é testado para `Pessoas`
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #282 (`Identidade/TenantIsolationRotasTests`: cenário completo na família A e família B real por SelfJwt; 17 leituras por id → 404, 24 listagens/dashboards sem nenhum id de A, 17 escritas → 404 sem alterar A, upload de anexo → 404; `TenantIsolationServicosTests` para `ExecuteUpdate` e `IgnoreQueryFilters`; `TenantQueryFilterModelTests` exige filtro + índice por `FamiliaId` em toda `ITenantEntity` e justificativa para entidade com `FamiliaId` fora do filtro. Achou bug: `InvestimentoAppService` respondia 400 para investimento de outra família/inexistente; agora 404)
 - **Onde:** `tests/ControleFinanceiro.Api.Tests/Identidade/TenantIsolationTests.cs:38-76`; `tests/ControleFinanceiro.Infrastructure.Tests/Persistence/TenantAndRefreshSecurityTests.cs:11-37`
 - **Problema:** não existe teste em que o usuário da família B tenta ler ou agir sobre conta, fatura, movimentação, transferência, investimento, plano, conciliação, importação ou anexo da família A, nem teste de dashboard com duas famílias. Sem teste de `ExecuteUpdate/ExecuteDelete` nem de serviços com `IgnoreQueryFilters`.
 - **Impacto:** uma query nova com `IgnoreQueryFilters()` ou um endpoint que busca por ID em tabela sem `FamiliaId` vaza dados e a suíte fica verde. O filtro global está validado para 1 de ~40 entidades.
 - **Correção recomendada:** `[Theory]` que cria o cenário completo na família A e percorre uma tabela de rotas com token da família B esperando 404/lista vazia; teste de modelo que afirma que toda `TenantEntity` tem query filter.
 
 ### TST-02 — Gate de 80% é inflado: ~7.900 linhas de código de produto excluídas da cobertura
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #282 (exclusões do FinanceAI removidas de `coverlet.runsettings`; medido com as quatro suítes, já com o develop do PR #279: 83,2% de linhas e 67,9% de ramos; gate do CI em 83/67 como catraca)
 - **Onde:** `coverlet.runsettings:14`
 - **Problema:** são 21 + 58 arquivos (7.876 linhas, ~16% do src) em `App/FinanceAI/*.cs` e `App/FinanceAI/Tools/*.cs`, inclusive as ferramentas que gravam dados financeiros. Contradiz `docs/IMPLEMENTATION_PLAN_2026_09.md:13`.
 - **Impacto:** os 82,3% reportados não dizem nada sobre o caminho pelo qual o agente/MCP altera lançamentos; a margem real do gate é desconhecida.
 - **Correção recomendada:** remover as duas exclusões, medir o número real e, se cair abaixo de 80%, baixar o threshold temporariamente para o valor medido (catraca: só sobe). Priorizar testes das ferramentas de escrita.
 
 ### TST-03 — Migrations nunca são executadas em banco nos testes nem no CI
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #282 (`Persistence/MigrationsEmBancoVazioTests`, PostgreSQL: `MigrationStartupService` aplica todas as migrations num banco vazio, sem pendências e sem `HasPendingModelChanges`, e as colunas do banco migrado batem com as do `EnsureCreated`; `Migrate` → `Migrate(0)` → `Migrate` exercita o `Down`)
 - **Onde:** `tests/ControleFinanceiro.Api.Tests/Infrastructure/CustomWebApplicationFactory.cs:118,160-161,174`; `tests/ControleFinanceiro.Infrastructure.Tests/Persistence/AppDbContextModelTests.cs:26-36`; `.github/workflows/ci.yml`
 - **Problema:** o Postgres do CI é criado a partir do modelo (`EnsureCreated`), não das migrations. SQL manual, ordem, `Down` e diferenças entre snapshot e migrations não são exercitados. `MigrationStartupService` tem 0% de cobertura.
 - **Impacto:** migration com SQL inválido passa em todo o CI e só falha em produção, em background (ver ARQ-08).
 - **Correção recomendada:** passo `dotnet ef database update` no job de teste, ou teste que faz `Database.MigrateAsync()` num banco vazio e depois confere `HasPendingModelChanges()`.
 
 ### TST-04 — Suíte de API recria o banco inteiro a cada teste e roda 100% sequencial
-- **Severidade:** ALTO · **Status:** Aberto
+- **Severidade:** ALTO · **Status:** Corrigido no PR #282 (schema criado uma vez por fábrica no `CreateHost`; reset por `TRUNCATE ... RESTART IDENTITY CASCADE` preservando seeds, histórico de migrations e chaves do Data Protection; `EnsureCreated` fora do `ConfigureServices`; `DbGate` removido; paralelismo por classe ligado. A `Api.Tests` passou de ~8–10 min para ~3 min)
 - **Onde:** `tests/ControleFinanceiro.Api.Tests/Infrastructure/CustomWebApplicationFactory.cs:152-167`, `:116-118`, `:122-125`, `:21`, `:182-193`; `tests/ControleFinanceiro.Api.Tests/AssemblyInfo.cs:6`
 - **Problema:** `EnsureDeleted` + `EnsureCreated` chamado 405 vezes em 521 testes; schema criado 2x por classe (72 classes com `IClassFixture` + 14 `new`); paralelismo desligado com justificativa obsoleta. `DbGate` é redundante; `EnsureCreatedWithRetryAsync` é código morto e nenhum "WithRetry" faz retry.
 - **Impacto:** execução local de ~10 min em SQLite; pior em Postgres no CI. É o maior custo do pipeline.
 - **Correção recomendada:** (1) reset por `TRUNCATE ... RESTART IDENTITY CASCADE` (ou Respawn) + re-seed de status; (2) remover o `EnsureCreated` de dentro de `ConfigureServices`; (3) reativar paralelismo por classe e remover `DbGate`.
 
 ### TST-05 — Testes que só verificam status HTTP em regras financeiras
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #282 (recorrências com valor/data/status/quantidade e propagação às futuras; ordenação conferida nas listagens; o teste de fatura fechada agora tenta o PUT e confere que nada mudou; workers, dashboards e webhook de imagem com assert do efeito gravado)
 - **Onde (exemplos verificados):** `tests/…/Financeiro/ContasPagarRecorrenciaTests.cs:46-61`, `:64-91`; `tests/…/Financeiro/ContasReceberRecorrenciaTests.cs:46-79`; `tests/…/Cadastros/ContasGerenciaisListarTests.cs:155-306`; `FormasPagamentoListarTests.cs:126,189`; `tests/…/Financeiro/FaturasBloqueioEPaginacaoTests.cs` (teste que termina em `:113`; comentário em `:107-111`); `tests/…/Dashboard/DashboardResponsaveisEPrevisaoTests.cs`; `DashboardControllerTests.cs:999`; `tests/…/Importacoes/ImportacoesWhatsappBranchesTests.cs:82-98`; `tests/…/BackgroundServices/BackgroundWorkersTests.cs:61-97`
 - **Problema:** 124 de 1.167 testes têm como único assert status/não-nulo; ~75 são 401/403/404 legítimos, os demais (~45) sobem cobertura sem proteger comportamento. `AtualizarContaPagar_QuandoFaturaFechada_DeveRetornar400` não tenta atualizar nada. Os testes de workers passam mesmo se a iteração falhar.
 - **Impacto:** um bug que inverta a ordenação ou não propague o novo valor às ocorrências futuras passa.
 - **Correção recomendada:** asserts de ordenação (`BeInAscendingOrder`), de valor/status/quantidade nas recorrências, renomear ou apagar o teste de fatura fechada, assert sobre efeito nos workers.
 
 ### TST-06 — Lacunas de cobertura em regras financeiras críticas
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #282 (fronteiras de `FaturaCartaoCompetencia`, 21 testes de operações de `ContaPagar`, `LocalAnexoFileStorage` e ciclo de vida de anexos pela API, `RequireFamiliaIdFilter`, resumo financeiro da pessoa, pagamento concorrente da mesma fatura, `LlmApiKeyProtector`, `WhatsappOutboundService`, `GoogleTokenValidator`, `DocumentReaderService`, `ContentGenerationService` e `SugerirAsync` da conciliação; liquidação acima do saldo após parcial já tinha teste do INT-32. Achou bug: `id_token` do Google malformado gerava 500; agora 401. Seguem perto de 70%: `ContaPagarQueryService`, `ImportacaoWhatsappRevisaoService` e `ContaGerencialLancamentoValidator`)
 - **Onde / o que falta:**
   - `FaturaCartaoCompetencia.Calcular`: `tests/…/Domain.Tests/Financeiro/FaturaCartaoCompetenciaTests.cs:9-12` não tem compra no próprio dia do fechamento, virada dezembro→janeiro, nem fechamento/vencimento 29–31 em mês curto; `CalcularPorDataVencimento` tem só 2 casos.
   - `ContaPagar` (792 linhas, 22 métodos públicos, 25 `throw`): 13 testes; sem teste para `Cancelar`, `AtualizarValorLiquido`, pausa/retomada de recorrência, `VincularFaturaCartao`, `CriarParcelasCartaoImportadas`, `VincularContaContraria`. `ContaReceber` (508 linhas) tem 26.
@@ -1277,42 +1277,42 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** priorizar fronteiras de competência, Anexos + filtros de auth, `ContaPagar` no domínio, `PdfFaturaParser`.
 
 ### TST-07 — CI compila duas vezes, sem cache, sem cancelamento e com "security scan" que não falha em erro
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #282 (job único de build e teste, cache NuGet, `concurrency` com `cancel-in-progress`, `timeout-minutes`, `permissions: contents: read`, actions fixadas por SHA; job `security` roda `scripts/vulnerability-gate.ps1` sobre a `.sln` e falha com exit code, `problems` ou severidade >= High)
 - **Onde:** `.github/workflows/ci.yml:10-25`, `:27-72`, `:14-19,53-58,93-98`, `:63-68`, `:100-109`; `scripts/coverage-gate.ps1:27`; `Directory.Build.props:9-18`
 - **Problema:** (1) o job `build` não entrega nada ao `test`; (2) cada job faz restore do zero; (3) pushes seguidos rodam pipelines completos em paralelo; (4) no job `security`, `$LASTEXITCODE` nunca é checado e só `src/` é varrido; (5) sem `permissions: contents: read`, `concurrency` e `timeout-minutes`; actions por tag móvel.
 - **Impacto:** pipeline mais lento que o necessário; job de segurança pode ficar verde com o comando falhando.
 - **Correção recomendada:** remover o job `build` (ou unificar no `test` em Release); cache NuGet; `concurrency` com `cancel-in-progress`; `timeout-minutes: 30`; `permissions: contents: read`; checar exit code e rodar sobre a `.sln`.
 
 ### TST-08 — Duplicação pesada de setup e DTOs locais nos testes de API
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Parcial (PR #282): `Infrastructure/ApiTestClient` com os DTOs de Contracts e os helpers duplicados (6 `CriarCompraCartaoAsync`, 4 `CriarContaBancariaAsync`, 4 `CriarContaGerencialAsync`) delegando para ele; os testes reescritos neste PR usam os records de Contracts. Faltam os ~70 POSTs inline de conta a pagar e os records locais restantes, a migrar quando cada arquivo for alterado, como a própria recomendação propõe
 - **Onde:** 24 declarações de records privados de resposta; helpers repetidos — `CriarCompraCartaoAsync` (4x, ex.: `FaturasBloqueioEPaginacaoTests.cs:159-188`), `CriarContaGerencialAsync` (4x), `CriarContaPagarAsync` (3x), `CriarContaBancariaAsync` (3x), `CriarCompraPlanejadaAsync` (3x); 72 `PostAsJsonAsync("/api/v1/contas-pagar", new { ... })` inline; padrão reset + client + seed copiado em ~400 testes
 - **Problema:** os testes usam objetos anônimos e records locais em vez dos DTOs de `ControleFinanceiro.Contracts`.
 - **Impacto:** renomear um campo do contrato não quebra a compilação dos testes, só o runtime; um campo obrigatório novo em conta a pagar = 72 edições.
 - **Correção recomendada:** `ApiTestClient`/extensões em `Api.Tests/Infrastructure` usando os records de Contracts; classe base com reset + seed. Migrar aos poucos.
 
 ### TST-09 — Só 3 testes exigem Postgres; o resto cai em SQLite silenciosamente
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #282 (`TestDatabaseProvider` registra o provider escolhido, não tem senha padrão e, com `CI=true` ou `CF_TEST_REQUIRE_POSTGRES=1`, falha se o PostgreSQL estiver indisponível ou com `CF_TEST_FORCE_SQLITE=1`)
 - **Onde:** `tests/ControleFinanceiro.Api.Tests/Infrastructure/CustomWebApplicationFactory.cs:46-70` (senha default em `:56`); `FinanceInsightsServiceTests.cs:38,56`; `FinanceToolsQueryTests.cs:16`
 - **Problema:** sem Postgres local, a suíte passa em SQLite, que não reproduz `decimal` em ORDER BY/SUM, case-sensitivity de `LIKE/ILIKE`, `ExecuteUpdate` com tipos do provider nem transação serializável. Não há aviso do provider usado.
 - **Impacto:** verde local com bug que só o CI pega; se o service container cair, o CI passaria em SQLite sem ninguém notar.
 - **Correção recomendada:** logar o provider usado e falhar se `CI=true` e Postgres indisponível.
 
 ### TST-10 — `scripts/quality-gate.ps1` tem verificação de vulnerabilidade inócua e numeração quebrada
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #282 (`scripts/quality-gate.ps1` removido; a verificação de vulnerabilidade virou `scripts/vulnerability-gate.ps1`, usada pelo CI; `coverage-gate.ps1` é o gate de cobertura)
 - **Onde:** `scripts/quality-gate.ps1:18,22,30,38,47,55`; `:48-52`; `:19`
 - **Problema:** `dotnet list package --vulnerable` retorna 0 mesmo com vulnerabilidades, então o passo 5 não verifica nada. O script mata qualquer processo `ControleFinanceiro.Api` da máquina e não é usado pelo CI.
 - **Impacto:** falsa sensação de verificação.
 - **Correção recomendada:** reutilizar a lógica do CI ou apagar o script e documentar `coverage-gate.ps1` como único gate.
 
 ### TST-11 — `coverage-gate.ps1` mede só linhas; cobertura de ramos está em 68,3%
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #282 (`coverage-gate.ps1` lê `summary.branchcoverage` e reprova abaixo de `-BranchThreshold`; CI em 67%)
 - **Onde:** `scripts/coverage-gate.ps1:86-97`; `TestResults/coverage-report/Summary.txt`
 - **Problema:** em código financeiro os bugs moram nos ramos; 1/3 dos ramos nunca executa e o gate não olha.
 - **Impacto:** ramos de regra financeira sem proteção.
 - **Correção recomendada:** ler também `summary.branchcoverage` e travar no valor atual (ex.: 65) como catraca.
 
 ### TST-12 — `.editorconfig` mínimo e `AnalysisLevel=latest` sem `AnalysisMode`
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #282 (Central Package Management em `Directory.Packages.props` com pinning transitivo, que também leva o pin de `Microsoft.Bcl.Cryptography`; `AnalysisMode` explícito; `.editorconfig` com convenções de C# e sem forçar LF; CA2016 vale no build)
 - **Onde:** `.editorconfig:1-9`; `Directory.Build.props:3-6`, `:20`
 - **Problema:** sem regras C#, o `TreatWarningsAsErrors` só pega o conjunto default; `end_of_line = lf` conflita com dev em Windows (vários arquivos têm BOM). `PackageReference` de `Microsoft.Bcl.Cryptography` em `Directory.Build.props` entra em todos os projetos; versões repetidas nos 4 csproj de teste.
 - **Impacto:** inconsistência de estilo e de versões.
@@ -1443,7 +1443,7 @@ Itens listados nas seções de limpeza dos relatórios, verificados por grep em 
 | LIM-C64 | `tests/ControleFinanceiro.Domain.Tests/Builders/PessoaBuilder.cs` (81) e `ContaGerencialBuilder.cs` (85) | Nenhuma referência | **Removido** (branch `claude/limpeza-backend`) |
 | LIM-C65 | `tests/ControleFinanceiro.Domain.Tests/Abstractions/InMemoryLogHandler.cs` (75) | Nenhuma referência | **Removido** (branch `claude/limpeza-backend`) — `ILogHandler`/`LogHandler` (LIM-C04) continuam |
 | LIM-C66 | `tests/ControleFinanceiro.Domain.Tests/Builders/ContaPagarBuilder.cs` (225) | Usado só em `SpecificationTests.cs:15,139` | Manter ou enxugar (sai com LIM-C03) |
-| LIM-C67 | `CustomWebApplicationFactory.EnsureCreatedWithRetryAsync` (`:182-193`); `DbGate` | Não chamado; redundante com paralelismo desligado | **Parcial** (branch `claude/limpeza-backend`): `EnsureCreatedWithRetryAsync` removido; `DbGate` continua, pois é usado por `ResetDatabaseAsync`, `DisposeAsync` e `EnsureCreatedWithRetry` (ver TST-04) |
+| LIM-C67 | `CustomWebApplicationFactory.EnsureCreatedWithRetryAsync` (`:182-193`); `DbGate` | Não chamado; redundante com paralelismo desligado | **Corrigido** (branch `claude/limpeza-backend` e PR #282): `EnsureCreatedWithRetryAsync` removido na limpeza; `DbGate` removido no TST-04 |
 
 ### 10.2 Documentação e comentários desatualizados
 

@@ -33,25 +33,50 @@ internal sealed class ContextoSessaoFatura(IAppDbContext db, Guid faturaId, Guid
         Fatura = null;
     }
 
+    private const int MaximoRodadas = 4;
+
     /// <summary>
     /// Executa a operação numa transação própria. Nova tentativa da estratégia de execução ou falha
-    /// descartam o que estava rastreado, então a sessão é recarregada.
+    /// descartam o que estava rastreado, então a sessão é recarregada. Duas requisições na mesma
+    /// revisão ao mesmo tempo (duplo clique, duas abas) colidem na transação serializável: a operação
+    /// é refeita algumas vezes e, se ainda assim colidir, vira conflito de concorrência (409), nunca 500.
     /// </summary>
     public async Task<T> ExecutarAsync<T>(IAtomicOperation atomic, Func<Task<T>> operacao, CancellationToken ct)
     {
-        var tentativas = 0;
-        try
+        for (var rodada = 1; ; rodada++)
         {
-            return await atomic.ExecutarAsync(async () =>
+            var tentativas = 0;
+            try
             {
-                if (tentativas++ > 0) Invalidar();
-                return await operacao();
-            }, ct);
+                return await atomic.ExecutarAsync(async () =>
+                {
+                    if (tentativas++ > 0) Invalidar();
+                    return await operacao();
+                }, ct);
+            }
+            catch (Exception ex) when (EhConflitoDeSerializacao(ex))
+            {
+                Invalidar();
+                db.LimparChangeTracker();
+                if (rodada >= MaximoRodadas)
+                    throw new DbUpdateConcurrencyException("A revisão foi alterada por outra operação ao mesmo tempo.", ex);
+                await Task.Delay(Random.Shared.Next(15, 60) * rodada, ct);
+            }
+            catch
+            {
+                Invalidar();
+                throw;
+            }
         }
-        catch
+    }
+
+    /// <summary>Falha de serialização ou deadlock do banco (SQLSTATE 40001 / 40P01), em qualquer nível da exceção.</summary>
+    internal static bool EhConflitoDeSerializacao(Exception? ex)
+    {
+        for (; ex is not null; ex = ex.InnerException)
         {
-            Invalidar();
-            throw;
+            if (ex is System.Data.Common.DbException { SqlState: "40001" or "40P01" }) return true;
         }
+        return false;
     }
 }

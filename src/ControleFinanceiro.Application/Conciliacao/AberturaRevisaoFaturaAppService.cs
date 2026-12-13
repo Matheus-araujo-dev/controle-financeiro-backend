@@ -146,11 +146,13 @@ public sealed class AberturaRevisaoFaturaAppService(IAppDbContext db, Conciliaca
             .OrderByDescending(g => g.Count()).ThenByDescending(g => g.Key).Select(g => (DateOnly?)g.Key).FirstOrDefault();
 
     /// <summary>
-    /// Arquivo sem vencimento (CSV, OFX): cada compra aponta para a fatura em que cairia pelos dias do
-    /// cartão — a parcela N cai N-1 faturas depois da compra — e vale a fatura mais votada.
+    /// Arquivo sem vencimento (CSV, OFX): cada lançamento aponta para a fatura em que cairia pelos dias
+    /// do cartão, e vale a fatura mais votada. Votam só as compras à vista (e a 1ª parcela) quando há
+    /// alguma: nas demais parcelas cada banco mostra uma data (a da compra original ou a do mês).
+    /// Havendo só parcelas, supõe-se a data da compra: a parcela N cai N-1 faturas depois.
     /// </summary>
     internal static DateOnly InferirVencimento(IReadOnlyList<CsvFaturaItem> itens, Cartao cartao) =>
-        itens.Where(x => x.Valor > 0).DefaultIfEmpty(itens[0])
+        (itens.Any(x => x.NumeroParcela <= 1) ? itens.Where(x => x.NumeroParcela <= 1) : itens)
             .Select(x => FaturaCartaoCompetencia.CalcularParcela(x.DataTransacao, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura,
                 Math.Max(0, x.NumeroParcela - 1)).DataVencimento)
             .GroupBy(x => x).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Key).First().Key;

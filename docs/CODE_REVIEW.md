@@ -68,7 +68,7 @@ O backend tem base sólida (ver seção 12): filtro global de tenant em todas as
 
 Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo problema. Além dos 186 itens acima, a seção 10 lista 67 itens de código morto e 43 de documentação desatualizada, que os relatórios trouxeram sem severidade (aqui tratados como BAIXO).
 
-**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais no PR #256 (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial no PR #258 (liquidar/estornar a conta da fatura passa a usar a competência por vencimento; falta persistir a competência/`FaturaCartaoId` no item). No PR #268 (plataforma): **SEG-09**, **SEG-10**, **INT-21**, **LOG-03**, **LOG-04** e **LOG-06** corrigidos, **LOG-05** e **LOG-07** concluídos (iniciados no #251) e **INT-08** parcial. No PR #266: **INT-07**, **INT-12**, **INT-14**, **LOG-01** e **LOG-02** corrigidos (e **INT-13** concluído). **INT-09**, **INT-10**, **INT-11**, **INT-15**, **INT-16** e **PERF-01** corrigidos no PR #267. Na limpeza da branch `claude/limpeza-backend`: **LIM-01** corrigido, **LIM-06** e **LIM-C67** parciais, **LIM-C62** a **LIM-C65** removidos. No PR #276 (segurança 2): **SEG-08**, **SEG-12** a **SEG-18**, **SEG-20** a **SEG-26**, **SEG-28** a **SEG-30**, **SEG-32**, **SEG-34** a **SEG-36**, **LOG-32** e **LIM-02** a **LIM-07** corrigidos; **SEG-11**, **SEG-37** e **SEG-38** parciais; validação do `nonce` do login Google no backend (opcional até o frontend enviar). No PR #275 (integridade): **INT-06**, **INT-08**, **INT-13** e **INT-23** a **INT-41**, **INT-43** a **INT-46** corrigidos; **INT-01** continua parcial (falta só apurar o dano em produção). Os demais estão **Aberto**.
+**Status:** cada item traz o próprio status. Até esta data: **SEG-01** corrigido no PR #245; **SEG-02**, **SEG-05** corrigidos e **SEG-03** mitigado no PR #248; **INT-01** e **LOG-33** parciais (PRs #247 e #248); **SEG-07** e **SEG-19** corrigidos e **SEG-13** parcial no PR #253. **INT-02** e **INT-03** corrigidos no PR #250 e **LOG-05** no PR #251; **INT-04**, **INT-05** e **INT-42** corrigidos e **INT-13** e **LOG-09** parciais no PR #256 (que também extrai o parser de valor para `ValorMonetarioParser`, usado por CSV, OFX e PDF de fatura e pelo extrato da conciliação). **INT-06** parcial no PR #258 (liquidar/estornar a conta da fatura passa a usar a competência por vencimento; falta persistir a competência/`FaturaCartaoId` no item). No PR #268 (plataforma): **SEG-09**, **SEG-10**, **INT-21**, **LOG-03**, **LOG-04** e **LOG-06** corrigidos, **LOG-05** e **LOG-07** concluídos (iniciados no #251) e **INT-08** parcial. No PR #266: **INT-07**, **INT-12**, **INT-14**, **LOG-01** e **LOG-02** corrigidos (e **INT-13** concluído). **INT-09**, **INT-10**, **INT-11**, **INT-15**, **INT-16** e **PERF-01** corrigidos no PR #267. Na limpeza da branch `claude/limpeza-backend`: **LIM-01** corrigido, **LIM-06** e **LIM-C67** parciais, **LIM-C62** a **LIM-C65** removidos. No PR #276 (segurança 2): **SEG-08**, **SEG-12** a **SEG-18**, **SEG-20** a **SEG-26**, **SEG-28** a **SEG-30**, **SEG-32**, **SEG-34** a **SEG-36**, **LOG-32** e **LIM-02** a **LIM-07** corrigidos; **SEG-11**, **SEG-37** e **SEG-38** parciais; validação do `nonce` do login Google no backend (opcional até o frontend enviar). No PR #275 (integridade): **INT-06**, **INT-08**, **INT-13** e **INT-23** a **INT-41**, **INT-43** a **INT-46** corrigidos; **INT-01** continua parcial (falta só apurar o dano em produção). **LOG-12** corrigido no PR #277. No PR #279 (lógica): **LOG-08** a **LOG-11**, **LOG-13** a **LOG-20**, **LOG-22** a **LOG-31**, **LOG-33** e **LOG-34** corrigidos (**LOG-09** e **LOG-33** concluídos; **LOG-24** já resolvido pelo LOG-05, com teste de regressão). Os demais estão **Aberto**.
 
 **Contrato de liquidação (achado API-02 da revisão do frontend):** a tela de liquidação permite dividir o pagamento em mais de um meio/conta, mas o contrato não tinha campo para isso e a divisão era descartada. No PR #258, `LiquidarContaPagarRequest` e `LiquidarContaReceberRequest` ganharam o campo opcional `meiosPagamento` (`[{ contaBancariaId, valor, formaPagamentoId? }]`): cada item gera uma movimentação realizada na sua conta bancária, a soma precisa ser igual a `valorLiquidacao` (e ao valor efetivamente movimentado, no caso da conta gerada pela fatura) e `contaBancariaId` do request precisa ser uma das contas da lista. Sem o campo (ou com lista vazia) o comportamento é o anterior. Não houve migration: o domínio já aceitava várias movimentações realizadas por conta (liquidação parcial). Limite conhecido: a forma de pagamento por meio é só validada, não persistida — `MovimentacaoFinanceira` não tem `FormaPagamentoId`, como já acontecia com `formaPagamentoId` do request.
 
@@ -741,91 +741,91 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** `AddScoped<IEmailAlertaService>(sp => sp.GetRequiredService<ResendEmailService>())` (idem `IPushAlertaService`) ou `AddHttpClient<IEmailAlertaService, ResendEmailService>`; definir `Timeout`; mover o header para dentro do serviço (hoje a ApiKey é capturada no startup, `:179`).
 
 ### LOG-08 — Conciliar item bancário não valida a movimentação
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (`ConciliarItemAsync` exige movimentação existente, da conta do extrato, não cancelada e sem vínculo com outro item; senão 400)
 - **Onde:** `App/Conciliacao/ConciliacaoAppService.cs:84-94`; `Domain/Conciliacao/ItemConciliacao.cs:76-80`
 - **Problema:** `request.MovimentacaoId` é gravado sem verificar que existe, pertence à conta bancária da conciliação, não está cancelada nem já vinculada; `Conciliar` não checa o status atual do item (ver ARQ-04). `InvalidOperationException` do domínio não é convertida em validação.
 - **Impacto:** a mesma movimentação pode ser ligada a dois itens; um id inexistente marca o item como conciliado.
 - **Correção recomendada:** carregar a movimentação (tenant + conta bancária), checar unicidade dentro da conciliação e status `Pendente`.
 
 ### LOG-09 — CSV de extrato: formato rígido e conversão de valor que corrompe decimais com ponto
-- **Severidade:** MÉDIO · **Status:** Parcial (PR #256) — o valor usa `ValorMonetarioParser` (ponto ou vírgula decimal); formato rígido de colunas e linhas ignoradas em silêncio continuam abertos
+- **Severidade:** MÉDIO · **Status:** Corrigido nos PRs #256 (valor por `ValorMonetarioParser`) e #279 (`ExtratoCsvReader`: colunas pelo cabeçalho — data, descrição/histórico, valor ou crédito/débito, documento —, aspas, separador `;`, `,` ou tab, UTF-8 com recuo para Latin-1; a resposta traz `linhasIgnoradas` e o erro de arquivo vazio explica o formato aceito)
 - **Onde:** `App/Conciliacao/ConciliacaoAppService.cs:196-219`
 - **Problema:** assume colunas fixas `data;descricao;valor;documento`, split ingênuo e `Replace(".", "")` no valor.
 - **Impacto:** `1234.56` vira `123456`. CSV separado por vírgula com `1.234,56` é partido em colunas erradas. Linhas não reconhecidas são descartadas em silêncio. O formato aceito não está descrito na mensagem de erro nem em docs.
 - **Correção recomendada:** detectar o formato do número pelo último separador, usar parser CSV com aspas e devolver a contagem de linhas ignoradas.
 
 ### LOG-10 — Parse do payload sugerido depende da cultura do servidor
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (valores por `ValorMonetarioParser` e datas por `TryParseExact` com cultura invariante)
 - **Onde:** `App/ImportacoesWhatsapp/ImportacaoWhatsappSuggestionPayload.cs:154, 166`
 - **Problema:** `decimal.TryParse(string)` e `DateOnly.TryParse(string)` sem cultura.
 - **Impacto:** `"1.234,56"` ou `"10/03/2026"` mudam de resultado conforme a cultura do processo. Risco latente: o formato real emitido pelo extrator não foi verificado.
 - **Correção recomendada:** `CultureInfo.InvariantCulture` + `TryParseExact("yyyy-MM-dd")`, com fallback pt-BR explícito.
 
 ### LOG-11 — `stop_reason = max_tokens` não é tratado (padrão de 1024 tokens)
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (chamada de ferramenta cortada por `max_tokens` não é executada e o modelo é avisado; texto cortado é continuado até 2 vezes e, se ainda cortado, recebe aviso; `length` do provedor OpenAI-compatível mapeado; `MaxTokens` padrão 4096)
 - **Onde:** `App/FinanceAI/FinanceAgentService.cs:85`; `App/FinanceAI/LlmOptions.cs:24`; `Infra/FinanceAI/AnthropicLlmClient.cs:29`; `Infra/FinanceAI/OpenAiCompatibleLlmClient.cs:88-93`
 - **Problema:** resposta cortada por limite de tokens é tratada como resposta final; chamada de ferramenta cortada chega com JSON incompleto.
 - **Impacto:** `confirmar_importacao_fatura_cartao` e `gerar_excel` exigem que o modelo reemita todos os itens; fatura com 60 linhas não cabe em 1024 tokens → texto cortado ou erro de JSON inválido, sem explicação.
 - **Correção recomendada:** detectar `max_tokens`/`length`; anexar aviso e pedir continuação; para ferramentas de lote, guardar a prévia no servidor e confirmar por ID; subir o padrão para ~4096.
 
 ### LOG-12 — Ferramenta `gerenciar_compra_planejada` usa o ID do usuário como `pagadorId`
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #277 (`pagadorId` obrigatório, resolvido por nome via `ResolvedorArgumentos` e validado pelo serviço; nunca o ID do usuário)
 - **Onde:** `App/FinanceAI/Tools/GerenciarCompraPlaneiadaTool.cs:112-113`
 - **Problema:** `pagadorId` omitido vira `context.UsuarioId`, mas o campo é FK de pessoa (`Infra/Persistence/Configurations/PlanejamentoCompraConfiguration.cs:50`). No WhatsApp sem usuário vinculado e em API key o valor é `Guid.Empty`.
 - **Impacto:** "planeja a compra de uma TV" sem pagador falha por FK, com erro genérico para o modelo.
 - **Correção recomendada:** aceitar `pagador` por nome via `ResolvedorArgumentos`; quando omitido, gravar nulo ou pedir.
 
 ### LOG-13 — Ferramenta `buscar_dashboard` soma lançamentos cancelados
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (canceladas e contas consolidadas de fatura fora de anomalias, fluxo e resumo por categoria; `dias`/`meses` limitados; consulta de anomalias passou a ser traduzível)
 - **Onde:** `App/FinanceAI/Tools/BuscarDashboardTool.cs:66-69,98-110,144-150,179-185`
 - **Problema:** anomalias, fluxo de caixa, resumo por categoria e por responsável não excluem `StatusConta.CanceladaId`. `dias` e `meses` não têm limite.
 - **Impacto:** despesa cancelada de R$ 2.000 continua no total da categoria e pode ser apontada como anomalia; o número diverge de `buscar_gastos_por_categoria`.
 - **Correção recomendada:** mesmo filtro de status das demais; limitar `dias` (≤ 365) e `meses` (≤ 24); idealmente usar só o `DashboardAppService`.
 
 ### LOG-14 — Ferramenta `gerar_relatorio`: "por responsável" agrupa por fornecedor e vencidos só contam Pendente
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (responsável = `PagadorId`; vencidas incluem Pendente/Parcial com vencimento passado e usam o saldo restante; Parcial conta como pendente)
 - **Onde:** `App/FinanceAI/Tools/GerarRelatorioTool.cs:58-66,71-81`
 - **Problema:** `despesasPorResponsavel` agrupa por `RecebedorId`. Vencidas filtram `PendenteId` com vencimento < hoje, mas o job (`App/Financeiro/Status/AtualizacaoStatusContasService.cs:29,37`) muda essas contas para `VencidaId`. A descrição promete "evolução do saldo", não retornada.
 - **Impacto:** "responsáveis" aparecem como supermercado e posto; depois que o job roda, o total de vencidas fica próximo de zero.
 - **Correção recomendada:** agrupar por `PagadorId`; considerar `VencidaId` e `ParcialId`; ajustar a descrição.
 
 ### LOG-15 — Ferramenta `projetar_fluxo_caixa` ignora contas Vencidas, Parciais, Futuras e Em fatura
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (Pendente, Vencida, Parcial, Futuro e Em fatura, sem duplicar a conta consolidada da fatura, pelo saldo restante; atrasadas entram no dia de hoje)
 - **Onde:** `App/FinanceAI/Tools/ProjetarFluxoCaixaTool.cs` (filtro só `StatusConta.PendenteId`); conjunto correto em `App/FinanceAI/Agente/Operacoes/LiquidarLancamentoOperacao.cs:221`
 - **Problema:** a projeção considera apenas Pendente.
 - **Impacto:** recorrências futuras, compras no cartão e contas atrasadas ficam fora; a projeção sai otimista.
 - **Correção recomendada:** usar o conjunto de status em aberto (Pendente, Vencida, Parcial com saldo, Futuro) e incluir faturas abertas.
 
 ### LOG-16 — Alerta de limite de orçamento é reenviado todo dia
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (deduplicação do aviso de orçamento por meta, competência e faixa 90/100%, sem a data)
 - **Onde:** `App/FinanceAI/AlertasVencimentoService.cs` e `App/FinanceAI/AlertasEmailPushService.cs` (`JaEnviouAsync` inclui `DataEnvio == hoje`)
 - **Problema:** a deduplicação vale só para o mesmo dia.
 - **Impacto:** categoria passa de 90% no dia 10: o mesmo aviso chega por WhatsApp, e-mail e push todos os dias até o fim do mês.
 - **Correção recomendada:** deduplicar por (tipo, categoria, competência, faixa 90%/100%) sem a data.
 
 ### LOG-17 — Ferramenta `criar_item_conciliacao` deixa pessoa órfã e busca recebedor sensível a maiúsculas
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido nos PRs #277 (busca do recebedor sem diferenciar maiúsculas) e #279 (item e sessão conferidos — item pendente da sessão, fatura aberta — antes de cadastrar o recebedor)
 - **Onde:** `App/FinanceAI/Tools/CriarItemConciliacaoTool.cs:61-63,75-76,169`
 - **Problema:** `p.Nome.Contains(recebedorNome)` vira LIKE sensível a maiúsculas no PostgreSQL, inclui inativos e não tem ordem; se não achar, cria a pessoa e salva antes de validar categoria/forma de pagamento. O schema diz que pagador omitido "usa o usuário logado", mas o código passa nulo.
 - **Impacto:** "padaria do zé" não encontra "Padaria do Zé" e cria cadastro duplicado, que fica gravado mesmo se a categoria for inválida.
 - **Correção recomendada:** usar `ReferenciaResolver`, validar tudo antes do primeiro `SaveChanges` e corrigir o schema.
 
 ### LOG-18 — Normalização de e-mail divergente entre `Usuario` e `ConviteFamilia`
-- **Severidade:** MÉDIO (um relatório classificou como BAIXO) · **Status:** Aberto
+- **Severidade:** MÉDIO (um relatório classificou como BAIXO) · **Status:** Corrigido no PR #279 (`Usuario` grava e-mail em minúsculas como `ConviteFamilia`; migration `UsuarioEmailMinusculo` normaliza os existentes)
 - **Onde:** `Domain/Identidade/Usuario.cs:52` (`Trim`); `Domain/Identidade/ConviteFamilia.cs:59-60` e `App/Identidade/FamiliaAppService.cs:151` (minúsculas); comparações em `App/Identidade/AuthAppService.cs:125` e `FamiliaAppService.cs:154, 165`
 - **Problema:** o convite é normalizado para minúsculas, o e-mail do usuário não.
 - **Impacto:** conta que devolve `Joao.Silva@empresa.com` → convite para `joao.silva@empresa.com` não casa no login (usuário ganha workspace novo), a checagem "já é membro" não detecta e o limite de 3 participações não é verificado.
 - **Correção recomendada:** normalizar `Usuario.Email` para minúsculas em `AtualizarPerfil` + migration de `lower(email)`.
 
 ### LOG-19 — `ApplyPagination` reordena por reflexão e descarta a ordenação montada pelo service
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (`ApplyPagination` só pagina; mantém a ordenação do serviço e acrescenta `Id` como desempate)
 - **Onde:** `App/Common/Pagination/QueryableExtensions.cs:11-28`; chamadas em `App/Cadastros/Cartoes/CartaoAppService.cs:62-85`, `ContasBancarias/ContaBancariaAppService.cs:84-109`, `FormasPagamento/FormaPagamentoAppService.cs:75-95`, `ContasGerenciais/ContaGerencialAppService.cs:87-146`, `Pessoas/PessoaAppService.cs:87-110`
 - **Problema:** os services montam `OrderBy(...).ThenBy(Nome)` e depois `ApplyPagination` aplica novo `OrderBy` pela propriedade de mesmo nome, substituindo a ordenação. Aceita qualquer propriedade pública da entidade.
 - **Impacto:** `sortBy=ativo` em Pessoas: desempate some e itens repetem/somem entre páginas; `sortBy=codigo` em Contas Gerenciais: tratamento de nulos (linhas 89-97) descartado; `sortBy` em propriedade não mapeável → 500. `FaturaCartaoAppService.cs:196` já contorna passando `SortBy = null`.
 - **Correção recomendada:** separar `ApplyPaging` (só Skip/Take) para quem já ordena; ordenação dinâmica só com allowlist e desempate por `Id`.
 
 ### LOG-20 — Qualquer `OperationCanceledException` é tratado como "cliente desconectou"
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (499 só com `RequestAborted` cancelado; timeout de dependência vira 504 `TIMEOUT` com log)
 - **Onde:** `Api/Middleware/ExceptionHandlingMiddleware.cs:56-61`
 - **Problema:** o `catch` não confere `context.RequestAborted.IsCancellationRequested`; `HttpClient` lança `TaskCanceledException` em timeout com o cliente ainda conectado.
 - **Impacto:** timeout no provedor de LLM, no BCB ou na bridge → 499 com corpo vazio e nada no log.
@@ -839,69 +839,69 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** transformar em `IAsyncResourceFilter` lendo bytes crus; idealmente unificar os dois filtros.
 
 ### LOG-22 — `PdfTextTokenizer` derruba a extração em PDFs comuns e não limita descompressão
-- **Severidade:** MÉDIO · **Status:** Aberto
+- **Severidade:** MÉDIO · **Status:** Corrigido no PR #279 (CMap UTF-16BE com pares substitutos e dígitos sobrando; faixas em substitutos ignoradas; escape octal acima de 255; descompressão limitada a 20 MB por stream e 60 MB no total; `(` sem fechamento encerra a varredura do stream; erro inesperado vira lista vazia — "PDF sem texto legível"; datas inválidas como "45/67" ignoradas no normalizador de fatura). O tokenizer foi mantido: o leitor Bradesco ainda depende dele
 - **Onde:** `Infra/ImportacoesWhatsapp/PdfTextTokenizer.cs:163` e `:361`, `:359-361`, `:78-87`, `:207-290`; chamadas sem `try` em `DefaultDocumentExtractor.cs:66-83` e `BradescoPdfFaturaReader.cs:54`; `CardInvoiceTextNormalizer.cs:563,604,619,673`
 - **Problema:** (1) CMap ToUnicode com par substituto (qualquer emoji) ou alvo com número de dígitos hex não múltiplo de 4 → `ArgumentOutOfRangeException`; (2) `ZLibStream.CopyTo` sem teto; (3) cada `(` sem fechamento varre até o fim do stream (custo quadrático). Idem `new DateOnly(...)` com dia/mês inválido (token "45/67").
 - **Impacto:** PDF legítimo com emoji no mapa de fontes vira 500; PDF malicioso de usuário autenticado consome memória/CPU do único container.
 - **Correção recomendada:** try/catch devolvendo falha amigável; limitar saída descomprimida (ex.: 20 MB) e pular streams de imagem; tratar surrogates. Melhor: remover o tokenizer e usar só PdfPig.
 
 ### LOG-23 — Jobs de alerta usam hora local do servidor e pulam o dia se houver restart
-- **Severidade:** MÉDIO (a parte do job de WhatsApp foi classificada como BAIXO) · **Status:** Aberto
+- **Severidade:** MÉDIO (a parte do job de WhatsApp foi classificada como BAIXO) · **Status:** Corrigido no PR #279 (`AgendaDiaria` no horário de Brasília; na subida, se o horário do dia já passou, roda na hora)
 - **Onde:** `Infra/Alertas/AlertasEmailPushHostedService.cs:22-24`, `:55-60`; `Infra/FinanceAI/AlertasWhatsappHostedService.cs:24,60`; `Api/appsettings.json:77` (`HoraExecucao: 8`)
 - **Problema:** `DateTime.Now` no container é UTC; 8h vira 5h em Brasília. Se o processo sobe depois do horário (deploy às 08:10 UTC), a próxima execução é só no dia seguinte. Sem lock entre instâncias.
 - **Impacto:** alertas de vencimento de madrugada; dia de deploy sem alerta.
 - **Correção recomendada:** calcular com `TimeZoneInfo` (`America/Sao_Paulo`); na subida, executar imediatamente se o horário do dia já passou (depois de corrigir o índice único de INT-21).
 
 ### LOG-24 — Liquidar conta cancelada resulta em 500
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido nos PRs #251/#268 (via LOG-05: 422 `BUSINESS_RULE`); teste de regressão no PR #279
 - **Onde:** `App/Financeiro/ContasPagar/ContaPagarLiquidacaoService.cs:27-28,58,99`; `App/Financeiro/ContasReceber/ContaReceberLiquidacaoService.cs:28-29,53,77`
 - **Problema:** só `LIQUIDADA` é barrada com erro de validação; para `CANCELADA` o domínio lança sem conversão. O mesmo vale para `regra.Encerrar` com data anterior ao início (`ContaPagarRecorrenciaService.cs:303`).
 - **Impacto:** erro 500 em fluxo de usuário.
 - **Correção recomendada:** validar status antes ou converter com `helper.ConverterParaValidacao`.
 
 ### LOG-25 — Investimentos: paginação sem limites e indicadores nulos em cache
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (página ≥ 1 e tamanho 1–100; indicadores do BCB por cliente tipado na Infrastructure com timeout de 10 s; cache de 6 h só com todos os indicadores, 30 min se parcial e nenhum se todos nulos)
 - **Onde:** `App/Financeiro/Investimentos/InvestimentoAppService.cs:120-127,154-205`
 - **Problema:** `PageSize = 0` ou `Page = 0` geram divisão por zero / `Skip` negativo. Se as três chamadas ao BCB falharem, o resultado nulo fica 6h em cache. `new HttpClient` e chamada HTTP externa dentro da camada Application.
 - **Impacto:** erro em parâmetros inválidos; indicadores vazios por horas após falha transitória.
 - **Correção recomendada:** clamp de página; não cachear resultado todo nulo; mover para client em Infrastructure via `IHttpClientFactory`.
 
 ### LOG-26 — Pequenos desvios em consultas
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (filtro explícito por `CANCELADA` funciona; ordenação por quantidade de itens usa a contagem; cursor normaliza status e aplica VENCIDA efetiva; busca de planos sem diferenciar maiúsculas)
 - **Onde e problema:** `App/Financeiro/Movimentacoes/MovimentacaoFinanceiraAppService.cs:58,96-100` (filtrar por `CANCELADA` nunca retorna nada); `App/Financeiro/Faturas/FaturaCartaoAppService.cs:187-189` (ordenar por "quantidadeitens" ordena por valor); `App/Financeiro/ContasPagar/ContaPagarQueryService.cs:625,671-672` (cursor compara status sem normalizar e não aplica o status efetivo VENCIDA); `App/Financeiro/Planos/PlanoAppService.cs:62` (busca sensível a maiúsculas).
 - **Impacto:** filtros e ordenações que não fazem o que o nome diz.
 - **Correção recomendada:** ajustes pontuais.
 
 ### LOG-27 — Tokens contados em dobro por chamada de ferramenta e total de mensagens fixo em 0
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (tokens da rodada só na primeira chamada; consumo do turno gravado na mensagem do assistente — colunas `TokensEntrada`/`TokensSaida`; `TotalMensagens` preenchido na lista de conversas)
 - **Onde:** `App/FinanceAI/FinanceAgentService.cs:113-114`; `Api/Controllers/AgenteController.cs:113`
 - **Problema:** cada chamada da rodada recebe o uso de tokens da rodada inteira; o último campo de `ConversaResumoResponse` é sempre 0.
 - **Impacto:** soma de custo por `AiToolCall` inflada; lista de conversas com contagem zerada.
 - **Correção recomendada:** gravar o uso por rodada (na mensagem) e preencher a contagem real.
 
 ### LOG-28 — `HistoricoConversa` associa chamadas de ferramenta por igualdade exata de `CreatedAtUtc`
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (`ai_tool_calls.MensagemId` liga a chamada à mensagem do turno; histórico agrupa por ela, com recuo por horário para registros antigos)
 - **Onde:** `App/FinanceAI/Agente/HistoricoConversa.cs`
 - **Problema:** o vínculo entre mensagem do assistente e suas chamadas depende de timestamps idênticos, não de chave.
 - **Impacto:** qualquer mudança que grave os registros em momentos diferentes (como INT-41) quebra o reenvio das chamadas e o "sim" deixa de encontrar a operação pendente.
 - **Correção recomendada:** gravar `MensagemId` (ou índice de turno) em `AiToolCall`.
 
 ### LOG-29 — Pequenos defeitos pontuais no agente
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (valor numérico fora de faixa ou acima de 999.999.999,99 vira pendência; `mesReferencia` dos insights validado como `yyyy-MM` (400); "documento" do WhatsApp recusado com orientação; `CriarPushSubscriptionTemp` removido). O segundo `Replace` já era o espaço não separável (agora escrito como `\u00A0`) e `contaPaiId` inválido já retornava erro desde o PR #277
 - **Onde:** `App/FinanceAI/Agente/Operacoes/DadosOperacao.cs:41-42,150-151`; `App/FinanceAI/Tools/GerenciarCategoriaTool.cs`; `App/FinanceAI/FinanceInsightsService.cs`; `App/FinanceAI/AlertasEmailPushService.cs:263-268`; `App/FinanceAI/WhatsappMensagemService.cs`
 - **Problema:** `GetValue<decimal>()` lança para número fora da faixa e não há teto de valor; dois `Replace` de espaço idênticos (um deveria ser o espaço não separável); `contaPaiId` inválido é ignorado em silêncio; `mesReferencia` livre entra na chave de cache e no prompt; `CriarPushSubscriptionTemp` ignora o parâmetro `id`; tipo "documento" do WhatsApp não é tratado embora o prompt cite PDFs.
 - **Impacto:** valor "1e30" gera erro técnico; categoria criada na raiz quando o pai foi digitado errado; PDF enviado pelo WhatsApp fica sem resposta útil.
 - **Correção recomendada:** validar faixa de valor, devolver erro para `contaPaiId` inválido, validar `mesReferencia` como `yyyy-MM`, tratar ou recusar documento explicitamente.
 
 ### LOG-30 — Pessoa aceita contas gerenciais padrão sem validar existência/tenant
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (`ContaGerencialDespesaId`/`ReceitaId` validados com `ContaGerencialLancamentoValidator` — existência no tenant, conta filha e tipo — ao criar e atualizar)
 - **Onde:** `App/Cadastros/Pessoas/PessoaAppService.cs:221-222, 285-286` (comparar com `CartaoAppService.cs:275-318`); `Infra/Persistence/Configurations/PessoaConfiguration.cs:47-48` (sem FK)
 - **Problema:** `ContaGerencialDespesaId`/`ContaGerencialReceitaId` são gravados direto do request.
 - **Impacto:** ID inexistente, de outro tenant ou de conta-pai/tipo errado fica salvo e é sugerido depois como rateio padrão, falhando na criação da conta.
 - **Correção recomendada:** reutilizar `ContaGerencialLancamentoValidator.ValidarContaLancavelPorTipoAsync`.
 
 ### LOG-31 — Filtros por enum inválido e curingas LIKE não tratados
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (todas as buscas `LIKE` usam `PadraoLike` com escape de `%`, `_` e `\`; tipo fora do enum vira 400 — o binding já recusava, e o mapeamento no serviço agora também lança erro de validação)
 - **Onde:** `App/Cadastros/FormasPagamento/FormaPagamentoAppService.cs:51, 56`; `ContasGerenciais/ContaGerencialAppService.cs:31, 36`; `Pessoas/PessoaAppService.cs:145-150`; buscas `EF.Functions.Like` em todos os `ListarAsync` (ex.: `CartaoAppService.cs:23`)
 - **Problema:** `MapearTipo` lança `ArgumentOutOfRangeException` para valor fora do enum, fora de try/catch de validação; o termo de busca não escapa `%` e `_`.
 - **Impacto:** `GET formas-pagamento?tipo=99` → 500. Buscar "50%" ou "a_b" retorna resultados errados.
@@ -915,14 +915,14 @@ Os oito relatórios somavam 205 achados; 19 foram fundidos por tratarem do mesmo
 - **Correção recomendada:** um `RefreshTokenCookie` único (Set/Clear) usado pelos dois controllers, com validade de `Auth:RefreshTokenDays` em vez do `AddDays(30)` fixo.
 
 ### LOG-33 — Texto com encoding corrompido devolvido ao cliente
-- **Severidade:** BAIXO · **Status:** Parcial — PR #248 corrige `FamiliasController`; demais pontos abertos
+- **Severidade:** BAIXO · **Status:** Corrigido nos PRs #248 (`FamiliasController`) e #279 (`Program.cs`; `AuthAppService` já estava correto; `charset = utf-8` já no `.editorconfig`; teste varre `src` contra mojibake e U+FFFD)
 - **Onde:** `Api/Controllers/FamiliasController.cs:46,57,68,92,104,116,138,147` (8 ocorrências de U+FFFD); `Api/Program.cs:37`; `App/Identidade/AuthAppService.cs:35, 65, 70, 73` (a linha 87 está correta)
 - **Problema:** literais salvos com encoding errado ("Fam�lia n�o encontrada.", "UsuÃ¡rio desativado", "SessÃ£o expirada").
 - **Impacto:** mensagens corrompidas na tela em 401, convite inválido e família inexistente.
 - **Correção recomendada:** reescrever os literais e fixar `charset = utf-8` no `.editorconfig`.
 
 ### LOG-34 — Corpo acima do limite e resposta já iniciada caem no handler genérico
-- **Severidade:** BAIXO · **Status:** Aberto
+- **Severidade:** BAIXO · **Status:** Corrigido no PR #279 (`BadHttpRequestException` devolve o próprio status — 413 para corpo grande; com a resposta já iniciada só registra o erro)
 - **Onde:** `Api/Middleware/ExceptionHandlingMiddleware.cs:92-103,115-131`
 - **Problema:** (a) `BadHttpRequestException` vira 500 em vez do `StatusCode` da exceção (413/400); (b) `WriteErrorAsync` não confere `Response.HasStarted`.
 - **Impacto:** upload de anexo de 13 MB → 500 em vez de 413; erro no meio do stream do agente gera segundo stack trace.

@@ -290,7 +290,6 @@ public sealed class FinanceAgentService(
         if (request.ConversaId is { } conversaId)
         {
             var existente = await db.AiConversas
-                .Include(c => c.Mensagens)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(c => c.Id == conversaId, cancellationToken);
 
@@ -298,13 +297,20 @@ public sealed class FinanceAgentService(
             // Credencial sem usuário (Guid.Empty) só continua conversas também sem usuário (SEG-14).
             if (existente is not null && existente.UsuarioId == usuarioId)
             {
-                var corte = HistoricoConversa.InicioTurnosComFerramentas(existente.Mensagens);
+                // Só as últimas mensagens (PERF-03): o histórico enviado usa no máximo MaximoMensagens;
+                // a folga cobre mensagens vazias ou de outro papel descartadas pela montagem.
+                var recentes = await db.AiMensagens.AsNoTracking()
+                    .Where(m => m.ConversaId == conversaId)
+                    .OrderByDescending(m => m.CreatedAtUtc)
+                    .Take(HistoricoConversa.MaximoMensagens * 2)
+                    .ToListAsync(cancellationToken);
+                var corte = HistoricoConversa.InicioTurnosComFerramentas(recentes);
                 var chamadas = corte is { } desde
                     ? await db.AiToolCalls.AsNoTracking()
                         .Where(t => t.ConversaId == conversaId && t.CreatedAtUtc >= desde)
                         .ToListAsync(cancellationToken)
                     : [];
-                return (existente, false, HistoricoConversa.Montar(existente.Mensagens, chamadas));
+                return (existente, false, HistoricoConversa.Montar(recentes, chamadas));
             }
         }
 

@@ -133,7 +133,8 @@ public sealed class ExecutorFerramentas(
             saida = AnexarResolucoes(saida, resolvidas);
             if (FerramentasConteudoExterno.Contem(ferramenta.Name))
                 saida = FerramentasConteudoExterno.Marcar(saida);
-            return new ResultadoFerramenta(saida, !AgenteJson.IndicaFalha(saida));
+            var sucesso = !AgenteJson.IndicaFalha(saida);
+            return new ResultadoFerramenta(LimitarSaida(saida, ferramenta.Name), sucesso);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -213,6 +214,42 @@ public sealed class ExecutorFerramentas(
             db.LimparChangeTracker();
         }
     }
+
+    /// <summary>
+    /// Teto da saída de uma ferramenta (PERF-03): o resultado entra inteiro no contexto da rodada e é gravado em
+    /// <c>AiToolCall</c>. Acima disso a saída vira um objeto com o trecho inicial e o aviso para filtrar.
+    /// </summary>
+    public const int MaximoCaracteresSaida = 12_000;
+
+    private static string LimitarSaida(string saida, string ferramenta)
+    {
+        if (saida.Length <= MaximoCaracteresSaida)
+            return saida;
+
+        // O trecho vai como string JSON (aspas escapadas); reduz até o envelope inteiro caber no teto.
+        var tamanhoTrecho = MaximoCaracteresSaida;
+        string envelope;
+        do
+        {
+            tamanhoTrecho = tamanhoTrecho * 3 / 4;
+            envelope = new JsonObject
+            {
+                ["sucesso"] = true,
+                ["truncado"] = true,
+                ["aviso"] = $"O resultado de {ferramenta} tinha {saida.Length} caracteres e só o início foi mantido. "
+                    + "Use filtros (nome, período, status, conta) ou paginação para ver o restante; não conclua totais a partir deste trecho.",
+                ["parcial"] = saida[..tamanhoTrecho]
+            }.ToJsonString(OpcoesEnvelope);
+        }
+        while (envelope.Length > MaximoCaracteresSaida && tamanhoTrecho > 100);
+
+        return envelope;
+    }
+
+    private static readonly JsonSerializerOptions OpcoesEnvelope = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     private static ResultadoFerramenta Falha(string saida) => new(saida, false);
 

@@ -176,4 +176,23 @@ public sealed class ExecutorFerramentasTests(CustomWebApplicationFactory factory
             descricoes.ToJsonString().Should().Contain("criar_lancamento").And.Contain("liquidar_lancamento");
         }
     }
+
+    [Fact]
+    public async Task SaidaGrande_DeveSerTruncadaComAvisoParaUsarFiltros()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var grande = "{\"sucesso\":true,\"itens\":[" + string.Join(",", Enumerable.Range(0, 5000).Select(i => $"{{\"nome\":\"pessoa {i}\"}}")) + "]}";
+            var eco = new FerramentaEco(_ => grande);
+
+            var (resultado, saida) = await ExecutarAsync(scope.ServiceProvider, eco, "{}");
+
+            resultado.Sucesso.Should().BeTrue();
+            resultado.Saida.Length.Should().BeLessThanOrEqualTo(ExecutorFerramentas.MaximoCaracteresSaida);
+            saida["truncado"]!.GetValue<bool>().Should().BeTrue();
+            saida["aviso"]!.GetValue<string>().Should().Contain("filtro");
+            saida["parcial"]!.GetValue<string>().Should().StartWith("{\"sucesso\":true");
+        }
+    }
 }

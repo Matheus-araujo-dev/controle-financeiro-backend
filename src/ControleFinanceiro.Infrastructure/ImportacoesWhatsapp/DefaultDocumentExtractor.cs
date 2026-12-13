@@ -90,12 +90,26 @@ public sealed class DefaultDocumentExtractor(IFileStorage fileStorage) : IDocume
             return new DocumentExtractionResult(false, null, null, "Arquivo informado não possui texto legível.");
         }
 
-        var normalizedText = CardInvoiceTextNormalizer.TryNormalize(tokens, out var text)
+        var normalizedText = TryNormalizeInvoice(tokens, out var text)
             ? text
             : string.Join(Environment.NewLine, tokens);
 
         return string.IsNullOrWhiteSpace(normalizedText)
             ? new DocumentExtractionResult(false, null, null, "Não foi possível extrair conteúdo útil do PDF informado.")
             : new DocumentExtractionResult(true, normalizedText, CardInvoiceTextNormalizer.IsInvoiceText(normalizedText) ? 0.93m : 0.88m, null);
+    }
+
+    /// <summary>LOG-22: falha do reconhecimento de fatura não derruba a extração; fica o texto bruto.</summary>
+    private static bool TryNormalizeInvoice(IReadOnlyCollection<string> tokens, out string text)
+    {
+        try
+        {
+            return CardInvoiceTextNormalizer.TryNormalize(tokens, out text);
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or IndexOutOfRangeException)
+        {
+            text = string.Empty;
+            return false;
+        }
     }
 }

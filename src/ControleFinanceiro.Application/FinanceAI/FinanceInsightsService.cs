@@ -1,4 +1,5 @@
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Agente;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
@@ -21,6 +22,10 @@ public sealed class FinanceInsightsService(
     public async Task<AgenteInsightsResponse> GerarInsightsAsync(
         string mesReferencia, CancellationToken cancellationToken)
     {
+        // LOG-29: o mês entra na chave de cache e no prompt do modelo; só yyyy-MM é aceito.
+        if (!DateOnly.TryParseExact(mesReferencia, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            throw ValidationExceptionFactory.Create("MesReferencia", "Informe o mês de referência no formato yyyy-MM.");
+
         // Versão dos dados: muda a cada escrita nas contas da família, invalidando o cache
         // automaticamente (sem acoplar a camada de escrita). Evita servir insights obsoletos.
         Guid? familiaId = null;

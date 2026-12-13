@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
 using ControleFinanceiro.Domain.Financeiro;
@@ -44,7 +45,7 @@ public sealed class SugestaoLancamentoService(IAppDbContext db) : ISugestaoLanca
         if (recebedorId.HasValue)
             consulta = consulta.Where(c => c.RecebedorId == recebedorId.Value);
         else if (TermoBusca(descricao) is { } termo)
-            consulta = consulta.Where(c => EF.Functions.Like(c.Descricao.ToLower(), $"%{termo}%"));
+            consulta = consulta.Where(c => EF.Functions.Like(c.Descricao.ToLower(), $"%{PadraoLike.Escapar(termo)}%", PadraoLike.Escape));
         else
             return SugestaoLancamento.Vazia;
 
@@ -75,7 +76,7 @@ public sealed class SugestaoLancamentoService(IAppDbContext db) : ISugestaoLanca
         if (pagadorId.HasValue)
             consulta = consulta.Where(c => c.PagadorId == pagadorId.Value);
         else if (TermoBusca(descricao) is { } termo)
-            consulta = consulta.Where(c => EF.Functions.Like(c.Descricao.ToLower(), $"%{termo}%"));
+            consulta = consulta.Where(c => EF.Functions.Like(c.Descricao.ToLower(), $"%{PadraoLike.Escapar(termo)}%", PadraoLike.Escape));
         else
             return SugestaoLancamento.Vazia;
 

@@ -140,6 +140,12 @@ public sealed class WhatsappMensagemService(
                 textoFinal = textoImagem;
                 break;
 
+            case "documento":
+                // LOG-29: PDFs/documentos não são lidos pelo WhatsApp; a recusa é explícita e diz o caminho.
+                return RespostaTexto(
+                    "Ainda não leio PDF ou documentos pelo WhatsApp. Para um comprovante, mande uma foto dele; " +
+                    "para conciliar uma fatura ou extrato em PDF, use a importação no aplicativo.");
+
             default:
                 return RespostaTexto("Por enquanto só processo mensagens de texto, áudio e foto de comprovante.");
         }

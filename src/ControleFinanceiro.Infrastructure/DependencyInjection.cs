@@ -173,6 +173,12 @@ public static class DependencyInjection
 
         // Endereço e chave do Resend vão em cada requisição (ResendEmailService).
         services.AddHttpClient<ResendEmailService>(client => client.Timeout = TimeSpan.FromSeconds(20));
+        // LOG-25: indicadores do BCB por cliente tipado, fora da camada Application.
+        services.AddHttpClient<ControleFinanceiro.Application.Financeiro.Investimentos.IIndicadoresBcbClient, Investimentos.BcbIndicadoresClient>(client =>
+        {
+            client.BaseAddress = new Uri(Investimentos.BcbIndicadoresClient.BaseAddress);
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
         // Resolve pelo cliente tipado: registrar a classe direto injetava um HttpClient sem BaseAddress.
         services.AddScoped<IEmailAlertaService>(sp => sp.GetRequiredService<ResendEmailService>());
 

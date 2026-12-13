@@ -89,6 +89,8 @@ public sealed class OpenAiCompatibleLlmClient(
         {
             "tool_calls" => "tool_use",
             "stop" => "end_turn",
+            // Resposta cortada pelo limite de tokens: mesmo código do Anthropic (LOG-11).
+            "length" => "max_tokens",
             _ => finishReason
         };
 

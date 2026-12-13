@@ -7,7 +7,29 @@ namespace ControleFinanceiro.Infrastructure.ImportacoesWhatsapp;
 
 internal static partial class PdfTextTokenizer
 {
+    /// <summary>LOG-22: teto da saída descomprimida por stream (bomba de compressão).</summary>
+    internal const int LimiteDescompressaoBytes = 20 * 1024 * 1024;
+
+    /// <summary>LOG-22: teto da soma descomprimida de todos os streams do arquivo.</summary>
+    internal const long LimiteDescompressaoTotalBytes = 60L * 1024 * 1024;
+
+    /// <summary>
+    /// Extrai os textos dos operadores Tj. LOG-22: PDF malformado não derruba quem chama — devolve
+    /// lista vazia, que os leitores já tratam como "PDF sem texto legível".
+    /// </summary>
     public static IReadOnlyCollection<string> ExtractTokens(byte[] pdfBytes)
+    {
+        try
+        {
+            return ExtrairTokens(pdfBytes);
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException or IndexOutOfRangeException or InvalidDataException)
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    private static IReadOnlyCollection<string> ExtrairTokens(byte[] pdfBytes)
     {
         if (pdfBytes.Length == 0)
         {
@@ -39,6 +61,7 @@ internal static partial class PdfTextTokenizer
     {
         var streams = new List<byte[]>();
         var position = 0;
+        long totalDescomprimido = 0;
 
         while (true)
         {
@@ -67,7 +90,21 @@ internal static partial class PdfTextTokenizer
 
             var rawData = new byte[streamEnd - dataStart];
             Array.Copy(pdfBytes, dataStart, rawData, 0, rawData.Length);
-            streams.Add(TryDecompress(rawData) ?? rawData);
+            var (estado, dados) = TryDecompress(rawData);
+            if (estado == ResultadoDescompressao.Descomprimido)
+            {
+                totalDescomprimido += dados!.Length;
+                if (totalDescomprimido > LimiteDescompressaoTotalBytes)
+                {
+                    break;
+                }
+
+                streams.Add(dados);
+            }
+            else if (estado == ResultadoDescompressao.NaoComprimido)
+            {
+                streams.Add(rawData);
+            }
 
             position = streamEnd + "endstream".Length;
         }
@@ -75,23 +112,42 @@ internal static partial class PdfTextTokenizer
         return streams;
     }
 
-    private static byte[]? TryDecompress(byte[] rawData)
+    private enum ResultadoDescompressao
+    {
+        NaoComprimido,
+        Descomprimido,
+        AcimaDoLimite
+    }
+
+    private static (ResultadoDescompressao Estado, byte[]? Dados) TryDecompress(byte[] rawData)
     {
         try
         {
             using var input = new MemoryStream(rawData);
             using var zlib = new ZLibStream(input, CompressionMode.Decompress);
             using var output = new MemoryStream();
-            zlib.CopyTo(output);
-            return output.ToArray();
+            var buffer = new byte[81920];
+            int lidos;
+            while ((lidos = zlib.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                // LOG-22: para de ler ao passar do teto; o stream é descartado (texto útil não chega perto disso).
+                if (output.Length + lidos > LimiteDescompressaoBytes)
+                {
+                    return (ResultadoDescompressao.AcimaDoLimite, null);
+                }
+
+                output.Write(buffer, 0, lidos);
+            }
+
+            return (ResultadoDescompressao.Descomprimido, output.ToArray());
         }
         catch (InvalidDataException)
         {
-            return null;
+            return (ResultadoDescompressao.NaoComprimido, null);
         }
         catch (NotSupportedException)
         {
-            return null;
+            return (ResultadoDescompressao.NaoComprimido, null);
         }
     }
 
@@ -160,7 +216,12 @@ internal static partial class PdfTextTokenizer
 
                     for (var offset = 0; offset <= sourceEnd - sourceStart; offset++)
                     {
-                        map[sourceStart + offset] = char.ConvertFromUtf32(targetStart + offset);
+                        // LOG-22: alvo em faixa de substitutos não é code point válido; fica sem mapeamento.
+                        var alvo = targetStart + offset;
+                        if (alvo is < 0xD800 or > 0xDFFF)
+                        {
+                            map[sourceStart + offset] = char.ConvertFromUtf32(alvo);
+                        }
                     }
                 }
             }
@@ -182,7 +243,9 @@ internal static partial class PdfTextTokenizer
 
             if (!TryReadLiteralString(stream, index, out var endIndex, out var literalBytes))
             {
-                continue;
+                // LOG-22: string sem fechamento vai até o fim do stream; varrer de novo a cada '(' seguinte
+                // custaria tempo quadrático e não acharia texto válido (parênteses soltos precisam de escape).
+                break;
             }
 
             var operatorIndex = SkipWhitespace(stream, endIndex + 1);
@@ -236,7 +299,8 @@ internal static partial class PdfTextTokenizer
                         index = octalIndex;
                     }
 
-                    buffer.Add(Convert.ToByte(Encoding.ASCII.GetString(octalDigits.ToArray()), 8));
+                    // LOG-22: \777 passa de um byte; pela especificação o excesso de ordem alta é ignorado.
+                    buffer.Add((byte)(Convert.ToInt32(Encoding.ASCII.GetString(octalDigits.ToArray()), 8) & 0xFF));
                 }
                 else
                 {
@@ -355,13 +419,15 @@ internal static partial class PdfTextTokenizer
 
     private static string ParseUnicodeHex(string value)
     {
-        var builder = new StringBuilder();
-        for (var index = 0; index < value.Length; index += 4)
+        // LOG-22: o alvo é UTF-16BE (pode ter par substituto, como emoji); dígitos que sobram
+        // de um código incompleto são ignorados e unidades inválidas viram U+FFFD.
+        var bytes = new byte[value.Length / 4 * 2];
+        for (var index = 0; index < bytes.Length; index++)
         {
-            builder.Append(char.ConvertFromUtf32(ParseHexInt(value.Substring(index, 4))));
+            bytes[index] = byte.Parse(value.AsSpan(index * 2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
         }
 
-        return builder.ToString();
+        return Encoding.BigEndianUnicode.GetString(bytes);
     }
 
     private static string NormalizeToken(string value)

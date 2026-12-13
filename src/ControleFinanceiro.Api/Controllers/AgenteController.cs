@@ -83,7 +83,8 @@ public sealed class AgenteController(
             {
                 c.Id,
                 c.CreatedAtUtc,
-                UltimaMensagem = c.Mensagens.OrderByDescending(m => m.CreatedAtUtc).FirstOrDefault()
+                UltimaMensagem = c.Mensagens.OrderByDescending(m => m.CreatedAtUtc).FirstOrDefault(),
+                TotalMensagens = c.Mensagens.Count()
             })
             .ToListAsync(cancellationToken);
 
@@ -94,7 +95,7 @@ public sealed class AgenteController(
             c.UltimaMensagem?.Conteudo != null
                 ? (c.UltimaMensagem.Conteudo.Length > 100 ? c.UltimaMensagem.Conteudo[..100] + "..." : c.UltimaMensagem.Conteudo)
                 : null,
-            0)).ToList();
+            c.TotalMensagens)).ToList();
 
         return Ok(resultado);
     }

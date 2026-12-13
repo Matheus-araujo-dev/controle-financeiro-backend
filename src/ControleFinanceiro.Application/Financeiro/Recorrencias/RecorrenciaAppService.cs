@@ -100,7 +100,7 @@ public sealed class RecorrenciaAppService(
         var tipo = query.Tipo?.Trim();
         var incluiPagar = !string.Equals(tipo, "Receber", StringComparison.OrdinalIgnoreCase);
         var incluiReceber = !string.Equals(tipo, "Pagar", StringComparison.OrdinalIgnoreCase);
-        var termo = string.IsNullOrWhiteSpace(query.Search) ? null : $"%{query.Search.Trim().ToLower()}%";
+        var termo = string.IsNullOrWhiteSpace(query.Search) ? null : PadraoLike.Contem(query.Search);
 
         var rows = new List<RecorrenciaRow>();
         if (incluiPagar)
@@ -272,9 +272,9 @@ public sealed class RecorrenciaAppService(
             join pagador in dbContext.Pessoas.AsNoTracking() on conta.PagadorId equals pagador.Id into pagadores
             from pagador in pagadores.DefaultIfEmpty()
             where (termo == null
-                       || EF.Functions.Like(conta.Descricao.ToLower(), termo)
-                       || EF.Functions.Like(recebedor.Nome.ToLower(), termo)
-                       || (pagador != null && EF.Functions.Like(pagador.Nome.ToLower(), termo)))
+                       || EF.Functions.Like(conta.Descricao.ToLower(), termo, PadraoLike.Escape)
+                       || EF.Functions.Like(recebedor.Nome.ToLower(), termo, PadraoLike.Escape)
+                       || (pagador != null && EF.Functions.Like(pagador.Nome.ToLower(), termo, PadraoLike.Escape)))
                   && (ativa == null || regra.Ativa == ativa)
                   && (dataInicial == null || regra.DataInicio >= dataInicial)
                   && (dataFinal == null || regra.DataInicio <= dataFinal)
@@ -307,9 +307,9 @@ public sealed class RecorrenciaAppService(
             join recebedor in dbContext.Pessoas.AsNoTracking() on conta.RecebedorId equals recebedor.Id into recebedores
             from recebedor in recebedores.DefaultIfEmpty()
             where (termo == null
-                       || EF.Functions.Like(conta.Descricao.ToLower(), termo)
-                       || EF.Functions.Like(pagador.Nome.ToLower(), termo)
-                       || (recebedor != null && EF.Functions.Like(recebedor.Nome.ToLower(), termo)))
+                       || EF.Functions.Like(conta.Descricao.ToLower(), termo, PadraoLike.Escape)
+                       || EF.Functions.Like(pagador.Nome.ToLower(), termo, PadraoLike.Escape)
+                       || (recebedor != null && EF.Functions.Like(recebedor.Nome.ToLower(), termo, PadraoLike.Escape)))
                   && (ativa == null || regra.Ativa == ativa)
                   && (dataInicial == null || regra.DataInicio >= dataInicial)
                   && (dataFinal == null || regra.DataInicio <= dataFinal)

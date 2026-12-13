@@ -413,21 +413,8 @@ public sealed class FaturaIntegridadeTests(CustomWebApplicationFactory factory)
         HttpClient client, FinancialFixtureSeed.FixtureIds fixture, string dataEmissao, decimal valor, string descricao,
         string dataVencimento = "2026-04-20")
     {
-        var response = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
-            dataEmissao,
-            pagadorId = fixture.MembroId,
-            recebedorId = fixture.RecebedorId,
-            dataVencimento,
-            formaPagamentoId = fixture.FormaPagamentoCartaoId,
-            cartaoId = fixture.CartaoId,
-            valorOriginal = valor,
-            quantidadeParcelas = 1,
-            descricao,
-            rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor } }
-        });
-        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
-        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        return await client.CriarCompraCartaoAsync(
+            fixture, DateOnly.Parse(dataEmissao), DateOnly.Parse(dataVencimento), valor, descricao, pagadorId: fixture.MembroId);
     }
 
     private static async Task<Guid> CriarCompraRecorrenteCartaoAsync(HttpClient client, FinancialFixtureSeed.FixtureIds fixture)

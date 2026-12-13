@@ -63,10 +63,12 @@ dotnet test
 ```
 
 - `CF_TEST_POSTGRES`: PostgreSQL dos testes; `{DB}` vira um banco criado e apagado por fábrica.
-- `CF_TEST_FORCE_SQLITE=1`: roda em SQLite em memória e pula os testes `[PostgresFact]`.
+- `CF_TEST_FORCE_SQLITE=1`: roda em SQLite em memória e pula os testes `[PostgresFact]` (proibido no CI, onde o
+  PostgreSQL é obrigatório).
 - `CF_UPDATE_OPENAPI=1`: regrava `contracts/openapi.json` quando o contrato mudou de propósito; revise o diff.
-- Gate de cobertura (o mesmo do CI): `pwsh scripts/coverage-gate.ps1 -Threshold 80`.
-- Pacotes vulneráveis: `dotnet list package --vulnerable --include-transitive`.
+- Gate de cobertura (o mesmo do CI, linhas e ramos): `pwsh scripts/coverage-gate.ps1`, com os thresholds do
+  `.github/workflows/ci.yml`.
+- Pacotes vulneráveis (o mesmo do CI): `pwsh scripts/vulnerability-gate.ps1 -MinSeverity High`.
 
 Detalhes em `docs/ESTRATEGIA_DE_TESTES.md`.
 

@@ -12,8 +12,9 @@ internal static class InvoicePythonProcess
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(limit);
         process.Start();
-        var stderr = process.StandardError.ReadToEndAsync();
-        var stdout = process.StandardOutput.ReadToEndAsync();
+        // As leituras terminam quando o processo sai (ou é morto no timeout); não usam o token de propósito.
+        var stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
         try
         {
             if (input is not null) await process.StandardInput.WriteAsync(input.AsMemory(), timeout.Token);

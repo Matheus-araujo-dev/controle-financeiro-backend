@@ -75,7 +75,7 @@ public sealed class InvestimentoAppService(IAppDbContext dbContext, IndicadoresB
         CancellationToken cancellationToken)
     {
         var investimento = await dbContext.Investimentos.FindAsync([id], cancellationToken)
-            ?? throw ValidationExceptionFactory.Create("Id", "Investimento não encontrado.");
+            ?? throw new KeyNotFoundException("Investimento não encontrado.");
 
         investimento.Atualizar(
             request.Nome,
@@ -95,7 +95,7 @@ public sealed class InvestimentoAppService(IAppDbContext dbContext, IndicadoresB
         CancellationToken cancellationToken)
     {
         var investimento = await dbContext.Investimentos.FindAsync([id], cancellationToken)
-            ?? throw ValidationExceptionFactory.Create("Id", "Investimento não encontrado.");
+            ?? throw new KeyNotFoundException("Investimento não encontrado.");
 
         investimento.AtualizarValorAtual(request.ValorAtual);
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -108,7 +108,7 @@ public sealed class InvestimentoAppService(IAppDbContext dbContext, IndicadoresB
         CancellationToken cancellationToken)
     {
         var investimento = await dbContext.Investimentos.FindAsync([id], cancellationToken)
-            ?? throw ValidationExceptionFactory.Create("Id", "Investimento não encontrado.");
+            ?? throw new KeyNotFoundException("Investimento não encontrado.");
 
         investimento.Encerrar(request.ValorResgate);
         await dbContext.SaveChangesAsync(cancellationToken);

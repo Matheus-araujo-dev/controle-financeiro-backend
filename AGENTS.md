@@ -7,12 +7,15 @@ controller, banco ou frontend). Nomes em português. `TreatWarningsAsErrors` est
 
 - Build: `dotnet build`
 - Testes: `export CF_TEST_POSTGRES="Host=localhost;Port=5432;Database={DB};Username=postgres;Password=<senha>"` e
-  `dotnet test tests/<Projeto>` (Domain, Application, Infrastructure, Api). A `Api.Tests` é a mais lenta (~10 min).
+  `dotnet test tests/<Projeto>` (Domain, Application, Infrastructure, Api). A `Api.Tests` é a mais lenta (~3 min).
 - Sem PostgreSQL: `CF_TEST_FORCE_SQLITE=1` (pula `[PostgresFact]`; não substitui o PostgreSQL).
-- Gate do CI: `pwsh scripts/coverage-gate.ps1 -Threshold 80` (não reduza threshold nem acrescente exclusões).
+- Gate do CI: `pwsh scripts/coverage-gate.ps1` com os thresholds de linha e ramo que estão no `ci.yml` (catraca:
+  não reduza nem acrescente exclusões). Vulnerabilidades: `pwsh scripts/vulnerability-gate.ps1 -MinSeverity High`.
+- Versões de pacote só em `Directory.Packages.props`; o `.csproj` cita o pacote sem versão.
 - Migration: `dotnet ef migrations add <Nome> -p src/ControleFinanceiro.Infrastructure -s src/ControleFinanceiro.Api`,
   depois `dotnet ef migrations has-pending-model-changes` com os mesmos `-p`/`-s`.
-- Testes de OCR precisam de python3, Pillow, pypdf e tesseract no PATH; sem isso falham só localmente.
+- Testes de OCR nativo precisam de python3, Pillow e tesseract (com `por`) no PATH; sem isso são pulados com
+  motivo fora do CI. No CI (`CI=true`) são obrigatórios.
 
 ## Armadilhas
 

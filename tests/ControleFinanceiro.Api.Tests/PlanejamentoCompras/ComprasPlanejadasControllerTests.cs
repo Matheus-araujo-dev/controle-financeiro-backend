@@ -1,3 +1,4 @@
+using ControleFinanceiro.Contracts.Cadastros.ContasGerenciais;
 using System.Net;
 using System.Net.Http.Json;
 using ControleFinanceiro.Api.Tests.Financeiro;
@@ -571,18 +572,7 @@ public sealed class ComprasPlanejadasControllerTests(CustomWebApplicationFactory
         Guid? contaPaiId = null,
         string tipo = "Despesa")
     {
-        var response = await client.PostAsJsonAsync("/api/v1/contas-gerenciais", new
-        {
-            codigo,
-            descricao,
-            tipo,
-            contaPaiId,
-            ativo = true
-        });
-
-        response.EnsureSuccessStatusCode();
-        var payload = await response.Content.ReadFromJsonAsync<IdResponse>();
-        return payload!.Id;
+        return await client.CriarContaGerencialAsync(codigo, descricao, Enum.Parse<ContaGerencialTipo>(tipo), contaPaiId);
     }
 
     private static async Task<Guid> CriarFormaPagamentoAsync(

@@ -6,28 +6,27 @@ on:
   pull_request:
     branches: [main, develop]
 
+# Somente leitura: o pipeline não publica nada no repositório.
+permissions:
+  contents: read
+
+# Um push novo no mesmo ref cancela o pipeline anterior ainda em execução.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+
 jobs:
-  build:
-    name: Build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Restore
-        run: dotnet restore
-
-      - name: Build
-        run: dotnet build --configuration Release --no-restore
-
+  # Um único job compila e testa: o build sai do próprio `dotnet test` do gate de cobertura
+  # (o antigo job "build" compilava tudo de novo sem entregar nada ao job de teste).
   test:
-    name: Test (PostgreSQL)
+    name: Build e testes (PostgreSQL)
     runs-on: ubuntu-latest
-    needs: build
+    timeout-minutes: 30
 
     services:
       postgres:
@@ -47,15 +46,24 @@ jobs:
           - 5432:5432
 
     env:
+      # Com CI=true (definido pelo GitHub Actions) a suíte falha se o PostgreSQL não responder,
+      # em vez de cair para SQLite (TST-09). O teste de OCR nativo também fica obrigatório.
       CF_TEST_POSTGRES: "Host=localhost;Port=5432;Database={DB};Username=postgres;Password=${{ secrets.CI_POSTGRES_PASSWORD || 'Strong_Passw0rd!' }}"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
+
+      - name: Cache NuGet
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'Directory.Packages.props', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-
 
       - name: Restore tools
         run: dotnet tool restore
@@ -69,44 +77,49 @@ jobs:
 
       - name: Test with coverage gate
         shell: pwsh
-        run: ./scripts/coverage-gate.ps1 -Threshold 80
+        run: ./scripts/coverage-gate.ps1 -Threshold 83 -BranchThreshold 67
 
       - name: Publish validated API contract
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: openapi-contract
           path: contracts/openapi.json
           if-no-files-found: error
 
       - name: Preserve coverage evidence
-        uses: actions/upload-artifact@v4
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: backend-coverage
           path: TestResults/coverage-report/
-          if-no-files-found: error
+          if-no-files-found: warn
 
   security:
     name: Security Scan
     runs-on: ubuntu-latest
-    needs: build
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
 
-      - name: Check vulnerable packages
+      - name: Cache NuGet
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'Directory.Packages.props', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      # `dotnet list package` precisa dos assets do restore; sem eles o relatório sai vazio.
+      - name: Restore
+        run: dotnet restore ControleFinanceiro.sln
+
+      - name: Check vulnerable packages (src e testes, diretos e transitivos)
         shell: pwsh
-        run: |
-          $failed = $false
-          Get-ChildItem src -Recurse -Filter *.csproj | ForEach-Object {
-            $report = dotnet list $_.FullName package --vulnerable --include-transitive
-            $report
-            if ($report -match 'Critical' -or $report -match 'High') { $failed = $true }
-          }
-          if ($failed) { exit 1 }
+        run: ./scripts/vulnerability-gate.ps1 -MinSeverity High
 
   # Railway watches GitHub directly and deploys automatically.
   # "Wait for CI" is enabled on Railway so it only deploys after this workflow passes.

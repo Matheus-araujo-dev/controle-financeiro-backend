@@ -253,32 +253,9 @@ public sealed class FaturasControllerTests(CustomWebApplicationFactory factory) 
         string descricao,
         Guid? cartaoId = null)
     {
-        var response = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
-            numeroDocumento = "CARTAO-01",
-            dataEmissao,
-            pagadorId = fixture.PagadorId,
-            recebedorId = fixture.RecebedorId,
-            dataVencimento = "2026-04-20",
-            formaPagamentoId = fixture.FormaPagamentoCartaoId,
-            cartaoId = cartaoId ?? fixture.CartaoId,
-            contaBancariaId = (string?)null,
-            valorOriginal = valor,
-            valorDesconto = 0m,
-            valorJuros = 0m,
-            valorMulta = 0m,
-            quantidadeParcelas = 1,
-            descricao,
-            observacao = "Compra via cartao",
-            rateios = new[]
-            {
-                new { contaGerencialId = fixture.ContaGerencialDespesaId, valor }
-            }
-        });
-
-        response.EnsureSuccessStatusCode();
-        var payload = await response.Content.ReadFromJsonAsync<ContaDetalheResponse>();
-        return payload!.Id;
+        return await client.CriarCompraCartaoAsync(
+            fixture, DateOnly.Parse(dataEmissao), new DateOnly(2026, 4, 20), valor, descricao,
+            pagadorId: fixture.PagadorId, cartaoId: cartaoId, numeroDocumento: "CARTAO-01", observacao: "Compra via cartao");
     }
 
     private static async Task<Guid> CriarCartaoAsync(

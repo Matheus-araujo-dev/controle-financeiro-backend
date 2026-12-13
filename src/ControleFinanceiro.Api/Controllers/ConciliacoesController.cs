@@ -1,4 +1,5 @@
 ﻿using ControleFinanceiro.Application.Conciliacao;
+using ControleFinanceiro.Contracts.Common;
 using ControleFinanceiro.Contracts.Conciliacao;
 using ControleFinanceiro.Contracts.Errors;
 using Microsoft.AspNetCore.Authorization;
@@ -34,6 +35,15 @@ public sealed class ConciliacoesController(ConciliacaoAppService service) : ApiC
     public async Task<ActionResult<IReadOnlyCollection<ConciliacaoResumoResponse>>> Listar(CancellationToken cancellationToken)
     {
         return Ok(await service.ListarAsync(cancellationToken));
+    }
+
+    /// <summary>Listagem paginada no servidor, com busca pelo nome do arquivo e o nome da conta bancária.</summary>
+    [HttpGet("paginado")]
+    [ProducesResponseType(typeof(PagedResult<ConciliacaoResumoResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<ConciliacaoResumoResponse>>> ListarPaginado(
+        [FromQuery] ConciliacaoListQueryRequest query, CancellationToken cancellationToken)
+    {
+        return Ok(await service.ListarPaginadoAsync(query, cancellationToken));
     }
 
     [HttpGet("{id:guid}")]

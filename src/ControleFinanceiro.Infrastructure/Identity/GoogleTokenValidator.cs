@@ -37,13 +37,21 @@ public sealed class GoogleTokenValidator(IOptions<JwtOptions> options, ILogger<G
                     ? DateTimeOffset.FromUnixTimeSeconds(exp).UtcDateTime
                     : null);
         }
-        catch (InvalidJwtException exception)
+        catch (Exception exception) when (TokenMalformado(exception))
         {
             // O detalhe da biblioteca fica no log; o cliente recebe mensagem genérica (SEG-36).
             logger.LogInformation(exception, "id_token do Google recusado.");
             throw new AuthenticationFailedException("Token do Google inválido ou expirado. Faça login novamente.");
         }
     }
+
+    /// <summary>
+    /// Além de <see cref="InvalidJwtException"/>, a biblioteca do Google deixa escapar erros de parsing quando o
+    /// token nem chega a ser um JWT (base64 inválido, cabeçalho que não é JSON, token vazio). Tudo isso é token
+    /// recusado (401), não erro do servidor (500).
+    /// </summary>
+    private static bool TokenMalformado(Exception exception) =>
+        exception is InvalidJwtException or FormatException or ArgumentException or Newtonsoft.Json.JsonException;
 }
 
 /// <summary>

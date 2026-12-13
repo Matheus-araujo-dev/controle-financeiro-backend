@@ -21,6 +21,12 @@ public sealed class TenantQueryFilterModelTests
         // A autenticação por API key procura a chave pelo hash antes de saber a família;
         // ApiKeyAppService filtra listagem e revogação por FamiliaId.
         "ApiKey",
+        // O convidado ainda não é membro da família: o convite é lido pelo hash do token ou pelo e-mail do
+        // destinatário. Listagem e revogação do lado da família filtram por FamiliaId (FamiliaAppService).
+        "ConviteFamilia",
+        // A associação usuário-família é o que define o workspace: é lida no login e na troca de família,
+        // antes de haver workspace corrente, sempre filtrando pelo UsuarioId e/ou FamiliaId explícitos.
+        "MembroFamilia",
     };
 
     private static IModel Modelo()
@@ -81,6 +87,7 @@ public sealed class TenantQueryFilterModelTests
             .ToArray();
 
         semFiltro.Should().BeEmpty(
-            "entidade com FamiliaId fora do filtro global vaza entre famílias; torne-a ITenantEntity ou justifique na lista");
+            "entidade com FamiliaId fora do filtro global vaza entre famílias; torne-a ITenantEntity ou justifique na lista ({0})",
+            string.Join(", ", semFiltro));
     }
 }

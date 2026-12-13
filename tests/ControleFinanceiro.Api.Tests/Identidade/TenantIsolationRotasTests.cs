@@ -250,7 +250,7 @@ public sealed class TenantIsolationRotasTests(TenantIsolationRotasTests.CenarioD
         ];
     }
 
-    public sealed record IdsFamiliaB(Guid PessoaId, Guid ContaBancariaId, Guid FormaPagamentoId);
+    public sealed record IdsFamiliaB(Guid FamiliaId, Guid PessoaId, Guid ContaBancariaId, Guid FormaPagamentoId);
 
     /// <summary>Fábrica com autenticação SelfJwt: cada login Google cria uma família própria.</summary>
     public sealed class CenarioDuasFamilias : IAsyncLifetime
@@ -268,6 +268,10 @@ public sealed class TenantIsolationRotasTests(TenantIsolationRotasTests.CenarioD
         public IdsFamiliaA A { get; private set; } = null!;
 
         public IdsFamiliaB B { get; private set; } = null!;
+
+        internal FinancialFixtureSeed.FixtureIds CadastrosA { get; private set; } = null!;
+
+        internal FinancialFixtureSeed.FixtureIds CadastrosB { get; private set; } = null!;
 
         public IServiceProvider Services => _selfJwt.Services;
 
@@ -296,9 +300,10 @@ public sealed class TenantIsolationRotasTests(TenantIsolationRotasTests.CenarioD
             Maria = ClienteAutenticado(loginMaria.AccessToken);
             Pedro = ClienteAutenticado(loginPedro.AccessToken);
 
-            A = await MontarCenarioDaFamiliaAAsync(Maria, loginMaria.Usuario.Familia.Id);
+            (A, CadastrosA) = await MontarCenarioDaFamiliaAAsync(Maria, loginMaria.Usuario.Familia.Id);
             var fixtureB = await FinancialFixtureSeed.CreateAsync(Pedro);
-            B = new IdsFamiliaB(fixtureB.RecebedorId, fixtureB.ContaBancariaId, fixtureB.FormaPagamentoManualId);
+            CadastrosB = fixtureB;
+            B = new IdsFamiliaB(loginPedro.Usuario.Familia.Id, fixtureB.RecebedorId, fixtureB.ContaBancariaId, fixtureB.FormaPagamentoManualId);
         }
 
         public async Task DisposeAsync()
@@ -328,7 +333,7 @@ public sealed class TenantIsolationRotasTests(TenantIsolationRotasTests.CenarioD
             return (await response.Content.ReadFromJsonAsync<AuthTokenResponse>())!;
         }
 
-        private static async Task<IdsFamiliaA> MontarCenarioDaFamiliaAAsync(HttpClient maria, Guid familiaId)
+        private static async Task<(IdsFamiliaA, FinancialFixtureSeed.FixtureIds)> MontarCenarioDaFamiliaAAsync(HttpClient maria, Guid familiaId)
         {
             var f = await FinancialFixtureSeed.CreateAsync(maria);
             var hoje = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -419,14 +424,14 @@ public sealed class TenantIsolationRotasTests(TenantIsolationRotasTests.CenarioD
             using var anexo = FormularioPdf();
             var anexoId = await IdAsync(await Garantir(await maria.PostAsync($"/api/v1/anexos/contas-pagar/{contaPagarId}", anexo)));
 
-            return new IdsFamiliaA(
+            return (new IdsFamiliaA(
                 familiaId, f.RecebedorId, f.ContaBancariaId, f.CartaoId, f.ContaGerencialDespesaId,
                 f.FormaPagamentoManualId, contaPagarId, contaLiquidadaId, contaReceberId, compraCartaoId, faturaId,
                 movimentacaoId, transferenciaId, investimentoId, planoId, compraPlanejadaId, conciliacaoId,
-                conciliacaoItemId, anexoId);
+                conciliacaoItemId, anexoId), f);
         }
 
-        private static async Task<Guid> CriarContaPagarAsync(
+        internal static async Task<Guid> CriarContaPagarAsync(
             HttpClient client, FinancialFixtureSeed.FixtureIds f, string descricao, DateOnly vencimento) =>
             await IdAsync(await EnviarAsync(client, HttpMethod.Post, "/api/v1/contas-pagar", new
             {

@@ -1006,8 +1006,13 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
 
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var data = await resp.Content.ReadFromJsonAsync<DashboardComparativoMensalResponse>();
-        data.Should().NotBeNull();
-        data!.Itens.Should().NotBeNull();
+        var hoje = DatasNegocio.Hoje;
+        var esperadas = Enumerable.Range(0, 3)
+            .Select(i => new DateOnly(hoje.Year, hoje.Month, 1).AddMonths(i - 2).ToString("yyyy-MM"))
+            .ToArray();
+        data!.Itens.Select(i => i.Competencia).Should().Equal(esperadas, "três competências consecutivas até o mês atual");
+        data.Itens.Should().OnlyContain(i => i.Receitas == 0m && i.Despesas == 0m && i.Saldo == 0m,
+            "sem lançamentos não há receita nem despesa");
     }
 
     private sealed record DashboardComparativoMensalResponse(

@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ControleFinanceiro.Api.Tests.Financeiro;
 using ControleFinanceiro.Api.Tests.Infrastructure;
+using ControleFinanceiro.Contracts.Dashboard;
+using ControleFinanceiro.Contracts.Financeiro.Movimentacoes;
 using FluentAssertions;
 
 namespace ControleFinanceiro.Api.Tests.Dashboard;
@@ -50,51 +52,63 @@ public sealed class DashboardResponsaveisEPrevisaoTests(CustomWebApplicationFact
     }
 
     [Fact]
-    public async Task ResponsaveisResumo_DeveRetornarRankingComDados()
+    public async Task ResponsaveisResumo_DeveSomarDespesaEReceitaDoResponsavel()
     {
         await _factory.ResetDatabaseAsync();
         using var client = _factory.CreateClient();
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
         await SeedLancamentosAsync(client, fixture);
 
-        var resposta = await client.GetAsync("/api/v1/dashboard/responsaveis/resumo?mesReferencia=2026-04");
+        var resumo = await client.ObterAsync<DashboardResponsavelResumoResponse>("/api/v1/dashboard/responsaveis/resumo?mesReferencia=2026-04");
 
-        resposta.StatusCode.Should().Be(HttpStatusCode.OK);
-        using var doc = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync());
-        doc.RootElement.GetProperty("itens").GetArrayLength().Should().BeGreaterThan(0);
+        resumo.TotalDespesas.Should().Be(300m);
+        resumo.TotalReceitas.Should().Be(500m);
+        var membro = resumo.Itens.Should().ContainSingle(i => i.ResponsavelId == fixture.MembroId).Subject;
+        membro.TotalDespesas.Should().Be(300m);
+        membro.TotalReceitas.Should().Be(500m);
+        membro.SaldoLiquido.Should().Be(200m);
+        membro.QuantidadeLancamentos.Should().Be(2);
     }
 
     [Fact]
-    public async Task CentralPrevisaoResumoEItens_DeveExecutar()
+    public async Task CentralPrevisaoResumoEItens_DevemTrazerOsLancamentosPrevistosDoMes()
     {
         await _factory.ResetDatabaseAsync();
         using var client = _factory.CreateClient();
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
         await SeedLancamentosAsync(client, fixture);
 
-        var resumo = await client.GetAsync("/api/v1/dashboard/central-previsao/resumo?mesReferencia=2026-04");
-        resumo.StatusCode.Should().Be(HttpStatusCode.OK);
-        var parseResumo = () => JsonDocument.Parse(resumo.Content.ReadAsStringAsync().Result);
-        parseResumo.Should().NotThrow();
+        var resumo = await client.ObterAsync<DashboardCentralPrevisaoResumoResponse>("/api/v1/dashboard/central-previsao/resumo?mesReferencia=2026-04");
+        resumo.DataInicial.Should().Be(new DateOnly(2026, 4, 1));
+        resumo.Itens.Where(i => i.TipoMovimentacao == TipoMovimentacaoResponse.Saida).Sum(i => i.ValorTotal).Should().Be(300m);
+        resumo.Itens.Where(i => i.TipoMovimentacao == TipoMovimentacaoResponse.Entrada).Sum(i => i.ValorTotal).Should().Be(500m);
+        resumo.Itens.Should().Contain(i => i.Data == new DateOnly(2026, 4, 20) && i.ValorTotal == 300m);
+        resumo.Itens.Should().Contain(i => i.Data == new DateOnly(2026, 4, 22) && i.ValorTotal == 500m);
 
-        var itens = await client.GetAsync("/api/v1/dashboard/central-previsao/itens?mesReferencia=2026-04");
-        itens.StatusCode.Should().Be(HttpStatusCode.OK);
-        var parseItens = () => JsonDocument.Parse(itens.Content.ReadAsStringAsync().Result);
-        parseItens.Should().NotThrow();
+        var itens = await client.ObterAsync<DashboardCentralPrevisaoItensResponse>("/api/v1/dashboard/central-previsao/itens?mesReferencia=2026-04");
+        itens.Itens.Select(i => (i.Descricao, i.Valor, i.Data)).Should().BeEquivalentTo(new[]
+        {
+            ("Gasto responsável", 300m, new DateOnly(2026, 4, 20)),
+            ("Receita responsável", 500m, new DateOnly(2026, 4, 22)),
+        });
     }
 
     [Fact]
-    public async Task ContasGerenciaisResumo_ComTipoReceita_DeveExecutar()
+    public async Task ContasGerenciaisResumo_ComTipoReceita_DeveTrazerSoAReceita()
     {
         await _factory.ResetDatabaseAsync();
         using var client = _factory.CreateClient();
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
         await SeedLancamentosAsync(client, fixture);
 
-        var resposta = await client.GetAsync("/api/v1/dashboard/contas-gerenciais/resumo?mesReferencia=2026-04&tipo=Receita");
+        var resumo = await client.ObterAsync<DashboardContaGerencialResumoResponse>(
+            "/api/v1/dashboard/contas-gerenciais/resumo?mesReferencia=2026-04&tipo=Receita");
 
-        resposta.StatusCode.Should().Be(HttpStatusCode.OK);
-        var parse = () => JsonDocument.Parse(resposta.Content.ReadAsStringAsync().Result);
-        parse.Should().NotThrow();
+        resumo.TotalReceitas.Should().Be(500m);
+        resumo.TotalDespesas.Should().Be(0m);
+        var item = resumo.Itens.Should().ContainSingle().Subject;
+        item.ContaGerencialId.Should().Be(fixture.ContaGerencialReceitaId);
+        item.ValorTotal.Should().Be(500m);
+        item.QuantidadeLancamentos.Should().Be(1);
     }
 }

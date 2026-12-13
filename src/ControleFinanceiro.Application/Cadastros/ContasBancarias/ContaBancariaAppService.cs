@@ -20,35 +20,35 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext)
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var termo = $"%{query.Search.Trim().ToLower()}%";
+            var termo = PadraoLike.Contem(query.Search);
             consulta = consulta.Where(x =>
-                EF.Functions.Like(x.Nome.ToLower(), termo) ||
-                EF.Functions.Like(x.Banco.ToLower(), termo) ||
-                (x.NumeroConta != null && EF.Functions.Like(x.NumeroConta.ToLower(), termo)));
+                EF.Functions.Like(x.Nome.ToLower(), termo, PadraoLike.Escape) ||
+                EF.Functions.Like(x.Banco.ToLower(), termo, PadraoLike.Escape) ||
+                (x.NumeroConta != null && EF.Functions.Like(x.NumeroConta.ToLower(), termo, PadraoLike.Escape)));
         }
 
         if (!string.IsNullOrWhiteSpace(query.Banco))
         {
-            var banco = $"%{query.Banco.Trim().ToLower()}%";
-            consulta = consulta.Where(x => EF.Functions.Like(x.Banco.ToLower(), banco));
+            var banco = PadraoLike.Contem(query.Banco);
+            consulta = consulta.Where(x => EF.Functions.Like(x.Banco.ToLower(), banco, PadraoLike.Escape));
         }
 
         if (!string.IsNullOrWhiteSpace(query.Agencia))
         {
-            var agencia = $"%{query.Agencia.Trim().ToLower()}%";
-            consulta = consulta.Where(x => x.Agencia != null && EF.Functions.Like(x.Agencia.ToLower(), agencia));
+            var agencia = PadraoLike.Contem(query.Agencia);
+            consulta = consulta.Where(x => x.Agencia != null && EF.Functions.Like(x.Agencia.ToLower(), agencia, PadraoLike.Escape));
         }
 
         if (!string.IsNullOrWhiteSpace(query.NumeroConta))
         {
-            var numeroConta = $"%{query.NumeroConta.Trim().ToLower()}%";
-            consulta = consulta.Where(x => x.NumeroConta != null && EF.Functions.Like(x.NumeroConta.ToLower(), numeroConta));
+            var numeroConta = PadraoLike.Contem(query.NumeroConta);
+            consulta = consulta.Where(x => x.NumeroConta != null && EF.Functions.Like(x.NumeroConta.ToLower(), numeroConta, PadraoLike.Escape));
         }
 
         if (!string.IsNullOrWhiteSpace(query.TipoConta))
         {
-            var tipoConta = $"%{query.TipoConta.Trim().ToLower()}%";
-            consulta = consulta.Where(x => x.TipoConta != null && EF.Functions.Like(x.TipoConta.ToLower(), tipoConta));
+            var tipoConta = PadraoLike.Contem(query.TipoConta);
+            consulta = consulta.Where(x => x.TipoConta != null && EF.Functions.Like(x.TipoConta.ToLower(), tipoConta, PadraoLike.Escape));
         }
 
         if (query.Ativo.HasValue)

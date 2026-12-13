@@ -45,6 +45,37 @@ public sealed class LocalImportFileStorage(IWebHostEnvironment environment) : IF
         return new FileStorageResult(relativePath.Replace('\\', '/'));
     }
 
+    public Task<int> RemoverAnterioresAsync(DateTime limiteUtc, CancellationToken cancellationToken)
+    {
+        var raiz = Path.Combine(environment.ContentRootPath, "App_Data", "importacoes-whatsapp");
+        if (!Directory.Exists(raiz))
+            return Task.FromResult(0);
+
+        var removidos = 0;
+        foreach (var dirImportacao in Directory.EnumerateDirectories(raiz))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var maisRecente = Directory.EnumerateFiles(dirImportacao, "*", SearchOption.AllDirectories)
+                .Select(File.GetLastWriteTimeUtc)
+                .DefaultIfEmpty(Directory.GetLastWriteTimeUtc(dirImportacao))
+                .Max();
+            if (maisRecente >= limiteUtc)
+                continue;
+
+            try
+            {
+                Directory.Delete(dirImportacao, recursive: true);
+                removidos++;
+            }
+            catch (IOException)
+            {
+                // Arquivo em uso (processamento em andamento): fica para a próxima limpeza.
+            }
+        }
+
+        return Task.FromResult(removidos);
+    }
+
     // Nome vazio, "." ou ".." virava caminho de diretório e a gravação falhava com 500 (SEG-38).
     private static string SanitizeFileName(string fileName) =>
         CaminhoArmazenamento.NomeSeguro(fileName, UnsafeFileNameChars, "arquivo");

@@ -153,6 +153,7 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, GerarApresentacaoTool>();
         services.AddScoped<IFinanceTool, LerDocumentoAnexoTool>();
         services.AddScoped<IAgentFileService, LocalAgentFileService>();
+        services.AddScoped<IRetencaoAuditoria, RetencaoAuditoria>();
         services.AddScoped<IContentGenerator, ContentGenerationService>();
         services.AddScoped<IDocumentReaderService, DocumentReaderService>();
         services.AddScoped<IFinanceAgentService, FinanceAgentService>();

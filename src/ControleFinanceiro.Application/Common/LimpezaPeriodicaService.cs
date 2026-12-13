@@ -1,18 +1,25 @@
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI;
+using ControleFinanceiro.Application.ImportacoesWhatsapp;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace ControleFinanceiro.Application.Common;
 
 /// <summary>
 /// Limpeza diária do que só cresce: refresh tokens vencidos (SEG-25), confirmações de
-/// escrita do agente vencidas (SEG-12) e arquivos gerados pelo agente além da retenção (SEG-16).
+/// escrita do agente vencidas (SEG-12), arquivos gerados pelo agente além da retenção (SEG-16),
+/// auditoria além de <see cref="RetencaoDadosOptions.AuditoriaDias"/> (SEG-11) e arquivos de
+/// importação além de <see cref="RetencaoDadosOptions.ArquivosImportacaoDias"/> (SEG-38).
 /// </summary>
 public sealed class LimpezaPeriodicaService(
     IAppDbContext db,
     IAgentFileService arquivos,
+    IRetencaoAuditoria auditoria,
+    IFileStorage arquivosImportacao,
+    IOptions<RetencaoDadosOptions> retencao,
     IClock clock,
     ILogger<LimpezaPeriodicaService> logger)
 {
@@ -32,6 +39,21 @@ public sealed class LimpezaPeriodicaService(
             .ExecuteDeleteAsync(cancellationToken);
 
         var arquivosRemovidos = await arquivos.RemoverAnterioresAsync(agora - LimitesGeracaoConteudo.Retencao, cancellationToken);
+
+        var prazos = retencao.Value;
+        var auditoriaRemovida = 0;
+        var importacoesRemovidas = 0;
+        if (prazos.Habilitada)
+        {
+            if (prazos.AuditoriaDias > 0)
+                auditoriaRemovida = await auditoria.RemoverAnterioresAsync(agora.AddDays(-prazos.AuditoriaDias), cancellationToken);
+            if (prazos.ArquivosImportacaoDias > 0)
+                importacoesRemovidas = await arquivosImportacao.RemoverAnterioresAsync(agora.AddDays(-prazos.ArquivosImportacaoDias), cancellationToken);
+        }
+
+        logger.LogInformation(
+            "Retenção: {Auditoria} linhas de auditoria e arquivos de {Importacoes} importações removidos.",
+            auditoriaRemovida, importacoesRemovidas);
 
         logger.LogInformation(
             "Limpeza periódica: {Tokens} refresh tokens, {Confirmacoes} confirmações do agente e {Arquivos} arquivos gerados removidos.",

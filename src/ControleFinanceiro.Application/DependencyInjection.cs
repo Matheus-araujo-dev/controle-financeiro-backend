@@ -72,6 +72,8 @@ public static class DependencyInjection
         // BootstrapCatalogService e LookupCacheService já são registrados acima;
         // InMemoryFeatureFlagService é Singleton (AddFeatureFlags).
         services.AddScoped<Common.Persistence.ExecucaoIdempotente>();
+        // Usado pelo LimpezaSegurancaWorker; sem o registro a limpeza diária falhava ao resolver.
+        services.AddScoped<Common.LimpezaPeriodicaService>();
         return services;
     }
 

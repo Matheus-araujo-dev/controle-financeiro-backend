@@ -103,7 +103,6 @@ public sealed class ContaPagarRecorrenciaService(
                 ContaPagarSharedHelper.AplicarLiquidacaoAutomatica([conta], request.DataLiquidacao, request.ContaBancariaId!.Value));
         }
 
-        await helper.CancelarMovimentacaoEconomicaAsync(conta, cancellationToken);
         await ReatribuirFaturaCartaoSeNecessarioAsync(conta, dataVencimentoAnterior, cancellationToken);
 
         // Propagação para parcelas do mesmo grupo
@@ -124,7 +123,6 @@ public sealed class ContaPagarRecorrenciaService(
             {
                 helper.AtualizarParcelaDoGrupo(parcela, request);
                 await helper.SincronizarRateiosContaAsync(parcela, cancellationToken);
-                await helper.CancelarMovimentacaoEconomicaAsync(parcela, cancellationToken);
             }
         }
 
@@ -189,7 +187,6 @@ public sealed class ContaPagarRecorrenciaService(
                 requestAjustado.FormaPagamentoId, requestAjustado.CartaoId, requestAjustado.ContaBancariaId,
                 requestAjustado.DataLiquidacao, requestAjustado.QuantidadeParcelas, requestAjustado.Rateios, cancellationToken,
                 requestAjustado.DataCompra, request.ForcarProximaFatura);
-            await helper.CancelarMovimentacaoEconomicaAsync(contaFutura, cancellationToken);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -304,9 +301,6 @@ public sealed class ContaPagarRecorrenciaService(
         foreach (var conta in contasFuturas)
         {
             conta.CancelarPorPausaRecorrencia();
-            var movimentoEconomico = await dbContext.MovimentacoesFinanceiras
-                .SingleOrDefaultAsync(x => x.ContaPagarId == conta.Id && x.Natureza == NaturezaMovimentacao.Economica, cancellationToken);
-            movimentoEconomico?.Cancelar(StatusMovimentacao.CanceladaId);
         }
     }
 
@@ -344,9 +338,6 @@ public sealed class ContaPagarRecorrenciaService(
         foreach (var contaPosterior in contasPosteriores)
         {
             contaPosterior.Cancelar();
-            var movimentoEconomico = await dbContext.MovimentacoesFinanceiras
-                .SingleOrDefaultAsync(x => x.ContaPagarId == contaPosterior.Id && x.Natureza == NaturezaMovimentacao.Economica, cancellationToken);
-            movimentoEconomico?.Cancelar(StatusMovimentacao.CanceladaId);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);

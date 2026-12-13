@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using ControleFinanceiro.Api.Tests.Infrastructure;
+using ControleFinanceiro.Contracts.Financeiro.Common;
+using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
 using FluentAssertions;
 
 namespace ControleFinanceiro.Api.Tests.Financeiro;
@@ -116,23 +118,32 @@ public sealed class FaturasBloqueioEPaginacaoTests(CustomWebApplicationFactory f
         });
         pagar.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // Tentar editar o item da fatura paga via PATCH/PUT contas-pagar
-        var contaDetalhe = await client.GetFromJsonAsync<ContaDetalheResponse>($"/api/v1/contas-pagar/{contaId}");
-        contaDetalhe.Should().NotBeNull();
+        var original = await client.ObterAsync<ContaPagarDetalheResponse>($"/api/v1/contas-pagar/{contaId}");
+        var edicao = new AtualizarContaPagarRequest(
+            original.Id, original.NumeroDocumento, original.DataEmissao, original.PagadorId, original.RecebedorId,
+            original.DataVencimento, original.FormaPagamentoId, original.CartaoId, original.ContaBancariaId,
+            DataLiquidacao: null, ValorOriginal: 250m, original.ValorDesconto, original.ValorJuros, original.ValorMulta,
+            original.QuantidadeParcelas, "Editada com fatura paga", original.Observacao,
+            [new RateioRequest(fixture.ContaGerencialDespesaId, 250m)], Recorrencia: null);
 
-        // A conta está liquidada (fatura paga => status liquidada), então .Atualizar() já bloqueia no domínio.
-        // O nosso check de fatura fechada/paga é adicional e cobre o status EmFatura (fatura fechada mas não paga).
-        // Testar com fatura FECHADA (status = Fechada) é o caso limpo para nossa nova validação:
+        // Fatura paga: a edição do item é recusada.
+        var editarComFaturaPaga = await client.PutAsJsonAsync($"/api/v1/contas-pagar/{contaId}", edicao, ApiTestClient.Json);
+        editarComFaturaPaga.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
         // Estornar o pagamento: como a data de fechamento já passou, a fatura volta para Fechada (ARQ-12).
         var estornarFatura = await client.PostAsync($"/api/v1/faturas/{fatura.Id}/estornar", null);
         estornarFatura.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        // Agora a conta está EmFatura (fatura fechada). Tentar editar deve retornar 400.
-        // A conta que foi importada via VincularFaturaCartao teria FaturaCartaoId setado.
-        // Para contas normais (FaturaCartaoId nulo), o bloqueio não se aplica na nossa implementação atual.
-        // Este teste apenas valida que o endpoint funciona e retorna a fatura fechada corretamente.
         var faturaFechada = await client.GetFromJsonAsync<FaturaDetalheResponse>($"/api/v1/faturas/{fatura.Id}");
         faturaFechada!.StatusCodigo.Should().Be("FECHADA");
+
+        // Fatura fechada: a edição também é recusada e nada muda na conta.
+        var editarComFaturaFechada = await client.PutAsJsonAsync($"/api/v1/contas-pagar/{contaId}", edicao, ApiTestClient.Json);
+        editarComFaturaFechada.StatusCode.Should().Be(HttpStatusCode.BadRequest, await editarComFaturaFechada.Content.ReadAsStringAsync());
+        (await editarComFaturaFechada.Content.ReadAsStringAsync()).Should().Contain("faturas fechadas");
+
+        var depois = await client.ObterAsync<ContaPagarDetalheResponse>($"/api/v1/contas-pagar/{contaId}");
+        depois.ValorOriginal.Should().Be(100m);
+        depois.Descricao.Should().Be("Compra fatura fechada");
     }
 
     [Fact]
@@ -186,32 +197,9 @@ public sealed class FaturasBloqueioEPaginacaoTests(CustomWebApplicationFactory f
         decimal valor,
         string descricao)
     {
-        var response = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
-            numeroDocumento = (string?)null,
-            dataEmissao,
-            pagadorId = fixture.PagadorId,
-            recebedorId = fixture.RecebedorId,
-            dataVencimento = "2026-04-20",
-            formaPagamentoId = fixture.FormaPagamentoCartaoId,
-            cartaoId = fixture.CartaoId,
-            contaBancariaId = (string?)null,
-            valorOriginal = valor,
-            valorDesconto = 0m,
-            valorJuros = 0m,
-            valorMulta = 0m,
-            quantidadeParcelas = 1,
-            descricao,
-            observacao = (string?)null,
-            rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor } }
-        });
-
-        response.EnsureSuccessStatusCode();
-        var payload = await response.Content.ReadFromJsonAsync<ContaDetalheResponse>();
-        return payload!.Id;
+        return await client.CriarCompraCartaoAsync(
+            fixture, DateOnly.Parse(dataEmissao), new DateOnly(2026, 4, 20), valor, descricao, pagadorId: fixture.PagadorId);
     }
-
-    private sealed record ContaDetalheResponse(Guid Id);
 
     private sealed record FaturaListResponse(
         IReadOnlyCollection<FaturaResumoResponse> Items,

@@ -4,7 +4,11 @@ using ControleFinanceiro.Api.BackgroundServices;
 using ControleFinanceiro.Api.Tests.Financeiro;
 using ControleFinanceiro.Api.Tests.Infrastructure;
 using ControleFinanceiro.SharedKernel.Abstractions;
+using ControleFinanceiro.Contracts.Financeiro.Common;
+using StatusConta = ControleFinanceiro.Domain.Financeiro.StatusConta;
+using ControleFinanceiro.Infrastructure.Persistence;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -60,12 +64,28 @@ public sealed class BackgroundWorkersTests(CustomWebApplicationFactory factory)
     }
 
     [Fact]
-    public async Task RecorrenciaMensalWorker_DeveRodarPrimeiraIteracaoSemErros()
+    public async Task RecorrenciaMensalWorker_PrimeiraIteracao_RecriaOcorrenciasQueFaltam()
     {
         await _factory.ResetDatabaseAsync();
         await RegistrarWorkspaceAsync();
         using var client = _factory.CreateClient();
-        await FinancialFixtureSeed.CreateAsync(client);
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        var hoje = DatasNegocio.Hoje;
+        var conta = await client.CriarContaPagarAsync(ApiTestClient.NovaContaPagar(
+            fixture, 45m, hoje, hoje.AddDays(1), "Worker recorrência",
+            recorrencia: new RecorrenciaConfigRequest(
+                TipoPeriodicidadeRecorrencia.Mensal, TipoDiaRecorrencia.DiaFixo, hoje.AddDays(1).Day,
+                DataInicio: null, DataFim: null, PermiteEdicaoOcorrenciaIndividual: true, Observacao: null)));
+
+        var geradasNaCriacao = await ContarOcorrenciasAsync(conta.Id);
+        geradasNaCriacao.Should().BeGreaterThan(0, "a criação já gera as ocorrências do horizonte");
+        await using (var scope = _factory.Services.CreateWorkspaceAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.ContasPagar.Where(c => c.Id != conta.Id && c.RegraRecorrenciaId != null).ExecuteDeleteAsync();
+        }
+
+        (await ContarOcorrenciasAsync(conta.Id)).Should().Be(0);
 
         var worker = new RecorrenciaMensalWorker(
             _factory.Services.GetRequiredService<IServiceScopeFactory>(),
@@ -74,20 +94,36 @@ public sealed class BackgroundWorkersTests(CustomWebApplicationFactory factory)
             EstadoMigracoes.JaConcluidas());
 
         await worker.StartAsync(CancellationToken.None);
-        // Tempo para a primeira iteração (geração idempotente; sem regras ativas é no-op).
-        await Task.Delay(1000);
-        var parar = async () => await worker.StopAsync(CancellationToken.None);
+        try
+        {
+            await PollUntilAsync(async () => await ContarOcorrenciasAsync(conta.Id) > 0);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
 
-        await parar.Should().NotThrowAsync();
+        (await ContarOcorrenciasAsync(conta.Id)).Should().BeGreaterThan(0, "o worker gera as ocorrências que faltam");
     }
 
     [Fact]
-    public async Task TransicaoStatusFuturoWorker_DeveRodarPrimeiraIteracaoSemErros()
+    public async Task TransicaoStatusFuturoWorker_PrimeiraIteracao_PromoveContaFuturaDoMesParaPendente()
     {
         await _factory.ResetDatabaseAsync();
         await RegistrarWorkspaceAsync();
         using var client = _factory.CreateClient();
-        await FinancialFixtureSeed.CreateAsync(client);
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        var hoje = DatasNegocio.Hoje;
+        var conta = await client.CriarContaPagarAsync(ApiTestClient.NovaContaPagar(
+            fixture, 80m, hoje, hoje, "Worker futuro"));
+        await using (var scope = _factory.Services.CreateWorkspaceAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.ContasPagar.Where(c => c.Id == conta.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.StatusContaId, StatusConta.FuturoId));
+        }
+
+        (await ObterStatusAsync(client, conta.Id)).Should().Be("FUTURO");
 
         var worker = new TransicaoStatusFuturoWorker(
             _factory.Services.GetRequiredService<IServiceScopeFactory>(),
@@ -95,10 +131,24 @@ public sealed class BackgroundWorkersTests(CustomWebApplicationFactory factory)
             EstadoMigracoes.JaConcluidas());
 
         await worker.StartAsync(CancellationToken.None);
-        await Task.Delay(1000);
-        var parar = async () => await worker.StopAsync(CancellationToken.None);
+        try
+        {
+            await PollUntilAsync(async () => await ObterStatusAsync(client, conta.Id) == "PENDENTE");
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
 
-        await parar.Should().NotThrowAsync();
+        (await ObterStatusAsync(client, conta.Id)).Should().Be("PENDENTE");
+    }
+
+    private async Task<int> ContarOcorrenciasAsync(Guid contaOrigemId)
+    {
+        await using var scope = _factory.Services.CreateWorkspaceAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var regraId = await db.ContasPagar.Where(c => c.Id == contaOrigemId).Select(c => c.RegraRecorrenciaId).SingleAsync();
+        return await db.ContasPagar.CountAsync(c => c.RegraRecorrenciaId == regraId && c.Id != contaOrigemId);
     }
 
     [Fact]

@@ -40,21 +40,8 @@ public sealed class FerramentasEscritaDelegadasTests(CustomWebApplicationFactory
 
     private async Task<Guid> CriarCompraCartaoAsync(HttpClient client, FinancialFixtureSeed.FixtureIds f, string descricao, decimal valor, string dataCompra)
     {
-        var resposta = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
-            dataEmissao = dataCompra,
-            dataCompra,
-            dataVencimento = dataCompra,
-            recebedorId = f.RecebedorId,
-            formaPagamentoId = f.FormaPagamentoCartaoId,
-            cartaoId = f.CartaoId,
-            valorOriginal = valor,
-            quantidadeParcelas = 1,
-            descricao,
-            rateios = new[] { new { contaGerencialId = f.ContaGerencialDespesaId, valor } }
-        });
-        resposta.EnsureSuccessStatusCode();
-        return (await resposta.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<Guid>();
+        var data = DateOnly.Parse(dataCompra);
+        return await client.CriarCompraCartaoAsync(f, data, data, valor, descricao, pagadorId: null);
     }
 
     private async Task<Guid> FaturaDaCompraAsync(Guid compraId)

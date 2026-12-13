@@ -2,15 +2,17 @@
 #
 # Mais robusto para CI que o MergeWith encadeado (que ocasionalmente reportava um suite standalone):
 # cada projeto de teste emite um cobertura.xml independente; o ReportGenerator MERGE todos e produz o
-# resumo; o threshold é aplicado sobre a cobertura de linha combinada.
+# resumo; os thresholds são aplicados sobre as coberturas de linha e de ramo combinadas.
+# Os dois valores funcionam como catraca: só sobem. Ao subir a cobertura, suba o threshold junto.
 #
 # Pré-requisitos: coverlet.collector em cada projeto de teste e a ferramenta local ReportGenerator
 # (`dotnet tool restore`). Config de cobertura (exclusões/escopo) em coverlet.runsettings.
 #
-# Uso:  pwsh scripts/coverage-gate.ps1 [-Threshold 80]
+# Uso:  pwsh scripts/coverage-gate.ps1 [-Threshold 83] [-BranchThreshold 67]
 
 param(
-    [double]$Threshold = 80
+    [double]$Threshold = 83,
+    [double]$BranchThreshold = 67
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,7 +24,7 @@ foreach ($dir in @($results, $report)) {
     if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 }
 
-Write-Host "=== Gate de cobertura (collector + ReportGenerator, line >= $Threshold%) ===" -ForegroundColor Cyan
+Write-Host "=== Gate de cobertura (collector + ReportGenerator, line >= $Threshold%, branch >= $BranchThreshold%) ===" -ForegroundColor Cyan
 
 dotnet test (Join-Path $backend 'ControleFinanceiro.sln') -c Debug --nologo `
     --collect:"XPlat Code Coverage" `
@@ -85,16 +87,28 @@ if ($LASTEXITCODE -ne 0) {
 
 $summary = Get-Content (Join-Path $report 'Summary.json') -Raw | ConvertFrom-Json
 $line = [double]$summary.summary.linecoverage
+$branch = [double]$summary.summary.branchcoverage
 
 Get-Content (Join-Path $report 'Summary.txt') -ErrorAction SilentlyContinue |
     Select-Object -First 30 | ForEach-Object { Write-Host $_ }
 
 Write-Host ("`nCobertura de linha (merged): {0}%" -f $line) -ForegroundColor Cyan
+Write-Host ("Cobertura de ramo (merged): {0}%" -f $branch) -ForegroundColor Cyan
 
+$reprovado = $false
 if ($line -lt $Threshold) {
     Write-Host "GATE REPROVADO: $line% < $Threshold% (line, total)." -ForegroundColor Red
+    $reprovado = $true
+}
+
+if ($branch -lt $BranchThreshold) {
+    Write-Host "GATE REPROVADO: $branch% < $BranchThreshold% (branch, total)." -ForegroundColor Red
+    $reprovado = $true
+}
+
+if ($reprovado) {
     exit 1
 }
 
-Write-Host "GATE APROVADO: $line% >= $Threshold% (line, total)." -ForegroundColor Green
+Write-Host "GATE APROVADO: line $line% >= $Threshold% e branch $branch% >= $BranchThreshold%." -ForegroundColor Green
 exit 0

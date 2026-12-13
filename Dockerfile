@@ -20,6 +20,7 @@ COPY ["src/ControleFinanceiro.SharedKernel/ControleFinanceiro.SharedKernel.cspro
 COPY ["src/ControleFinanceiro.Contracts/ControleFinanceiro.Contracts.csproj", "ControleFinanceiro.Contracts/"]
 
 COPY Directory.Build.props .
+COPY Directory.Packages.props .
 
 RUN dotnet restore "ControleFinanceiro.Api/ControleFinanceiro.Api.csproj"
 

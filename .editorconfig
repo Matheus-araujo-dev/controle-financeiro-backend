@@ -1,9 +1,62 @@
 root = true
 
+# TST-12: o repositório tem arquivos em LF e em CRLF (e alguns com BOM), vindos de
+# Windows e de Linux. Por isso end_of_line NÃO é fixado: o editor mantém o que o
+# arquivo já usa, e editar um arquivo não reescreve todas as linhas dele.
 [*]
 charset = utf-8
-end_of_line = lf
 insert_final_newline = true
 indent_style = space
 indent_size = 4
 trim_trailing_whitespace = true
+
+[*.{csproj,props,targets,xml,runsettings,json,yml,yaml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+# Convenções de C#. Severidade "suggestion": aparecem na IDE sem quebrar o build
+# (o build já trata warnings como erro). Diagnósticos que precisam valer no build
+# ficam abaixo com severidade explícita.
+[*.cs]
+csharp_style_namespace_declarations = file_scoped:suggestion
+csharp_using_directive_placement = outside_namespace:suggestion
+dotnet_sort_system_directives_first = true:suggestion
+csharp_prefer_braces = when_multiline:suggestion
+csharp_style_var_when_type_is_apparent = true:suggestion
+csharp_style_var_for_built_in_types = true:suggestion
+csharp_style_expression_bodied_methods = when_on_single_line:suggestion
+csharp_style_pattern_matching_over_as_with_null_check = true:suggestion
+csharp_style_prefer_primary_constructors = true:suggestion
+dotnet_style_qualification_for_field = false:suggestion
+dotnet_style_qualification_for_property = false:suggestion
+dotnet_style_qualification_for_method = false:suggestion
+dotnet_style_readonly_field = true:suggestion
+dotnet_style_prefer_collection_expression = when_types_loosely_match:suggestion
+
+# Campos privados: _camelCase.
+dotnet_naming_rule.campos_privados.symbols = campos_privados
+dotnet_naming_rule.campos_privados.style = sublinhado_camel
+dotnet_naming_rule.campos_privados.severity = suggestion
+dotnet_naming_symbols.campos_privados.applicable_kinds = field
+dotnet_naming_symbols.campos_privados.applicable_accessibilities = private
+dotnet_naming_style.sublinhado_camel.required_prefix = _
+dotnet_naming_style.sublinhado_camel.capitalization = camel_case
+# Constantes e static readonly privados seguem PascalCase (têm precedência sobre a regra acima).
+dotnet_naming_rule.constantes.symbols = constantes
+dotnet_naming_rule.constantes.style = pascal
+dotnet_naming_rule.constantes.severity = suggestion
+dotnet_naming_symbols.constantes.applicable_kinds = field
+dotnet_naming_symbols.constantes.required_modifiers = const
+dotnet_naming_style.pascal.capitalization = pascal_case
+
+# Regras de qualidade que valem no build (TreatWarningsAsErrors).
+# CA2016: repassar o CancellationToken recebido para as chamadas assíncronas.
+dotnet_diagnostic.CA2016.severity = warning
+# CA2007 (ConfigureAwait) desligada: ASP.NET Core não tem SynchronizationContext.
+dotnet_diagnostic.CA2007.severity = none
+
+# Código gerado (migrations) não segue as convenções acima.
+[**/Migrations/*.cs]
+generated_code = true

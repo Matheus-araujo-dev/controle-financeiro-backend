@@ -48,12 +48,23 @@ public class MultiBankPdfParserTests
 
     [Theory]
     [InlineData("05/09 LOJA Parcela 6 de 5 R$ 100,00", "100,00")]
-    [InlineData("05/09 LOJA R$ 100,00", "101,00")]
     [InlineData("32/09 LOJA R$ 100,00", "100,00")]
     [InlineData("05/09 LOJA sem valor", "100,00")]
     public void BloqueiaParcelasDatasValoresOuTotaisInvalidos(string row,string total)
     {
         var result=MultiBankPdfParser.ParseRows([["Mercado Pago", "Vencimento: 16/09/2026", "Detalhes de consumo", row, "Total R$ "+total]])!;
         result.Itens.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TotalDivergente_DevolveLeituraParcialComADiferenca()
+    {
+        // R2-IMP-14: antes a leitura inteira era descartada; agora os itens seguem para a revisão.
+        var result = MultiBankPdfParser.ParseRows([["Mercado Pago", "Vencimento: 16/09/2026", "Detalhes de consumo", "05/09 LOJA R$ 100,00", "Total R$ 130,00"]])!;
+        result.Itens.Should().ContainSingle().Which.Valor.Should().Be(100m);
+        result.LeituraParcial.Should().BeTrue();
+        result.DiferencaTotal.Should().Be(30m);
+        result.TotalDocumento.Should().Be(130m);
+        result.AvisoFormato.Should().Contain("leitura parcial");
     }
 }

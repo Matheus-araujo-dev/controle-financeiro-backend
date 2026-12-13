@@ -26,12 +26,18 @@ public sealed class BradescoMensalPdfParserTests
     }
 
     [Fact]
-    public async Task TotalDivergente_NaoLiberaImportacaoParcial()
+    public async Task TotalDivergente_DevolveLeituraParcialComADiferenca()
     {
+        // R2-IMP-14: os itens lidos seguem para a revisão, marcados como leitura parcial.
+        using var completo = new MemoryStream(Pdf(true));
+        var esperado = await new BradescoPdfFaturaReader().ParseAsync(completo, default);
         using var input = new MemoryStream(Pdf(true, "999,99"));
         var result = await new BradescoPdfFaturaReader().ParseAsync(input, default);
-        result.Itens.Should().BeEmpty();
-        result.AvisoFormato.Should().Contain("Conferência divergente");
+        result.Itens.Should().HaveCount(esperado.Itens.Count);
+        result.LeituraParcial.Should().BeTrue();
+        result.DiferencaTotal.Should().Be(999.99m - 323.39m);
+        result.TotalDocumento.Should().Be(999.99m);
+        result.AvisoFormato.Should().Contain("leitura parcial");
     }
 
     private static byte[] Pdf(bool separate, string total = "323,39")

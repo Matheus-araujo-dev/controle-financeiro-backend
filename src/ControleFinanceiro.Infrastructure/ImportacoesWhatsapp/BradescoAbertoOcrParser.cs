@@ -11,7 +11,7 @@ internal static class BradescoAbertoOcrParser
 
     public static CsvFaturaParser.ParseResult Parse(string text, DateOnly? due)
     {
-        if (due is null) return Fail("Abra a fatura desejada e use Conciliar PDF para informar o vencimento deste extrato aberto.");
+        if (due is null) return Fail("Este extrato em aberto não traz o vencimento. Envie o arquivo a partir da fatura desejada.");
         if (!text.Contains("Bradesco", StringComparison.OrdinalIgnoreCase) || !text.Contains("Em Aberto", StringComparison.OrdinalIgnoreCase))
             return Fail("O layout de extrato aberto não foi reconhecido.");
         var date = Match(text, @"Data:\s*(\d{2}/\d{2}/\d{4})");

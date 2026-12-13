@@ -100,7 +100,13 @@ internal static class MultiBankPdfParser
         }
         if (items.Count == 0) return Failure(bank,"Nenhum lançamento encontrado.");
         var difference = items.Sum(i=>i.Valor) + previous + payments - total;
-        if (Math.Abs(difference) > 0.05m) return Failure(bank,"A soma dos lançamentos não confere com o total da fatura.");
+        if (Math.Abs(difference) > 0.05m)
+        {
+            // Leitura parcial (R2-IMP-14): o que foi lido segue para a revisão, com a diferença à vista
+            // e a confirmação bloqueada até o usuário aceitar.
+            return new(items, $"{bank}: leitura parcial. {items.Count} lançamentos lidos, mas a soma não confere com o total impresso de {total.ToString("C",Pt)} (diferença de {Math.Abs(difference).ToString("C",Pt)}). Confira se falta algum lançamento antes de confirmar.",
+                total, LeituraParcial: true, DiferencaTotal: -difference);
+        }
         var warning = $"{bank}: {items.Count} lançamentos lidos. Total impresso {total.ToString("C",Pt)}. Pagamentos e saldo anterior não geram contas. Confira os itens antes de confirmar.";
         if (difference != 0) warning += $" Atenção: diferença de {Math.Abs(difference).ToString("C",Pt)} entre as linhas e o total impresso. Os valores originais foram preservados; revise a diferença.";
         return new(items, warning, total);

@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using ControleFinanceiro.Api.Tests.Infrastructure;
+using ControleFinanceiro.Contracts.Financeiro.Common;
+using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
 using FluentAssertions;
 
 namespace ControleFinanceiro.Api.Tests.Financeiro;
@@ -10,36 +12,16 @@ public sealed class ContasPagarRecorrenciaTests(CustomWebApplicationFactory fact
 {
     private readonly CustomWebApplicationFactory _factory = factory;
 
-    private sealed record Conta(Guid Id);
-
     private static async Task<Guid> CriarRecorrenteAsync(HttpClient client, FinancialFixtureSeed.FixtureIds fixture)
     {
-        var resp = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
-            dataEmissao = "2026-04-04",
-            recebedorId = fixture.RecebedorId,
-            dataVencimento = "2026-04-10",
-            formaPagamentoId = fixture.FormaPagamentoManualId,
-            valorOriginal = 99.90m,
-            valorDesconto = 0m,
-            valorJuros = 0m,
-            valorMulta = 0m,
-            quantidadeParcelas = 1,
-            descricao = "Assinatura recorrente",
-            rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor = 99.90m } },
-            recorrencia = new
-            {
-                tipoPeriodicidade = "Mensal",
-                tipoDia = "DiaFixo",
-                diaOrdemMensal = 10,
-                dataInicio = (string?)null,
-                dataFim = "2026-12-01",
-                permiteEdicaoOcorrenciaIndividual = true,
-                observacao = (string?)null
-            }
-        });
-        resp.StatusCode.Should().Be(HttpStatusCode.Created);
-        return (await resp.Content.ReadFromJsonAsync<Conta>())!.Id;
+        var conta = await client.CriarContaPagarAsync(ApiTestClient.NovaContaPagar(
+            fixture, 99.90m, new DateOnly(2026, 4, 4), new DateOnly(2026, 4, 10), "Assinatura recorrente",
+            recorrencia: new RecorrenciaConfigRequest(
+                TipoPeriodicidadeRecorrencia.Mensal, TipoDiaRecorrencia.DiaFixo, 10,
+                DataInicio: null, DataFim: new DateOnly(2026, 12, 1),
+                PermiteEdicaoOcorrenciaIndividual: true, Observacao: null)));
+        conta.Recorrencia.Should().NotBeNull();
+        return conta.Id;
     }
 
     [Fact]
@@ -53,12 +35,43 @@ public sealed class ContasPagarRecorrenciaTests(CustomWebApplicationFactory fact
         var gerar = await client.PostAsJsonAsync($"/api/v1/contas-pagar/{id}/gerar-ocorrencias", new { ateData = "2026-08-01" });
         gerar.StatusCode.Should().Be(HttpStatusCode.OK);
 
+        var ocorrencias = await OcorrenciasAsync(client);
+        ocorrencias.Select(o => o.DataVencimento).Should().Equal(
+            // Mensal no dia 10, de abril até o mês da data fim (dezembro), dentro do horizonte de geração.
+            new DateOnly(2026, 4, 10), new DateOnly(2026, 5, 10), new DateOnly(2026, 6, 10), new DateOnly(2026, 7, 10), new DateOnly(2026, 8, 10), new DateOnly(2026, 9, 10), new DateOnly(2026, 10, 10), new DateOnly(2026, 11, 10), new DateOnly(2026, 12, 10));
+        ocorrencias.Should().OnlyContain(o => o.ValorLiquido == 99.90m && o.EhRecorrente);
+
+        // Gerar de novo até a mesma data é idempotente.
+        (await client.PostAsJsonAsync($"/api/v1/contas-pagar/{id}/gerar-ocorrencias", new { ateData = "2026-08-01" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await OcorrenciasAsync(client)).Should().HaveCount(ocorrencias.Count);
+
         var pausar = await client.PostAsync($"/api/v1/contas-pagar/{id}/pausar-recorrencia", content: null);
         pausar.StatusCode.Should().Be(HttpStatusCode.OK);
+        var pausada = await pausar.LerAsync<ContaPagarDetalheResponse>();
+        pausada.Recorrencia!.Ativa.Should().BeFalse();
 
         var encerrar = await client.PostAsJsonAsync($"/api/v1/contas-pagar/{id}/encerrar-recorrencia", new { dataFim = "2026-06-01" });
         encerrar.StatusCode.Should().Be(HttpStatusCode.OK);
+        var encerrada = await encerrar.LerAsync<ContaPagarDetalheResponse>();
+        encerrada.Recorrencia!.DataFim.Should().Be(new DateOnly(2026, 6, 1));
+
+        // Encerrar em 01/06 cancela as ocorrências não pagas posteriores e preserva as anteriores.
+        await client.PostAsJsonAsync($"/api/v1/contas-pagar/{id}/gerar-ocorrencias", new { ateData = "2026-12-31" });
+        var finais = await OcorrenciasAsync(client);
+        finais.Should().HaveCount(9, "gerar depois do encerramento não cria ocorrências novas");
+        finais.Where(o => o.DataVencimento > new DateOnly(2026, 6, 1)).Should().OnlyContain(o => o.StatusCodigo == "CANCELADA");
+        finais.Where(o => o.DataVencimento <= new DateOnly(2026, 6, 1)).Should().HaveCount(2)
+            .And.OnlyContain(o => o.StatusCodigo != "CANCELADA");
     }
+
+    private static async Task<List<ContaPagarResumoResponse>> OcorrenciasAsync(HttpClient client)
+    {
+        var pagina = await client.ObterAsync<ListaContas>("/api/v1/contas-pagar?pageSize=100&dataVencimentoInicial=2026-01-01&dataVencimentoFinal=2027-12-31");
+        return [.. pagina.Items.Where(c => c.Descricao.StartsWith("Assinatura", StringComparison.Ordinal)).OrderBy(c => c.DataVencimento)];
+    }
+
+    private sealed record ListaContas(IReadOnlyCollection<ContaPagarResumoResponse> Items);
 
     [Fact]
     public async Task AlterarFuturas_DeveReajustarAsOcorrenciasFuturas()
@@ -88,6 +101,11 @@ public sealed class ContasPagarRecorrenciaTests(CustomWebApplicationFactory fact
         });
 
         alterar.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var ocorrencias = await OcorrenciasAsync(client);
+        ocorrencias.Should().HaveCountGreaterThan(1);
+        ocorrencias.Should().OnlyContain(o => o.ValorLiquido == 120m && o.Descricao == "Assinatura reajustada",
+            "o novo valor e a nova descrição valem para a conta editada e todas as ocorrências futuras");
     }
 
     [Fact]
@@ -137,7 +155,7 @@ public sealed class ContasPagarRecorrenciaTests(CustomWebApplicationFactory fact
         liquidar.StatusCode.Should().Be(HttpStatusCode.OK);
 
         // Obtém o RegraRecorrencia.Id a partir do detalhe da ContaPagar
-        var detalhe = await client.GetFromJsonAsync<ContaPagarDetalheResponse>($"/api/v1/contas-pagar/{id}");
+        var detalhe = await client.ObterAsync<ContaPagarDetalheResponse>($"/api/v1/contas-pagar/{id}");
         detalhe!.Recorrencia.Should().NotBeNull();
         var regraId = detalhe.Recorrencia!.Id;
 
@@ -148,7 +166,5 @@ public sealed class ContasPagarRecorrenciaTests(CustomWebApplicationFactory fact
 
     private sealed record RecorrenciaListItemResponse(Guid Id, decimal ValorLiquido);
 
-    private sealed record RecorrenciaResponse(Guid Id);
 
-    private sealed record ContaPagarDetalheResponse(Guid Id, RecorrenciaResponse? Recorrencia);
 }

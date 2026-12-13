@@ -84,11 +84,15 @@ public sealed record AtualizarContaReceberRequest(
     string? Observacao,
     IReadOnlyCollection<RateioRequest> Rateios,
     RecorrenciaConfigRequest? Recorrencia,
-    bool AtualizarParcelasFuturas = false);
+    bool AtualizarParcelasFuturas = false,
+    /// <summary>Leva descrição, vencimento e valores para a conta vinculada, na mesma transação.</summary>
+    bool PropagarParaVinculada = false);
 
 public sealed record CancelarContaReceberRequest(
     bool? PausarRecorrenciaRelacionada = null,
-    bool? CancelarParcelasFuturas = null);
+    bool? CancelarParcelasFuturas = null,
+    /// <summary>Cancela também a conta vinculada (a pagar ou a receber), na mesma transação.</summary>
+    bool? CancelarContaVinculada = null);
 
 public sealed record LiquidarContaReceberRequest(
     decimal ValorLiquidacao,

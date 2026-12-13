@@ -110,7 +110,9 @@ public sealed record AtualizarContaPagarRequest(
     RecorrenciaConfigRequest? Recorrencia,
     bool AtualizarParcelasFuturas = false,
     DateOnly? DataCompra = null,
-    bool ForcarProximaFatura = false);
+    bool ForcarProximaFatura = false,
+    /// <summary>Leva descrição, vencimento e valores para a conta vinculada, na mesma transação.</summary>
+    bool PropagarParaVinculada = false);
 
 public sealed record LiquidarContaPagarRequest(
     decimal ValorLiquidacao,
@@ -125,7 +127,9 @@ public sealed record LiquidarContaPagarRequest(
 public sealed record CancelarContaPagarRequest(
     bool? CancelarPlanejamentoRelacionado = null,
     bool? PausarRecorrenciaRelacionada = null,
-    bool? CancelarParcelasFuturas = null);
+    bool? CancelarParcelasFuturas = null,
+    /// <summary>Cancela também a conta vinculada (a receber ou a pagar), na mesma transação.</summary>
+    bool? CancelarContaVinculada = null);
 
 public sealed record ContaPagarResumoResponse(
     Guid Id,

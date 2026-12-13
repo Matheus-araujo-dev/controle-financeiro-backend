@@ -8,11 +8,11 @@
 # Pré-requisitos: coverlet.collector em cada projeto de teste e a ferramenta local ReportGenerator
 # (`dotnet tool restore`). Config de cobertura (exclusões/escopo) em coverlet.runsettings.
 #
-# Uso:  pwsh scripts/coverage-gate.ps1 [-Threshold 80] [-BranchThreshold 65]
+# Uso:  pwsh scripts/coverage-gate.ps1 [-Threshold 81] [-BranchThreshold 66]
 
 param(
-    [double]$Threshold = 80,
-    [double]$BranchThreshold = 65
+    [double]$Threshold = 81,
+    [double]$BranchThreshold = 66
 )
 
 $ErrorActionPreference = 'Stop'

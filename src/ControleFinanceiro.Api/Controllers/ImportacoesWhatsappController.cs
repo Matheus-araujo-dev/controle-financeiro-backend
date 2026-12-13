@@ -12,7 +12,9 @@ namespace ControleFinanceiro.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1/importacoes-whatsapp")]
-public sealed class ImportacoesWhatsappController(ImportacoesWhatsappAppService service) : ApiControllerBase
+public sealed class ImportacoesWhatsappController(
+    ImportacoesWhatsappAppService service,
+    IImportacaoWhatsappDocumentoQueryService documentos) : ApiControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<ImportacaoWhatsappResumoResponse>), StatusCodes.Status200OK)]
@@ -30,6 +32,23 @@ public sealed class ImportacoesWhatsappController(ImportacoesWhatsappAppService 
     {
         var response = await service.ObterPorIdAsync(id, cancellationToken);
         return response is null ? NotFoundResponse() : Ok(response);
+    }
+
+    /// <summary>
+    /// UX-W-23: baixa o documento original da importação (só da família corrente). Sempre como anexo,
+    /// com nome sanitizado e tipo restrito a formatos conhecidos; 404 se o arquivo já foi removido
+    /// pela retenção de 90 dias ou se a importação veio só como texto.
+    /// </summary>
+    [HttpGet("{id:guid}/documento")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> BaixarDocumento(Guid id, CancellationToken cancellationToken)
+    {
+        var documento = await documentos.ObterDocumentoAsync(id, cancellationToken);
+        if (documento is null) return NotFoundResponse();
+        if (documento.Conteudo is null) return NotFoundResponse(DocumentoImportacaoWhatsappResult.MensagemArquivoIndisponivel);
+
+        return File(documento.Conteudo, documento.ContentType, documento.NomeArquivo, enableRangeProcessing: true);
     }
 
     [HttpPost("webhook")]

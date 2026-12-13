@@ -193,24 +193,8 @@ public sealed class ContasPagarFluxoTests(CustomWebApplicationFactory factory)
 
     private static async Task<Guid> CriarCompraCartaoAsync(HttpClient client, FinancialFixtureSeed.FixtureIds fixture, decimal valor = 200m)
     {
-        var response = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
-            dataEmissao = "2026-04-05",
-            recebedorId = fixture.RecebedorId,
-            dataVencimento = "2026-04-20",
-            formaPagamentoId = fixture.FormaPagamentoCartaoId,
-            cartaoId = fixture.CartaoId,
-            valorOriginal = valor,
-            valorDesconto = 0m,
-            valorJuros = 0m,
-            valorMulta = 0m,
-            quantidadeParcelas = 1,
-            descricao = "Compra no cartao",
-            rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor } }
-        });
-        response.EnsureSuccessStatusCode();
-        var created = await response.Content.ReadFromJsonAsync<ContaResumo>();
-        return created!.Id;
+        return await client.CriarCompraCartaoAsync(
+            fixture, new DateOnly(2026, 4, 5), new DateOnly(2026, 4, 20), valor, "Compra no cartao", pagadorId: null);
     }
 
     // ── RemoverDaFatura ───────────────────────────────────────────────────────

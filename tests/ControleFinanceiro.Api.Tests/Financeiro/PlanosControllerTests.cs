@@ -12,16 +12,7 @@ public sealed class PlanosControllerTests(CustomWebApplicationFactory factory) :
 
     private static async Task<Guid> CriarContaBancariaAsync(HttpClient client, string nome = "Caixa Plano")
     {
-        var resp = await client.PostAsJsonAsync("/api/v1/contas-bancarias", new
-        {
-            nome,
-            banco = "Banco Teste",
-            saldoInicial = 0m,
-            dataSaldoInicial = "2026-01-01"
-        });
-        resp.EnsureSuccessStatusCode();
-        var obj = await resp.Content.ReadFromJsonAsync<ContaBancariaResumoResponse>();
-        return obj!.Id;
+        return await client.CriarContaBancariaAsync(nome);
     }
 
     [Fact]

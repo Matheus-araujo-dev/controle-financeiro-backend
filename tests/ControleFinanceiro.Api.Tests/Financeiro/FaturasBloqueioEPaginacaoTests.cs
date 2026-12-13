@@ -171,28 +171,8 @@ public sealed class FaturasBloqueioEPaginacaoTests(CustomWebApplicationFactory f
         decimal valor,
         string descricao)
     {
-        var response = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
-            numeroDocumento = (string?)null,
-            dataEmissao,
-            pagadorId = fixture.PagadorId,
-            recebedorId = fixture.RecebedorId,
-            dataVencimento = "2026-04-20",
-            formaPagamentoId = fixture.FormaPagamentoCartaoId,
-            cartaoId = fixture.CartaoId,
-            contaBancariaId = (string?)null,
-            valorOriginal = valor,
-            valorDesconto = 0m,
-            valorJuros = 0m,
-            valorMulta = 0m,
-            quantidadeParcelas = 1,
-            descricao,
-            observacao = (string?)null,
-            rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor } }
-        });
-
-        response.EnsureSuccessStatusCode();
-        return (await response.LerAsync<ContaPagarDetalheResponse>()).Id;
+        return await client.CriarCompraCartaoAsync(
+            fixture, DateOnly.Parse(dataEmissao), new DateOnly(2026, 4, 20), valor, descricao, pagadorId: fixture.PagadorId);
     }
 
     private sealed record FaturaListResponse(

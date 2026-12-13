@@ -2,6 +2,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ControleFinanceiro.Api.Tests.Financeiro;
+using ControleFinanceiro.Contracts.Cadastros.ContasBancarias;
+using ControleFinanceiro.Contracts.Cadastros.ContasGerenciais;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
 using ControleFinanceiro.Contracts.Financeiro.Common;
 
@@ -55,10 +57,13 @@ internal static class ApiTestClient
         Guid? cartaoId = null,
         Guid? pagadorId = null,
         int quantidadeParcelas = 1,
-        RecorrenciaConfigRequest? recorrencia = null) =>
+        RecorrenciaConfigRequest? recorrencia = null,
+        Guid? contaGerencialId = null,
+        string? numeroDocumento = null,
+        string? observacao = null) =>
         new(
             OrigemCompraPlanejadaId: null,
-            NumeroDocumento: null,
+            NumeroDocumento: numeroDocumento,
             DataEmissao: dataEmissao,
             PagadorId: pagadorId,
             RecebedorId: fixture.RecebedorId,
@@ -73,8 +78,8 @@ internal static class ApiTestClient
             ValorMulta: 0m,
             QuantidadeParcelas: quantidadeParcelas,
             Descricao: descricao,
-            Observacao: null,
-            Rateios: [new RateioRequest(fixture.ContaGerencialDespesaId, valor)],
+            Observacao: observacao,
+            Rateios: [new RateioRequest(contaGerencialId ?? fixture.ContaGerencialDespesaId, valor)],
             Recorrencia: recorrencia);
 
     public static async Task<ContaPagarDetalheResponse> CriarContaPagarAsync(this HttpClient client, CriarContaPagarRequest request) =>
@@ -94,4 +99,64 @@ internal static class ApiTestClient
             cartaoId: fixture.CartaoId,
             pagadorId: fixture.PagadorId,
             quantidadeParcelas: quantidadeParcelas));
+
+    /// <summary>
+    /// Compra no cartão com tudo explícito. <paramref name="pagadorId"/> nulo significa compra sem pagador
+    /// (não é trocado pelo pagador da fixture).
+    /// </summary>
+    public static async Task<Guid> CriarCompraCartaoAsync(
+        this HttpClient client,
+        FinancialFixtureSeed.FixtureIds fixture,
+        DateOnly dataCompra,
+        DateOnly dataVencimento,
+        decimal valor,
+        string descricao,
+        Guid? pagadorId,
+        Guid? cartaoId = null,
+        Guid? contaGerencialId = null,
+        string? numeroDocumento = null,
+        string? observacao = null)
+    {
+        var request = NovaContaPagar(
+            fixture, valor, dataCompra, dataVencimento, descricao,
+            formaPagamentoId: fixture.FormaPagamentoCartaoId,
+            cartaoId: cartaoId ?? fixture.CartaoId,
+            pagadorId: pagadorId,
+            contaGerencialId: contaGerencialId,
+            numeroDocumento: numeroDocumento,
+            observacao: observacao);
+        return (await client.CriarContaPagarAsync(request)).Id;
+    }
+
+    /// <summary>Conta bancária ativa.</summary>
+    public static async Task<Guid> CriarContaBancariaAsync(
+        this HttpClient client,
+        string nome,
+        string banco = "Banco Teste",
+        decimal saldoInicial = 0m,
+        DateOnly? dataSaldoInicial = null,
+        string? agencia = null,
+        string? numeroConta = null,
+        string? tipoConta = null)
+    {
+        var request = new CriarContaBancariaRequest(
+            nome, banco, agencia, numeroConta, tipoConta, saldoInicial,
+            dataSaldoInicial ?? new DateOnly(2026, 1, 1), LimiteCartoesCompartilhado: null, Ativo: true);
+        return (await (await client.EnviarAsync("/api/v1/contas-bancarias", request)).LerAsync<IdResposta>()).Id;
+    }
+
+    /// <summary>Conta gerencial ativa que aceita o tipo informado.</summary>
+    public static async Task<Guid> CriarContaGerencialAsync(
+        this HttpClient client,
+        string codigo,
+        string descricao,
+        ContaGerencialTipo tipo,
+        Guid? contaPaiId = null)
+    {
+        var request = new CriarContaGerencialRequest(
+            codigo, descricao, tipo, contaPaiId, MembroPadraoId: null, Ativo: true, EhPadraoRecebimentoFaturaCartao: false);
+        return (await (await client.EnviarAsync("/api/v1/contas-gerenciais", request)).LerAsync<IdResposta>()).Id;
+    }
+
+    private sealed record IdResposta(Guid Id);
 }

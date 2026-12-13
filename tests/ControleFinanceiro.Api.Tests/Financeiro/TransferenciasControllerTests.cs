@@ -12,16 +12,7 @@ public sealed class TransferenciasControllerTests(CustomWebApplicationFactory fa
 
     private static async Task<Guid> CriarContaBancariaAsync(HttpClient client, string nome)
     {
-        var resp = await client.PostAsJsonAsync("/api/v1/contas-bancarias", new
-        {
-            nome,
-            banco = "Banco Teste",
-            saldoInicial = 5000m,
-            dataSaldoInicial = "2026-01-01"
-        });
-        resp.EnsureSuccessStatusCode();
-        var obj = await resp.Content.ReadFromJsonAsync<ContaBancariaTransfResponse>();
-        return obj!.Id;
+        return await client.CriarContaBancariaAsync(nome, saldoInicial: 5000m);
     }
 
     [Fact]

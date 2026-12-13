@@ -67,7 +67,9 @@ public sealed record RealizarCompraPlanejadaRequest(
     int QuantidadeParcelas,
     string? NumeroDocumento,
     string? Descricao,
-    string? Observacao);
+    string? Observacao,
+    /// <summary>Valor real da compra; sem ele, a conta é gerada com o valor estimado (PROD-01 do frontend).</summary>
+    decimal? ValorCompra = null);
 
 public sealed record CompraPlanejadaResumoResponse(
     Guid Id,

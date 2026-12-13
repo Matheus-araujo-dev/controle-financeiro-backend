@@ -35,10 +35,27 @@ public static class QueryableExtensions
         if (ordenada && OrdenaPor(((MethodCallExpression)query.Expression).Arguments[1], id))
             return query;
 
+        // Depois de uma projeção (ou de uma ordenação seguida de projeção) o desempate teria de ser sobre
+        // o DTO, que o EF não traduz quando é montado por construtor. Mantém a consulta como está.
+        if (!ordenada && ContemOrdenacaoOuProjecao(query.Expression))
+            return query;
+
         var expressao = Expression.Call(
             typeof(Queryable), ordenada ? "ThenBy" : "OrderBy", [typeof(T), id.PropertyType],
             query.Expression, Expression.Quote(seletor));
         return query.Provider.CreateQuery<T>(expressao);
+    }
+
+    private static bool ContemOrdenacaoOuProjecao(Expression expressao)
+    {
+        while (expressao is MethodCallExpression chamada && chamada.Arguments.Count > 0)
+        {
+            if (MetodosDeOrdenacao.Contains(chamada.Method.Name) || chamada.Method.Name == "Select")
+                return true;
+            expressao = chamada.Arguments[0];
+        }
+
+        return false;
     }
 
     private static bool OrdenaPor(Expression chave, PropertyInfo propriedade) =>

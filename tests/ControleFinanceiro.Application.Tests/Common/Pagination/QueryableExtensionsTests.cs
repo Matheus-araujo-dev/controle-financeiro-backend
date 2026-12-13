@@ -34,6 +34,19 @@ public sealed class QueryableExtensionsTests
         Metodos(paginada.Expression).Count(m => m == "OrderBy").Should().Be(1);
     }
 
+    [Fact]
+    public void ApplyPagination_DepoisDeProjecaoOrdenada_NaoOrdenaODto()
+    {
+        // A ordenação veio antes do Select; ordenar o DTO por Id não é traduzível pelo EF.
+        var consulta = new[] { new Item(Guid.NewGuid(), "B", true) }.AsQueryable()
+            .OrderBy(x => x.Nome)
+            .Select(x => new Item(x.Id, x.Nome, x.Ativo));
+
+        var paginada = consulta.ApplyPagination(new PageRequest());
+
+        Metodos(paginada.Expression).Should().Equal("Take", "Skip", "Select", "OrderBy");
+    }
+
     private static List<string> Metodos(Expression expressao)
     {
         var nomes = new List<string>();

@@ -38,7 +38,8 @@ public sealed class AuthRefreshConcurrencyTests
             Options.Create(new IdentidadeOptions()), new ContasGerenciaisPadraoSeedService(db),
             new SessaoEmissor(db, tokens, clock),
             new ControleFinanceiro.Infrastructure.Identity.RegistroUsoUnicoMemoria(
-                new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())));
+                new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())),
+            new ControleFinanceiro.Infrastructure.Persistence.AtomicOperation(db));
         var refresh = () => service.RefreshAsync("original", CancellationToken.None);
         await refresh.Should().ThrowAsync<AuthenticationFailedException>();
         db.ChangeTracker.Entries().Should().BeEmpty();

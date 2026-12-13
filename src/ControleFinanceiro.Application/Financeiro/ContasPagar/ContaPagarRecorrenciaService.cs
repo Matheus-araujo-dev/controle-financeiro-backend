@@ -1,4 +1,5 @@
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Application.Financeiro.Recorrencias;
 using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
@@ -41,7 +42,7 @@ public sealed class ContaPagarRecorrenciaService(
         if (conta is null) return null;
 
         helper.GarantirQueNaoEhContaDaFatura(conta);
-        await BloquearSeFaturaFechadaOuPagaAsync(conta, cancellationToken);
+        await helper.BloquearSeFaturaFechadaOuPagaAsync([conta], cancellationToken);
 
         if (request.QuantidadeParcelas != conta.QuantidadeParcelas)
             throw helper.CriarErroValidacao("QuantidadeParcelas", "Não é permitido alterar o parcelamento na edição.");
@@ -63,7 +64,8 @@ public sealed class ContaPagarRecorrenciaService(
             if (!regra.PermiteEdicaoOcorrenciaIndividual)
                 throw helper.CriarErroValidacao("Recorrencia", "A regra atual não permite edição pontual da ocorrência.");
 
-            if (request.Recorrencia is not null)
+            // R2-BE-33: regra encerrada não é reescrita pela edição de uma ocorrência antiga.
+            if (request.Recorrencia is not null && !regra.Encerrada)
             {
                 regra.Atualizar(
                     helper.MapearTipoPeriodicidadeDominio(request.Recorrencia.TipoPeriodicidade),
@@ -84,6 +86,7 @@ public sealed class ContaPagarRecorrenciaService(
             request.DataCompra, request.ForcarProximaFatura);
 
         var dataVencimentoAnterior = conta.DataVencimento;
+        var cartaoIdAnterior = conta.CartaoId;
         var vencimentoEfetivo = contexto.DataVencimentoEfetivo;
         if (!vencimentoEfetivo.HasValue && contexto.CompraCartao && request.Recorrencia is not null)
             vencimentoEfetivo = FaturaCartaoCompetencia.Calcular(contexto.DataCompraCartao ?? request.DataEmissao,
@@ -97,13 +100,19 @@ public sealed class ContaPagarRecorrenciaService(
         await helper.SincronizarRateiosContaAsync(conta, cancellationToken);
 
         if (contexto.LiquidarNaCriacao &&
-            !await dbContext.MovimentacoesFinanceiras.AnyAsync(x => x.ContaPagarId == conta.Id, cancellationToken))
+            !await dbContext.MovimentacoesFinanceiras.AnyAsync(
+                x => x.ContaPagarId == conta.Id && x.StatusMovimentacaoId != StatusMovimentacao.CanceladaId, cancellationToken))
         {
             dbContext.MovimentacoesFinanceiras.AddRange(
                 ContaPagarSharedHelper.AplicarLiquidacaoAutomatica([conta], request.DataLiquidacao, request.ContaBancariaId!.Value));
         }
 
-        await ReatribuirFaturaCartaoSeNecessarioAsync(conta, dataVencimentoAnterior, cancellationToken);
+        // R2-BE-03: a guarda do início olha a fatura de origem; com o cartão/vencimento novos, a
+        // fatura de destino também não pode estar fechada ou paga.
+        if (conta.CartaoId != cartaoIdAnterior || conta.DataVencimento != dataVencimentoAnterior)
+            await helper.BloquearSeFaturaFechadaOuPagaAsync([conta], cancellationToken);
+
+        await ReatribuirFaturasCartaoAsync([(conta, cartaoIdAnterior, dataVencimentoAnterior)], cancellationToken);
 
         // Propagação para parcelas do mesmo grupo
         var propagarParcelas = conta.GrupoParcelamentoId.HasValue &&
@@ -119,20 +128,27 @@ public sealed class ContaPagarRecorrenciaService(
                          && x.StatusContaId != StatusConta.CanceladaId)
                 .ToListAsync(cancellationToken);
 
+            var estadosAnteriores = parcelasFuturas
+                .Select(x => (Conta: x, CartaoIdAnterior: x.CartaoId, DataVencimentoAnterior: x.DataVencimento))
+                .ToArray();
             foreach (var parcela in parcelasFuturas)
             {
                 helper.AtualizarParcelaDoGrupo(parcela, request);
                 await helper.SincronizarRateiosContaAsync(parcela, cancellationToken);
             }
+
+            // R2-BE-02/03: a troca ou retirada do cartão também leva as parcelas seguintes para
+            // outras faturas; valem a guarda de destino e o ajuste do vínculo com a fatura.
+            if (estadosAnteriores.Any(x => x.Conta.CartaoId != x.CartaoIdAnterior))
+                await helper.BloquearSeFaturaFechadaOuPagaAsync(parcelasFuturas, cancellationToken);
+            await ReatribuirFaturasCartaoAsync(estadosAnteriores, cancellationToken);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
         if (regraRecorrenciaCriadaId.HasValue)
         {
             var regra = await dbContext.RegrasRecorrencia.SingleAsync(x => x.Id == regraRecorrenciaCriadaId.Value, cancellationToken);
-            var horizonte = DataReferencia.Hoje(clock).AddMonths(6);
-            await GerarPorRegraAsync(regra, new DateOnly(horizonte.Year, horizonte.Month,
-                DateTime.DaysInMonth(horizonte.Year, horizonte.Month)), cancellationToken);
+            await GerarPorRegraAsync(regra, HorizonteRecorrencia.Limite(DataReferencia.Hoje(clock)), cancellationToken);
         }
 
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
@@ -143,6 +159,9 @@ public sealed class ContaPagarRecorrenciaService(
         var conta = await dbContext.ContasPagar.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (conta is null) return null;
 
+        // R2-BE-04: mesmas guardas da edição unitária.
+        helper.GarantirQueNaoEhContaDaFatura(conta);
+
         var regra = await helper.ObterRegraRecorrenciaObrigatoriaAsync(conta, cancellationToken);
         helper.ValidarRecorrencia(request.DataEmissao, request.Recorrencia, request.QuantidadeParcelas);
 
@@ -152,11 +171,19 @@ public sealed class ContaPagarRecorrenciaService(
             regra.DiaOrdemMensal, regra.DataInicio, regra.DataFim,
             regra.PermiteEdicaoOcorrenciaIndividual, regra.Observacao);
 
-        await helper.ValidarCriacaoOuAtualizacaoAsync(
+        // Referências (pessoas, forma, cartão, contas gerenciais) são as mesmas em todas as
+        // ocorrências: validadas uma única vez. A fatura de cada mês é verificada em lote abaixo.
+        var contexto = await helper.ValidarCriacaoOuAtualizacaoAsync(
             request.DataEmissao, request.RecebedorId, request.PagadorId,
             request.FormaPagamentoId, request.CartaoId, request.ContaBancariaId,
             request.DataLiquidacao, request.QuantidadeParcelas, request.Rateios, cancellationToken,
             request.DataCompra, request.ForcarProximaFatura);
+
+        // Em conta de cartão o vencimento é o da fatura da compra (como na edição unitária), não o
+        // vencimento informado no request: senão a série inteira mudaria de competência.
+        var requestBase = contexto.DataVencimentoEfetivo.HasValue
+            ? request with { DataVencimento = contexto.DataVencimentoEfetivo.Value }
+            : request;
 
         regra.Atualizar(
             helper.MapearTipoPeriodicidadeDominio(recorrencia.TipoPeriodicidade),
@@ -172,22 +199,29 @@ public sealed class ContaPagarRecorrenciaService(
             .Where(x => x.RegraRecorrenciaId == regra.Id &&
                         x.DataVencimento >= conta.DataVencimento &&
                         x.StatusContaId != StatusConta.LiquidadaId &&
+                        x.StatusContaId != StatusConta.ParcialId &&
                         x.StatusContaId != StatusConta.CanceladaId)
             .OrderBy(x => x.DataVencimento)
             .ToListAsync(cancellationToken);
 
+        // Fatura de origem de cada ocorrência afetada.
+        await helper.BloquearSeFaturaFechadaOuPagaAsync(contasFuturas, cancellationToken);
+
+        var estadosAnteriores = contasFuturas
+            .Select(x => (Conta: x, CartaoIdAnterior: x.CartaoId, DataVencimentoAnterior: x.DataVencimento))
+            .ToArray();
+        var vencimentoReferencia = conta.DataVencimento;
         foreach (var contaFutura in contasFuturas)
         {
-            var mesOffset = RecorrenciaDateHelper.CalculateMonthOffset(conta.DataVencimento, contaFutura.DataVencimento);
-            var requestAjustado = ContaPagarSharedHelper.AjustarRequestParaMes(request, mesOffset);
+            var mesOffset = RecorrenciaDateHelper.CalculateMonthOffset(vencimentoReferencia, contaFutura.DataVencimento);
+            var requestAjustado = ContaPagarSharedHelper.AjustarRequestParaMes(requestBase, mesOffset);
             helper.AtualizarContaExistente(contaFutura, requestAjustado);
             await helper.SincronizarRateiosContaAsync(contaFutura, cancellationToken);
-            await helper.ValidarCriacaoOuAtualizacaoAsync(
-                requestAjustado.DataEmissao, requestAjustado.RecebedorId, requestAjustado.PagadorId,
-                requestAjustado.FormaPagamentoId, requestAjustado.CartaoId, requestAjustado.ContaBancariaId,
-                requestAjustado.DataLiquidacao, requestAjustado.QuantidadeParcelas, requestAjustado.Rateios, cancellationToken,
-                requestAjustado.DataCompra, request.ForcarProximaFatura);
         }
+
+        // Fatura de destino (cartão ou vencimento novos) e vínculo com a fatura.
+        await helper.BloquearSeFaturaFechadaOuPagaAsync(contasFuturas, cancellationToken);
+        await ReatribuirFaturasCartaoAsync(estadosAnteriores, cancellationToken);
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
@@ -202,6 +236,9 @@ public sealed class ContaPagarRecorrenciaService(
 
         if (!regra.Ativa)
             throw helper.CriarErroValidacao("Recorrencia", "A recorrência está pausada ou encerrada.");
+
+        // R2-BE-31: a geração manual pode passar do horizonte rolante, mas tem teto.
+        HorizonteRecorrencia.ValidarGeracaoManual(request.AteData, DataReferencia.Hoje(clock));
 
         await GerarPorRegraAsync(regra, request.AteData, cancellationToken);
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
@@ -235,8 +272,7 @@ public sealed class ContaPagarRecorrenciaService(
 
         if (template.CartaoId.HasValue)
         {
-            var horizonte = (dataReferencia ?? DataReferencia.Hoje(clock)).AddMonths(6);
-            var limite = new DateOnly(horizonte.Year, horizonte.Month, DateTime.DaysInMonth(horizonte.Year, horizonte.Month));
+            var limite = HorizonteRecorrencia.Limite(dataReferencia ?? DataReferencia.Hoje(clock));
             if (ateData > limite) ateData = limite;
             var cartao = await dbContext.Cartoes.AsNoTracking()
                 .SingleAsync(x => x.Id == template.CartaoId.Value, cancellationToken);
@@ -344,50 +380,49 @@ public sealed class ContaPagarRecorrenciaService(
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
     }
 
-    private async Task BloquearSeFaturaFechadaOuPagaAsync(ContaPagar conta, CancellationToken cancellationToken)
-    {
-        if (!conta.CartaoId.HasValue) return;
-
-        var cartao = await dbContext.Cartoes.AsNoTracking()
-            .SingleOrDefaultAsync(x => x.Id == conta.CartaoId.Value, cancellationToken);
-        if (cartao is null) return;
-
-        var competencia = FaturaCartaoCompetencia.CalcularPorDataVencimento(
-            conta.DataVencimento, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura).Competencia;
-
-        var fatura = await dbContext.FaturasCartao.AsNoTracking()
-            .FirstOrDefaultAsync(x => x.CartaoId == conta.CartaoId.Value && x.Competencia == competencia, cancellationToken);
-
-        if (fatura is null) return;
-
-        if (fatura.Status == StatusFaturaCartao.Fechada || fatura.Status == StatusFaturaCartao.Paga)
-        {
-            throw helper.CriarErroValidacao("Fatura", "Não é permitido editar ou estornar lançamentos de faturas fechadas ou liquidadas.");
-        }
-    }
-
-    private async Task ReatribuirFaturaCartaoSeNecessarioAsync(
-        ContaPagar conta,
-        DateOnly dataVencimentoAnterior,
+    /// <summary>
+    /// R2-BE-02: mantém <see cref="ContaPagar.FaturaCartaoId"/> coerente com o cartão e o vencimento
+    /// depois de uma edição. Sem cartão, o vínculo é desfeito (senão a conta passaria a ser tratada
+    /// como a conta consolidada da fatura); com cartão ou vencimento trocados, aponta para a fatura
+    /// da nova competência, ou fica sem vínculo até ela existir.
+    /// </summary>
+    private async Task ReatribuirFaturasCartaoAsync(
+        IReadOnlyCollection<(ContaPagar Conta, Guid? CartaoIdAnterior, DateOnly DataVencimentoAnterior)> contas,
         CancellationToken cancellationToken)
     {
-        if (!conta.CartaoId.HasValue) return;
-        if (conta.DataVencimento == dataVencimentoAnterior) return;
+        var alteradas = new List<ContaPagar>();
+        foreach (var (conta, cartaoIdAnterior, dataVencimentoAnterior) in contas)
+        {
+            if (!conta.CartaoId.HasValue)
+            {
+                if (cartaoIdAnterior.HasValue && conta.FaturaCartaoId.HasValue) conta.ReatribuirFaturaCartao(null);
+                continue;
+            }
 
-        var cartao = await dbContext.Cartoes
-            .AsNoTracking()
-            .SingleOrDefaultAsync(x => x.Id == conta.CartaoId.Value, cancellationToken);
+            if (conta.CartaoId != cartaoIdAnterior || conta.DataVencimento != dataVencimentoAnterior)
+                alteradas.Add(conta);
+        }
 
-        if (cartao is null) return;
+        if (alteradas.Count == 0) return;
 
-        var novaCompetencia = FaturaCartaoCompetencia.CalcularPorDataVencimento(
-            conta.DataVencimento,
-            cartao.DiaFechamentoFatura,
-            cartao.DiaVencimentoFatura).Competencia;
+        var cartaoIds = alteradas.Select(x => x.CartaoId!.Value).Distinct().ToArray();
+        var cartoes = await dbContext.Cartoes.AsNoTracking()
+            .Where(x => cartaoIds.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
+        var faturas = (await dbContext.FaturasCartao.AsNoTracking()
+                .Where(x => cartaoIds.Contains(x.CartaoId))
+                .Select(x => new { x.Id, x.CartaoId, x.Competencia })
+                .ToListAsync(cancellationToken))
+            .GroupBy(x => (x.CartaoId, x.Competencia))
+            .ToDictionary(g => g.Key, g => g.First().Id);
 
-        var novaFatura = await dbContext.FaturasCartao
-            .FirstOrDefaultAsync(x => x.CartaoId == conta.CartaoId.Value && x.Competencia == novaCompetencia, cancellationToken);
+        foreach (var conta in alteradas)
+        {
+            if (!cartoes.TryGetValue(conta.CartaoId!.Value, out var cartao)) continue;
 
-        conta.ReatribuirFaturaCartao(novaFatura?.Id);
+            var competencia = ItensDaFatura.CompetenciaDaCompra(conta.DataVencimento, cartao);
+            conta.ReatribuirFaturaCartao(
+                faturas.TryGetValue((cartao.Id, competencia), out var faturaId) ? faturaId : null);
+        }
     }
 }

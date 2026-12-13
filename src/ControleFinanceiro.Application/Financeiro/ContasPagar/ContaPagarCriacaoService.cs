@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Financeiro.Recorrencias;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
@@ -26,11 +27,7 @@ public sealed class ContaPagarCriacaoService(
     ExecucaoIdempotente idempotente,
     IClock clock) : IContaPagarCriacaoService
 {
-    private DateOnly HorizonteSeisMeses()
-    {
-        var horizonte = DataReferencia.Hoje(clock).AddMonths(6);
-        return new DateOnly(horizonte.Year, horizonte.Month, DateTime.DaysInMonth(horizonte.Year, horizonte.Month));
-    }
+    private DateOnly HorizonteSeisMeses() => HorizonteRecorrencia.Limite(DataReferencia.Hoje(clock));
 
     public Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, CancellationToken cancellationToken) =>
         CriarAsync(request, OrigemLancamento.Manual, cancellationToken);

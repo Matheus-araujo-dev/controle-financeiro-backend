@@ -56,3 +56,16 @@ Regras:
   necessidade (não há dado de uso para afirmar assinatura esquecida).
 
 Os sinais exigem revisão humana: resultado vazio não garante ausência de cobranças indevidas.
+
+## Compra de cartão e fatura (rodada 2)
+
+- Só a conta consolidada da fatura é liquidada. Liquidar direto uma compra de cartão (vinculada ou não a
+  fatura) devolve 400: o pagamento é feito pela fatura.
+- Editar uma compra trocando o cartão ou o vencimento reatribui o vínculo com a fatura; retirar o cartão
+  limpa o vínculo. A fatura de destino também é conferida: se estiver fechada ou paga, a edição é recusada.
+- Remover da fatura é recusado quando algum reembolso das parcelas já foi recebido (total ou parcialmente);
+  remover parcelas do meio só apaga os reembolsos e anexos das parcelas removidas.
+- O saldo atual da conta bancária, como o do dashboard, considera as movimentações realizadas até hoje;
+  movimentação com data futura ainda não entra.
+- No fechamento mensal, os totais de vencidos de contas a pagar ignoram a conta consolidada da fatura, como
+  os demais totais.

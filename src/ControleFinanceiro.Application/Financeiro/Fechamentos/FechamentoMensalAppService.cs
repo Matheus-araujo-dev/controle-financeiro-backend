@@ -51,8 +51,28 @@ public sealed class FechamentoMensalAppService(IAppDbContext db, ICurrentUser cu
             throw new InvalidOperationException("O mês já está fechado.");
         }
 
-        await db.SaveChangesAsync(cancellationToken);
-        return await MontarRespostaAsync(competencia, periodo.Inicio, periodo.Fim, cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ConflitoDeGravacaoConcorrente.Eh(ex) || ex is DbUpdateConcurrencyException)
+        {
+            // R2-BE-11: outra requisição fechou o mesmo mês entre a leitura e a gravação (índice
+            // único da competência ou token de concorrência). Mesma resposta de "já fechado".
+            db.LimparChangeTracker();
+            throw new InvalidOperationException("O mês já está fechado.");
+        }
+
+        // R2-BE-11: o diagnóstico acabou de ser calculado; só o estado do fechamento mudou.
+        return diagnostico with
+        {
+            Status = fechamento.Status.ToString(),
+            FechadoPorUsuarioId = fechamento.FechadoPorUsuarioId,
+            FechadoEmUtc = fechamento.FechadoEmUtc,
+            ReabertoPorUsuarioId = fechamento.ReabertoPorUsuarioId,
+            ReabertoEmUtc = fechamento.ReabertoEmUtc,
+            JustificativaReabertura = fechamento.JustificativaReabertura
+        };
     }
 
     public Task<FechamentoMensalResponse> ReabrirAsync(string competencia, string justificativa, CancellationToken cancellationToken) =>
@@ -83,10 +103,12 @@ public sealed class FechamentoMensalAppService(IAppDbContext db, ICurrentUser cu
         var totalReceitas = await contasReceber.SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m;
         var totalPendente = (await pendentesPagar.SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m)
             + (await pendentesReceber.SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m);
-        var totalVencido = (await contasPagar.Where(x => x.StatusContaId == StatusConta.VencidaId).SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m)
+        // R2-BE-11: mesma base dos pendentes (sem a conta consolidada da fatura): a fatura vencida já
+        // aparece pelas compras em aberto; contar também a conta dela bloquearia o mês duas vezes.
+        var totalVencido = (await despesas.Where(x => x.StatusContaId == StatusConta.VencidaId).SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m)
             + (await contasReceber.Where(x => x.StatusContaId == StatusConta.VencidaId).SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m);
         var qtdPendentes = await pendentesPagar.CountAsync(ct) + await pendentesReceber.CountAsync(ct);
-        var qtdVencidos = await contasPagar.CountAsync(x => x.StatusContaId == StatusConta.VencidaId, ct) + await contasReceber.CountAsync(x => x.StatusContaId == StatusConta.VencidaId, ct);
+        var qtdVencidos = await despesas.CountAsync(x => x.StatusContaId == StatusConta.VencidaId, ct) + await contasReceber.CountAsync(x => x.StatusContaId == StatusConta.VencidaId, ct);
         var qtdSemCategoria = await despesas.CountAsync(x => !db.RateiosContaGerencial.Any(r => r.ContaPagarId == x.Id), ct)
             + await contasReceber.CountAsync(x => !db.RateiosContaGerencial.Any(r => r.ContaReceberId == x.Id), ct);
         var qtdSemResponsavel = await despesas.CountAsync(x => x.PagadorId == null, ct) + await contasReceber.CountAsync(x => x.RecebedorId == null, ct);

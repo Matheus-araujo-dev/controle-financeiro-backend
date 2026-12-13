@@ -89,7 +89,9 @@ public sealed class ContaReceberLiquidacaoService(
         {
             statusFinal = saldoFinal < valorReferenciaConta ? StatusConta.ParcialId : StatusConta.LiquidadaId;
 
-            if (!deveAtualizarValor && conta.RegraRecorrenciaId.HasValue && request.AtualizarRecorrencia)
+            // R2-BE-05: só a quitação integral em um único recebimento representa o valor da conta.
+            if (!deveAtualizarValor && statusFinal == StatusConta.LiquidadaId && saldoJaLiquidado == 0 &&
+                conta.RegraRecorrenciaId.HasValue && request.AtualizarRecorrencia)
             {
                 var novosRateiosRecorrencia = await helper.RecalcularRateiosAsync(conta.Id, request.ValorLiquidacao, cancellationToken);
                 await AtualizarRecorrenciaAsync(conta, request.ValorLiquidacao, novosRateiosRecorrencia, cancellationToken);

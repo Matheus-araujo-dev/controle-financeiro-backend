@@ -28,8 +28,16 @@ public sealed class MuseLlmController(
     IAppDbContext db,
     ICurrentUser currentUser,
     IClock clock,
+    IConfiguration configuration,
     ILogger<MuseLlmController> logger) : ApiControllerBase
 {
+    /// <summary>
+    /// R2-BE-38: quando configurado, só a API key cujo nome começa com este prefixo opera a fila
+    /// (ex.: <c>muse-worker</c>); as demais integrações da família deixam de ler as conversas e de
+    /// injetar respostas. Vazio (padrão) mantém o comportamento anterior.
+    /// </summary>
+    public const string ChavePrefixoNomeWorker = "LlmProvider:Muse:PrefixoNomeChaveWorker";
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -146,6 +154,11 @@ public sealed class MuseLlmController(
         if (currentUser.FamiliaId is null)
             return false;
 
-        return string.Equals(currentUser.Papel, "Agente", StringComparison.OrdinalIgnoreCase);
+        if (!string.Equals(currentUser.Papel, "Agente", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var prefixo = configuration[ChavePrefixoNomeWorker];
+        return string.IsNullOrWhiteSpace(prefixo)
+            || (User.Identity?.Name ?? string.Empty).StartsWith(prefixo.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 }

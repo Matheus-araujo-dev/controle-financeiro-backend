@@ -1,8 +1,10 @@
+using ControleFinanceiro.Api.Configuration;
 using ControleFinanceiro.Application.Financeiro.Recorrencias;
 using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ControleFinanceiro.Api.Controllers;
 
@@ -31,6 +33,7 @@ public sealed class RecorrenciasController(RecorrenciaAppService service, IClock
     }
 
     [HttpPost("{id:guid}/pausar")]
+    [EnableRateLimiting(RateLimitPolicies.StandardPolicy)]
     [ProducesResponseType(typeof(RecorrenciaListItemResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<RecorrenciaListItemResponse>> Pausar(Guid id, CancellationToken cancellationToken)
@@ -40,6 +43,7 @@ public sealed class RecorrenciasController(RecorrenciaAppService service, IClock
     }
 
     [HttpPost("{id:guid}/retomar")]
+    [EnableRateLimiting(RateLimitPolicies.StandardPolicy)]
     [ProducesResponseType(typeof(RecorrenciaListItemResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<RecorrenciaListItemResponse>> Retomar(Guid id, CancellationToken cancellationToken)
@@ -56,6 +60,7 @@ public sealed class RecorrenciasController(RecorrenciaAppService service, IClock
         => Ok(await service.EncerrarAsync(id, cancellationToken));
 
     [HttpPost("gerar-ocorrencias")]
+    [EnableRateLimiting(RateLimitPolicies.StandardPolicy)]
     [ProducesResponseType(typeof(GerarOcorrenciasResultResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<GerarOcorrenciasResultResponse>> GerarOcorrencias(CancellationToken cancellationToken)
     {

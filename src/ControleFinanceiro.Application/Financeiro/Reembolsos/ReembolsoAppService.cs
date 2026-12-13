@@ -123,7 +123,7 @@ public sealed class ReembolsoAppService(
                 var rateiosParcela = ParcelamentoHelper.DistribuirRateios(rateios, valorParcela, request.ValorTotal);
 
                 var descricaoParcela = quantidadeParcelas > 1
-                    ? AjustarDescricaoParcela(request.Descricao, iParcela + 1, quantidadeParcelas)
+                    ? ContaReceber.AjustarDescricaoParcela(request.Descricao, iParcela + 1, quantidadeParcelas)
                     : request.Descricao;
 
                 var conta = ContaReceber.Criar(
@@ -234,16 +234,4 @@ public sealed class ReembolsoAppService(
 
     private static IReadOnlyCollection<RateioPlano> ConverterRateios(IReadOnlyList<RateioRequest> rateios) =>
         rateios.Select(r => RateioPlano.Create(r.ContaGerencialId, r.Valor)).ToArray();
-
-    private static readonly System.Text.RegularExpressions.Regex _parcelaRegex = new(
-        @"(?<!\d)(?<atual>\d{1,2})\s*/\s*(?<total>\d{1,2})(?!\d)",
-        System.Text.RegularExpressions.RegexOptions.Compiled |
-        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-
-    private static string AjustarDescricaoParcela(string descricao, int numeroParcela, int quantidadeParcelas)
-    {
-        if (string.IsNullOrWhiteSpace(descricao)) return descricao;
-        var semMarcador = _parcelaRegex.Replace(descricao, string.Empty).Trim();
-        return $"{semMarcador} {numeroParcela}/{quantidadeParcelas}";
-    }
 }

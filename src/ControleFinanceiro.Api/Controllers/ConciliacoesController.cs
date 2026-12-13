@@ -55,6 +55,8 @@ public sealed class ConciliacoesController(ConciliacaoAppService service) : ApiC
         return response is null ? NotFoundResponse() : Ok(response);
     }
 
+    // CC-10: ações como POST, igual à conciliação de fatura; o PATCH fica como alias de compatibilidade.
+    [HttpPost("{conciliacaoId:guid}/itens/{itemId:guid}/conciliar")]
     [HttpPatch("{conciliacaoId:guid}/itens/{itemId:guid}/conciliar")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
@@ -67,6 +69,7 @@ public sealed class ConciliacoesController(ConciliacaoAppService service) : ApiC
             ? NoContent() : NotFoundResponse();
     }
 
+    [HttpPost("{conciliacaoId:guid}/itens/{itemId:guid}/ignorar")]
     [HttpPatch("{conciliacaoId:guid}/itens/{itemId:guid}/ignorar")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]

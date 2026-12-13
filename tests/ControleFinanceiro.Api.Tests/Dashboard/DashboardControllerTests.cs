@@ -1073,6 +1073,17 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         response.Itens.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(13)]
+    public async Task GetComparativoMensal_MesesForaDoIntervalo_DeveRetornar400(int meses)
+    {
+        using var client = _factory.CreateClient();
+        var resp = await client.GetAsync($"/api/v1/dashboard/comparativo-mensal?meses={meses}");
+        resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await resp.Content.ReadAsStringAsync()).Should().Contain("Meses");
+    }
+
     [Fact]
     public async Task GetComparativoMensal_DeveRetornarOkComItens()
     {

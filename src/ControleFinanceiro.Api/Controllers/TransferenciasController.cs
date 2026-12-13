@@ -44,6 +44,8 @@ public sealed class TransferenciasController(TransferenciaAppService service) : 
         return CreatedAtAction(nameof(ObterPorId), new { id = response.Id }, response);
     }
 
+    // CC-10: cancelar é uma ação (POST .../cancelar). O DELETE fica como alias de compatibilidade.
+    [HttpPost("{id:guid}/cancelar")]
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(typeof(TransferenciaResumoResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]

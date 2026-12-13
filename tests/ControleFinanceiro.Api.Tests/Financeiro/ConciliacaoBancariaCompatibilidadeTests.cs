@@ -53,9 +53,15 @@ public sealed class ConciliacaoBancariaCompatibilidadeTests(CustomWebApplication
         var lista = (await client.GetFromJsonAsync<ConciliacaoResumoResponse[]>("/api/v1/conciliacoes"))!;
         lista.Should().ContainSingle(x => x.Id == session.Id && x.ContaBancariaId == fixture.ContaBancariaId);
         var itens = session.Itens.OrderBy(x => x.Data).ToArray();
-        (await client.PatchAsJsonAsync($"/api/v1/conciliacoes/{session.Id}/itens/{itens[0].Id}/conciliar", new { movimentacaoId = (Guid?)null }))
+        // CC-10: o CSV exercita as rotas POST novas; o OFX, os PATCH mantidos por compatibilidade.
+        var viaPost = nome.EndsWith(".csv", StringComparison.Ordinal);
+        var conciliarUrl = $"/api/v1/conciliacoes/{session.Id}/itens/{itens[0].Id}/conciliar";
+        var ignorarUrl = $"/api/v1/conciliacoes/{session.Id}/itens/{itens[1].Id}/ignorar";
+        (viaPost
+                ? await client.PostAsJsonAsync(conciliarUrl, new { movimentacaoId = (Guid?)null })
+                : await client.PatchAsJsonAsync(conciliarUrl, new { movimentacaoId = (Guid?)null }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
-        (await client.PatchAsync($"/api/v1/conciliacoes/{session.Id}/itens/{itens[1].Id}/ignorar", null))
+        (viaPost ? await client.PostAsync(ignorarUrl, null) : await client.PatchAsync(ignorarUrl, null))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         var final = (await client.GetFromJsonAsync<ConciliacaoDetalheResponse>($"/api/v1/conciliacoes/{session.Id}"))!;
         final.Status.Should().Be("Concluida");

@@ -210,6 +210,29 @@ public sealed class PlanosControllerTests(CustomWebApplicationFactory factory) :
     }
 
     [Fact]
+    public async Task Delete_DeveCancelarPlano_PeloPostCancelar()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var contaId = await CriarContaBancariaAsync(client);
+        var createResp = await client.PostAsJsonAsync("/api/v1/planos", new
+        {
+            nome = "Plano Cancelar",
+            valorMensal = 150m,
+            numParcelas = 3,
+            contaBancariaCaixaId = contaId
+        });
+        var criado = await createResp.Content.ReadFromJsonAsync<PlanoResumoResponse>();
+
+        var deleteResp = await client.PostAsync($"/api/v1/planos/{criado!.Id}/cancelar", null);
+
+        deleteResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var plano = await deleteResp.Content.ReadFromJsonAsync<PlanoResumoResponse>();
+        plano!.Cancelado.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Post_QuandoDadosInvalidos_DeveRetornar400()
     {
         await _factory.ResetDatabaseAsync();

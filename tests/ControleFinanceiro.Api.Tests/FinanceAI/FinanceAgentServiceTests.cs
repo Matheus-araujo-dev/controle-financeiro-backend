@@ -384,6 +384,73 @@ public sealed class FinanceAgentServiceTests : IAsyncLifetime
         definicao.Description.Should().Contain("aguardando_confirmacao");
     }
 
+    // LOG-11: resposta de texto cortada pelo limite de tokens pede continuação e junta as partes.
+    [Fact]
+    public async Task Processar_TextoCortadoPorMaxTokens_PedeContinuacaoEJuntaAsPartes()
+    {
+        var llm = new LlmGravador(
+            new LlmCompletion("Primeira parte", [], new LlmUsage(1, 1), "max_tokens"),
+            new LlmCompletion(" e segunda parte.", [], new LlmUsage(1, 1), "end_turn"));
+
+        var resposta = await Criar(llm).ProcessarAsync(Pedido("explique"), CancellationToken.None);
+
+        resposta.Resposta.Should().Be("Primeira parte e segunda parte.");
+        llm.Requisicoes.Should().HaveCount(2);
+        llm.Requisicoes[1].Messages.Select(m => m.Role).Should().Equal(LlmRole.User, LlmRole.Assistant, LlmRole.User);
+        llm.Requisicoes[1].Messages[1].Content.Should().Be("Primeira parte");
+    }
+
+    // LOG-11: continuação limitada; se ainda cortar, avisa o usuário em vez de parecer completa.
+    [Fact]
+    public async Task Processar_TextoSempreCortado_AvisaQueARespostaFoiCortada()
+    {
+        var cortadas = Enumerable.Range(0, 5).Select(i => new LlmCompletion($"parte{i} ", [], new LlmUsage(1, 1), "max_tokens")).ToArray();
+        var llm = new LlmGravador(cortadas);
+
+        var resposta = await Criar(llm).ProcessarAsync(Pedido("explique"), CancellationToken.None);
+
+        llm.Requisicoes.Count.Should().BeLessThan(5);
+        resposta.Resposta.Should().Contain("cortada");
+    }
+
+    // LOG-11: chamada de ferramenta cortada pelo limite não é executada com JSON incompleto.
+    [Fact]
+    public async Task Processar_FerramentaCortadaPorMaxTokens_NaoExecutaEPedeParaDividir()
+    {
+        var tool = new ContarPessoasTool(_db);
+        var llm = new LlmGravador(
+            new LlmCompletion(null, [new LlmToolCall(tool.Name, """{"itens":[{"a":1},""", "t1")], new LlmUsage(1, 1), "max_tokens"),
+            Texto("Vou dividir."));
+
+        var resposta = await Criar(llm, tool).ProcessarAsync(Pedido("conte"), CancellationToken.None);
+
+        tool.TotalPessoasVisiveis.Should().Be(0);
+        resposta.Resposta.Should().Be("Vou dividir.");
+        var aviso = llm.Requisicoes[1].Messages[^1];
+        aviso.Role.Should().Be(LlmRole.User);
+        aviso.Content.Should().Contain("limite");
+        llm.Requisicoes[1].Messages.Should().NotContain(m => m.ToolCalls != null);
+    }
+
+    // LOG-27: o uso de tokens de uma rodada não é repetido em cada chamada da rodada.
+    [Fact]
+    public async Task Processar_DuasChamadasNaMesmaRodada_TokensDaRodadaContamUmaVez()
+    {
+        var tool = new ContarPessoasTool(_db);
+        var llm = new LlmGravador(
+            new LlmCompletion(null, [new LlmToolCall(tool.Name, "{}", "a"), new LlmToolCall(tool.Name, "{}", "b")], new LlmUsage(100, 10), "tool_use"),
+            new LlmCompletion("ok", [], new LlmUsage(50, 5), "end_turn"));
+
+        var resposta = await Criar(llm, tool).ProcessarAsync(Pedido("conte"), CancellationToken.None);
+
+        var chamadas = await _db.AiToolCalls.AsNoTracking().ToListAsync();
+        chamadas.Should().HaveCount(2);
+        chamadas.Sum(c => c.TokensEntrada + c.TokensSaida).Should().Be(110);
+        var assistente = await _db.AiMensagens.AsNoTracking().SingleAsync(m => m.ConversaId == resposta.ConversaId && m.Papel == "assistant");
+        (assistente.TokensEntrada + assistente.TokensSaida).Should().Be(165);
+        chamadas.Should().OnlyContain(c => c.MensagemId == assistente.Id);
+    }
+
     // INT-41: falha do modelo numa rodada posterior não apaga o rastro do que já foi executado.
     [Fact]
     public async Task Processar_FalhaDoModeloDepoisDeFerramenta_GravaMensagemEChamadaAntesDePropagar()

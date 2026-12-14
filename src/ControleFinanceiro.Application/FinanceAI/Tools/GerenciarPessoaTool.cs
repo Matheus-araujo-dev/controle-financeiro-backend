@@ -9,7 +9,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// Adaptador do agente para o cadastro de pessoas: converte os argumentos e delega ao
 /// <see cref="PessoaAppService"/> (mesmas regras da tela, sem cópia no agente — ARQ-01).
 /// </summary>
-public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) : IFinanceTool
+public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_pessoa";
     public string Description => "Gerencia pessoas (fornecedores, clientes, responsáveis): criar, atualizar, ativar ou inativar. Para buscar pessoas, use listar_pessoas.";

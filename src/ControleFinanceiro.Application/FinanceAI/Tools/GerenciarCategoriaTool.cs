@@ -7,7 +7,7 @@ using ControleFinanceiro.SharedKernel.Abstractions;
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 /// <summary>Adaptador do agente para categorias: delega ao <see cref="ContaGerencialAppService"/> (ARQ-01).</summary>
-public sealed class GerenciarCategoriaTool(ContaGerencialAppService categorias, IClock clock) : IFinanceTool
+public sealed class GerenciarCategoriaTool(ContaGerencialAppService categorias, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_categoria";
     public string Description => "Gerencia categorias financeiras (contas gerenciais): criar nova ou atualizar existente. Apenas administradores. Para ver a árvore de categorias, use listar_categorias.";

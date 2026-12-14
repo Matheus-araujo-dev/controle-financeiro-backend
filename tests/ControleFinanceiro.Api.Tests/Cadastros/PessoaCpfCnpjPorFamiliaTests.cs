@@ -127,9 +127,11 @@ public sealed class PessoaCpfCnpjPorFamiliaTests(CustomWebApplicationFactory fac
         var executor = services.GetRequiredService<IExecutorFerramentas>();
         var contexto = new ToolContext(familia, Guid.NewGuid(), PapelFamilia.Administrador, "Família Teste");
 
-        // Escrita exige confirmação: a primeira chamada só devolve o resumo e o código.
+        // Escrita exige confirmação: a primeira chamada valida (simulação) e só devolve
+        // o resumo e o código — operação inválida já volta como erro, sem código.
         var resumo = JsonNode.Parse((await executor.ExecutarAsync(ferramenta, entrada, contexto, CancellationToken.None)).Saida)!.AsObject();
-        resumo["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao");
+        if (resumo["status"]?.GetValue<string>() != "aguardando_confirmacao")
+            return resumo;
         var confirmada = JsonNode.Parse(entrada)!.AsObject();
         confirmada["confirmacao"] = resumo["confirmacao"]!.GetValue<string>();
 

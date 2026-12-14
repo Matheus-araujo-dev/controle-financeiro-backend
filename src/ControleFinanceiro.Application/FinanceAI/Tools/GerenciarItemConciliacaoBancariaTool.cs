@@ -1,11 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Conciliacao;
+using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Contracts.Conciliacao;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarItemConciliacaoBancariaTool(ConciliacaoAppService conciliacao) : IFinanceTool
+public sealed class GerenciarItemConciliacaoBancariaTool(ConciliacaoAppService conciliacao) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_item_conciliacao_bancaria";
     public string Description => "Concilia ou ignora um item de conciliação bancária. Para conciliar, vincule a uma movimentação existente (use a sugestão automática quando disponível).";

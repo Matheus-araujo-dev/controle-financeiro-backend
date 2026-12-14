@@ -7,7 +7,7 @@ using ControleFinanceiro.SharedKernel.Abstractions;
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 /// <summary>Adaptador do agente para contas bancárias: delega ao <see cref="ContaBancariaAppService"/> (ARQ-01).</summary>
-public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, IClock clock) : IFinanceTool
+public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_conta_bancaria";
     public string Description => "Gerencia contas bancárias: criar nova ou atualizar existente. As contas cadastradas vêm em carregar_contexto.";

@@ -40,6 +40,19 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   `aguardando_confirmacao` (resumo dos argumentos + código) e nada grava; só a
   chamada repetida com os mesmos argumentos e o código executa. O schema e a
   descrição enviados ao modelo/cliente MCP ganham o campo `confirmacao`.
+* **Validar antes de confirmar** (paridade MCP × telas): campo fora do
+  `inputSchema` (typo incluído, também aninhado) é recusado com erro claro e
+  sugestão do campo certo — schema enviado leva `additionalProperties: false`.
+  Nas escritas genéricas só-banco (`IFerramentaComSimulacaoPrevia`), a primeira
+  chamada simula a execução inteira com rollback (`ISimulacaoEscrita`): operação
+  inválida pelos bloqueios do AppService da tela é recusada sem código, e o
+  usuário nunca confirma um resumo que ainda vai falhar. Ferramentas com efeito
+  externo (LLM/fila, arquivo: `confirmar_importacao_fatura`,
+  `iniciar_conciliacao_*`, `gerenciar_importacao_whatsapp`) não simulam — o
+  rollback não desfaz o efeito — e validam na execução confirmada.
+  `vincular_item_conciliacao` aceita `aceitarParcelaDivergente` e
+  `gerenciar_compra_planejada` tem a ação `realizar` (gera o lançamento igual à
+  tela; `comprar` só muda o status).
 * **Confirmação guardada no servidor** (SEG-12): o código é aleatório, vale 15
   minutos e fica em `confirmacoes_agente` (só o hash), preso à ferramenta, à
   família, ao usuário e a uma impressão SHA-256 dos dados. Ele só é aceito num

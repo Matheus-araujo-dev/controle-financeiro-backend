@@ -9,7 +9,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// Adaptador do agente para metas de orçamento: delega ao <see cref="OrcamentoAppService"/>
 /// (ARQ-01), que só aceita categorias de despesa sem filhas, como na tela.
 /// </summary>
-public sealed class GerenciarMetaOrcamentoTool(OrcamentoAppService orcamentos, IClock clock) : IFinanceTool
+public sealed class GerenciarMetaOrcamentoTool(OrcamentoAppService orcamentos, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_meta_orcamento";
     public string Description => "Cria, atualiza ou exclui metas de orçamento por categoria e competência. Criar numa categoria/competência que já tem meta atualiza o valor. Para consultar metas vs realizado, use buscar_metas_orcamento.";

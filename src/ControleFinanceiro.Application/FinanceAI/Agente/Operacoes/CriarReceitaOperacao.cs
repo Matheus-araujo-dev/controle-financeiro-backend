@@ -191,7 +191,7 @@ public sealed class CriarReceitaOperacao(
             contaBancaria = conta.ContaBancariaNome,
             liquidada = conta.DataLiquidacao.HasValue,
             recorrencia = conta.Recorrencia is { } regra
-                ? new { id = regra.Id, diaVencimento = regra.DiaOrdemMensal, dataInicio = regra.DataInicio, dataFim = regra.DataFim, ativa = regra.Ativa }
+                ? (object)new { id = regra.Id, diaVencimento = regra.DiaOrdemMensal, dataInicio = regra.DataInicio, dataFim = regra.DataFim, ativa = regra.Ativa }
                 : null
         };
     }

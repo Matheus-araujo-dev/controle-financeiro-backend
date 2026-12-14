@@ -231,7 +231,7 @@ public sealed class AlterarLancamentoOperacao(
         rateios,
         recorrencia = regra is null
             ? null
-            : new { id = regra.Id, diaVencimento = regra.DiaOrdemMensal, dataInicio = regra.DataInicio, dataFim = regra.DataFim, ativa = regra.Ativa }
+            : (object)new { id = regra.Id, diaVencimento = regra.DiaOrdemMensal, dataInicio = regra.DataInicio, dataFim = regra.DataFim, ativa = regra.Ativa }
     };
 
     private sealed record Alteracao(

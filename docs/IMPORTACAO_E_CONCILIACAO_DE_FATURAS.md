@@ -63,12 +63,23 @@ A chave do estabelecimento ignora o sufixo de parcela, prefixos de intermediador
 pedido e acentuação; chaves antigas continuam sendo encontradas e são regravadas no formato novo quando o
 item é confirmado de novo.
 
-O pagador padrão do cartão (`Cartao.PagadorPadraoId`, opcional) vai na sessão como `pagadorPadraoId`.
+O pagador padrão do cartão (`Cartao.PagadorPadraoId`, opcional) vai na sessão como `pagadorPadraoId`; sem
+ele, vai o único pagador ativo da família, quando há só um (mesma regra da confirmação pelo agente). Com
+vários pagadores e nenhum padrão no cartão o campo vem nulo e a tela pede o pagador item a item.
 
 Só os itens que memória e histórico não resolvem recebem `sugestao`: `cadastro` quando o nome do
 estabelecimento casa com um recebedor cadastrado, `ia` quando vem do modelo de linguagem. A chamada ao modelo
 tem tempo limitado no envio (`ConciliacaoSugestaoOptions.LimiteNoEnvio`, 8 segundos) e lentidão ou falha nunca
 impedem a abertura da revisão; `POST .../conciliacoes/{id}/sugerir` pede de novo sob demanda.
+
+O modelo recebe o plano de contas com código, caminho completo e tipo de cada conta lançável (ex.:
+`"2.04.01 Veículo > Manutenção" (tipo:Despesa; id:…)`), os recebedores e os pagadores cadastrados. O prompt
+pede para deduzir o ramo do estabelecimento pelo nome e por conhecimento geral, mesmo sem cadastro nem
+histórico (oficina → manutenção do veículo, peças → veículo, vet → veterinário), e para casar o recebedor
+por semelhança com quem já está cadastrado — nunca um recebedor só por ser do mesmo ramo. A `confianca`
+devolvida mede a escolha da conta gerencial: recebedor não cadastrado não derruba a sugestão de conta
+(sugestões abaixo de 0,5 são descartadas inteiras). Não há busca na internet: estabelecimento com nome sem
+pista nenhuma continua sem conta sugerida.
 
 ## Agente de IA
 

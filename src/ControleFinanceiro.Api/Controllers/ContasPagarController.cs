@@ -132,6 +132,19 @@ public sealed class ContasPagarController(ContaPagarAppService service, ISender 
         return response is null ? NotFoundResponse() : Ok(response);
     }
 
+    /// <summary>
+    /// Liquida várias contas pelo saldo em aberto, uma transação por conta (máximo de 100). A
+    /// resposta é sempre 200 com o resultado de cada conta; uma falha não desfaz as demais.
+    /// </summary>
+    [HttpPost("liquidar-lote")]
+    [ProducesResponseType(typeof(LiquidacaoLoteResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<LiquidacaoLoteResponse>> LiquidarLote(
+        [FromBody] LiquidarContasLoteRequest request,
+        [FromServices] Application.Financeiro.Common.LiquidacaoEmLoteAppService lote,
+        CancellationToken cancellationToken) =>
+        Ok(await lote.LiquidarContasPagarAsync(request, cancellationToken));
+
     [HttpPost("{id:guid}/estornar")]
     [ProducesResponseType(typeof(ContaPagarDetalheResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]

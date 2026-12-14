@@ -61,7 +61,14 @@ public sealed record RecorrenciaListItemResponse(
     decimal ValorLiquido,
     string PessoaNome,
     string? PessoaSecundariaNome,
-    bool Encerrada = false);
+    bool Encerrada = false,
+    /// <summary>Recebedor (conta a pagar) ou pagador (conta a receber) — a pessoa de <c>PessoaNome</c>.</summary>
+    Guid? PessoaId = null,
+    /// <summary>
+    /// Responsável: pagador da conta a pagar ou recebedor da conta a receber — a pessoa de
+    /// <c>PessoaSecundariaNome</c>. Nulo quando a conta não tem responsável.
+    /// </summary>
+    Guid? PessoaSecundariaId = null);
 
 public sealed record RecorrenciaListSummaryResponse(
     int TotalRegistros,

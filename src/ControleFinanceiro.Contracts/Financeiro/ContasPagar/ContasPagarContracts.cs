@@ -150,7 +150,15 @@ public sealed record ContaPagarResumoResponse(
     int QuantidadeParcelas,
     int NumeroParcela,
     Guid? GrupoParcelamentoId,
-    bool EhRecorrente);
+    bool EhRecorrente,
+    /// <summary>Cartão da compra (só nas compras de cartão, que aparecem com o filtro EM_FATURA).</summary>
+    Guid? CartaoId = null,
+    /// <summary>Conta consolidada que paga uma fatura de cartão (não é uma compra).</summary>
+    bool EhContaDaFatura = false,
+    /// <summary>Fatura que a conta paga (conta da fatura) ou em que a compra entrou.</summary>
+    Guid? FaturaCartaoId = null,
+    /// <summary>Plano que gerou a conta ao adiantar uma parcela.</summary>
+    Guid? PlanoId = null);
 
 public sealed record ContaPagarListSummaryResponse(
     int TotalRegistros,

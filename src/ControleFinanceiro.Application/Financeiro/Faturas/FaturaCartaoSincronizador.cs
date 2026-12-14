@@ -191,9 +191,10 @@ public static class FaturaCartaoSincronizador
     /// <summary>
     /// INT-28: a conta a pagar gerada no fechamento nasce com o total do momento; compras lançadas,
     /// editadas ou estornadas depois mudam o total da fatura fechada e a conta (ainda não paga)
-    /// acompanha, para que fatura e conta não fiquem com valores diferentes.
+    /// acompanha, para que fatura e conta não fiquem com valores diferentes. O mesmo vale quando uma
+    /// importação informa o total do documento (<see cref="FaturaCartao.InformarValorDocumento"/>).
     /// </summary>
-    private static async Task AtualizarContasDasFaturasFechadasAsync(
+    internal static async Task AtualizarContasDasFaturasFechadasAsync(
         IAppDbContext db,
         IReadOnlyCollection<FaturaCartao> recalculadas,
         CancellationToken cancellationToken)

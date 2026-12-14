@@ -23267,6 +23267,15 @@
           "updatedAtUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "valorConferido": {
+            "type": "number",
+            "format": "double"
+          },
+          "valorDocumento": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -23452,6 +23461,15 @@
           "quantidadeItens": {
             "type": "integer",
             "format": "int32"
+          },
+          "valorConferido": {
+            "type": "number",
+            "format": "double"
+          },
+          "valorDocumento": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -24307,6 +24325,15 @@
           },
           "sugestao": {
             "$ref": "#/components/schemas/SugestaoItemConciliacaoResponse"
+          },
+          "pagadorSugeridoId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "origemPagador": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -26475,6 +26502,14 @@
           "criadoEmUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "totalItens": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "itensConciliados": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false

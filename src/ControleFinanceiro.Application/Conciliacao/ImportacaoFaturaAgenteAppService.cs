@@ -154,7 +154,10 @@ public sealed class ImportacaoFaturaAgenteAppService(
             .Where(x => x.CartaoId == cartaoId && x.ChaveSerieImportacaoCartao != null && chavesCompletas.Contains(x.ChaveSerieImportacaoCartao))
             .Select(x => x.ChaveSerieImportacaoCartao!).ToListAsync(ct)).ToHashSet();
         var faturaAberta = aberta.StatusFatura == StatusFaturaCartao.Aberta.ToString();
-        var pagadorPadraoId = pagadorId ?? cartao.PagadorPadraoId ?? await PagadorUnicoAsync(ct);
+        var pagadorPadraoId = cartao.PagadorPadraoId ?? await PagadorUnicoAsync(ct);
+        var membros = await PagadorSugeridoFatura.CarregarMembrosPadraoAsync(db,
+            itensSessao.Values.SelectMany(x => PagadorSugeridoFatura.ContasDoItem(x.Preferencias, x.Sugestao))
+                .Concat(contaGerencialPadraoId.HasValue ? [contaGerencialPadraoId.Value] : []), ct);
 
         int duplicadas = 0, possiveis = 0, fechada = 0;
         var erros = new List<string>();
@@ -189,7 +192,14 @@ public sealed class ImportacaoFaturaAgenteAppService(
             // configurada (gravada na abertura da revisão) e, por último, os padrões da conversa.
             var preferencias = naSessao.Preferencias is { Origem: OrigemSugestaoFatura.Memoria } memorizadas ? memorizadas : null;
             var sugestao = naSessao.Sugestao;
-            var pagador = pagadorId ?? preferencias?.PagadorId ?? sugestao?.PagadorId ?? pagadorPadraoId;
+            var contaPadrao = sugestao?.ContaGerencialId ?? contaGerencialPadraoId;
+            // Pagador: o da conversa; senão a mesma ordem da tela (memória, membro padrão da conta
+            // gerencial usada, sugestão, padrão do cartão ou único pagador).
+            IReadOnlyCollection<Guid> contasDoItem = preferencias?.Rateios is { Count: > 0 } rateiosMemoria
+                ? rateiosMemoria.Select(x => x.ContaGerencialId).Distinct().ToArray()
+                : contaPadrao.HasValue ? [contaPadrao.Value] : [];
+            var pagador = pagadorId ?? PagadorSugeridoFatura.Resolver(preferencias?.PagadorId,
+                PagadorSugeridoFatura.MembroComum(contasDoItem, membros), sugestao?.PagadorId, pagadorPadraoId).PagadorId;
             if (pagador is null)
             {
                 erros.Add($"\"{item.Item.Descricao}\": informe o pagador (pagadorNome) ou defina o pagador padrão do cartão.");
@@ -201,7 +211,6 @@ public sealed class ImportacaoFaturaAgenteAppService(
                 erros.Add($"\"{item.Item.Descricao}\": a IA não identificou o recebedor; informe recebedorNome.");
                 continue;
             }
-            var contaPadrao = sugestao?.ContaGerencialId ?? contaGerencialPadraoId;
             if (preferencias?.Rateios is not { Count: > 0 } && contaPadrao is null)
             {
                 erros.Add($"\"{item.Item.Descricao}\": a IA não identificou a categoria; informe contaGerencialNome.");

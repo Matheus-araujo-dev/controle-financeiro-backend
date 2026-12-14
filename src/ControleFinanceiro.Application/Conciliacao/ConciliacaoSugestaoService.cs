@@ -3,6 +3,7 @@ using ControleFinanceiro.Application.FinanceAI;
 using ControleFinanceiro.Contracts.Conciliacao;
 using ControleFinanceiro.Domain.Cadastros.ContasGerenciais;
 using ControleFinanceiro.Domain.Conciliacao;
+using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -145,7 +146,43 @@ public sealed class ConciliacaoSugestaoService(
             }
         }
 
-        return new(sugestoes);
+        return new(await ComplementarContaPeloRecebedorAsync(sugestoes, categoriasValidas, ct));
+    }
+
+    /// <summary>
+    /// Recebedor reconhecido (pelo cadastro ou pelo modelo) sem conta gerencial sugerida — por exemplo,
+    /// quando o modelo demorou ou falhou e só o casamento por nome respondeu: usa a conta de despesa
+    /// padrão do recebedor ou, sem ela, a conta mais usada nas contas a pagar dele.
+    /// </summary>
+    private async Task<List<SugestaoItemConciliacaoResponse>> ComplementarContaPeloRecebedorAsync(
+        List<SugestaoItemConciliacaoResponse> sugestoes, IReadOnlySet<Guid> contasValidas, CancellationToken ct)
+    {
+        var recebedores = sugestoes.Where(x => x.RecebedorId.HasValue && !x.ContaGerencialId.HasValue)
+            .Select(x => x.RecebedorId!.Value).Distinct().ToArray();
+        if (recebedores.Length == 0) return sugestoes;
+
+        var padrao = await db.Pessoas.AsNoTracking()
+            .Where(p => recebedores.Contains(p.Id) && p.ContaGerencialDespesaId.HasValue)
+            .Select(p => new { p.Id, Conta = p.ContaGerencialDespesaId!.Value })
+            .ToListAsync(ct);
+        var porRecebedor = padrao.Where(x => contasValidas.Contains(x.Conta)).ToDictionary(x => x.Id, x => x.Conta);
+
+        var semPadrao = recebedores.Where(x => !porRecebedor.ContainsKey(x)).ToArray();
+        if (semPadrao.Length > 0)
+        {
+            var usadas = await (from c in db.ContasPagar.AsNoTracking()
+                                join r in db.RateiosContaGerencial.AsNoTracking() on c.Id equals r.ContaPagarId
+                                where semPadrao.Contains(c.RecebedorId) && c.StatusContaId != StatusConta.CanceladaId
+                                select new { c.RecebedorId, r.ContaGerencialId, c.DataVencimento })
+                .OrderByDescending(x => x.DataVencimento).Take(500).ToListAsync(ct);
+            foreach (var grupo in usadas.Where(x => contasValidas.Contains(x.ContaGerencialId)).GroupBy(x => x.RecebedorId))
+                porRecebedor[grupo.Key] = grupo.GroupBy(x => x.ContaGerencialId)
+                    .OrderByDescending(g => g.Count()).ThenByDescending(g => g.Max(x => x.DataVencimento)).First().Key;
+        }
+
+        return sugestoes.Select(x => x.RecebedorId is { } recebedor && !x.ContaGerencialId.HasValue && porRecebedor.TryGetValue(recebedor, out var conta)
+            ? x with { ContaGerencialId = conta }
+            : x).ToList();
     }
 
     internal sealed record ContaPlano(Guid Id, string? Codigo, string Descricao, TipoContaGerencial Tipo, Guid? ContaPaiId);

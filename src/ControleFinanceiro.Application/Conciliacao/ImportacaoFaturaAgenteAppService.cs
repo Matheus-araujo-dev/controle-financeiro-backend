@@ -194,10 +194,8 @@ public sealed class ImportacaoFaturaAgenteAppService(
 
             // Ordem de preenchimento, igual à tela: sugestão da IA configurada (que decidiu vendo a
             // memória no prompt, gravada na abertura da revisão), memória como reserva e, por
-            // último, os padrões da conversa.
+            // último, os padrões da conversa. Baixa confiança não decide vínculo.
             var preferencias = naSessao.Preferencias is { Origem: OrigemSugestaoFatura.Memoria } memorizadas ? memorizadas : null;
-            // Baixa confiança não decide vínculo: IDs dela são ignorados (memória/padrões/erro claro
-            // assumem); a descrição limpa continua aproveitável.
             var sugestaoBruta = naSessao.Sugestao;
             var sugestao = sugestaoBruta is { BaixaConfianca: true }
                 ? sugestaoBruta with { RecebedorId = null, PagadorId = null, ContaGerencialId = null }

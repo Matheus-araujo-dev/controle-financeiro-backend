@@ -107,6 +107,12 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, ContaPagarShar
         }
     }
 
+    private async Task<Guid?> PagadorUnicoAsync(CancellationToken ct)
+    {
+        var pagadores = await db.Pessoas.AsNoTracking().Where(x => x.Ativo && x.EhPagador).Select(x => x.Id).Take(2).ToListAsync(ct);
+        return pagadores.Count == 1 ? pagadores[0] : null;
+    }
+
     private static bool AplicarSugestoes(Domain.Conciliacao.Conciliacao session, IReadOnlyList<SugestaoItemConciliacaoResponse> sugestoes)
     {
         var pendentes = session.Itens.Where(x => x.StatusItem == StatusItemConciliacao.Pendente).Select(x => x.Id).ToHashSet();
@@ -151,7 +157,10 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, ContaPagarShar
         var consumidas = session.Itens.Where(x => x.ContaPagarVinculadaId.HasValue).Select(x => x.ContaPagarVinculadaId!.Value).ToHashSet();
         var comparaveis = contas.Where(x => !consumidas.Contains(x.Id)).Select(Comparavel).ToArray();
         var cartaoId = fatura.CartaoId;
-        var pagadorPadraoId = await db.Cartoes.AsNoTracking().Where(x => x.Id == cartaoId).Select(x => x.PagadorPadraoId).SingleOrDefaultAsync(ct);
+        // Pagador que a revisão já traz preenchido: o padrão do cartão ou, sem ele, o único pagador ativo
+        // da família (mesma regra da confirmação pelo agente).
+        var pagadorPadraoId = await db.Cartoes.AsNoTracking().Where(x => x.Id == cartaoId).Select(x => x.PagadorPadraoId).SingleOrDefaultAsync(ct)
+            ?? await PagadorUnicoAsync(ct);
         var pendentes = session.Itens.Where(x => x.StatusItem == StatusItemConciliacao.Pendente).ToArray();
         var preferencias = await memoria.ConsultarAsync(cartaoId, pendentes.Select(x => x.Descricao), ct);
         var sugestoes = pendentes

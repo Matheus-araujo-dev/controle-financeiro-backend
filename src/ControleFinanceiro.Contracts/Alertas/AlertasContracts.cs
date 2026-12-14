@@ -29,6 +29,10 @@ public sealed record RegistrarPushSubscriptionRequest(
     [Required, StringLength(512)] string P256dh,
     [Required, StringLength(512)] string Auth);
 
+/// <summary>Endpoint da inscrição de push do navegador atual (o mesmo enviado no registro).</summary>
+public sealed record RemoverPushSubscriptionDoDispositivoRequest(
+    [Required, StringLength(2048)] string Endpoint);
+
 public sealed record PushSubscriptionResponse(
     Guid Id,
     string Endpoint,

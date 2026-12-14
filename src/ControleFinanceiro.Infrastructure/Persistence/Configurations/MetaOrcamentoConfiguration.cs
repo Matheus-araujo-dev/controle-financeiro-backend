@@ -24,7 +24,8 @@ public sealed class MetaOrcamentoConfiguration : IEntityTypeConfiguration<MetaOr
         builder.HasOne<ContaGerencial>()
             .WithMany()
             .HasForeignKey(x => x.ContaGerencialId)
-            .OnDelete(DeleteBehavior.Cascade);
+            // R2-BE-47: apagar uma conta gerencial não pode levar as metas junto em silêncio.
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(x => new { x.FamiliaId, x.ContaGerencialId, x.Competencia })
             .IsUnique();

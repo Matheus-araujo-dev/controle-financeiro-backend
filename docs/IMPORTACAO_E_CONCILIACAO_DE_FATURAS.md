@@ -158,9 +158,17 @@ OCR pode errar descrições e datas.
   `InvoiceOcr:PythonExecutable` e `InvoiceOcr:TesseractExecutable` permitem caminhos locais específicos.
 - `ConciliacaoFaturaResponse` traz `avisoLeitura`, `totalDocumento`, `cartaoId`, `pagadorPadraoId`,
   `leituraParcial`, `diferencaLeitura` e `leituraParcialAceita`.
-- O processamento em segundo plano usa os valores de `ImportacaoFaturaExecutorOptions`: dois envios
-  simultâneos, 10 minutos para considerar um processamento abandonado e varredura a cada 5 segundos (o envio
-  também acorda o executor na hora).
+- O processamento em segundo plano lê `ImportacaoFatura:Trabalhador` da configuração: `MaximoSimultaneos` (2,
+  aceito de 1 a 8), `ValidadeDoProcessamento` (10 minutos para considerar um processamento abandonado, mínimo
+  de 1 minuto) e `Intervalo` (varredura a cada 5 segundos, mínimo de 1 segundo; o envio também acorda o
+  executor na hora). `ImportacaoFatura:Sugestoes:LimiteNoEnvio` (8 segundos) limita a espera pelas sugestões
+  de preenchimento.
+- Cancelamento: `POST /api/v1/faturas/importacoes/{id}/cancelar` encerra o envio na fila, aguardando senha ou
+  em processamento, com `erro.codigo = IMPORTACAO_CANCELADA`, e apaga o arquivo. O executor descarta o
+  resultado de um envio cancelado durante a leitura. Repetir o cancelamento devolve o mesmo estado; envio já
+  concluído ou com falha responde 422.
+- A limpeza diária remove os registros de envio terminados há mais de
+  `RetencaoDados:ImportacoesFaturaTerminadasDias` (30). A sessão de revisão não é apagada.
 
 ## Reversão
 

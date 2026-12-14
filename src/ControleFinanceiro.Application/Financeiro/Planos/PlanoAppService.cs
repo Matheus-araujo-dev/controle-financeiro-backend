@@ -109,7 +109,9 @@ public sealed class PlanoAppService(IAppDbContext dbContext, IClock clock)
         if (plano.Concluido)
             throw ValidationExceptionFactory.Create("Id", "Plano já está concluído.");
 
-        plano.AdiantarParcela();
+        // R2-BE-08: com conta a pagar configurada, o aporte só conta quando a conta for paga.
+        var geraConta = plano.FormaPagamentoId.HasValue && plano.RecebedorId.HasValue && plano.ContaGerencialId.HasValue;
+        plano.AdiantarParcela(aporteNoPagamento: geraConta);
 
         if (plano.FormaPagamentoId.HasValue && plano.RecebedorId.HasValue && plano.ContaGerencialId.HasValue)
         {
@@ -141,6 +143,7 @@ public sealed class PlanoAppService(IAppDbContext dbContext, IClock clock)
                 origem: OrigemLancamento.Plano,
                 rateios: [rateio]);
             conta.AtribuirFamilia(plano.FamiliaId);
+            conta.VincularPlano(plano.Id);
             dbContext.ContasPagar.Add(conta);
             dbContext.RateiosContaGerencial.AddRange(conta.Rateios);
         }
@@ -182,6 +185,18 @@ public sealed class PlanoAppService(IAppDbContext dbContext, IClock clock)
             throw ValidationExceptionFactory.Create("Id", "Plano já está cancelado.");
 
         plano.Cancelar();
+
+        // R2-BE-08: as contas das parcelas ainda em aberto são canceladas junto (e a parcela volta);
+        // as já pagas ficam, com o aporte contado.
+        var contasEmAberto = await dbContext.ContasPagar
+            .Where(c => c.PlanoId == id
+                && (c.StatusContaId == StatusConta.PendenteId || c.StatusContaId == StatusConta.VencidaId))
+            .ToListAsync(cancellationToken);
+        foreach (var conta in contasEmAberto)
+        {
+            conta.Cancelar();
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return await ProjetarAsync(id, cancellationToken);

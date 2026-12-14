@@ -18,7 +18,8 @@ public static class WorkspaceJobRunner
         using (var discovery = scopeFactory.CreateScope())
         {
             var db = discovery.ServiceProvider.GetRequiredService<IAppDbContext>();
-            workspaceIds = await db.Familias.AsNoTracking().Select(f => f.Id).ToArrayAsync(cancellationToken);
+            // Família desativada (excluída, aguardando o expurgo) não entra em nenhum job.
+            workspaceIds = await db.Familias.AsNoTracking().Where(f => f.Ativa).Select(f => f.Id).ToArrayAsync(cancellationToken);
         }
 
         foreach (var workspaceId in workspaceIds)

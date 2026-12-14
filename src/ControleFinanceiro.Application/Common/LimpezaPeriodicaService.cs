@@ -24,7 +24,9 @@ public sealed class LimpezaPeriodicaService(
     IAnexoFileStorage arquivosAnexos,
     IOptions<RetencaoDadosOptions> retencao,
     IClock clock,
-    ILogger<LimpezaPeriodicaService> logger)
+    ILogger<LimpezaPeriodicaService> logger,
+    Privacidade.PrivacidadeAppService privacidade,
+    Conciliacao.ImportacaoFaturaAppService? importacoesFatura = null)
 {
     /// <summary>Dias que uma chave de idempotência fica guardada antes do expurgo.</summary>
     public const int RetencaoChavesIdempotenciaDias = 7;
@@ -54,6 +56,12 @@ public sealed class LimpezaPeriodicaService(
 
         var anexosOrfaos = await RemoverAnexosOrfaosAsync(cancellationToken);
 
+        // LGPD: família desativada que ainda tem dados (falha no expurgo imediato ou desativada
+        // antes de o expurgo existir).
+        var familiasExpurgadas = await privacidade.ExpurgarFamiliasDesativadasAsync(cancellationToken);
+        if (familiasExpurgadas > 0)
+            logger.LogInformation("Limpeza periódica: {Familias} família(s) desativada(s) expurgada(s).", familiasExpurgadas);
+
         var arquivosRemovidos = await arquivos.RemoverAnterioresAsync(agora - LimitesGeracaoConteudo.Retencao, cancellationToken);
 
         var prazos = retencao.Value;
@@ -65,6 +73,13 @@ public sealed class LimpezaPeriodicaService(
                 auditoriaRemovida = await auditoria.RemoverAnterioresAsync(agora.AddDays(-prazos.AuditoriaDias), cancellationToken);
             if (prazos.ArquivosImportacaoDias > 0)
                 importacoesRemovidas = await RemoverArquivosImportacaoAsync(agora.AddDays(-prazos.ArquivosImportacaoDias), cancellationToken);
+            if (prazos.ImportacoesFaturaTerminadasDias > 0 && importacoesFatura is not null)
+            {
+                var envios = await importacoesFatura.RemoverTerminadasAntesDeAsync(
+                    agora.AddDays(-prazos.ImportacoesFaturaTerminadasDias), cancellationToken);
+                if (envios > 0)
+                    logger.LogInformation("Retenção: {Envios} registros de envio de fatura terminados removidos.", envios);
+            }
         }
 
         logger.LogInformation(

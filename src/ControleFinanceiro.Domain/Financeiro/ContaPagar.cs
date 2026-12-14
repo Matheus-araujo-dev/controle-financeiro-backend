@@ -64,6 +64,12 @@ public sealed class ContaPagar : TenantEntity
 
     public Guid? RegraRecorrenciaId { get; private set; }
 
+    /// <summary>
+    /// Plano que gerou esta conta ao adiantar uma parcela (R2-BE-08). Com o vínculo, pagar a conta
+    /// conta o aporte no plano, estornar desfaz o aporte e cancelar ou excluir devolve a parcela.
+    /// </summary>
+    public Guid? PlanoId { get; private set; }
+
     public OrigemLancamento Origem { get; private set; }
 
     public Guid? ContaVinculadaId { get; private set; }
@@ -632,6 +638,14 @@ public sealed class ContaPagar : TenantEntity
         origem == OrigemLancamento.Recorrencia && regraRecorrenciaId.HasValue
             ? new DateOnly(dataVencimento.Year, dataVencimento.Month, 1)
             : null;
+
+    public void VincularPlano(Guid planoId)
+    {
+        if (planoId == Guid.Empty)
+            throw new ArgumentException("Plano é obrigatório.", nameof(planoId));
+
+        PlanoId = planoId;
+    }
 
     public void Cancelar()
     {

@@ -31,9 +31,10 @@ public sealed class ExceptionHandlingMiddlewareMapeamentoTests
     [Fact]
     public async Task UnauthorizedAccessDaAplicacao_DeveRetornar401()
     {
-        var servico = new PrivacidadeAppService(null!, new UsuarioAnonimo(), null!);
+        var servico = new PrivacidadeAppService(null!, new UsuarioAnonimo(), null!, null!, null!, null!, null!, null!, null!);
 
-        var (status, corpo) = await ExecutarAsync(_ => servico.SolicitarEsquecimentoAsync(CancellationToken.None));
+        var (status, corpo) = await ExecutarAsync(async _ => await servico.SolicitarEsquecimentoAsync(
+            new ControleFinanceiro.Contracts.Auth.ExcluirContaRequest("x@example.com"), false, CancellationToken.None));
 
         status.Should().Be(StatusCodes.Status401Unauthorized);
         corpo.GetProperty("code").GetString().Should().Be("UNAUTHORIZED");

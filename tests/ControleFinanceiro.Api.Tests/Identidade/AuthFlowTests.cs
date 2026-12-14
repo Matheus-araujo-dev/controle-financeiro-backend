@@ -112,7 +112,10 @@ public sealed class AuthFlowTests : IDisposable
         using var client = _selfJwtFactory.CreateClient();
         var login = await LoginAsync(client, "token-carla");
 
-        using var esquecer = new HttpRequestMessage(HttpMethod.Delete, "/api/v1/privacidade/dados");
+        using var esquecer = new HttpRequestMessage(HttpMethod.Post, "/api/v1/privacidade/exclusao-conta")
+        {
+            Content = JsonContent.Create(new ExcluirContaRequest(login.Usuario.Email, "token-carla")),
+        };
         esquecer.Headers.Authorization = new AuthenticationHeaderValue("Bearer", login.AccessToken);
         var respostaEsquecer = await client.SendAsync(esquecer);
         respostaEsquecer.IsSuccessStatusCode.Should().BeTrue();

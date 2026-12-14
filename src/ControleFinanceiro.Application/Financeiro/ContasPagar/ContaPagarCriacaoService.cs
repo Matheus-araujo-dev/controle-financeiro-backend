@@ -27,7 +27,8 @@ public sealed class ContaPagarCriacaoService(
     ExecucaoIdempotente idempotente,
     IClock clock) : IContaPagarCriacaoService
 {
-    private DateOnly HorizonteSeisMeses() => HorizonteRecorrencia.Limite(DataReferencia.Hoje(clock));
+    private Task<DateOnly> HorizonteDaFamiliaAsync(CancellationToken cancellationToken) =>
+        HorizonteRecorrencia.LimiteDaFamiliaAsync(dbContext, DataReferencia.Hoje(clock), cancellationToken);
 
     public Task<ContaPagarDetalheResponse> CriarAsync(CriarContaPagarRequest request, CancellationToken cancellationToken) =>
         CriarAsync(request, OrigemLancamento.Manual, cancellationToken);
@@ -54,7 +55,8 @@ public sealed class ContaPagarCriacaoService(
             },
             async id => await queryService.ObterPorIdAsync(id, cancellationToken)
                 ?? throw new InvalidOperationException("Conta criada com a chave de idempotência não encontrada."),
-            cancellationToken);
+            cancellationToken,
+            request);
 
     private async Task<ContaPagarDetalheResponse> CriarNaTransacaoAsync(
         CriarContaPagarRequest request, OrigemLancamento origem, CancellationToken cancellationToken)
@@ -120,7 +122,7 @@ public sealed class ContaPagarCriacaoService(
         await dbContext.SaveChangesAsync(cancellationToken);
 
         if (regra is not null)
-            await recorrenciaService.GerarPorRegraAsync(regra, HorizonteSeisMeses(), cancellationToken);
+            await recorrenciaService.GerarPorRegraAsync(regra, await HorizonteDaFamiliaAsync(cancellationToken), cancellationToken);
 
         if (contaReceberOrigem is not null)
             await VincularContaReceberOrigemAsync(primeiraConta, contaReceberOrigem, cancellationToken);

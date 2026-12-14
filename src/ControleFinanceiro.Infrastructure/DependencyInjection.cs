@@ -79,6 +79,8 @@ public static class DependencyInjection
                 }));
         services.AddScoped<IAppDbContext>(serviceProvider => serviceProvider.GetRequiredService<AppDbContext>());
         services.AddScoped<IAtomicOperation, AtomicOperation>();
+        services.AddScoped<ControleFinanceiro.Application.Privacidade.IDadosFamilia, Privacidade.DadosFamilia>();
+        services.AddScoped<ControleFinanceiro.Application.Privacidade.IAuditoriaPrivacidade, Privacidade.AuditoriaPrivacidade>();
         services.AddScoped<IContaPagarRepository, ContaPagarRepository>();
         services.AddScoped<IContaReceberRepository, ContaReceberRepository>();
         services.AddScoped<IPessoaRepository, PessoaRepository>();

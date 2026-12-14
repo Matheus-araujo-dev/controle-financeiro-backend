@@ -67,6 +67,9 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
                 conta.NumeroParcela,
                 conta.GrupoParcelamentoId,
                 conta.EhRecorrente,
+                conta.CartaoId,
+                conta.FaturaCartaoId,
+                conta.PlanoId,
                 // Já pago das contas PARCIAL (PRD-06): os totais em aberto usam o saldo, não o valor cheio.
                 ValorPagoParcial = conta.StatusContaId == StatusConta.ParcialId
                     ? dbContext.MovimentacoesFinanceiras
@@ -279,7 +282,11 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
                     x.QuantidadeParcelas,
                     x.NumeroParcela,
                     x.GrupoParcelamentoId,
-                    x.EhRecorrente);
+                    x.EhRecorrente,
+                    x.CartaoId,
+                    x.FaturaCartaoId.HasValue && !x.CartaoId.HasValue,
+                    x.FaturaCartaoId,
+                    x.PlanoId);
             })
             .ToArray();
 
@@ -665,7 +672,10 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
                 conta.QuantidadeParcelas,
                 conta.NumeroParcela,
                 conta.GrupoParcelamentoId,
-                conta.EhRecorrente
+                conta.EhRecorrente,
+                conta.CartaoId,
+                conta.FaturaCartaoId,
+                conta.PlanoId
             };
 
         if (!string.IsNullOrWhiteSpace(query.Search))
@@ -735,7 +745,11 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
             par.x.QuantidadeParcelas,
             par.x.NumeroParcela,
             par.x.GrupoParcelamentoId,
-            par.x.EhRecorrente)).ToList();
+            par.x.EhRecorrente,
+            par.x.CartaoId,
+            par.x.FaturaCartaoId.HasValue && !par.x.CartaoId.HasValue,
+            par.x.FaturaCartaoId,
+            par.x.PlanoId)).ToList();
 
         return CursorPaginationHelper.FromList(
             items,

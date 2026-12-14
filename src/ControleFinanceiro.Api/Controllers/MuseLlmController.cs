@@ -21,6 +21,7 @@ namespace ControleFinanceiro.Api.Controllers;
 /// </summary>
 [ApiController]
 [ControleFinanceiro.Api.Filters.PermiteVisualizador]
+[ControleFinanceiro.Api.Filters.PermiteEscopoWorker]
 [Authorize]
 [EnableRateLimiting("Relaxed")]
 [Route("api/v1/agente/muse")]
@@ -155,6 +156,14 @@ public sealed class MuseLlmController(
             return false;
 
         if (!string.Equals(currentUser.Papel, "Agente", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        // R2-BE-38: chave de escopo Worker opera a fila; Leitura e Escrita nunca. A chave antiga
+        // (Legado) segue a regra anterior, inclusive o prefixo de nome quando configurado.
+        var escopo = currentUser.EscopoApiKey;
+        if (Domain.Identidade.EscopoApiKey.EhWorker(escopo))
+            return true;
+        if (!Domain.Identidade.EscopoApiKey.EhLegado(escopo))
             return false;
 
         var prefixo = configuration[ChavePrefixoNomeWorker];

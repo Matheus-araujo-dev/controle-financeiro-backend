@@ -1,4 +1,5 @@
 using ControleFinanceiro.Contracts.Errors;
+using ControleFinanceiro.Domain.Identidade;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -12,6 +13,10 @@ namespace ControleFinanceiro.Api.Filters;
 /// </summary>
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
 public sealed class PermiteVisualizadorAttribute : Attribute;
+
+/// <summary>Endpoint da fila do worker de IA: o único que uma API key de escopo Worker alcança.</summary>
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
+public sealed class PermiteEscopoWorkerAttribute : Attribute;
 
 /// <summary>Restringe o endpoint a administradores da família.</summary>
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
@@ -46,6 +51,29 @@ public sealed class PapelEscritaFilter(ICurrentUser currentUser) : IAuthorizatio
 
         var metodo = context.HttpContext.Request.Method;
         var leitura = HttpMethods.IsGet(metodo) || HttpMethods.IsHead(metodo) || HttpMethods.IsOptions(metodo);
+
+        if (currentUser.AutenticadoPorApiKey)
+        {
+            var escopo = currentUser.EscopoApiKey;
+            if (EscopoApiKey.EhWorker(escopo))
+            {
+                // R2-BE-38: a chave do worker só opera a fila; não lê nem grava dados da família.
+                if (!metadata.OfType<PermiteEscopoWorkerAttribute>().Any())
+                {
+                    context.Result = Negar(context, "Esta API key só opera a fila do worker de IA.");
+                    return;
+                }
+            }
+            else if (!leitura
+                && !EscopoApiKey.PermiteEscrita(escopo)
+                && !metadata.OfType<PermiteVisualizadorAttribute>().Any())
+            {
+                // R2-BE-34: chave de leitura não grava. Endpoints que aplicam o papel por conta
+                // própria (MCP e agente) recebem a chave como Visualizador.
+                context.Result = Negar(context, "Esta API key é somente leitura.");
+                return;
+            }
+        }
 
         if (!leitura
             && string.Equals(papel, Visualizador, StringComparison.OrdinalIgnoreCase)

@@ -133,8 +133,9 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
             await db.SaveChangesAsync(ct);
             if (regra is not null)
             {
-                var horizonte = DataReferencia.Hoje(clock).AddMonths(ControleFinanceiro.Application.Financeiro.Recorrencias.HorizonteRecorrencia.MesesAFrente);
-                await recorrencias.GerarPorRegraAsync(regra, new DateOnly(horizonte.Year, horizonte.Month, DateTime.DaysInMonth(horizonte.Year, horizonte.Month)), ct);
+                var horizonte = await ControleFinanceiro.Application.Financeiro.Recorrencias.HorizonteRecorrencia
+                    .LimiteDaFamiliaAsync(db, DataReferencia.Hoje(clock), ct);
+                await recorrencias.GerarPorRegraAsync(regra, horizonte, ct);
             }
             if (request.Reembolso is { } refund)
             {

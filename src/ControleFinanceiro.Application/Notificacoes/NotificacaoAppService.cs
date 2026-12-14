@@ -105,6 +105,19 @@ public sealed class NotificacaoAppService(IAppDbContext db, ICurrentUser current
         return true;
     }
 
+    /// <summary>
+    /// Logout: apaga a inscrição de push deste dispositivo (pelo endpoint) para o usuário, em todas
+    /// as famílias dele — o navegador é o mesmo qualquer que seja o workspace. Sem o filtro de
+    /// tenant de propósito; o filtro é o usuário autenticado. Idempotente: devolve quantas apagou.
+    /// </summary>
+    public async Task<int> RemoverSubscriptionDoDispositivoAsync(string endpoint, CancellationToken cancellationToken)
+    {
+        var usuarioId = currentUser.ExigirUsuarioId();
+        return await db.PushSubscriptions.IgnoreQueryFilters()
+            .Where(s => s.UsuarioId == usuarioId && s.Endpoint == endpoint)
+            .ExecuteDeleteAsync(cancellationToken);
+    }
+
     private static ConfiguracaoNotificacaoResponse Projetar(ConfiguracaoNotificacao c) =>
         new(c.EmailAtivo, c.EmailDestinatario, c.EmailVencimento, c.EmailDiasAntecedencia, c.EmailLimiteCategoria,
             c.PushAtivo, c.PushVencimento, c.PushDiasAntecedencia, c.PushLimiteCategoria);

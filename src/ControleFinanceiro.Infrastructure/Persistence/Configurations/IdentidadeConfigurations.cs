@@ -46,6 +46,14 @@ public sealed class FamiliaConfiguration : IEntityTypeConfiguration<Familia>
             .HasMaxLength(200)
             .IsRequired();
 
+        builder.Property(x => x.HorizonteRecorrenciaMeses)
+            .HasDefaultValue(Familia.HorizonteRecorrenciaMesesPadrao)
+            .IsRequired();
+
+        builder.Property(x => x.GerarTodasOcorrenciasRecorrencia)
+            .HasDefaultValue(false)
+            .IsRequired();
+
         builder.HasMany(x => x.Membros)
             .WithOne()
             .HasForeignKey(x => x.FamiliaId)
@@ -103,6 +111,9 @@ public sealed class ConviteFamiliaConfiguration : IEntityTypeConfiguration<Convi
 
         builder.HasIndex(x => x.TokenHash)
             .IsUnique();
+
+        // R2-BE-47: convites recebidos são procurados pelo e-mail do convidado.
+        builder.HasIndex(x => x.EmailConvidado);
 
         builder.Property(x => x.Status)
             .HasConversion<string>()

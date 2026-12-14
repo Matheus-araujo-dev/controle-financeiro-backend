@@ -1726,7 +1726,7 @@ Nenhuma correção desta rodada altera o modelo EF nem cria migration.
 
 | ID | Status | O que foi feito / o que falta |
 |---|---|---|
-| R2-BE-08 | Corrigido em parte | O plano só aceita, para a conta das parcelas, recebedor marcado como recebedor, forma de pagamento que não é cartão e conta gerencial de despesa lançável. Pendente (migration e decisão de produto): vincular a conta gerada ao plano (`PlanoId` em contas a pagar), contar o aporte só no pagamento, gerar movimentação na retirada e definir o pagador. |
+| R2-BE-08 | Corrigido em parte | O plano só aceita, para a conta das parcelas, recebedor marcado como recebedor, forma de pagamento que não é cartão e conta gerencial de despesa lançável. Etapa 2: a conta gerada fica vinculada ao plano (`contas_pagar.PlanoId`), o aporte só conta quando a conta é paga, o estorno desfaz o aporte, cancelar ou excluir a conta devolve a parcela e cancelar o plano cancela as contas em aberto (seção 16.3). Pendente (decisão de produto): gerar movimentação na retirada e definir o pagador. |
 | R2-BE-09 | Corrigido em parte | Validators de tamanho para transferência, pagamento de fatura e plano; qualquer outro estouro de coluna (PostgreSQL 22001) vira 400 no `ExceptionHandlingMiddleware` em vez de 500. Os demais contratos ficam cobertos só por essa rede; validators campo a campo podem ser acrescentados aos poucos. |
 | R2-BE-11 | Corrigido em parte | (a) vencidos de contas a pagar passam a ignorar a conta consolidada da fatura; (b) fechamento concorrente responde "mês já fechado" e o fechamento não recalcula o diagnóstico duas vezes. (c) Documentado: fechar o mês corrente ou futuro continua permitido — é decisão de produto. |
 | R2-BE-19 | Corrigido | Validators de criação e edição de contas a pagar com as mesmas regras (precisão dos valores e soma dos rateios igual ao valor líquido). |
@@ -1746,11 +1746,11 @@ Nenhuma correção desta rodada altera o modelo EF nem cria migration.
 | R2-BE-20 | Corrigido | Criar workspace é atômico e revoga a sessão anterior por último; criar convite não revela se o e-mail tem cadastro (limite de participações conferido no aceite) e há teto de 20 convites pendentes por família. |
 | R2-BE-21 | Corrigido | Políticas de limite trocadas: `SecurityController` em Standard e upload de anexos na política de upload. |
 | R2-BE-30 | Corrigido | A claim `sid` é validada: logout, reuso de refresh token e troca de workspace invalidam o access token. Na rotação normal, o token anterior vale por mais 1 minuto. |
-| R2-BE-32 | Pendente | Funcionalidade de LGPD, não implementada nesta rodada. Falta: (a) job de expurgo das famílias desativadas após prazo de retenção (opcional: coluna `DesativadaEmUtc`); (b) apagar ou anonimizar convites, confirmações do agente, alertas enviados e o e-mail gravado na auditoria; (c) endpoint de exportação dos dados do titular; (d) login e jobs ignorarem `Familia.Ativa == false`. |
-| R2-BE-34 | Corrigido em parte | No MCP, a requisição (inclusive em lote) é um turno só e o código de confirmação só vale 10 segundos depois do resumo; chamadas seguidas do modelo cliente não confirmam. Pendente: prova de presença humana (`elicitation` do MCP ou aprovação fora do canal) ou restrição de escrita por escopo da API key (coluna nova). |
-| R2-BE-38 | Corrigido em parte | `LlmProvider:Muse:PrefixoNomeChaveWorker` restringe a fila do Muse às API keys cujo nome começa com o prefixo (desligado por padrão, para não parar workers já implantados). Pendente: escopo dedicado na API key (coluna nova em `api_keys`). |
+| R2-BE-32 | Corrigido | Etapa 2: exportação dos dados do titular e da família, exclusão de conta e de família com expurgo real, expurgo diário das famílias desativadas e bloqueio de login e jobs para família inativa. Ver `PRIVACIDADE_E_LGPD.md` e a seção 16.2. |
+| R2-BE-34 | Corrigido em parte | No MCP, a requisição (inclusive em lote) é um turno só e o código de confirmação só vale 10 segundos depois do resumo; chamadas seguidas do modelo cliente não confirmam. Etapa 2: a API key tem escopo (`Leitura`, `Escrita`, `Worker`); a chave de leitura não escreve por nenhum caminho, inclusive ferramentas do agente (seção 16.3). Pendente: prova de presença humana (`elicitation` do MCP ou aprovação fora do canal). |
+| R2-BE-38 | Corrigido | Etapa 2: escopo `Worker` na API key. A fila do Muse aceita a chave `Worker`; a chave antiga (`Legado`) segue a regra anterior, com o prefixo opcional `LlmProvider:Muse:PrefixoNomeChaveWorker`; chaves `Leitura` e `Escrita` são recusadas. A chave `Worker` não acessa o restante da API. |
 | R2-BE-39 | Corrigido em parte | Cadastro do número com limite de requisições restrito e teto de códigos por número de destino. Pendente: proteção de replay no webhook de importação (timestamp assinado com janela de 5 minutos), que exige mudança coordenada com a ponte. |
-| R2-BE-40 | Corrigido em parte | O `SingleOrDefaultAsync` por e-mail saiu de `CriarConviteAsync` (R2-BE-20), eliminando o erro 500. Pendente (migration): índice único no e-mail normalizado de `usuarios`, depois de conferir duplicatas. |
+| R2-BE-40 | Corrigido | O `SingleOrDefaultAsync` por e-mail saiu de `CriarConviteAsync` (R2-BE-20). Etapa 2: índice único em `lower("Email")` de `usuarios`, criado pela migration só quando não há duplicatas (seção 16.3), e o login libera o e-mail preso a uma conta antiga do mesmo endereço. |
 | R2-BE-43 | Corrigido em parte | Limite Standard nas escritas pesadas sem limite próprio: pausar, retomar e gerar ocorrências de recorrência, fechar e reabrir mês. Os controllers de cadastro e o dashboard seguem só com o limite global, como os demais CRUDs (que usam a política Relaxed, de mesmo valor). |
 | R2-BE-44 | Corrigido em parte | Primeiro login grava família, sessão e plano de contas em uma transação; token de convite mascarado no log de requisições. Não aplicado: apagar o cookie quando o refresh devolve 401 — na corrida benigna entre duas abas, a resposta 401 da aba perdedora apagaria o cookie recém-gravado pela vencedora. A checagem de `Origin` no refresh fica documentada: a resposta só é legível pelas origens do CORS. |
 | R2-BE-45 | Documentado | Workers sem lock distribuído, `/health` anônimo com todos os checks (fora do limitador) e anti-replay de nonce em memória. A aplicação roda hoje em uma réplica. Para escalar: `pg_try_advisory_lock` por job, `/health` só de liveness com detalhes em rota protegida e anti-replay em tabela (migration). |
@@ -1766,28 +1766,24 @@ Nenhuma correção desta rodada altera o modelo EF nem cria migration.
 - O endpoint "gerar ocorrências até a data" passava `AteData` direto para a geração e ignorava o horizonte em
   contas a pagar fora do cartão e em todas as contas a receber. Agora `AteData` além de
   `MesesMaximoGeracaoManual` (24 meses) devolve 400.
-- Pendente (migration): horizonte configurável por família. Tocaria: coluna nova em `familias` (ou tabela de
-  configuração) e migration; `HorizonteRecorrencia` recebendo o valor da família; os serviços de criação e de
-  recorrência de contas a pagar e a receber; `RecorrenciaAppService` e o worker; `CriarItemFaturaAppService`
-  (conciliação de fatura, que ainda usa o literal de 6 meses); endpoint e contrato de configuração, com o
-  snapshot do OpenAPI; `docs/RECORRENCIA.md`.
+- Etapa 2: o horizonte passou a ser configurável por família (seção 16.1 e `RECORRENCIA.md`).
 
 ### 14.5 Limpeza, desempenho e manutenção
 
 | ID | Status | O que foi feito / o que falta |
 |---|---|---|
 | R2-BE-12 | Corrigido | Testes de API para os fluxos dos achados 01 a 07 (`Rodada2ContasPagarTests`) e para os demais (`Rodada2DiversosTests`, `AuthFlowTests`, `McpEndpointTests`, `ConfirmacaoNoServidorTests`, `WhatsappVinculoServiceTests`). |
-| R2-BE-13 | Corrigido em parte | A limpeza diária expurga chaves de idempotência com mais de 7 dias. Pendente (migration): guardar o hash do corpo e recusar a mesma chave com corpo diferente. |
+| R2-BE-13 | Corrigido | A limpeza diária expurga chaves de idempotência com mais de 7 dias. Etapa 2: a chave guarda o SHA-256 do corpo; a mesma chave com corpo diferente responde 422. Chaves gravadas antes da migration (sem hash) continuam aceitas. |
 | R2-BE-14 | Documentado | Itens da fatura são filtrados, ordenados e paginados em memória. Fica como dívida de desempenho, sem defeito funcional: o serviço de faturas está sendo alterado pelo trabalho de importação/conciliação em paralelo. Mudança: levar filtro, ordenação e `Skip/Take` para o SQL e devolver só totais no detalhe. |
 | R2-BE-16 | Corrigido | Jobs de status usam `IClock`, renovam o `ConcurrencyStamp` e o comentário foi corrigido. |
 | R2-BE-18 | Corrigido em parte | Duplicações removidas (`EhPagamentoDeFatura`, guarda de fatura fechada, dependência sem uso). O `SaveChanges` síncrono do `AppDbContext` foi mantido: é usado pelo armazenamento de chaves do Data Protection. |
 | R2-BE-27 | Documentado | Totalizadores da listagem de contas bancárias carregam o conjunto filtrado; volume pequeno por família, registrado como dívida. |
 | R2-BE-28 | Corrigido | Upload lido em blocos com teto; falha ao apagar o arquivo depois da exclusão do registro é registrada em log, sem erro para o usuário. |
 | R2-BE-35 | Corrigido em parte | Remover da fatura apaga os vínculos e anexos das contas excluídas; a limpeza diária recolhe vínculos de anexo cuja conta não existe mais (cobre as exclusões da importação por WhatsApp). Pendente: cota de armazenamento por família. |
-| R2-BE-36 | Pendente | Migration: prefixar com `FamiliaId` os índices de `contas_receber`, `movimentacoes_financeiras`, `transferencias`, `regras_recorrencia` e `pessoas` — `(FamiliaId, DataVencimento)`, `(FamiliaId, StatusContaId, DataVencimento)`, `(FamiliaId, ContaBancariaId, DataMovimentacao)`, `(FamiliaId, DataTransferencia)`, `(FamiliaId, Ativo, Nome)` — e remover o índice isolado de `FamiliaId` onde houver composto. |
-| R2-BE-37 | Pendente | Área de conciliação (em alteração) e migration: índice único filtrado em `(FamiliaId, MovimentacaoVinculadaId) WHERE MovimentacaoVinculadaId IS NOT NULL` em `itens_conciliacao`, conferindo duplicatas antes, com a violação tratada como validação; teto de linhas do extrato (ex.: 5.000) e indexação das movimentações por valor antes de pontuar. |
+| R2-BE-36 | Corrigido | Etapa 2: índices prefixados por `FamiliaId` em `contas_receber`, `movimentacoes_financeiras`, `transferencias`, `regras_recorrencia` e `pessoas`; o índice isolado de `FamiliaId` deixou de ser criado onde há composto não filtrado que começa por ele. |
+| R2-BE-37 | Corrigido | Etapa 2: índice único filtrado em `(FamiliaId, MovimentacaoVinculadaId)` de `itens_conciliacao` (a migration desfaz antes os vínculos duplicados, mantendo o mais antigo), violação tratada como erro de validação, teto de 5.000 linhas por extrato e movimentações indexadas por valor antes de pontuar. |
 | R2-BE-41 | Corrigido em parte | Pausar, retomar e encerrar respondem 404 quando a conta de origem não existe; retomar é atômico; limite Standard nos endpoints (R2-BE-43). A listagem segue ordenando e paginando em memória a união de contas a pagar e a receber: volume pequeno (regras por família), registrado como dívida. |
-| R2-BE-47 | Pendente | Migration: índice por data (e `FamiliaId`) em `audit_trail_entries`; índice em `convites_familia.EmailConvidado`; trocar o `Cascade` de `ContaGerencial` para `MetaOrcamento` por `Restrict`. |
+| R2-BE-47 | Corrigido | Etapa 2: índice por `OccurredAtUtc` em `audit_trail_entries`, índice em `convites_familia.EmailConvidado` e `Restrict` no lugar do `Cascade` de `ContaGerencial` para `MetaOrcamento`. |
 | R2-BE-48 | Documentado | O `Task.Delay(1500)` de `BackgroundWorkersTests` comprova que o worker não age antes das migrations; trocar por um sinal determinístico exige um ponto de observação no worker. Os usos de relógio real e os testes exclusivos de PostgreSQL ficam registrados; as lacunas de teste apontadas foram cobertas (R2-BE-12), exceto a corrida de vínculo da conciliação (R2-BE-37). |
 
 ## 15. Rodada 2 — Importação de fatura
@@ -1810,7 +1806,7 @@ a tela precisa já está exposto. Comportamento atual em `IMPORTACAO_E_CONCILIAC
 | R2-IMP-11 | Pendente | Frontend (grade, filtros e lote de vários campos). O backend só fornece o endpoint de lote. |
 | R2-IMP-12 | Pendente | Frontend (teclado, mobile, compartilhamento de arquivo). |
 | R2-IMP-13 | Parcial | `PUT .../rascunhos` permite salvar automaticamente em lote; o salvamento automático e a retomada são da tela. |
-| R2-IMP-14 | Parcial | Envio assíncrono (`202` + consulta de estado com etapa), senha informada depois sem reenviar o arquivo, vários envios em paralelo com limite de dois em processamento. Arrastar, colar e a barra de progresso são da tela. Não há cancelamento de um envio em processamento. |
+| R2-IMP-14 | Parcial | Envio assíncrono (`202` + consulta de estado com etapa), senha informada depois sem reenviar o arquivo, vários envios em paralelo com limite de dois em processamento. Arrastar, colar e a barra de progresso são da tela. Etapa 2: o envio na fila ou em processamento pode ser cancelado (`POST .../importacoes/{id}/cancelar`). |
 | R2-IMP-15 | Parcial | O envio devolve código e mensagem legível por estado (`erro.codigo`, `erro.mensagem`); os `catch {}` eram da tela do fluxo removido. |
 | R2-IMP-16 | Parcial | Leitura parcial para Nubank, Mercado Pago, BMG e Bradesco mensal: itens entregues com `leituraParcial` e `diferencaLeitura`, confirmação só com aceite explícito. O OCR do Bradesco aberto e o PDF genérico continuam tudo-ou-nada: neles a divergência costuma indicar linha lida errada, não linha faltando. |
 | R2-IMP-17 | Parcial | CSV: cabeçalho localizado em qualquer linha, Windows-1252, convenção de sinal deduzida, estornos mantidos, parcela lida da coluna ou do sufixo, formato de data americano só quando o arquivo inteiro o exige. OFX: `CREDIT` vira estorno. Pendente: tratamento de moeda estrangeira e IOF, parsers dedicados para outros bancos e parcela/estorno no PDF genérico. |
@@ -1824,9 +1820,93 @@ Pendências de backend que ficaram registradas:
 
 - Coluna indexada com a chave do estabelecimento em `contas_pagar` (hoje o histórico é normalizado em memória
   sobre uma janela limitada de contas da família).
-- Migração em massa das chaves antigas da memória (hoje a chave antiga é encontrada e regravada quando o item
-  é confirmado de novo).
-- Cancelamento de um envio em processamento e limpeza periódica dos registros concluídos de
-  `importacoes_fatura` (o arquivo já é apagado ao concluir ou falhar).
-- Parâmetros do executor (simultâneos, intervalo) e o limite de tempo das sugestões ainda não são lidos da
-  configuração.
+- Migração em massa das chaves antigas da memória. Não feita na etapa 2: a chave nova é calculada a partir da
+  descrição original, que a linha antiga não guarda; a leitura continua encontrando a chave antiga e a regrava
+  quando o item é confirmado de novo.
+
+O cancelamento de envio, a limpeza dos registros terminados e a leitura dos parâmetros do executor pela
+configuração foram feitos na etapa 2 (seção 16.5).
+
+## 16. Rodada 2 — Etapa 2
+
+Itens que dependiam de migration ou de decisão do responsável pelo produto. O contrato dos endpoints novos está
+no OpenAPI (`contracts/openapi.json`).
+
+### 16.1 Horizonte de recorrência por família
+
+- `familias` ganhou `HorizonteRecorrenciaMeses` (padrão 6, de 1 a 24) e `HorizonteRecorrenciaGerarTodas`.
+  Famílias existentes ficam com 6 meses, o comportamento anterior.
+- "Gerar todas" vai até a data fim de cada regra, com teto de 60 meses a partir de hoje; regra sem data fim
+  fica nesse teto e avança mês a mês.
+- `GET /api/v1/recorrencias/configuracao` (qualquer membro) e `PUT` (administrador). Aumentar gera na hora as
+  ocorrências que faltam; diminuir não apaga nem cancela o que já foi gerado.
+- Todos os pontos de geração (criação, edição, retomar, worker, item de fatura) leem a configuração da
+  família. Detalhes em `RECORRENCIA.md`.
+
+### 16.2 LGPD
+
+- Exportação pessoal (JSON) e da família (ZIP com um JSON por tabela e os anexos).
+- Exclusão de conta e de família com confirmação digitada e, no login pelo Google, `id_token` recente da
+  mesma conta. Sem carência: imediata e irreversível.
+- O expurgo apaga por `FamiliaId` todas as tabelas da família (lista tirada do modelo) e o conteúdo dos
+  arquivos. Ficam: a trilha de auditoria sem autor e sem conteúdo, pelo prazo de retenção, e a linha de
+  `usuarios` anonimizada.
+- A limpeza diária repete o expurgo de qualquer família desativada.
+- `DELETE /api/v1/privacidade/dados` foi removido. Detalhes em `PRIVACIDADE_E_LGPD.md`.
+
+### 16.3 Migrations pendentes da rodada 2
+
+| Migration | Conteúdo |
+|---|---|
+| `FamiliaHorizonteRecorrencia` | Duas colunas com valor padrão em `familias`. |
+| `LgpdExpurgoFamiliaEAuditoria` | `familias.DesativadaEmUtc` e `audit_trail_entries.FamiliaId` (anulável, com índice), preenchido por SQL quando a origem é conhecida. |
+| `R2IndicesPorFamiliaEIntegridade` | Índices por `FamiliaId` (R2-BE-36), índice único de vínculo da conciliação (R2-BE-37), índices de auditoria e convites e `Restrict` em metas (R2-BE-47), índice único do e-mail (R2-BE-40). |
+| `R2IdempotenciaEscopoApiKeyEPlano` | `chaves_idempotencia.HashCorpo`, `api_keys.Escopo` (padrão `Legado`) e `contas_pagar.PlanoId` com chave estrangeira e índice filtrado. |
+
+Cuidados com o banco em produção:
+
+- Só colunas novas anuláveis ou com valor padrão constante: não reescrevem a tabela.
+- Os índices são criados sem `CONCURRENTLY`, como no restante do repositório; a escrita na tabela fica
+  bloqueada durante a criação, o que é breve no volume atual.
+- Vínculos duplicados de conciliação: a migration mantém o vínculo mais antigo de cada movimentação e, nos
+  demais itens, limpa o vínculo e guarda a movimentação como sugestão. Nenhuma linha é apagada.
+- E-mail único: se houver e-mails repetidos (sem diferenciar maiúsculas), a migration **não cria** o índice e
+  registra um aviso. Depois de resolver as duplicatas, criar à mão:
+  `CREATE UNIQUE INDEX IF NOT EXISTS "UX_usuarios_Email_normalizado" ON usuarios (lower("Email"));`
+- Os testes `MigrationsComDadosTests` aplicam as migrations sobre um banco com dados (inclusive duplicatas).
+
+API key com escopo:
+
+- `Leitura`: só consulta, inclusive pelo agente e pelo MCP. `Escrita`: o mesmo acesso de antes. `Worker`: só a
+  fila do Muse. Chaves criadas sem informar escopo nascem com `Escrita`.
+- Chaves anteriores à migration ficam com `Legado` e mantêm exatamente o comportamento anterior.
+
+### 16.4 Acréscimos de API
+
+- Lista de contas a pagar devolve `cartaoId`, `faturaCartaoId`, `planoId` e `ehContaDaFatura`.
+- `POST /api/v1/contas-pagar/liquidar-lote` e `POST /api/v1/contas-receber/liquidar-lote`: até 100 contas,
+  cada uma liquidada pelo saldo em aberto em sua própria transação, com resultado por item. A falha de uma não
+  desfaz as outras.
+- `POST /api/v1/alertas/push/subscriptions/remover-dispositivo`: remove, no logout, a inscrição de push do
+  dispositivo (pelo `endpoint`), só do usuário autenticado.
+- Recorrências devolvem `pessoaId` e `pessoaSecundariaId` (o responsável: pagador da conta a pagar ou
+  recebedor da conta a receber).
+
+### 16.5 Importação de fatura
+
+- `POST /api/v1/faturas/importacoes/{id}/cancelar`: cancela o envio na fila, aguardando senha ou em
+  processamento. O executor confere o cancelamento antes de detectar a fatura e ao encerrar, e descarta o
+  resultado. O arquivo é apagado. Envio já terminado responde 422.
+- A limpeza diária remove os registros terminados há mais de `RetencaoDados:ImportacoesFaturaTerminadasDias`
+  (padrão 30). A sessão de revisão criada pelo envio não é afetada.
+- `ImportacaoFatura:Trabalhador` (`MaximoSimultaneos`, `ValidadeDoProcessamento`, `Intervalo`) e
+  `ImportacaoFatura:Sugestoes:LimiteNoEnvio` vêm da configuração; valores fora da faixa são ajustados
+  (1 a 8 simultâneos, validade mínima de 1 minuto, intervalo mínimo de 1 segundo).
+
+### 16.6 O que ficou de fora
+
+- Migração em massa das chaves antigas da memória de estabelecimentos (ver seção 15).
+- R2-BE-08: movimentação na retirada do plano e definição do pagador (decisão de produto).
+- R2-BE-34: prova de presença humana na confirmação pelo MCP.
+- R2-BE-35: cota de armazenamento por família.
+- R2-BE-39: proteção de replay no webhook de importação (depende da ponte).

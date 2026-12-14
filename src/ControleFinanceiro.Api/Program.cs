@@ -46,6 +46,12 @@ builder.Host.UseSerilog();
 builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.SectionName));
 builder.Services.Configure<ControleFinanceiro.Application.Common.RetencaoDadosOptions>(
     builder.Configuration.GetSection(ControleFinanceiro.Application.Common.RetencaoDadosOptions.SectionName));
+// Parâmetros do trabalhador de importação de fatura e do limite das sugestões no envio: ajustáveis
+// por configuração (ImportacaoFatura:Trabalhador e ImportacaoFatura:Sugestoes), sem novo deploy de código.
+builder.Services.Configure<ControleFinanceiro.Application.Conciliacao.ImportacaoFaturaExecutorOptions>(
+    builder.Configuration.GetSection("ImportacaoFatura:Trabalhador"));
+builder.Services.Configure<ControleFinanceiro.Application.Conciliacao.ConciliacaoSugestaoOptions>(
+    builder.Configuration.GetSection("ImportacaoFatura:Sugestoes"));
 builder.Services.Configure<WhatsappWebhookOptions>(builder.Configuration.GetSection(WhatsappWebhookOptions.SectionName));
 builder.Services.AddFeatureFlags(builder.Configuration);
 builder.Services.AddObservability(builder.Configuration);

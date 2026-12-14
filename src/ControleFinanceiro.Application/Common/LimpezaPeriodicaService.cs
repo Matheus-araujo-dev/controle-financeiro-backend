@@ -25,7 +25,8 @@ public sealed class LimpezaPeriodicaService(
     IOptions<RetencaoDadosOptions> retencao,
     IClock clock,
     ILogger<LimpezaPeriodicaService> logger,
-    Privacidade.PrivacidadeAppService privacidade)
+    Privacidade.PrivacidadeAppService privacidade,
+    Conciliacao.ImportacaoFaturaAppService? importacoesFatura = null)
 {
     /// <summary>Dias que uma chave de idempotência fica guardada antes do expurgo.</summary>
     public const int RetencaoChavesIdempotenciaDias = 7;
@@ -72,6 +73,13 @@ public sealed class LimpezaPeriodicaService(
                 auditoriaRemovida = await auditoria.RemoverAnterioresAsync(agora.AddDays(-prazos.AuditoriaDias), cancellationToken);
             if (prazos.ArquivosImportacaoDias > 0)
                 importacoesRemovidas = await RemoverArquivosImportacaoAsync(agora.AddDays(-prazos.ArquivosImportacaoDias), cancellationToken);
+            if (prazos.ImportacoesFaturaTerminadasDias > 0 && importacoesFatura is not null)
+            {
+                var envios = await importacoesFatura.RemoverTerminadasAntesDeAsync(
+                    agora.AddDays(-prazos.ImportacoesFaturaTerminadasDias), cancellationToken);
+                if (envios > 0)
+                    logger.LogInformation("Retenção: {Envios} registros de envio de fatura terminados removidos.", envios);
+            }
         }
 
         logger.LogInformation(

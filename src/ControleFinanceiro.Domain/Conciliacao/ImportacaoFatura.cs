@@ -135,6 +135,22 @@ public sealed class ImportacaoFatura : TenantEntity
         DefinirErro(codigo, mensagem);
     }
 
+    public const string CodigoCancelada = "IMPORTACAO_CANCELADA";
+
+    public bool Cancelada => Status == StatusImportacaoFatura.Falhou && ErroCodigo == CodigoCancelada;
+
+    /// <summary>
+    /// O usuário desistiu de um envio que ainda não terminou (na fila, processando ou aguardando
+    /// cartão/senha). Fica como falha com o código de cancelamento; o arquivo guardado é liberado.
+    /// </summary>
+    public void Cancelar()
+    {
+        if (Cancelada) return;
+        if (Status is StatusImportacaoFatura.Concluida or StatusImportacaoFatura.Falhou)
+            throw new InvalidOperationException("Esta importação já terminou e não pode ser cancelada.");
+        Falhar(CodigoCancelada, "Importação cancelada.");
+    }
+
     /// <summary>Volta para a fila com o cartão escolhido (ambiguidade) ou depois de a senha ser informada.</summary>
     public void Retomar(Guid? cartaoId)
     {

@@ -120,6 +120,7 @@ public static class CodigoErroImportacaoFatura
     public const string RegraDeNegocio = "BUSINESS_RULE";
     public const string ErroInterno = "ERRO_INTERNO";
     public const string Expirada = "IMPORTACAO_EXPIRADA";
+    public const string Cancelada = "IMPORTACAO_CANCELADA";
 }
 
 public sealed record AmbiguidadeImportacaoResponse(string Motivo, string Mensagem, IReadOnlyList<string> FinaisNoArquivo,

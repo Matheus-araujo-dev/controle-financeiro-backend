@@ -139,6 +139,64 @@ public sealed class ImportacaoFaturaAppService(
     }
 
     /// <summary>
+    /// Cancela um envio que ainda não terminou. O trabalhador confere o cancelamento antes de abrir a
+    /// revisão e nunca grava um resultado por cima dele; se a revisão já tinha sido aberta quando o
+    /// cancelamento chegou, a importação já está concluída e a resposta é 422.
+    /// </summary>
+    public async Task<ImportacaoFaturaResponse?> CancelarAsync(Guid id, CancellationToken ct)
+    {
+        for (var tentativa = 0; ; tentativa++)
+        {
+            db.LimparChangeTracker();
+            var importacao = await db.ImportacoesFatura.SingleOrDefaultAsync(x => x.Id == id, ct);
+            if (importacao is null) return null;
+
+            importacao.Cancelar();
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException) when (tentativa < 3)
+            {
+                // O trabalhador gravou uma etapa no mesmo instante: lê de novo e decide outra vez.
+                continue;
+            }
+
+            senhas.Esquecer(id);
+            if (importacao.ArquivoParaRemover is { } chave)
+            {
+                try
+                {
+                    await arquivos.RemoverAsync(chave, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogWarning(ex, "Não foi possível apagar o arquivo da importação de fatura {ImportacaoId}.", id);
+                }
+            }
+
+            return await MontarAsync(importacao, ct);
+        }
+    }
+
+    /// <summary>
+    /// Apaga, em todas as famílias, os registros de envio já terminados (concluídos ou com falha)
+    /// há mais de <paramref name="limiteUtc"/>. A fatura e a revisão abertas pelo envio não são
+    /// tocadas — o registro é só o acompanhamento do processamento. Sem filtro de família de
+    /// propósito: é limpeza por idade, sem leitura de conteúdo.
+    /// </summary>
+    public Task<int> RemoverTerminadasAntesDeAsync(DateTime limiteUtc, CancellationToken ct) =>
+        db.ImportacoesFatura.IgnoreQueryFilters()
+            .Where(x => (x.Status == StatusImportacaoFatura.Concluida || x.Status == StatusImportacaoFatura.Falhou)
+                && x.ChaveArquivo == null
+                && x.UpdatedAtUtc < limiteUtc)
+            .ExecuteDeleteAsync(ct);
+
+    private Task<bool> FoiCanceladaAsync(Guid id, CancellationToken ct) =>
+        db.ImportacoesFatura.AsNoTracking()
+            .AnyAsync(x => x.Id == id && x.Status == StatusImportacaoFatura.Falhou && x.ErroCodigo == ImportacaoFatura.CodigoCancelada, ct);
+
+    /// <summary>
     /// Corpo do trabalho em segundo plano, já no workspace da importação. Assume o envio (uma instância
     /// por vez, pelo token de concorrência), processa e grava o estado final. Falha inesperada devolve o
     /// envio à fila até <see cref="ImportacaoFatura.MaximoTentativas"/>.
@@ -236,6 +294,9 @@ public sealed class ImportacaoFaturaAppService(
             if (leitura.ProtegidoPorSenha) throw new PdfProtegidoPorSenhaException(!string.IsNullOrEmpty(senha));
         }
 
+        // Cancelada durante a leitura (a parte demorada): não abre fatura nem revisão.
+        if (await FoiCanceladaAsync(id, ct)) return;
+
         await AtualizarAsync(id, x => x.DefinirEtapa(ImportacaoFatura.Etapas.Deteccao), ct);
         var resultado = await abertura.AbrirAsync(
             new PedidoAberturaRevisao(importacao.NomeArquivo, importacao.HashArquivo, importacao.Formato, leitura,
@@ -293,6 +354,8 @@ public sealed class ImportacaoFaturaAppService(
     {
         db.LimparChangeTracker();
         var importacao = await db.ImportacoesFatura.SingleAsync(x => x.Id == id, ct);
+        // O cancelamento do usuário é final: o resultado do trabalhador não passa por cima dele.
+        if (importacao.Cancelada) return;
         alterar(importacao);
         await db.SaveChangesAsync(ct);
         if (importacao.Status is StatusImportacaoFatura.Concluida or StatusImportacaoFatura.Falhou) senhas.Esquecer(id);

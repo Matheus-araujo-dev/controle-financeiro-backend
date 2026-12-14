@@ -48,4 +48,19 @@ public sealed class ImportacoesFaturaController(ImportacaoFaturaAppService servi
         var result = await service.RetomarAsync(id, request, ct);
         return result is null ? NotFoundResponse() : AcceptedAtAction(nameof(Obter), new { id = result.Id }, result);
     }
+
+    /// <summary>
+    /// Cancela um envio que ainda não terminou (na fila, processando ou aguardando cartão/senha). O
+    /// status passa a "falhou" com <c>erro.codigo = "IMPORTACAO_CANCELADA"</c>. Cancelar de novo
+    /// devolve o mesmo estado; envio já concluído ou com outra falha responde 422.
+    /// </summary>
+    [HttpPost("{id:guid}/cancelar")]
+    [ProducesResponseType(typeof(ImportacaoFaturaResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ControleFinanceiro.Contracts.Errors.ApiErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ControleFinanceiro.Contracts.Errors.ApiErrorResponse), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ImportacaoFaturaResponse>> Cancelar(Guid id, CancellationToken ct)
+    {
+        var result = await service.CancelarAsync(id, ct);
+        return result is null ? NotFoundResponse() : Ok(result);
+    }
 }

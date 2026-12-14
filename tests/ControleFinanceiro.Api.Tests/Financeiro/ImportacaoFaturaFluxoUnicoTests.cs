@@ -428,6 +428,116 @@ public sealed class ImportacaoFaturaFluxoUnicoTests(CustomWebApplicationFactory 
         (await ArquivosGuardadosAsync()).Should().Be(0);
     }
 
+    // ── Cancelamento e limpeza ───────────────────────────────────────────────
+
+    [Fact]
+    public async Task Cancelar_EnvioNaFila_NaoProcessaNemAbreRevisao_ELiberaOArquivo()
+    {
+        var (client, _) = await PrepararAsync();
+        using var __ = client;
+        var id = await SemearEnvioAsync((_, _) => { });
+
+        var cancelar = await client.PostAsync($"{ImportacaoFaturaTestes.Rota}/{id}/cancelar", null);
+
+        cancelar.StatusCode.Should().Be(HttpStatusCode.OK, await cancelar.Content.ReadAsStringAsync());
+        var cancelada = (await cancelar.Content.ReadFromJsonAsync<ImportacaoFaturaResponse>())!;
+        cancelada.Status.Should().Be(StatusImportacaoFaturaApi.Falhou);
+        cancelada.Erro!.Codigo.Should().Be(CodigoErroImportacaoFatura.Cancelada);
+        (await ArquivosGuardadosAsync()).Should().Be(0);
+
+        (await ImportacaoFaturaTestes.ProcessarFilaAsync(factory)).Should().Be(0, "o envio cancelado saiu da fila");
+        using var scope = factory.Services.CreateWorkspaceScope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        (await db.Conciliacoes.CountAsync()).Should().Be(0);
+        (await db.FaturasCartao.CountAsync()).Should().Be(0);
+
+        // Repetir o cancelamento devolve o mesmo estado.
+        var deNovo = await client.PostAsync($"{ImportacaoFaturaTestes.Rota}/{id}/cancelar", null);
+        deNovo.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Cancelar_EnvioEmProcessamento_OTrabalhadorNaoGravaResultadoPorCima()
+    {
+        var (client, _) = await PrepararAsync();
+        using var __ = client;
+        // Em processamento agora (o trabalhador já assumiu).
+        var id = await SemearEnvioAsync((x, agora) => x.IniciarProcessamento(agora));
+
+        (await client.PostAsync($"{ImportacaoFaturaTestes.Rota}/{id}/cancelar", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // O trabalhador termina depois do cancelamento e tenta gravar o resultado.
+        using (var scope = factory.Services.CreateWorkspaceScope())
+        {
+            var servico = scope.ServiceProvider.GetRequiredService<ImportacaoFaturaAppService>();
+            var encerrar = typeof(ImportacaoFaturaAppService).GetMethod("EncerrarAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            await (Task)encerrar.Invoke(servico, [id, (Action<ImportacaoFatura>)(x => x.Concluir(Guid.NewGuid(), Guid.NewGuid(), "{}")), CancellationToken.None])!;
+        }
+
+        var final = await ImportacaoFaturaTestes.ObterAsync(client, id);
+        final.Status.Should().Be(StatusImportacaoFaturaApi.Falhou);
+        final.Erro!.Codigo.Should().Be(CodigoErroImportacaoFatura.Cancelada);
+    }
+
+    [Fact]
+    public async Task Cancelar_EnvioConcluido_Retorna422_EInexistente404()
+    {
+        var (client, _) = await PrepararAsync();
+        using var __ = client;
+        var concluida = await ImportacaoFaturaTestes.ImportarAsync(factory, client, Csv("2026-04-05,LOJA,\"50,00\""), "fatura.csv");
+        concluida.Status.Should().Be(StatusImportacaoFaturaApi.Concluida, concluida.Erro?.Mensagem);
+
+        (await client.PostAsync($"{ImportacaoFaturaTestes.Rota}/{concluida.Id}/cancelar", null)).StatusCode
+            .Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await client.PostAsync($"{ImportacaoFaturaTestes.Rota}/{Guid.NewGuid()}/cancelar", null)).StatusCode
+            .Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Limpeza_ApagaSoEnviosTerminadosAntigos_EMantemAFaturaEARevisao()
+    {
+        var (client, _) = await PrepararAsync();
+        using var __ = client;
+        var antiga = await ImportacaoFaturaTestes.ImportarAsync(factory, client, Csv("2026-04-05,LOJA,\"50,00\""), "fatura.csv");
+        var naFila = await SemearEnvioAsync((_, _) => { }, "2026-04-07,LOJA NA FILA,\"70,00\"");
+        using (var scope = factory.Services.CreateWorkspaceScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            await db.ImportacoesFatura.ExecuteUpdateAsync(s => s.SetProperty(x => x.UpdatedAtUtc, DateTime.UtcNow.AddDays(-40)));
+        }
+        var recente = await SemearEnvioAsync((x, _) => x.Cancelar(), "2026-04-08,LOJA RECENTE,\"80,00\"");
+
+        int removidas;
+        using (var scope = factory.Services.CreateScope())
+        {
+            removidas = await scope.ServiceProvider.GetRequiredService<ImportacaoFaturaAppService>()
+                .RemoverTerminadasAntesDeAsync(DateTime.UtcNow.AddDays(-30), CancellationToken.None);
+        }
+
+        removidas.Should().Be(1);
+        using var conferencia = factory.Services.CreateWorkspaceScope();
+        var banco = conferencia.ServiceProvider.GetRequiredService<IAppDbContext>();
+        (await banco.ImportacoesFatura.Select(x => x.Id).ToListAsync()).Should().BeEquivalentTo([naFila, recente]);
+        (await banco.Conciliacoes.AnyAsync(x => x.Id == antiga.ConciliacaoId)).Should().BeTrue("a revisão aberta pelo envio fica");
+        (await banco.FaturasCartao.AnyAsync(x => x.Id == antiga.FaturaId)).Should().BeTrue();
+    }
+
+    [Fact]
+    public void OpcoesDoTrabalhador_ForaDaFaixa_VoltamParaOLimite()
+    {
+        var opcoes = ImportacaoFaturaExecutor.Normalizar(new ImportacaoFaturaExecutorOptions
+        {
+            MaximoSimultaneos = 0,
+            ValidadeDoProcessamento = TimeSpan.Zero,
+            Intervalo = TimeSpan.Zero
+        });
+
+        opcoes.MaximoSimultaneos.Should().Be(1);
+        opcoes.ValidadeDoProcessamento.Should().Be(TimeSpan.FromMinutes(1));
+        opcoes.Intervalo.Should().Be(TimeSpan.FromSeconds(1));
+        ImportacaoFaturaExecutor.Normalizar(new ImportacaoFaturaExecutorOptions { MaximoSimultaneos = 50 }).MaximoSimultaneos.Should().Be(8);
+    }
+
     // ── Lote e rascunhos ─────────────────────────────────────────────────────
 
     [Fact]

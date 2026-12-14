@@ -37,7 +37,17 @@ public sealed class ImportacaoFaturaExecutor(
 {
     private const int TamanhoDoLote = 20;
 
-    private readonly ImportacaoFaturaExecutorOptions _options = options?.Value ?? new ImportacaoFaturaExecutorOptions();
+    private readonly ImportacaoFaturaExecutorOptions _options = Normalizar(options?.Value ?? new ImportacaoFaturaExecutorOptions());
+
+    /// <summary>Valor de configuração fora da faixa não derruba nem trava o trabalhador: volta para o limite.</summary>
+    public static ImportacaoFaturaExecutorOptions Normalizar(ImportacaoFaturaExecutorOptions opcoes) => new()
+    {
+        MaximoSimultaneos = Math.Clamp(opcoes.MaximoSimultaneos, 1, 8),
+        ValidadeDoProcessamento = opcoes.ValidadeDoProcessamento < TimeSpan.FromMinutes(1)
+            ? TimeSpan.FromMinutes(1)
+            : opcoes.ValidadeDoProcessamento,
+        Intervalo = opcoes.Intervalo < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : opcoes.Intervalo
+    };
     private readonly SemaphoreSlim _sinal = new(0, 1);
     private int _emExecucao;
     private int _picoEmExecucao;

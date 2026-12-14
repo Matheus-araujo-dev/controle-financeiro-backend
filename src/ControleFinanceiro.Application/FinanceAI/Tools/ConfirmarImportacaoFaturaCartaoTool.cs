@@ -22,7 +22,7 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
     IReferenciaResolver referencias) : IFinanceTool
 {
     public string Name => "confirmar_importacao_fatura";
-    public string Description => "Confirma a importação de lançamentos novos de uma fatura de cartão. Use APÓS o preview (importar_fatura_cartao) e APÓS o usuário confirmar. Cada item é categorizado como na tela: memória do estabelecimento, depois a sugestão da IA configurada (categoria, recebedor e pagador item a item). recebedorNome e contaGerencialNome são apenas padrões opcionais para itens que a IA não resolver; pagadorNome, se informado, vale para todos. Apenas Administradores podem confirmar.";
+    public string Description => "Confirma a importação de lançamentos novos de uma fatura de cartão. Use APÓS o preview (importar_fatura_cartao) e APÓS o usuário confirmar. Cada item é categorizado como na tela: memória do estabelecimento, depois a sugestão da IA configurada (categoria, recebedor e pagador item a item). recebedorNome e contaGerencialNome são apenas padrões opcionais para itens que a IA não resolver; pagadorNome, se informado, vale para todos. Por item dá para sobrepor recebedor/pagador/categoria e informar rateio, recorrência, reembolso, pagadores adicionais e o que aprender, igual à tela de revisão. Apenas Administradores podem confirmar.";
     public string InputSchema => """
         {
           "type": "object",
@@ -43,7 +43,9 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
                   "valor": { "type": "number", "description": "Valor em reais (positivo)" },
                   "numeroParcela": { "type": "integer", "description": "Número da parcela atual (padrão 1)" },
                   "quantidadeParcelas": { "type": "integer", "description": "Total de parcelas (padrão 1)" },
-                  "importarMesmoSeDuplicata": { "type": "boolean", "description": "Só quando o usuário confirmar que o item não é a mesma compra já lançada no cartão (padrão false)" }
+                  "importarMesmoSeDuplicata": { "type": "boolean", "description": "Só quando o usuário confirmar que o item não é a mesma compra já lançada no cartão (padrão false)" },
+                  "descricaoLancamento": { "type": "string", "description": "Descrição do lançamento criado (padrão: sugestão da IA/memória ou a da fatura)" },
+        """ + LeitorOpcoesItemFatura.SchemaOpcoes + """
                 },
                 "required": ["dataTransacao", "descricao", "valor"]
               }
@@ -101,9 +103,30 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
             {
                 erro = $"Itens sem data DD/MM/YYYY, descrição ou valor positivo: {string.Join(", ", invalidos)}. Corrija-os antes de confirmar."
             });
-        var itens = leitura.Itens
-            .Select(lido => new ItemFaturaAgente(lido.Item, lido.Chave, lido.ImportarMesmoSeDuplicata))
-            .ToList();
+        var leitorOpcoes = new LeitorOpcoesItemFatura(referencias);
+        var itens = new List<ItemFaturaAgente>();
+        var recebedoresNovos = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        for (var indice = 0; indice < leitura.Itens.Count; indice++)
+        {
+            var lido = leitura.Itens[indice];
+            var (lidas, erroOpcoes) = await leitorOpcoes.LerAsync(
+                itensNode[indice], lido.Item.Valor, vencimento, vencimento.Day, vencimento,
+                lido.Item.Descricao, permitirRecebedorNovo: true, cancellationToken);
+            if (erroOpcoes is not null)
+                return JsonSerializer.Serialize(new { erro = $"Item {indice + 1} ({lido.Item.Descricao}): {erroOpcoes}" });
+
+            var opcoes = lidas!.Opcoes;
+            if (lidas.RecebedorNomeNovo is { } nomeNovo)
+            {
+                if (!recebedoresNovos.TryGetValue(nomeNovo, out var novoId))
+                {
+                    novoId = await CriarRecebedorAsync(nomeNovo, cancellationToken);
+                    recebedoresNovos[nomeNovo] = novoId;
+                }
+                opcoes = opcoes with { RecebedorId = novoId };
+            }
+            itens.Add(new ItemFaturaAgente(lido.Item, lido.Chave, lido.ImportarMesmoSeDuplicata, opcoes));
+        }
 
         Guid? recebedorId = null;
         if (!string.IsNullOrWhiteSpace(recebedorNome))

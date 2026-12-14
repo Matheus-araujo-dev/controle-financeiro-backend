@@ -28,7 +28,7 @@ public sealed class CriarItemConciliacaoTool(
     IClock clock) : IFinanceTool
 {
     public string Name => "criar_item_conciliacao";
-    public string Description => "Cria um novo lançamento (conta a pagar) a partir de um item da fatura que não tem correspondência no sistema. Resolve nomes de pessoas e categorias para IDs automaticamente. Aprende preferências para futuras importações.";
+    public string Description => "Cria um novo lançamento (conta a pagar) a partir de um item da fatura que não tem correspondência no sistema, com as mesmas opções da tela de revisão: rateio por categoria, recorrência (dia/tipo de dia/data fim), reembolso, pagadores adicionais e o que aprender do estabelecimento. Resolve nomes de pessoas e categorias para IDs automaticamente.";
     public string InputSchema => """
         {
           "type": "object",
@@ -37,14 +37,10 @@ public sealed class CriarItemConciliacaoTool(
             "conciliacaoId": { "type": "string", "description": "ID da sessão de conciliação (GUID)" },
             "itemId": { "type": "string", "description": "ID do item pendente (GUID)" },
             "descricao": { "type": "string", "description": "Descrição para o novo lançamento (ex: 'Mercado Livre - Eletrônicos')" },
-            "recebedorNome": { "type": "string", "description": "Nome do recebedor/fornecedor. Se não existir, será criado." },
-            "pagadorNome": { "type": "string", "description": "Nome do pagador da compra. Se omitido, fica sem pagador." },
-            "contaGerencialNome": { "type": "string", "description": "Nome da categoria de despesa. Ex: 'Supermercado', 'Transporte'" },
             "formaPagamentoNome": { "type": "string", "description": "Nome da forma de pagamento. Padrão: 'Crédito'." },
-            "ehRecorrente": { "type": "boolean", "description": "Se true, cria recorrência mensal. Padrão: false." },
-            "observacao": { "type": "string", "description": "Observação opcional para o lançamento." }
+        """ + LeitorOpcoesItemFatura.SchemaOpcoes + """
           },
-          "required": ["faturaId", "conciliacaoId", "itemId", "descricao", "recebedorNome", "contaGerencialNome"]
+          "required": ["faturaId", "conciliacaoId", "itemId", "descricao", "recebedorNome"]
         }
         """;
 
@@ -56,31 +52,7 @@ public sealed class CriarItemConciliacaoTool(
         var itemId = args.IdObrigatorio("itemId");
         var descricao = args.TextoObrigatorio("descricao", "descricao é obrigatória.");
         var recebedorNome = args.TextoObrigatorio("recebedorNome", "recebedorNome é obrigatório.");
-        var contaGerencialNome = args.TextoObrigatorio("contaGerencialNome", "contaGerencialNome é obrigatória.");
         var formaPagamentoNome = args.Texto("formaPagamentoNome") ?? "Crédito";
-        var pagadorNome = args.Texto("pagadorNome");
-        var ehRecorrente = args.Booleano("ehRecorrente") ?? false;
-
-        var categoria = await referencias.ResolverAsync(TipoReferencia.CategoriaDespesa, contaGerencialNome, cancellationToken);
-        if (Pendencia(categoria, "contaGerencialNome", contaGerencialNome) is { } erroCategoria)
-            return erroCategoria;
-
-        var forma = await referencias.ResolverAsync(TipoReferencia.FormaPagamento, formaPagamentoNome, cancellationToken);
-        if (Pendencia(forma, "formaPagamentoNome", formaPagamentoNome) is { } erroForma)
-            return erroForma;
-
-        Guid? pagadorId = null;
-        if (pagadorNome is not null)
-        {
-            var pagador = await referencias.ResolverAsync(TipoReferencia.Pessoa, pagadorNome, cancellationToken);
-            if (Pendencia(pagador, "pagadorNome", pagadorNome) is { } erroPagador)
-                return erroPagador;
-            pagadorId = pagador.Item!.Id;
-        }
-
-        var recebedor = await referencias.ResolverAsync(TipoReferencia.Pessoa, recebedorNome, cancellationToken);
-        if (recebedor.Status == StatusResolucao.Ambigua)
-            return Pendencia(recebedor, "recebedorNome", recebedorNome)!;
 
         var item = await db.ItensConciliacao.AsNoTracking()
             .Where(i => i.Id == itemId && i.ConciliacaoId == conciliacaoId)
@@ -98,6 +70,28 @@ public sealed class CriarItemConciliacaoTool(
         if (!faturaAberta)
             return ErroFerramenta.Criar(CodigoErroFerramenta.RegraNegocio, "A fatura não está aberta. Reabra a fatura antes de incluir lançamentos.");
 
+        var vencimento = await db.FaturasCartao.AsNoTracking()
+            .Where(f => f.Id == faturaId)
+            .Select(f => (DateOnly?)f.DataVencimento)
+            .FirstOrDefaultAsync(cancellationToken) ?? DataReferencia.Hoje(clock);
+        var (lidas, erroOpcoes) = await new LeitorOpcoesItemFatura(referencias).LerAsync(
+            System.Text.Json.Nodes.JsonNode.Parse(inputJson), item.Valor, vencimento, vencimento.Day, vencimento,
+            descricao, permitirRecebedorNovo: true, cancellationToken);
+        if (erroOpcoes is not null)
+            return ErroFerramenta.Criar(CodigoErroFerramenta.Validacao, erroOpcoes);
+        var opcoes = lidas!.Opcoes;
+        if (opcoes.Rateios is null)
+            return ErroFerramenta.Criar(CodigoErroFerramenta.Validacao,
+                "Informe contaGerencialNome ou rateios para criar o lançamento do item.");
+
+        var forma = await referencias.ResolverAsync(TipoReferencia.FormaPagamento, formaPagamentoNome, cancellationToken);
+        if (Pendencia(forma, "formaPagamentoNome", formaPagamentoNome) is { } erroForma)
+            return erroForma;
+
+        var recebedor = await referencias.ResolverAsync(TipoReferencia.Pessoa, recebedorNome, cancellationToken);
+        if (recebedor.Status == StatusResolucao.Ambigua)
+            return Pendencia(recebedor, "recebedorNome", recebedorNome)!;
+
         var (recebedorId, recebedorCadastrado) = recebedor.Item is { } existente
             ? (existente.Id, existente.Nome)
             : await CadastrarRecebedorAsync(recebedorNome, cancellationToken);
@@ -105,12 +99,16 @@ public sealed class CriarItemConciliacaoTool(
         var request = new CriarItemFaturaRequest(
             descricao,
             recebedorId,
-            pagadorId,
+            opcoes.PagadorId,
             forma.Item!.Id,
-            [new RateioRequest(categoria.Item!.Id, item.Valor)],
-            ehRecorrente ? await RecorrenciaMensalAsync(faturaId, cancellationToken) : null,
-            null,
-            args.Texto("observacao"));
+            opcoes.Rateios,
+            opcoes.Recorrencia,
+            opcoes.Reembolso,
+            opcoes.Observacao,
+            Aprender: opcoes.Aprender ?? true,
+            CamposParaAprender: opcoes.CamposParaAprender,
+            PagadoresAdicionaisIds: opcoes.PagadoresAdicionaisIds,
+            ValoresPorPagador: opcoes.ValoresPorPagador);
 
         if (!await criarItem.CriarAsync(faturaId, conciliacaoId, itemId, request, cancellationToken))
             return RespostaFerramenta.NaoEncontrado("conciliacaoId", "Item ou sessão de conciliação não encontrados.");
@@ -122,8 +120,8 @@ public sealed class CriarItemConciliacaoTool(
                 itemId,
                 descricao,
                 recebedor = recebedorCadastrado,
-                categoria = categoria.Item.Nome,
-                recorrente = ehRecorrente
+                recorrente = opcoes.Recorrencia is not null,
+                reembolso = opcoes.Reembolso is not null
             });
     }
 
@@ -145,17 +143,6 @@ public sealed class CriarItemConciliacaoTool(
         return (pessoa.Id, pessoa.Nome);
     }
 
-    private async Task<RecorrenciaConfigRequest?> RecorrenciaMensalAsync(Guid faturaId, CancellationToken ct)
-    {
-        var vencimento = await db.FaturasCartao.AsNoTracking()
-            .Where(f => f.Id == faturaId)
-            .Select(f => (DateOnly?)f.DataVencimento)
-            .FirstOrDefaultAsync(ct);
-
-        return vencimento is { } data
-            ? new RecorrenciaConfigRequest(TipoPeriodicidadeRecorrencia.Mensal, TipoDiaRecorrencia.DiaFixo, data.Day, data, null, false, null)
-            : null;
-    }
 
     private static string? Pendencia(ResolucaoReferencia resolucao, string campo, string termo) => resolucao.Status switch
     {

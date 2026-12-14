@@ -16,7 +16,11 @@ public interface IReembolsoAppService
     Task<CriarReembolsoContaPagarResponse> CriarReembolsoContaPagarAsync(
         CriarReembolsoContaPagarRequest request, CancellationToken cancellationToken);
 
-    /// <summary>Cancela as contas a receber do reembolso e libera as contas a pagar de origem; null se não existir.</summary>
+    /// <summary>Sentido inverso: gera contas a pagar a partir de uma conta a receber existente.</summary>
+    Task<CriarReembolsoContaReceberResponse> CriarReembolsoContaReceberAsync(
+        CriarReembolsoContaReceberRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Cancela as contas geradas pelo reembolso (nos dois sentidos) e libera a origem; null se não existir.</summary>
     Task<CancelarReembolsoResponse?> CancelarReembolsoAsync(Guid grupoReembolsoId, CancellationToken cancellationToken);
 }
 
@@ -180,6 +184,155 @@ public sealed class ReembolsoAppService(
         return new CriarReembolsoContaPagarResponse(grupoReembolsoId, resumos);
     }
 
+    public async Task<CriarReembolsoContaReceberResponse> CriarReembolsoContaReceberAsync(
+        CriarReembolsoContaReceberRequest request,
+        CancellationToken cancellationToken)
+    {
+        // Espelho de CriarReembolsoContaPagarAsync: mesma validação e mesmos bloqueios,
+        // trocando o lado gerado (contas a pagar para os recebedores responsáveis).
+        if (request.RecebedoresIds is null || request.RecebedoresIds.Count == 0)
+            throw ValidationExceptionFactory.Create("RecebedoresIds", "Informe ao menos um recebedor para o reembolso.");
+
+        if (request.ValorTotal <= 0)
+            throw ValidationExceptionFactory.Create("ValorTotal", "Valor do reembolso deve ser maior que zero.");
+
+        var formaPagamento = await lookupCache.GetFormaPagamentoByIdAsync(request.FormaPagamentoId, cancellationToken)
+            ?? throw ValidationExceptionFactory.Create("FormaPagamentoId", "Forma de pagamento não encontrada.");
+
+        var recebedorIds = request.RecebedoresIds.Distinct().ToArray();
+        var recebedoresExistentes = await dbContext.Pessoas
+            .Where(x => recebedorIds.Contains(x.Id))
+            .Select(x => new { x.Id, x.Nome })
+            .ToArrayAsync(cancellationToken);
+
+        if (recebedoresExistentes.Length != recebedorIds.Length)
+            throw ValidationExceptionFactory.Create("RecebedoresIds", "Um ou mais responsáveis não foram encontrados.");
+
+        var nomePorRecebedor = recebedoresExistentes.ToDictionary(x => x.Id, x => x.Nome);
+
+        var contaOrigem = await dbContext.ContasReceber
+            .SingleOrDefaultAsync(x => x.Id == request.ContaOrigemId, cancellationToken)
+            ?? throw ValidationExceptionFactory.Create("ContaOrigemId", "Conta a receber de origem não encontrada.");
+
+        // Reembolso anterior: só bloqueia se ainda tiver conta a pagar ativa; com todas canceladas, a
+        // origem é liberada aqui mesmo (PRD-02). Para desfazer um ativo há POST /reembolsos/{grupo}/cancelar.
+        if (contaOrigem.GrupoReembolsoId is { } grupoAnterior)
+        {
+            if (await ExisteContaPagarAtivaNoGrupoAsync(grupoAnterior, cancellationToken))
+                throw ValidationExceptionFactory.Create("ContaOrigemId", "Esta conta já possui um reembolso ativo. Cancele o reembolso existente antes de criar um novo.");
+
+            await LiberarContasReceberDoGrupoAsync(grupoAnterior, cancellationToken);
+        }
+
+        IReadOnlyList<ContaReceber> parcelasOrigem;
+        if (request.ParcelarIgual && contaOrigem.GrupoParcelamentoId.HasValue)
+        {
+            // A partir da parcela escolhida e sem as canceladas (PRD-02), como no sentido conta a pagar.
+            // Parcelas já recebidas continuam: repassar receita recebida é o caso comum.
+            parcelasOrigem = await dbContext.ContasReceber
+                .Where(x => x.GrupoParcelamentoId == contaOrigem.GrupoParcelamentoId &&
+                            x.NumeroParcela >= contaOrigem.NumeroParcela &&
+                            x.StatusContaId != StatusConta.CanceladaId)
+                .OrderBy(x => x.NumeroParcela)
+                .ToListAsync(cancellationToken);
+
+            if (parcelasOrigem.Any(x => x.GrupoReembolsoId.HasValue && x.Id != contaOrigem.Id))
+                throw ValidationExceptionFactory.Create("ContaOrigemId", "Uma das parcelas seguintes já possui reembolso ativo; cancele-o antes de reembolsar a série.");
+        }
+        else
+        {
+            parcelasOrigem = [contaOrigem];
+        }
+
+        var quantidadeParcelas = request.ParcelarIgual ? parcelasOrigem.Count : 1;
+
+        var rateioIds = request.Rateios.Select(r => r.ContaGerencialId).Distinct().ToArray();
+        await ContaGerencialLancamentoValidator.ValidarContasLancaveisPorTipoAsync(
+            dbContext,
+            rateioIds,
+            ControleFinanceiro.Domain.Cadastros.ContasGerenciais.TipoContaGerencial.Despesa,
+            "Rateios",
+            "Uma ou mais contas gerenciais não foram encontradas.",
+            "Somente contas gerenciais filhas podem ser usadas em rateios.",
+            "Contas a pagar aceitam apenas contas gerenciais de despesa.",
+            cancellationToken);
+
+        var valorTotalPorRecebedor = DistribuirValorPorPagador(request.ValorTotal, recebedorIds.Length);
+        var grupoReembolsoId = Guid.NewGuid();
+        var todasContasPagar = new List<ContaPagar>();
+
+        for (var iRecebedor = 0; iRecebedor < recebedorIds.Length; iRecebedor++)
+        {
+            var recebedorId = recebedorIds[iRecebedor];
+            var valorRecebedor = valorTotalPorRecebedor[iRecebedor];
+            var grupoResponsaveisId = Guid.NewGuid(); // um grupo por recebedor
+
+            var valoresParcelas = DistribuirValorPorPagador(valorRecebedor, quantidadeParcelas);
+            var rateios = ConverterRateios(request.Rateios);
+
+            for (var iParcela = 0; iParcela < quantidadeParcelas; iParcela++)
+            {
+                var receberParcela = parcelasOrigem[iParcela];
+                var valorParcela = valoresParcelas[iParcela];
+                var dataVenc = request.ParcelarIgual ? receberParcela.DataVencimento : request.DataVencimento;
+                var rateiosParcela = ParcelamentoHelper.DistribuirRateios(rateios, valorParcela, request.ValorTotal);
+
+                var descricaoParcela = quantidadeParcelas > 1
+                    ? ContaReceber.AjustarDescricaoParcela(request.Descricao, iParcela + 1, quantidadeParcelas)
+                    : request.Descricao;
+
+                var conta = ContaPagar.Criar(
+                    null,
+                    DataReferencia.Hoje(clock),
+                    null,
+                    recebedorId,
+                    dataVenc,
+                    request.FormaPagamentoId,
+                    null,
+                    null,
+                    valorParcela,
+                    0m, 0m, 0m,
+                    quantidadeParcelas,
+                    iParcela + 1,
+                    quantidadeParcelas > 1 ? grupoResponsaveisId : (Guid?)null,
+                    null,
+                    descricaoParcela,
+                    request.Observacao,
+                    StatusConta.PendenteId,
+                    false,
+                    null,
+                    OrigemLancamento.Manual,
+                    rateiosParcela);
+
+                conta.DefinirGrupoReembolso(grupoReembolsoId);
+                conta.DefinirGrupoPagadores(grupoResponsaveisId);
+                conta.VincularContaContraria(receberParcela.Id, Domain.Financeiro.TipoContaVinculada.Receber);
+
+                todasContasPagar.Add(conta);
+            }
+        }
+
+        dbContext.ContasPagar.AddRange(todasContasPagar);
+        dbContext.RateiosContaGerencial.AddRange(todasContasPagar.SelectMany(x => x.Rateios));
+
+        foreach (var receber in parcelasOrigem)
+            receber.DefinirGrupoReembolso(grupoReembolsoId);
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        var resumos = todasContasPagar.Select(cp => new ReembolsoContaPagarResumo(
+            cp.Id,
+            cp.RecebedorId,
+            nomePorRecebedor[cp.RecebedorId],
+            cp.NumeroParcela,
+            cp.QuantidadeParcelas,
+            cp.ValorLiquido,
+            cp.DataVencimento,
+            cp.Descricao)).ToList();
+
+        return new CriarReembolsoContaReceberResponse(grupoReembolsoId, resumos);
+    }
+
     public async Task<CancelarReembolsoResponse?> CancelarReembolsoAsync(Guid grupoReembolsoId, CancellationToken cancellationToken)
     {
         var contasReceber = await dbContext.ContasReceber
@@ -192,33 +345,67 @@ public sealed class ReembolsoAppService(
         if (contasReceber.Count == 0 && contasPagar.Count == 0)
             return null;
 
-        if (contasReceber.Any(x => x.StatusContaId == StatusConta.LiquidadaId || x.StatusContaId == StatusConta.ParcialId))
-            throw ValidationExceptionFactory.Create("GrupoReembolsoId",
-                "O reembolso já tem recebimento registrado. Estorne os recebimentos antes de cancelá-lo.");
+        // Geradas são as que apontam para a parcela de origem (ContaVinculadaId); a origem só carrega
+        // o grupo. Vale nos dois sentidos: pagar→receber e receber→pagar.
+        var receberGeradas = contasReceber.Where(x => x.ContaVinculadaId.HasValue).ToList();
+        var pagarGeradas = contasPagar.Where(x => x.ContaVinculadaId.HasValue).ToList();
+        var receberOrigem = contasReceber.Where(x => !x.ContaVinculadaId.HasValue).ToList();
+        var pagarOrigem = contasPagar.Where(x => !x.ContaVinculadaId.HasValue).ToList();
 
-        var canceladas = 0;
-        foreach (var conta in contasReceber.Where(x => x.StatusContaId != StatusConta.CanceladaId))
+        if (receberGeradas.Any(x => x.StatusContaId == StatusConta.LiquidadaId || x.StatusContaId == StatusConta.ParcialId) ||
+            pagarGeradas.Any(x => x.StatusContaId == StatusConta.LiquidadaId || x.StatusContaId == StatusConta.ParcialId))
+            throw ValidationExceptionFactory.Create("GrupoReembolsoId",
+                "O reembolso já tem liquidação registrada. Estorne as liquidações antes de cancelá-lo.");
+
+        var receberCanceladas = 0;
+        foreach (var conta in receberGeradas.Where(x => x.StatusContaId != StatusConta.CanceladaId))
         {
             conta.Cancelar();
-            canceladas++;
+            receberCanceladas++;
         }
 
-        foreach (var conta in contasPagar)
+        var pagarCanceladas = 0;
+        foreach (var conta in pagarGeradas.Where(x => x.StatusContaId != StatusConta.CanceladaId))
+        {
+            conta.Cancelar();
+            pagarCanceladas++;
+        }
+
+        foreach (var conta in pagarOrigem)
+            conta.LimparGrupoReembolso();
+        foreach (var conta in receberOrigem)
             conta.LimparGrupoReembolso();
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        return new CancelarReembolsoResponse(grupoReembolsoId, canceladas, contasPagar.Count);
+        return new CancelarReembolsoResponse(
+            grupoReembolsoId, receberCanceladas, pagarOrigem.Count, pagarCanceladas, receberOrigem.Count);
     }
 
     private Task<bool> ExisteContaAtivaNoGrupoAsync(Guid grupoReembolsoId, CancellationToken cancellationToken) =>
         dbContext.ContasReceber.AnyAsync(
-            x => x.GrupoReembolsoId == grupoReembolsoId && x.StatusContaId != StatusConta.CanceladaId,
+            x => x.GrupoReembolsoId == grupoReembolsoId && x.ContaVinculadaId != null &&
+                 x.StatusContaId != StatusConta.CanceladaId,
+            cancellationToken);
+
+    private Task<bool> ExisteContaPagarAtivaNoGrupoAsync(Guid grupoReembolsoId, CancellationToken cancellationToken) =>
+        dbContext.ContasPagar.AnyAsync(
+            x => x.GrupoReembolsoId == grupoReembolsoId && x.ContaVinculadaId != null &&
+                 x.StatusContaId != StatusConta.CanceladaId,
             cancellationToken);
 
     private async Task LiberarContasPagarDoGrupoAsync(Guid grupoReembolsoId, CancellationToken cancellationToken)
     {
         var contas = await dbContext.ContasPagar
-            .Where(x => x.GrupoReembolsoId == grupoReembolsoId)
+            .Where(x => x.GrupoReembolsoId == grupoReembolsoId && x.ContaVinculadaId == null)
+            .ToListAsync(cancellationToken);
+        foreach (var conta in contas)
+            conta.LimparGrupoReembolso();
+    }
+
+    private async Task LiberarContasReceberDoGrupoAsync(Guid grupoReembolsoId, CancellationToken cancellationToken)
+    {
+        var contas = await dbContext.ContasReceber
+            .Where(x => x.GrupoReembolsoId == grupoReembolsoId && x.ContaVinculadaId == null)
             .ToListAsync(cancellationToken);
         foreach (var conta in contas)
             conta.LimparGrupoReembolso();

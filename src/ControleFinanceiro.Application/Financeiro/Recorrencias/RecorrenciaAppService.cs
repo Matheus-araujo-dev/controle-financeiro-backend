@@ -257,6 +257,61 @@ public sealed class RecorrenciaAppService(
             ?? throw new KeyNotFoundException("Recorrência não encontrada.");
     }
 
+    /// <summary>
+    /// Encerra com data fim escolhida, pelo mesmo caminho da API do lançamento de origem
+    /// (<c>encerrar-recorrencia</c>): ocorrências não liquidadas depois da data fim são
+    /// canceladas; as até a data fim ficam. Diferente do encerrar sem data, não pausa
+    /// antes — pausar cancelaria também as ocorrências entre hoje e uma data fim futura.
+    /// </summary>
+    public async Task<RecorrenciaListItemResponse> EncerrarComDataFimAsync(
+        Guid id, DateOnly dataFim, CancellationToken cancellationToken)
+    {
+        var atual = await ObterAsync(id, cancellationToken)
+            ?? throw new KeyNotFoundException("Recorrência não encontrada.");
+        if (atual.Encerrada)
+            throw ControleFinanceiro.Application.Common.Validation.ValidationExceptionFactory.Create(
+                "Recorrencia", "Recorrência já está encerrada.");
+        if (dataFim < atual.DataInicio)
+            throw ControleFinanceiro.Application.Common.Validation.ValidationExceptionFactory.Create(
+                "dataFim", "Data fim deve ser maior ou igual à data de início da recorrência.");
+
+        if (atual.ContaOrigemTipo == "ContaPagar")
+            await contaPagarRecorrenciaService.EncerrarRecorrenciaAsync(
+                atual.ContaOrigemId, new EncerrarRecorrenciaRequest(dataFim), cancellationToken);
+        else
+            await contaReceberRecorrenciaService.EncerrarRecorrenciaAsync(
+                atual.ContaOrigemId, new EncerrarRecorrenciaRequest(dataFim), cancellationToken);
+
+        return await ObterAsync(id, cancellationToken)
+            ?? throw new KeyNotFoundException("Recorrência não encontrada.");
+    }
+
+    /// <summary>
+    /// Gera as ocorrências de uma regra até <paramref name="ateData"/>, pelo mesmo caminho
+    /// da API do lançamento de origem (<c>gerar-ocorrencias</c>, com o teto de geração
+    /// manual). Devolve quantas ocorrências novas foram criadas.
+    /// </summary>
+    public async Task<int> GerarOcorrenciasAsync(Guid id, DateOnly ateData, CancellationToken cancellationToken)
+    {
+        var atual = await ObterAsync(id, cancellationToken)
+            ?? throw new KeyNotFoundException("Recorrência não encontrada.");
+        var antes = await ContarOcorrenciasAsync(id, atual.ContaOrigemTipo, cancellationToken);
+
+        if (atual.ContaOrigemTipo == "ContaPagar")
+            await contaPagarRecorrenciaService.GerarOcorrenciasAsync(
+                atual.ContaOrigemId, new GerarOcorrenciasRecorrenciaRequest(ateData), cancellationToken);
+        else
+            await contaReceberRecorrenciaService.GerarOcorrenciasAsync(
+                atual.ContaOrigemId, new GerarOcorrenciasRecorrenciaRequest(ateData), cancellationToken);
+
+        return await ContarOcorrenciasAsync(id, atual.ContaOrigemTipo, cancellationToken) - antes;
+    }
+
+    private Task<int> ContarOcorrenciasAsync(Guid regraId, string contaOrigemTipo, CancellationToken cancellationToken) =>
+        contaOrigemTipo == "ContaPagar"
+            ? dbContext.ContasPagar.CountAsync(x => x.RegraRecorrenciaId == regraId, cancellationToken)
+            : dbContext.ContasReceber.CountAsync(x => x.RegraRecorrenciaId == regraId, cancellationToken);
+
     private Task<List<RecorrenciaRow>> ConsultarOrigensPagarAsync(
         RecorrenciaListQueryRequest query, string? termo, CancellationToken cancellationToken)
     {

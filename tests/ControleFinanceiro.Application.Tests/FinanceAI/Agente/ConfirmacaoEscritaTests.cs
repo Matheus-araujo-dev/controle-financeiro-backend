@@ -64,6 +64,18 @@ public sealed class ConfirmacaoEscritaTests
     }
 
     [Fact]
+    public void NullExplicito_LimparCampo_MudaAImpressaoEApareceNoResumo()
+    {
+        var omitido = JsonNode.Parse("""{"acao":"atualizar","pessoaId":"x"}""")!.AsObject();
+        var limpando = JsonNode.Parse("""{"acao":"atualizar","pessoaId":"x","email":null}""")!.AsObject();
+
+        ConfirmacaoEscrita.CalcularImpressao("gerenciar_pessoa", Contexto, limpando)
+            .Should().NotBe(ConfirmacaoEscrita.CalcularImpressao("gerenciar_pessoa", Contexto, omitido),
+                "omitir (manter) e null (limpar) são intenções diferentes");
+        ConfirmacaoEscrita.Resumo(limpando, []).Should().Contain("email: (limpar)");
+    }
+
+    [Fact]
     public void ExtrairCodigo_RemoveOCampoDosArgumentos()
     {
         var entrada = JsonNode.Parse("""{"nome":"Pets","confirmacao":" cf-abc "}""")!.AsObject();

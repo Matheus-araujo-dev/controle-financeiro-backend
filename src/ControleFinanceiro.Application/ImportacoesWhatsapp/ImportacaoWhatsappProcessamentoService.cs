@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Anexos;
 using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
@@ -21,6 +22,9 @@ public interface IImportacaoWhatsappProcessamentoService
     Task<ImportacaoWhatsappDetalheResponse?> ReprocessarAsync(
         Guid id,
         CancellationToken cancellationToken);
+
+    /// <summary>Exclui a importação e os itens; false se não existir. Recusa se já gerou financeiro.</summary>
+    Task<bool> ExcluirAsync(Guid id, CancellationToken cancellationToken);
 }
 
 public sealed class ImportacaoWhatsappProcessamentoService(
@@ -32,6 +36,7 @@ public sealed class ImportacaoWhatsappProcessamentoService(
     ICurrentUser currentUser,
     IOptions<IdentidadeOptions> identidadeOptions,
     ImportacaoWhatsappSharedHelper helper,
+    IAnexoFileStorage anexoFileStorage,
     ILogger<ImportacaoWhatsappProcessamentoService> logger) : IImportacaoWhatsappProcessamentoService
 {
     private static readonly string[] MimeTypesSuportados =
@@ -116,6 +121,53 @@ public sealed class ImportacaoWhatsappProcessamentoService(
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return await queryService.ObterPorIdAsync(id, cancellationToken);
+    }
+
+    /// <summary>
+    /// Exclui a importação, os itens e o arquivo recebido. Bloqueio: importação que já
+    /// gerou financeiro (conta a pagar de origem ou conta a receber/aproveitada dos itens)
+    /// não é excluída — apagar a importação não pode apagar nem órfãr lançamento; cancele
+    /// os lançamentos gerados e reabra a importação antes, como nas demais áreas.
+    /// </summary>
+    public async Task<bool> ExcluirAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var importacao = await helper.CarregarImportacaoAsync(id, cancellationToken);
+        if (importacao is null)
+            return false;
+
+        if (importacao.Status == StatusImportacaoWhatsapp.Confirmado)
+            throw ValidationExceptionFactory.Create("Status",
+                "Importação confirmada não pode ser excluída. Reabra a importação e cancele os lançamentos gerados antes.");
+
+        var gerouFinanceiro = await helper.ImportacaoJaPossuiGeracaoFinanceiraAsync(id, cancellationToken)
+            || importacao.Itens.Any(item => item.ContaReceberId.HasValue || item.ContaPagarAproveitadaId.HasValue);
+        if (gerouFinanceiro)
+            throw ValidationExceptionFactory.Create("Status",
+                "Esta importação já gerou lançamentos financeiros e não pode ser excluída. Cancele os lançamentos gerados antes.");
+
+        var anexos = await dbContext.Anexos
+            .Where(x => x.ImportacaoWhatsappId == id)
+            .ToListAsync(cancellationToken);
+        var caminhosAnexos = anexos.Select(x => x.CaminhoArquivo).ToArray();
+        dbContext.Anexos.RemoveRange(anexos);
+        dbContext.ItensImportadosWhatsapp.RemoveRange(importacao.Itens);
+        dbContext.ImportacoesWhatsapp.Remove(importacao);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(importacao.CaminhoArquivo))
+        {
+            try
+            {
+                await fileStorage.RemoverAsync(importacao.CaminhoArquivo, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Importação {ImportacaoId} excluída, mas o arquivo recebido não foi apagado (órfão).", id);
+            }
+        }
+
+        await AnexoLimpeza.ApagarArquivosAsync(anexoFileStorage, caminhosAnexos, logger);
+        return true;
     }
 
     private async Task<Guid> ResolverFamiliaWebhookAsync(string remetente, CancellationToken cancellationToken)

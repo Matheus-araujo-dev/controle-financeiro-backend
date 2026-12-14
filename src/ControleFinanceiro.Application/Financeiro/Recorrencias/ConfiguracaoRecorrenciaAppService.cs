@@ -33,20 +33,34 @@ public sealed class ConfiguracaoRecorrenciaAppService(
     RecorrenciaAppService recorrenciaAppService,
     IClock clock)
 {
-    public async Task<ConfiguracaoRecorrenciaResponse> ObterAsync(CancellationToken cancellationToken)
+    public Task<ConfiguracaoRecorrenciaResponse> ObterAsync(CancellationToken cancellationToken) =>
+        ObterAsync(ExigirFamilia(), cancellationToken);
+
+    /// <summary>Mesma leitura para quem já resolveu a família (ferramentas do agente/MCP).</summary>
+    public async Task<ConfiguracaoRecorrenciaResponse> ObterAsync(Guid familiaId, CancellationToken cancellationToken)
     {
-        var familiaId = ExigirFamilia();
         var familia = await dbContext.Familias.AsNoTracking()
             .SingleOrDefaultAsync(f => f.Id == familiaId, cancellationToken)
             ?? throw new KeyNotFoundException("Família não encontrada.");
         return Mapear(familia, ocorrenciasGeradas: null);
     }
 
+    public Task<ConfiguracaoRecorrenciaResponse> AtualizarAsync(
+        AtualizarConfiguracaoRecorrenciaRequest request, CancellationToken cancellationToken) =>
+        AtualizarAsync(
+            ExigirFamilia(),
+            string.Equals(currentUser.Papel, PapelFamilia.Administrador.ToString(), StringComparison.OrdinalIgnoreCase),
+            request, cancellationToken);
+
+    /// <summary>
+    /// Mesma alteração para quem já resolveu família e papel (ferramentas do agente/MCP,
+    /// onde o papel é conferido no despacho e a família vem do contexto da ferramenta).
+    /// </summary>
     public async Task<ConfiguracaoRecorrenciaResponse> AtualizarAsync(
+        Guid familiaId, bool ehAdministrador,
         AtualizarConfiguracaoRecorrenciaRequest request, CancellationToken cancellationToken)
     {
-        var familiaId = ExigirFamilia();
-        if (!string.Equals(currentUser.Papel, PapelFamilia.Administrador.ToString(), StringComparison.OrdinalIgnoreCase))
+        if (!ehAdministrador)
         {
             throw new ForbiddenException("Apenas administradores do workspace podem executar esta ação.");
         }

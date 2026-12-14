@@ -16,6 +16,7 @@ public static class FerramentasApenasAdministrador
     public static IReadOnlySet<string> Nomes { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         "cancelar_lancamento",
+        "cancelar_reembolso",
         "confirmar_importacao_fatura",
         "criar_reembolso",
         "gerenciar_categoria",

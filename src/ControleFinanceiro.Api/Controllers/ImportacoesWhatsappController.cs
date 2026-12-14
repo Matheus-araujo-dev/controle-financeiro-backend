@@ -112,6 +112,20 @@ public sealed class ImportacoesWhatsappController(
         return response is null ? NotFoundResponse() : Ok(response);
     }
 
+    /// <summary>
+    /// Exclui a importação, os itens e o arquivo recebido. Recusa (400) se ela já gerou
+    /// lançamentos financeiros — apagar a importação não apaga lançamento.
+    /// </summary>
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Excluir(Guid id, CancellationToken cancellationToken)
+    {
+        var excluida = await service.ExcluirAsync(id, cancellationToken);
+        return excluida ? NoContent() : NotFoundResponse();
+    }
+
     [HttpPost("itens/{id:guid}/confirmar")]
     [ProducesResponseType(typeof(ImportacaoWhatsappDetalheResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]

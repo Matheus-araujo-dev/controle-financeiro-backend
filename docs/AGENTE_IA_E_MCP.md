@@ -73,6 +73,12 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
 | `alterar_lancamento`   | Edição pela regra da tela (preserva rateio múltiplo, bloqueia fatura fechada) |
 | `cancelar_lancamento`  | Cancelamento pela regra da tela (parcial, parcelas, compra planejada) |
 | `gerenciar_fatura`     | Pagar/fechar/estornar/reabrir fatura (movimentação bancária e itens) |
+| `duplicar_lancamento`  | Cópia em aberto do lançamento (mesmos dados, sem recorrência/vínculos) |
+| `cancelar_reembolso`   | Cancela as contas geradas do reembolso e libera a origem (só Admin) |
+
+`descrever_operacoes` lista **todas** as operações guiadas registradas (a lista
+vem do DI, sem catálogo paralelo), com campos, tipos, obrigatoriedade e o campo
+`confirmacao` do protocolo.
 
 Protocolo (o mesmo para todas):
 
@@ -107,6 +113,36 @@ Proteções:
   o mesmo no chat, no WhatsApp e no MCP: o papel do membro na família ou, para
   API key, o papel gravado na chave (`Agente` opera como Membro).
 * Credencial sem usuário (API key) só continua conversas criadas sem usuário.
+
+## Paridade de cadastros e demais áreas (MCP × telas)
+
+As ferramentas `gerenciar_*` expõem os mesmos campos dos formulários, delegando
+aos AppServices da tela:
+
+* **Pessoa**: `chavesPix` (tipo `cpfCnpj`/`email`/`telefone`/`aleatoria` + chave)
+  na criação e na atualização — presente substitui a lista inteira, `[]`/`null`
+  remove todas, omitido mantém. `listar_pessoas` mostra o cadastro completo,
+  inclusive as chaves.
+* **Limpar campo anulável**: em toda atualização parcial, campo omitido mantém o
+  valor atual e `null` (ou `""`) limpa, como apagar o campo na tela. O resumo de
+  confirmação mostra `(limpar)` e a impressão do código distingue omitir de limpar.
+* **Cartão/conta bancária/categoria**: ícone e cor; cartão também expõe os
+  padrões da fatura (`recebedorPadraoFaturaId`, `formaPagamentoPadraoFaturaId`,
+  `pagadorPadraoId`) e categoria a conta de reembolso
+  (`contaGerencialContrariaId`) — todos aceitam nome ou ID.
+* **Plano**: ação `atualizar` e `formaPagamentoId`/`recebedorId`/
+  `contaGerencialId` na criação e na atualização (conta a pagar ao adiantar).
+  **Investimento**: ação `atualizar` do cadastro (nome, emissor, tipo, liquidez,
+  vencimento, taxa), além de atualizar valor e encerrar.
+* **Recorrência** (`gerenciar_recorrencia`, só Admin): `encerrar` aceita
+  `dataFim` escolhida (ocorrências não liquidadas depois dela são canceladas;
+  sem `dataFim`, pausa e encerra hoje); `gerar_ocorrencias` gera uma regra até
+  `ateData` (teto de geração manual) ou todas até o horizonte da família;
+  `configurar_horizonte` altera meses à frente/`gerarTodas` como na tela
+  (aumentar gera o que falta). O horizonte atual vem em `listar_recorrencias`.
+* **Importação WhatsApp**: ação `excluir` apaga importação, itens e arquivo
+  (também `DELETE /api/v1/importacoes-whatsapp/{id}`); recusado se já gerou
+  lançamentos financeiros.
 
 ## Limites de custo (SEG-08)
 

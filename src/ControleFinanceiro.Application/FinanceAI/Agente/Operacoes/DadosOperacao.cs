@@ -21,6 +21,13 @@ public sealed partial class DadosOperacao(JsonObject json, DateOnly hoje)
 
     public bool Informado(string campo) => Bruto(campo) is { } v && v.Trim().Length > 0;
 
+    /// <summary>
+    /// O campo veio na chamada, mesmo com valor null ou vazio. É o que distingue
+    /// "não informado" (manter o cadastro atual) de "limpar" (null/"" volta o
+    /// campo anulável para vazio, como apagar o campo na tela).
+    /// </summary>
+    public bool Presente(string campo) => json.ContainsKey(campo);
+
     public string? Texto(string campo)
     {
         var valor = Bruto(campo)?.Trim();

@@ -19,7 +19,7 @@ public sealed class GerenciarCompraPlaneiadaTool(PlanejamentoCompraAppService co
     };
 
     public string Name => "gerenciar_compra_planejada";
-    public string Description => "Gerencia compras planejadas: listar, criar, atualizar, marcar como comprada, cancelar ou reverter para planejada.";
+    public string Description => "Gerencia compras planejadas: listar, criar, atualizar, marcar como comprada, cancelar ou reverter para planejada. Na atualização, campo omitido mantém o atual e null ou \"\" limpa descricao, dataDesejada, quantidadeParcelasDesejada, link e observacao.";
     public string InputSchema => """
         {
           "type": "object",
@@ -116,17 +116,17 @@ public sealed class GerenciarCompraPlaneiadaTool(PlanejamentoCompraAppService co
 
         var compra = await compras.AtualizarAsync(id, new AtualizarCompraPlanejadaRequest(
             args.Texto("titulo") ?? atual.Titulo,
-            args.Informado("descricao") ? args.Texto("descricao") : atual.Descricao,
+            args.Presente("descricao") ? args.Texto("descricao") : atual.Descricao,
             args.Decimal("valorEstimado") ?? atual.ValorEstimado,
-            args.Informado("dataDesejada") ? args.Data("dataDesejada") : atual.DataDesejada,
+            args.Presente("dataDesejada") ? args.Data("dataDesejada") : atual.DataDesejada,
             args.Texto("prioridade") ?? atual.Prioridade,
             atual.Status,
             args.Booleano("parcelavel") ?? atual.Parcelavel,
-            args.Informado("quantidadeParcelasDesejada") ? args.Inteiro("quantidadeParcelasDesejada") : atual.QuantidadeParcelasDesejada,
+            args.Presente("quantidadeParcelasDesejada") ? args.Inteiro("quantidadeParcelasDesejada") : atual.QuantidadeParcelasDesejada,
             args.Id("contaGerencialId") ?? atual.ContaGerencialId,
             args.Id("pagadorId") ?? atual.PagadorId,
-            args.Informado("link") ? args.Texto("link") : atual.Link,
-            args.Informado("observacao") ? args.Texto("observacao") : atual.Observacao), ct);
+            args.Presente("link") ? args.Texto("link") : atual.Link,
+            args.Presente("observacao") ? args.Texto("observacao") : atual.Observacao), ct);
 
         return Resultado(compra, c => $"Compra planejada '{c.Titulo}' atualizada com sucesso.");
     }

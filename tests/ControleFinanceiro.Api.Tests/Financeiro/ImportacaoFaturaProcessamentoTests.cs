@@ -277,6 +277,9 @@ public sealed class ImportacaoFaturaProcessamentoTests
         item.Sugestao.Descricao.Should().Be("Corrida de aplicativo");
         item.Sugestao.ContaGerencialId.Should().Be(f.ContaGerencialDespesaId);
         item.Sugestao.Confianca.Should().Be(0.9);
+        // O plano vai com código e tipo; contas de receita também, identificadas, para o modelo distinguir.
+        llm.UltimoPrompt.Should().Contain($"\"DESP Despesa Operacional\" (tipo:Despesa; id:{f.ContaGerencialDespesaId})")
+            .And.Contain($"(tipo:Receita; id:{f.ContaGerencialReceitaId})");
 
         // Pedido explícito ("Sugerir com IA") também grava e devolve as sugestões.
         var explicito = await client.PostAsync($"/api/v1/faturas/{revisao.FaturaId}/conciliacoes/{revisao.Id}/sugerir", null);
@@ -389,10 +392,12 @@ public sealed class ImportacaoFaturaProcessamentoTests
         public TimeSpan? Atraso { get; init; }
         public bool Falhar { get; init; }
         public int Chamadas => _chamadas;
+        public string? UltimoPrompt { get; private set; }
 
         public async Task<LlmCompletion> CompleteAsync(LlmRequest request, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _chamadas);
+            UltimoPrompt = request.SystemPrompt;
             if (Atraso.HasValue) await Task.Delay(Atraso.Value, cancellationToken);
             if (Falhar) throw new InvalidOperationException("modelo indisponível");
 

@@ -70,6 +70,9 @@ public sealed class RegistroConfirmacoes(IAppDbContext db, IClock clock) : IRegi
             return SituacaoConfirmacao.Expirada;
         if (registro.TurnoId == contexto.TurnoId)
             return SituacaoConfirmacao.MesmoTurno;
+        // R2-BE-34: canais sem turno do usuário (MCP) exigem um intervalo desde a emissão.
+        if (agora - (registro.ExpiraEmUtc - ConfirmacaoAgente.Validade) < contexto.EsperaMinimaConfirmacao)
+            return SituacaoConfirmacao.MesmoTurno;
 
         // Duas confirmações simultâneas (ex.: reenvio do cliente MCP): só uma consome.
         var consumidas = await db.ConfirmacoesAgente

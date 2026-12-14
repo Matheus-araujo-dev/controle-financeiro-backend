@@ -12,11 +12,21 @@ public sealed class TransferenciaAppService(IAppDbContext dbContext)
         CriarTransferenciaRequest request,
         CancellationToken cancellationToken)
     {
-        if (!await dbContext.ContasBancarias.AnyAsync(x => x.Id == request.ContaBancariaOrigemId, cancellationToken))
-            throw ValidationExceptionFactory.Create("ContaBancariaOrigemId", "Conta bancária de origem não encontrada.");
+        // R2-BE-42: conta inativa não recebe nem origina transferência nova.
+        var contas = await dbContext.ContasBancarias.AsNoTracking()
+            .Where(x => x.Id == request.ContaBancariaOrigemId || x.Id == request.ContaBancariaDestinoId)
+            .Select(x => new { x.Id, x.Ativo })
+            .ToListAsync(cancellationToken);
 
-        if (!await dbContext.ContasBancarias.AnyAsync(x => x.Id == request.ContaBancariaDestinoId, cancellationToken))
-            throw ValidationExceptionFactory.Create("ContaBancariaDestinoId", "Conta bancária de destino não encontrada.");
+        var origem = contas.FirstOrDefault(x => x.Id == request.ContaBancariaOrigemId)
+            ?? throw ValidationExceptionFactory.Create("ContaBancariaOrigemId", "Conta bancária de origem não encontrada.");
+        var destino = contas.FirstOrDefault(x => x.Id == request.ContaBancariaDestinoId)
+            ?? throw ValidationExceptionFactory.Create("ContaBancariaDestinoId", "Conta bancária de destino não encontrada.");
+
+        if (!origem.Ativo)
+            throw ValidationExceptionFactory.Create("ContaBancariaOrigemId", "Conta bancária de origem está inativa.");
+        if (!destino.Ativo)
+            throw ValidationExceptionFactory.Create("ContaBancariaDestinoId", "Conta bancária de destino está inativa.");
 
         if (request.ContaBancariaOrigemId == request.ContaBancariaDestinoId)
             throw ValidationExceptionFactory.Create("ContaBancariaDestinoId", "Conta de origem e destino não podem ser iguais.");

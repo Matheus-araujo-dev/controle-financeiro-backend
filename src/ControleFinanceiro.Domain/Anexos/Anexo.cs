@@ -18,6 +18,18 @@ public sealed class Anexo : TenantEntity
     public Guid? ImportacaoWhatsappId { get; private set; }
     public IReadOnlyCollection<AnexoVinculo> Vinculos => _vinculos;
 
+    public const int TamanhoMaximoNome = 255;
+
+    /// <summary>Nome longo demais é encurtado preservando a extensão (R2-BE-46), em vez de falhar na gravação.</summary>
+    private static string LimitarNome(string nome)
+    {
+        if (nome.Length <= TamanhoMaximoNome) return nome;
+
+        var extensao = Path.GetExtension(nome);
+        if (extensao.Length is 0 or > 20) return nome[..TamanhoMaximoNome];
+        return nome[..(TamanhoMaximoNome - extensao.Length)] + extensao;
+    }
+
     public static Anexo Criar(
         string nomeArquivoOriginal,
         string caminhoArquivo,
@@ -39,7 +51,7 @@ public sealed class Anexo : TenantEntity
         {
             // O arquivo é gravado numa pasta com o Id do anexo antes de o registro existir (ARQ-07).
             Id = id is { } definido && definido != Guid.Empty ? definido : Guid.NewGuid(),
-            NomeArquivoOriginal = nomeArquivoOriginal.Trim(),
+            NomeArquivoOriginal = LimitarNome(nomeArquivoOriginal.Trim()),
             CaminhoArquivo = caminhoArquivo.Trim(),
             MimeType = mimeType.Trim().ToLowerInvariant(),
             TamanhoBytes = tamanhoBytes,

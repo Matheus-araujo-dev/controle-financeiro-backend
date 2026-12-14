@@ -1,5 +1,6 @@
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
 using ControleFinanceiro.Contracts.Financeiro.Common;
+using ControleFinanceiro.Domain.Financeiro;
 using FluentValidation;
 
 namespace ControleFinanceiro.Application.Common.Validation;
@@ -32,15 +33,21 @@ public class CreateContaPagarValidator : DomainValidator<CriarContaPagarRequest>
 
         RuleFor(x => x.ValorDesconto)
             .GreaterThanOrEqualTo(0)
-            .WithMessage("Valor desconto não pode ser negativo.");
+            .WithMessage("Valor desconto não pode ser negativo.")
+            .PrecisionScale(18, 2, true)
+            .WithMessage("Valor desconto deve ter no máximo 18 dígitos e 2 casas decimais.");
 
         RuleFor(x => x.ValorJuros)
             .GreaterThanOrEqualTo(0)
-            .WithMessage("Valor juros não pode ser negativo.");
+            .WithMessage("Valor juros não pode ser negativo.")
+            .PrecisionScale(18, 2, true)
+            .WithMessage("Valor juros deve ter no máximo 18 dígitos e 2 casas decimais.");
 
         RuleFor(x => x.ValorMulta)
             .GreaterThanOrEqualTo(0)
-            .WithMessage("Valor multa não pode ser negativo.");
+            .WithMessage("Valor multa não pode ser negativo.")
+            .PrecisionScale(18, 2, true)
+            .WithMessage("Valor multa deve ter no máximo 18 dígitos e 2 casas decimais.");
 
         RuleFor(x => x.QuantidadeParcelas)
             .InclusiveBetween(1, 360)
@@ -63,19 +70,25 @@ public class CreateContaPagarValidator : DomainValidator<CriarContaPagarRequest>
         RuleForEach(x => x.Rateios).SetValidator(new RateioRequestValidator());
 
         RuleFor(x => x)
-            .Must((request) => ValidateRateiosSum(request))
-            .WithMessage("A soma dos rateios deve fechar exatamente o valor líquido.");
+            .Must(request => ContaPagarRegrasDeRequest.RateiosFechamValorLiquido(
+                request.Rateios, request.ValorOriginal, request.ValorDesconto, request.ValorJuros, request.ValorMulta))
+            .WithMessage(ContaPagarRegrasDeRequest.MensagemSomaRateios);
     }
+}
 
-    private static bool ValidateRateiosSum(CriarContaPagarRequest request)
+/// <summary>R2-BE-19: regras comuns à criação e à edição, com o arredondamento do domínio.</summary>
+internal static class ContaPagarRegrasDeRequest
+{
+    public const string MensagemSomaRateios = "A soma dos rateios deve fechar exatamente o valor líquido.";
+
+    public static bool RateiosFechamValorLiquido(
+        IReadOnlyCollection<RateioRequest>? rateios, decimal valorOriginal, decimal valorDesconto, decimal valorJuros, decimal valorMulta)
     {
-        if (request.Rateios == null || request.Rateios.Count == 0)
+        if (rateios == null || rateios.Count == 0)
             return false;
 
-        var valorLiquido = request.ValorOriginal - request.ValorDesconto + request.ValorJuros + request.ValorMulta;
-        var somaRateios = request.Rateios.Sum(r => r.Valor);
-        
-        return Math.Round(somaRateios, 2) == Math.Round(valorLiquido, 2);
+        var valorLiquido = CalculoFinanceiro.ValorLiquido(valorOriginal, valorDesconto, valorJuros, valorMulta);
+        return CalculoFinanceiro.Arredondar(rateios.Sum(r => r.Valor)) == valorLiquido;
     }
 }
 
@@ -117,19 +130,27 @@ public class UpdateContaPagarValidator : DomainValidator<AtualizarContaPagarRequ
 
         RuleFor(x => x.ValorOriginal)
             .GreaterThan(0)
-            .WithMessage("Valor original deve ser maior que zero.");
+            .WithMessage("Valor original deve ser maior que zero.")
+            .PrecisionScale(18, 2, true)
+            .WithMessage("Valor original deve ter no máximo 18 dígitos e 2 casas decimais.");
 
         RuleFor(x => x.ValorDesconto)
             .GreaterThanOrEqualTo(0)
-            .WithMessage("Valor desconto não pode ser negativo.");
+            .WithMessage("Valor desconto não pode ser negativo.")
+            .PrecisionScale(18, 2, true)
+            .WithMessage("Valor desconto deve ter no máximo 18 dígitos e 2 casas decimais.");
 
         RuleFor(x => x.ValorJuros)
             .GreaterThanOrEqualTo(0)
-            .WithMessage("Valor juros não pode ser negativo.");
+            .WithMessage("Valor juros não pode ser negativo.")
+            .PrecisionScale(18, 2, true)
+            .WithMessage("Valor juros deve ter no máximo 18 dígitos e 2 casas decimais.");
 
         RuleFor(x => x.ValorMulta)
             .GreaterThanOrEqualTo(0)
-            .WithMessage("Valor multa não pode ser negativo.");
+            .WithMessage("Valor multa não pode ser negativo.")
+            .PrecisionScale(18, 2, true)
+            .WithMessage("Valor multa deve ter no máximo 18 dígitos e 2 casas decimais.");
 
         RuleFor(x => x.QuantidadeParcelas)
             .InclusiveBetween(1, 360)
@@ -150,6 +171,11 @@ public class UpdateContaPagarValidator : DomainValidator<AtualizarContaPagarRequ
             .WithMessage("Ao menos um rateio é obrigatório.");
 
         RuleForEach(x => x.Rateios).SetValidator(new RateioRequestValidator());
+
+        RuleFor(x => x)
+            .Must(request => ContaPagarRegrasDeRequest.RateiosFechamValorLiquido(
+                request.Rateios, request.ValorOriginal, request.ValorDesconto, request.ValorJuros, request.ValorMulta))
+            .WithMessage(ContaPagarRegrasDeRequest.MensagemSomaRateios);
     }
 }
 

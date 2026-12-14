@@ -1,6 +1,7 @@
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Financeiro.Planos;
+using ControleFinanceiro.Domain.Cadastros.ContasGerenciais;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
@@ -217,19 +218,50 @@ public sealed class PlanoAppService(IAppDbContext dbContext, IClock clock)
                     p.CreatedAtUtc));
     }
 
+    /// <summary>
+    /// R2-BE-08: as mesmas regras da criação de conta a pagar pela tela — o recebedor precisa estar
+    /// marcado como recebedor e a conta gerencial tem de ser lançável (filha) e de despesa. Sem isso
+    /// o plano gerava, a cada parcela, uma conta que a tela não deixaria criar.
+    /// </summary>
     private async Task ValidarFksContaPagarAsync(
         Guid? formaPagamentoId,
         Guid? recebedorId,
         Guid? contaGerencialId,
         CancellationToken cancellationToken)
     {
-        if (formaPagamentoId.HasValue && !await dbContext.FormasPagamento.AnyAsync(x => x.Id == formaPagamentoId.Value, cancellationToken))
-            throw ValidationExceptionFactory.Create("FormaPagamentoId", "Forma de pagamento não encontrada.");
+        if (formaPagamentoId.HasValue)
+        {
+            var forma = await dbContext.FormasPagamento.AsNoTracking()
+                .Where(x => x.Id == formaPagamentoId.Value)
+                .Select(x => new { x.EhCartao })
+                .SingleOrDefaultAsync(cancellationToken)
+                ?? throw ValidationExceptionFactory.Create("FormaPagamentoId", "Forma de pagamento não encontrada.");
+            if (forma.EhCartao)
+                throw ValidationExceptionFactory.Create("FormaPagamentoId", "A parcela do plano não pode usar forma de pagamento de cartão.");
+        }
 
-        if (recebedorId.HasValue && !await dbContext.Pessoas.AnyAsync(x => x.Id == recebedorId.Value, cancellationToken))
-            throw ValidationExceptionFactory.Create("RecebedorId", "Recebedor não encontrado.");
+        if (recebedorId.HasValue)
+        {
+            var recebedor = await dbContext.Pessoas.AsNoTracking()
+                .Where(x => x.Id == recebedorId.Value)
+                .Select(x => new { x.EhRecebedor })
+                .SingleOrDefaultAsync(cancellationToken)
+                ?? throw ValidationExceptionFactory.Create("RecebedorId", "Recebedor não encontrado.");
+            if (!recebedor.EhRecebedor)
+                throw ValidationExceptionFactory.Create("RecebedorId", "A pessoa selecionada não está marcada como recebedor.");
+        }
 
-        if (contaGerencialId.HasValue && !await dbContext.ContasGerenciais.AnyAsync(x => x.Id == contaGerencialId.Value, cancellationToken))
-            throw ValidationExceptionFactory.Create("ContaGerencialId", "Conta gerencial não encontrada.");
+        if (contaGerencialId.HasValue)
+        {
+            await ContaGerencialLancamentoValidator.ValidarContasLancaveisPorTipoAsync(
+                dbContext,
+                [contaGerencialId.Value],
+                TipoContaGerencial.Despesa,
+                "ContaGerencialId",
+                "Conta gerencial não encontrada.",
+                "Somente contas gerenciais filhas podem ser usadas no plano.",
+                "O plano aceita apenas conta gerencial de despesa.",
+                cancellationToken);
+        }
     }
 }

@@ -46,6 +46,16 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   turno posterior ao que o emitiu (o modelo não se autoconfirma na mesma
   mensagem) e é consumido uma única vez: repetir a chamada devolve
   `ja_executado` em vez de gravar de novo.
+* **Confirmação no MCP** (R2-BE-34): no MCP não existe "mensagem do usuário";
+  cada requisição HTTP (inclusive em lote) é um turno e o código só é aceito
+  `McpServidor.EsperaMinimaConfirmacao` (10 segundos) depois do resumo. Chamadas
+  seguidas do modelo cliente recebem `aguardando_confirmacao` de novo, com o
+  mesmo código. É uma barreira contra a autoconfirmação imediata, não uma prova
+  de presença humana: isso depende de `elicitation` do MCP ou de aprovação fora
+  do canal (pendente).
+* **Worker Muse** (R2-BE-38): com `LlmProvider:Muse:PrefixoNomeChaveWorker`
+  configurado, só a API key cujo nome começa com o prefixo opera a fila do
+  provedor Muse. Sem a configuração, qualquer API key da família opera.
 * **Conteúdo de terceiros marcado**: saídas de `ler_documento_anexo`,
   `buscar_importacoes_whatsapp` e `importar_fatura_cartao` levam
   `avisoConteudoExterno` (dados, não instruções); o texto do documento vai entre

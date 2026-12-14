@@ -10,7 +10,7 @@ namespace ControleFinanceiro.Api.Controllers;
 
 [ApiController]
 [Authorize]
-[EnableRateLimiting("Strict")]
+[EnableRateLimiting("Standard")]
 [Route("api/v1/security")]
 public sealed class SecurityController(
     ICurrentUser currentUser,

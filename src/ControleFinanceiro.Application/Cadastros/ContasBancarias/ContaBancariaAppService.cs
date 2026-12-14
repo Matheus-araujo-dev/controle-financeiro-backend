@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Cadastros.ContasBancarias;
 
-public sealed class ContaBancariaAppService(IAppDbContext dbContext)
+public sealed class ContaBancariaAppService(IAppDbContext dbContext, ControleFinanceiro.SharedKernel.Abstractions.IClock clock)
 {
     public async Task<ContaBancariaListResponse> ListarAsync(
         ContaBancariaListQueryRequest query,
@@ -309,7 +309,8 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext)
 
     /// <summary>
     /// Saldo movimentado por conta: entradas - saídas das movimentações Realizadas não canceladas,
-    /// a partir da data do saldo inicial (mesma semântica do saldo do dashboard, por conta).
+    /// da data do saldo inicial até hoje (mesma semântica do saldo do dashboard, por conta —
+    /// R2-BE-23: movimentação com data futura ainda não compõe o saldo atual).
     /// </summary>
     private async Task<Dictionary<Guid, decimal>> CarregarMovimentadoPorContaAsync(
         IReadOnlyCollection<Guid> contaIds,
@@ -320,6 +321,7 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext)
             return [];
         }
 
+        var hoje = ControleFinanceiro.SharedKernel.Abstractions.DataReferencia.Hoje(clock);
         return await (
             from movimento in dbContext.MovimentacoesFinanceiras.AsNoTracking()
             join conta in dbContext.ContasBancarias.AsNoTracking() on movimento.ContaBancariaId equals conta.Id
@@ -328,6 +330,7 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext)
                   && movimento.Natureza == NaturezaMovimentacao.Realizada
                   && movimento.StatusMovimentacaoId != StatusMovimentacao.CanceladaId
                   && movimento.DataMovimentacao >= conta.DataSaldoInicial
+                  && movimento.DataMovimentacao <= hoje
             group movimento by movimento.ContaBancariaId!.Value into porConta
             select new
             {

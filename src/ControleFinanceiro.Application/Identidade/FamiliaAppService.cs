@@ -16,9 +16,13 @@ public sealed class FamiliaAppService(
     IClock clock,
     IOptions<IdentidadeOptions> identidadeOptions,
     Cadastros.ContasGerenciais.ContasGerenciaisPadraoSeedService contasPadraoSeedService,
-    SessaoEmissor sessaoEmissor)
+    SessaoEmissor sessaoEmissor,
+    IAtomicOperation atomico)
 {
     private const int MaxParticipacoesPorUsuario = 3;
+
+    /// <summary>Teto de convites ainda válidos por família (R2-BE-20).</summary>
+    public const int MaxConvitesPendentesPorFamilia = 20;
 
     public async Task<IReadOnlyList<ParticipacaoFamiliaResponse>> ListarMinhasFamiliasAsync(CancellationToken cancellationToken)
     {
@@ -98,25 +102,32 @@ public sealed class FamiliaAppService(
 
     public async Task<AuthTokenResponse> CriarWorkspaceAsync(string? nome, CancellationToken cancellationToken)
     {
-        var usuario = await ExigirUsuarioAsync(cancellationToken);
-        await ExigirLimiteParticipacoesDisponivelAsync(usuario.Id, cancellationToken);
-        await RevogarSessaoCorrenteAsync(usuario.Id, cancellationToken);
+        // R2-BE-20: família, plano de contas padrão, nova sessão e revogação da sessão atual na
+        // mesma transação, com a revogação por último. Uma falha no meio não desloga o usuário nem
+        // deixa a família sem o seed.
+        return await atomico.ExecutarAsync(async () =>
+        {
+            var usuario = await ExigirUsuarioAsync(cancellationToken);
+            await ExigirLimiteParticipacoesDisponivelAsync(usuario.Id, cancellationToken);
 
-        var nomeWorkspace = string.IsNullOrWhiteSpace(nome)
-            ? $"Espaco de {usuario.Nome}"
-            : nome.Trim();
+            var nomeWorkspace = string.IsNullOrWhiteSpace(nome)
+                ? $"Espaco de {usuario.Nome}"
+                : nome.Trim();
 
-        var familia = Familia.Criar(nomeWorkspace);
-        dbContext.Familias.Add(familia);
-        dbContext.MembrosFamilia.Add(MembroFamilia.Criar(familia.Id, usuario.Id, PapelFamilia.Administrador));
-        usuario.DefinirFamiliaAtiva(familia.Id);
+            var familia = Familia.Criar(nomeWorkspace);
+            dbContext.Familias.Add(familia);
+            dbContext.MembrosFamilia.Add(MembroFamilia.Criar(familia.Id, usuario.Id, PapelFamilia.Administrador));
+            usuario.DefinirFamiliaAtiva(familia.Id);
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
 
-        dbContext.DefinirWorkspaceCorrente(familia.Id);
-        await contasPadraoSeedService.SeedAsync(familia.Id, cancellationToken);
+            dbContext.DefinirWorkspaceCorrente(familia.Id);
+            await contasPadraoSeedService.SeedAsync(familia.Id, cancellationToken);
 
-        return await sessaoEmissor.EmitirAsync(usuario, familia, PapelFamilia.Administrador, cancellationToken);
+            var sessao = await sessaoEmissor.EmitirAsync(usuario, familia, PapelFamilia.Administrador, cancellationToken);
+            await RevogarSessaoCorrenteAsync(usuario.Id, cancellationToken);
+            return sessao;
+        }, cancellationToken);
     }
 
     public async Task<int> SeedContasGerenciaisPadraoAsync(CancellationToken cancellationToken)
@@ -162,13 +173,18 @@ public sealed class FamiliaAppService(
                 new Dictionary<string, string[]> { ["email"] = ["E-mail já é membro da família."] });
         }
 
-        var usuarioConvidado = await dbContext.Usuarios
-            .AsNoTracking()
-            .SingleOrDefaultAsync(u => u.Email == emailNormalizado, cancellationToken);
-
-        if (usuarioConvidado is not null)
+        // R2-BE-20: o limite de participações do convidado é conferido no aceite. Conferir aqui
+        // devolvia uma mensagem diferente quando o e-mail já tinha conta, o que permitia a um
+        // administrador de qualquer família descobrir quem está cadastrado.
+        var agora = clock.UtcNow;
+        var pendentes = await dbContext.ConvitesFamilia
+            .CountAsync(c => c.FamiliaId == familiaId && c.Status == StatusConviteFamilia.Pendente && c.ExpiraEmUtc > agora,
+                cancellationToken);
+        if (pendentes >= MaxConvitesPendentesPorFamilia)
         {
-            await ExigirLimiteParticipacoesDisponivelAsync(usuarioConvidado.Id, cancellationToken);
+            throw new ApplicationValidationException(
+                $"A família já tem {MaxConvitesPendentesPorFamilia} convites pendentes. Revogue um convite antes de criar outro.",
+                new Dictionary<string, string[]> { ["email"] = ["Limite de convites pendentes atingido."] });
         }
 
         var token = tokenService.GenerateOpaqueToken();

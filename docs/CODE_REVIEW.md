@@ -1698,7 +1698,99 @@ Cada correção deve vir com o teste de regressão do caso descrito no item. Ite
 - Qualidade dos asserts e lacunas: TST-05, TST-06.
 - Pipeline e ferramentas: TST-07, TST-10, TST-12.
 
-## 14. Rodada 2 — Importação de fatura
+## 14. Rodada 2 — Backend
+
+Segunda rodada de revisão (achados `R2-BE-01` a `R2-BE-48`). Status possíveis: **Corrigido**, **Corrigido em parte** (o que ficou de
+fora está descrito), **Documentado** (comportamento mantido, com o motivo) e **Pendente** (depende de
+migration, de decisão de produto ou de área em alteração por outro trabalho — com a mudança necessária).
+Nenhuma correção desta rodada altera o modelo EF nem cria migration.
+
+### 14.1 Cartão, fatura e recorrência
+
+| ID | Status | O que foi feito / o que falta |
+|---|---|---|
+| R2-BE-01 | Corrigido | Liquidar direto uma compra de cartão devolve 400; só a conta consolidada da fatura paga a fatura (`ContaPagarLiquidacaoService`). |
+| R2-BE-02 | Corrigido | Edição que retira o cartão limpa `FaturaCartaoId`; troca de cartão ou de vencimento reatribui a fatura (`ReatribuirFaturasCartaoAsync`). |
+| R2-BE-03 | Corrigido | A fatura de destino também é conferida depois de aplicar a edição; fechada ou paga recusa (400). |
+| R2-BE-04 | Corrigido | `AlterarFuturasAsync` valida uma vez, aplica as guardas de fatura (origem e destino) em lote e recusa a conta consolidada. O item (d), dado como incerto, foi confirmado por teste: os vencimentos das ocorrências de cartão iam para o mês errado; agora vencimento e competência são preservados e a data da compra acompanha o mês. |
+| R2-BE-05 | Corrigido | Baixa parcial com "atualizar recorrência" não reescreve o modelo nem as futuras (contas a pagar e a receber). |
+| R2-BE-06 | Corrigido | Remover da fatura recusa quando há reembolso recebido (total ou parcial) e só apaga os reembolsos das parcelas removidas. |
+| R2-BE-07 | Corrigido | Reembolso usa a mesma regra de descrição de parcela do domínio (`ContaReceber.AjustarDescricaoParcela`); a regex duplicada saiu. |
+| R2-BE-15 | Corrigido em parte | `AtualizarValorFuturasAsync` e "alterar futuras" pulam ocorrências com baixa parcial. Ficou como dívida: o sincronizador ainda carrega todas as faturas dos cartões afetados a cada gravação e os rateios das futuras são lidos por ocorrência (filtrar por competência afetada e carregar em lote). |
+| R2-BE-17 | Corrigido | Removido o `Update` em entidade já rastreada. |
+| R2-BE-22 | Documentado | Parcelas liquidadas na criação geram movimentações efetivadas com a data de cada parcela. Mantido: é a regra atual de compra parcelada já quitada; mudar para liquidar só a parcela 1 é decisão de produto. Com o R2-BE-23, essas movimentações futuras deixam de compor o saldo atual antes da data. |
+| R2-BE-31 | Corrigido | Ver 14.4. |
+| R2-BE-33 | Corrigido em parte | Regra encerrada não é reescrita pela edição pontual; "alterar futuras" de contas a receber roda em transação e pula parciais; a baixa automática na edição ignora movimentações canceladas. Mantido: a edição pontual que envia `Recorrencia` continua atualizando a regra (o frontend depende disso para editar a configuração); separar em uma operação explícita "alterar série" exige mudança de contrato com o frontend. |
+
+### 14.2 Validação, erros e regras financeiras
+
+| ID | Status | O que foi feito / o que falta |
+|---|---|---|
+| R2-BE-08 | Corrigido em parte | O plano só aceita, para a conta das parcelas, recebedor marcado como recebedor, forma de pagamento que não é cartão e conta gerencial de despesa lançável. Pendente (migration e decisão de produto): vincular a conta gerada ao plano (`PlanoId` em contas a pagar), contar o aporte só no pagamento, gerar movimentação na retirada e definir o pagador. |
+| R2-BE-09 | Corrigido em parte | Validators de tamanho para transferência, pagamento de fatura e plano; qualquer outro estouro de coluna (PostgreSQL 22001) vira 400 no `ExceptionHandlingMiddleware` em vez de 500. Os demais contratos ficam cobertos só por essa rede; validators campo a campo podem ser acrescentados aos poucos. |
+| R2-BE-11 | Corrigido em parte | (a) vencidos de contas a pagar passam a ignorar a conta consolidada da fatura; (b) fechamento concorrente responde "mês já fechado" e o fechamento não recalcula o diagnóstico duas vezes. (c) Documentado: fechar o mês corrente ou futuro continua permitido — é decisão de produto. |
+| R2-BE-19 | Corrigido | Validators de criação e edição de contas a pagar com as mesmas regras (precisão dos valores e soma dos rateios igual ao valor líquido). |
+| R2-BE-23 | Corrigido em parte | O saldo atual da conta bancária passa a considerar movimentações até hoje, como o dashboard. Documentado: o dashboard soma só contas ativas, então inativar uma conta com saldo muda o saldo consolidado; exigir saldo zero para inativar é decisão de produto. |
+| R2-BE-24 | Documentado | Compra de cartão não recebe baixa direta (R2-BE-01), logo não fica em status Parcial; o limite comprometido pelo valor cheio está correto. |
+| R2-BE-25 | Documentado | Aplicação e resgate de investimento não geram movimentação: comportamento atual do módulo, a confirmar com produto. A conta bancária inativa na criação e a busca sem `PadraoLike` ficam como dívida menor. |
+| R2-BE-26 | Corrigido | Enum inválido no filtro de movimentações devolve 400. |
+| R2-BE-29 | Corrigido | `UpsertMetaAsync` trata a violação do índice único (corrida) recarregando e atualizando a meta. |
+| R2-BE-42 | Corrigido em parte | Transferência exige contas de origem e destino ativas. Documentado: o fechamento mensal hoje não bloqueia nenhuma escrita (liquidação, edição, transferência); o bloqueio por período fechado deve ser decidido e aplicado em um ponto único para todas as escritas. |
+| R2-BE-46 | Corrigido em parte | Nome de anexo acima de 255 caracteres é encurtado preservando a extensão. Documentado: marcar uma compra planejada como "Comprada" sem conta a pagar segue permitido (decisão de produto); `RealizarAsync` depende da atomicidade de `CriarAsync` de contas a pagar. |
+
+### 14.3 Segurança, sessão e integrações
+
+| ID | Status | O que foi feito / o que falta |
+|---|---|---|
+| R2-BE-10 | Corrigido | A validação da sessão a cada requisição JWT faz uma única consulta (usuário ativo, papel e sessão). Sem cache, de propósito: a revogação precisa valer na requisição seguinte. |
+| R2-BE-20 | Corrigido | Criar workspace é atômico e revoga a sessão anterior por último; criar convite não revela se o e-mail tem cadastro (limite de participações conferido no aceite) e há teto de 20 convites pendentes por família. |
+| R2-BE-21 | Corrigido | Políticas de limite trocadas: `SecurityController` em Standard e upload de anexos na política de upload. |
+| R2-BE-30 | Corrigido | A claim `sid` é validada: logout, reuso de refresh token e troca de workspace invalidam o access token. Na rotação normal, o token anterior vale por mais 1 minuto. |
+| R2-BE-32 | Pendente | Funcionalidade de LGPD, não implementada nesta rodada. Falta: (a) job de expurgo das famílias desativadas após prazo de retenção (opcional: coluna `DesativadaEmUtc`); (b) apagar ou anonimizar convites, confirmações do agente, alertas enviados e o e-mail gravado na auditoria; (c) endpoint de exportação dos dados do titular; (d) login e jobs ignorarem `Familia.Ativa == false`. |
+| R2-BE-34 | Corrigido em parte | No MCP, a requisição (inclusive em lote) é um turno só e o código de confirmação só vale 10 segundos depois do resumo; chamadas seguidas do modelo cliente não confirmam. Pendente: prova de presença humana (`elicitation` do MCP ou aprovação fora do canal) ou restrição de escrita por escopo da API key (coluna nova). |
+| R2-BE-38 | Corrigido em parte | `LlmProvider:Muse:PrefixoNomeChaveWorker` restringe a fila do Muse às API keys cujo nome começa com o prefixo (desligado por padrão, para não parar workers já implantados). Pendente: escopo dedicado na API key (coluna nova em `api_keys`). |
+| R2-BE-39 | Corrigido em parte | Cadastro do número com limite de requisições restrito e teto de códigos por número de destino. Pendente: proteção de replay no webhook de importação (timestamp assinado com janela de 5 minutos), que exige mudança coordenada com a ponte. |
+| R2-BE-40 | Corrigido em parte | O `SingleOrDefaultAsync` por e-mail saiu de `CriarConviteAsync` (R2-BE-20), eliminando o erro 500. Pendente (migration): índice único no e-mail normalizado de `usuarios`, depois de conferir duplicatas. |
+| R2-BE-43 | Corrigido em parte | Limite Standard nas escritas pesadas sem limite próprio: pausar, retomar e gerar ocorrências de recorrência, fechar e reabrir mês. Os controllers de cadastro e o dashboard seguem só com o limite global, como os demais CRUDs (que usam a política Relaxed, de mesmo valor). |
+| R2-BE-44 | Corrigido em parte | Primeiro login grava família, sessão e plano de contas em uma transação; token de convite mascarado no log de requisições. Não aplicado: apagar o cookie quando o refresh devolve 401 — na corrida benigna entre duas abas, a resposta 401 da aba perdedora apagaria o cookie recém-gravado pela vencedora. A checagem de `Origin` no refresh fica documentada: a resposta só é legível pelas origens do CORS. |
+| R2-BE-45 | Documentado | Workers sem lock distribuído, `/health` anônimo com todos os checks (fora do limitador) e anti-replay de nonce em memória. A aplicação roda hoje em uma réplica. Para escalar: `pg_try_advisory_lock` por job, `/health` só de liveness com detalhes em rota protegida e anti-replay em tabela (migration). |
+
+### 14.4 Horizonte de recorrência (R2-BE-31)
+
+- Regra atual: as ocorrências são materializadas até o último dia do mês que fica 6 meses depois de hoje.
+  Antes desta rodada o valor era um literal `AddMonths(6)` repetido em cinco serviços; agora é a constante
+  `HorizonteRecorrencia.MesesAFrente` (`Application/Financeiro/Recorrencias/HorizonteRecorrencia.cs`).
+- Quem estende: o `RecorrenciaMensalWorker` (a cada 4 horas) chama
+  `RecorrenciaAppService.GerarOcorrenciasRecorrentesNoMesAsync`; também geram até o horizonte a criação da
+  conta recorrente, a edição que cria a regra e o "Retomar".
+- O endpoint "gerar ocorrências até a data" passava `AteData` direto para a geração e ignorava o horizonte em
+  contas a pagar fora do cartão e em todas as contas a receber. Agora `AteData` além de
+  `MesesMaximoGeracaoManual` (24 meses) devolve 400.
+- Pendente (migration): horizonte configurável por família. Tocaria: coluna nova em `familias` (ou tabela de
+  configuração) e migration; `HorizonteRecorrencia` recebendo o valor da família; os serviços de criação e de
+  recorrência de contas a pagar e a receber; `RecorrenciaAppService` e o worker; `CriarItemFaturaAppService`
+  (conciliação de fatura, que ainda usa o literal de 6 meses); endpoint e contrato de configuração, com o
+  snapshot do OpenAPI; `docs/RECORRENCIA.md`.
+
+### 14.5 Limpeza, desempenho e manutenção
+
+| ID | Status | O que foi feito / o que falta |
+|---|---|---|
+| R2-BE-12 | Corrigido | Testes de API para os fluxos dos achados 01 a 07 (`Rodada2ContasPagarTests`) e para os demais (`Rodada2DiversosTests`, `AuthFlowTests`, `McpEndpointTests`, `ConfirmacaoNoServidorTests`, `WhatsappVinculoServiceTests`). |
+| R2-BE-13 | Corrigido em parte | A limpeza diária expurga chaves de idempotência com mais de 7 dias. Pendente (migration): guardar o hash do corpo e recusar a mesma chave com corpo diferente. |
+| R2-BE-14 | Documentado | Itens da fatura são filtrados, ordenados e paginados em memória. Fica como dívida de desempenho, sem defeito funcional: o serviço de faturas está sendo alterado pelo trabalho de importação/conciliação em paralelo. Mudança: levar filtro, ordenação e `Skip/Take` para o SQL e devolver só totais no detalhe. |
+| R2-BE-16 | Corrigido | Jobs de status usam `IClock`, renovam o `ConcurrencyStamp` e o comentário foi corrigido. |
+| R2-BE-18 | Corrigido em parte | Duplicações removidas (`EhPagamentoDeFatura`, guarda de fatura fechada, dependência sem uso). O `SaveChanges` síncrono do `AppDbContext` foi mantido: é usado pelo armazenamento de chaves do Data Protection. |
+| R2-BE-27 | Documentado | Totalizadores da listagem de contas bancárias carregam o conjunto filtrado; volume pequeno por família, registrado como dívida. |
+| R2-BE-28 | Corrigido | Upload lido em blocos com teto; falha ao apagar o arquivo depois da exclusão do registro é registrada em log, sem erro para o usuário. |
+| R2-BE-35 | Corrigido em parte | Remover da fatura apaga os vínculos e anexos das contas excluídas; a limpeza diária recolhe vínculos de anexo cuja conta não existe mais (cobre as exclusões da importação por WhatsApp). Pendente: cota de armazenamento por família. |
+| R2-BE-36 | Pendente | Migration: prefixar com `FamiliaId` os índices de `contas_receber`, `movimentacoes_financeiras`, `transferencias`, `regras_recorrencia` e `pessoas` — `(FamiliaId, DataVencimento)`, `(FamiliaId, StatusContaId, DataVencimento)`, `(FamiliaId, ContaBancariaId, DataMovimentacao)`, `(FamiliaId, DataTransferencia)`, `(FamiliaId, Ativo, Nome)` — e remover o índice isolado de `FamiliaId` onde houver composto. |
+| R2-BE-37 | Pendente | Área de conciliação (em alteração) e migration: índice único filtrado em `(FamiliaId, MovimentacaoVinculadaId) WHERE MovimentacaoVinculadaId IS NOT NULL` em `itens_conciliacao`, conferindo duplicatas antes, com a violação tratada como validação; teto de linhas do extrato (ex.: 5.000) e indexação das movimentações por valor antes de pontuar. |
+| R2-BE-41 | Corrigido em parte | Pausar, retomar e encerrar respondem 404 quando a conta de origem não existe; retomar é atômico; limite Standard nos endpoints (R2-BE-43). A listagem segue ordenando e paginando em memória a união de contas a pagar e a receber: volume pequeno (regras por família), registrado como dívida. |
+| R2-BE-47 | Pendente | Migration: índice por data (e `FamiliaId`) em `audit_trail_entries`; índice em `convites_familia.EmailConvidado`; trocar o `Cascade` de `ContaGerencial` para `MetaOrcamento` por `Restrict`. |
+| R2-BE-48 | Documentado | O `Task.Delay(1500)` de `BackgroundWorkersTests` comprova que o worker não age antes das migrations; trocar por um sinal determinístico exige um ponto de observação no worker. Os usos de relógio real e os testes exclusivos de PostgreSQL ficam registrados; as lacunas de teste apontadas foram cobertas (R2-BE-12), exceto a corrida de vínculo da conciliação (R2-BE-37). |
+
+## 15. Rodada 2 — Importação de fatura
 
 Situação dos achados R2-IMP no backend. "Frontend" indica que o que resta é trabalho de tela; o contrato que
 a tela precisa já está exposto. Comportamento atual em `IMPORTACAO_E_CONCILIACAO_DE_FATURAS.md`.

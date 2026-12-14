@@ -174,11 +174,11 @@ public sealed class ContaFinanceiraEstadosTests
     public void CriarParaFatura_EhIdentificadaComoPagamentoDeFatura()
     {
         var conta = ContaPagar.CriarParaFatura(Guid.NewGuid(), new DateOnly(2026, 9, 20), Guid.NewGuid(), 100m, "Fatura", new DateOnly(2026, 9, 1));
-        conta.EhPagamentoDeFatura.Should().BeFalse("ainda não está vinculada a uma fatura");
+        conta.EhContaDaFatura.Should().BeFalse("ainda não está vinculada a uma fatura");
 
         conta.VincularFaturaCartao(Guid.NewGuid());
 
-        conta.EhPagamentoDeFatura.Should().BeTrue();
+        conta.EhContaDaFatura.Should().BeTrue();
         conta.Rateios.Should().BeEmpty();
     }
 }

@@ -18,7 +18,8 @@ public sealed class AuthAppService(
     IOptions<IdentidadeOptions> identidadeOptions,
     Cadastros.ContasGerenciais.ContasGerenciaisPadraoSeedService contasPadraoSeedService,
     SessaoEmissor sessaoEmissor,
-    IRegistroUsoUnico registroUsoUnico)
+    IRegistroUsoUnico registroUsoUnico,
+    IAtomicOperation atomico)
 {
     /// <summary>
     /// Janela em que reapresentar um refresh token já rotacionado é tratado como corrida
@@ -81,7 +82,14 @@ public sealed class AuthAppService(
         }
     }
 
-    private async Task<AuthTokenResponse> EntrarAsync(GoogleUserInfo googleUser, CancellationToken cancellationToken)
+    /// <summary>
+    /// R2-BE-44: usuário, família, sessão e plano de contas padrão do primeiro login são gravados
+    /// juntos — uma falha no seed não deixa a família criada sem plano de contas.
+    /// </summary>
+    private Task<AuthTokenResponse> EntrarAsync(GoogleUserInfo googleUser, CancellationToken cancellationToken) =>
+        atomico.ExecutarAsync(() => EntrarNaTransacaoAsync(googleUser, cancellationToken), cancellationToken);
+
+    private async Task<AuthTokenResponse> EntrarNaTransacaoAsync(GoogleUserInfo googleUser, CancellationToken cancellationToken)
     {
         var usuario = await dbContext.Usuarios
             .SingleOrDefaultAsync(u => u.GoogleSubject == googleUser.Subject, cancellationToken);

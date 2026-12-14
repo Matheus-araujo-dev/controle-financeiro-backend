@@ -63,6 +63,33 @@ public sealed class ConfirmacaoNoServidorTests(CustomWebApplicationFactory facto
         }
     }
 
+    /// <summary>R2-BE-34: sem turno do usuário (MCP), o código só vale depois do intervalo mínimo.</summary>
+    [Fact]
+    public async Task Confirmacao_AntesDoIntervaloMinimo_NaoExecutaMesmoEmOutroTurno()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var executor = scope.ServiceProvider.GetRequiredService<IExecutorFerramentas>();
+            var espia = new EscritaEspia();
+            ToolContext ComEspera(TimeSpan espera) => Contexto() with { TurnoId = Guid.NewGuid(), EsperaMinimaConfirmacao = espera };
+
+            var resumo = JsonNode.Parse((await executor.ExecutarAsync(espia, "{}", ComEspera(TimeSpan.FromHours(1)), CancellationToken.None)).Saida)!;
+            var codigo = resumo["confirmacao"]!.GetValue<string>();
+
+            var cedoDemais = JsonNode.Parse((await executor.ExecutarAsync(
+                espia, $$"""{"confirmacao":"{{codigo}}"}""", ComEspera(TimeSpan.FromHours(1)), CancellationToken.None)).Saida)!;
+            cedoDemais["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao");
+            cedoDemais["confirmacao"]!.GetValue<string>().Should().Be(codigo, "o código emitido continua valendo depois do intervalo");
+            espia.Execucoes.Should().Be(0);
+
+            var noPrazo = await executor.ExecutarAsync(
+                espia, $$"""{"confirmacao":"{{codigo}}"}""", ComEspera(TimeSpan.Zero), CancellationToken.None);
+            noPrazo.Sucesso.Should().BeTrue();
+            espia.Execucoes.Should().Be(1);
+        }
+    }
+
     [Fact]
     public async Task Membro_NaoAlteraSaldoInicialDaContaBancaria()
     {

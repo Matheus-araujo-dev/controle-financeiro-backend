@@ -3,6 +3,7 @@ using ControleFinanceiro.Application.Common.Cache;
 using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
+using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Application.Financeiro.Recorrencias;
 using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
@@ -231,6 +232,37 @@ public sealed class ContaPagarSharedHelper(
     }
 
     /// <summary>
+    /// Compra de cartão cuja fatura (pelo cartão e vencimento atuais da conta) está fechada ou paga
+    /// não pode ser editada, cancelada, estornada nem removida. Vale para a fatura de origem (antes
+    /// da alteração) e para a de destino (depois dela). Duas consultas para o lote inteiro.
+    /// </summary>
+    internal async Task BloquearSeFaturaFechadaOuPagaAsync(IReadOnlyCollection<ContaPagar> contas, CancellationToken cancellationToken)
+    {
+        var cartaoIds = contas.Where(x => x.CartaoId.HasValue).Select(x => x.CartaoId!.Value).Distinct().ToArray();
+        if (cartaoIds.Length == 0) return;
+
+        var cartoes = await dbContext.Cartoes.AsNoTracking()
+            .Where(x => cartaoIds.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
+        var chaves = contas
+            .Where(x => x.CartaoId.HasValue && cartoes.ContainsKey(x.CartaoId.Value))
+            .Select(x => (CartaoId: x.CartaoId!.Value, Competencia: ItensDaFatura.CompetenciaDaCompra(x.DataVencimento, cartoes[x.CartaoId.Value])))
+            .ToHashSet();
+        if (chaves.Count == 0) return;
+
+        var competencias = chaves.Select(x => x.Competencia).Distinct().ToArray();
+        var indisponiveis = await dbContext.FaturasCartao.AsNoTracking()
+            .Where(x => cartaoIds.Contains(x.CartaoId) && competencias.Contains(x.Competencia) &&
+                        (x.Status == StatusFaturaCartao.Fechada || x.Status == StatusFaturaCartao.Paga))
+            .Select(x => new { x.CartaoId, x.Competencia })
+            .ToListAsync(cancellationToken);
+
+        if (indisponiveis.Any(x => chaves.Contains((x.CartaoId, x.Competencia))))
+            throw validationFactory.Create(
+                "Fatura", "Não é permitido editar, cancelar ou estornar lançamentos de faturas fechadas ou liquidadas.");
+    }
+
+    /// <summary>
     /// INT-31: a edição da parcela propagada ao grupo altera só os campos compartilhados (documento,
     /// recebedor, pagador, forma, cartão, conta bancária, observação e o rateio, proporcional ao valor
     /// de cada parcela). Descrição "x/N", emissão, compra, vencimento e valores de cada parcela ficam.
@@ -253,8 +285,6 @@ public sealed class ContaPagarSharedHelper(
                 parcela.Descricao, request.Observacao,
                 rateios,
                 parcela.DataCompra);
-
-            dbContext.ContasPagar.Update(parcela);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
@@ -274,9 +304,8 @@ public sealed class ContaPagarSharedHelper(
                 request.Descricao, request.Observacao,
                 ConverterRateios(request.Rateios),
                 request.DataCompra);
-
-            // builder.Ignore(Rateios) impede EF de detectar mudança só em rateios; força Modified.
-            dbContext.ContasPagar.Update(conta);
+            // R2-BE-17: sem Update(): o change tracker grava (e audita) só o que mudou. Troca só de
+            // rateios (não mapeados na conta) é marcada pelo AppDbContext ao gravar.
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
@@ -288,7 +317,9 @@ public sealed class ContaPagarSharedHelper(
         request with
         {
             DataEmissao = RecorrenciaDateHelper.Shift(request.DataEmissao, monthOffset),
-            DataVencimento = RecorrenciaDateHelper.Shift(request.DataVencimento, monthOffset)
+            DataVencimento = RecorrenciaDateHelper.Shift(request.DataVencimento, monthOffset),
+            // A data da compra acompanha o mês da ocorrência, como na geração pela regra.
+            DataCompra = request.DataCompra.HasValue ? RecorrenciaDateHelper.Shift(request.DataCompra.Value, monthOffset) : null
         };
 
     internal static ContaPagar CriarOcorrenciaRecorrente(ContaPagarRecorrenciaTemplate template, Guid regraRecorrenciaId, DateOnly dataVencimento, DateOnly hoje, DateOnly? dataCompraOrigem = null)
@@ -410,6 +441,8 @@ public sealed class ContaPagarSharedHelper(
             .Where(x => x.RegraRecorrenciaId == regraRecorrenciaId &&
                         x.DataVencimento >= aPartirDe &&
                         x.StatusContaId != StatusConta.LiquidadaId &&
+                        // R2-BE-15: conta com pagamento parcial já tem valor comprometido; não é reescrita.
+                        x.StatusContaId != StatusConta.ParcialId &&
                         x.StatusContaId != StatusConta.CanceladaId)
             .ToListAsync(cancellationToken);
 

@@ -29,10 +29,12 @@ public sealed class ImportacaoFaturaAgenteIaTests
         public Guid RecebedorId { get; set; }
         public Guid PagadorId { get; set; }
         public int Chamadas { get; private set; }
+        public List<string> Prompts { get; } = [];
 
         public Task<LlmCompletion> CompleteAsync(LlmRequest request, CancellationToken cancellationToken)
         {
             Chamadas++;
+            Prompts.Add(request.SystemPrompt + "\n" + string.Join("\n", request.Messages.Select(m => m.Content)));
             var ids = Regex.Matches(request.Messages[0].Content, "itemId:([0-9a-fA-F-]{36})").Select(m => m.Groups[1].Value);
             var sugestoes = string.Join(",", ids.Select(id =>
                 $$"""{"itemId":"{{id}}","descricao":"Corrida de aplicativo","recebedorId":"{{RecebedorId}}","pagadorId":"{{PagadorId}}","contaGerencialId":"{{ContaGerencialId}}","confianca":0.9}"""));
@@ -105,5 +107,21 @@ public sealed class ImportacaoFaturaAgenteIaTests
         conta.RecebedorId.Should().Be(f.RecebedorId);
         conta.PagadorId.Should().Be(f.PagadorId);
         llm.Chamadas.Should().BeGreaterThanOrEqualTo(2, "preview e confirmação chamam a IA configurada");
+
+        // Item com histórico/memória também vai para a LLM, com a memória no prompt, e a decisão
+        // final é a da LLM (origem "ia"), sem economizar chamada.
+        var chamadasAntes = llm.Chamadas;
+        var data2 = data.AddMonths(1);
+        var previa2 = await ChamarAsync("importar_fatura_cartao", new
+        {
+            cartaoNome = "Cartao Fase 3",
+            dataVencimentoFatura = new DateOnly(data2.Year, data2.Month, 20).ToString("dd/MM/yyyy"),
+            itens = new[] { new { dataTransacao = data2.ToString("dd/MM/yyyy"), descricao = "Corrida de aplicativo", valor = 41.20m } }
+        });
+        llm.Chamadas.Should().BeGreaterThan(chamadasAntes, "item com memória/histórico também chama a LLM");
+        llm.Prompts.Last().Should().Contain("memoria: origem:");
+        var sugestao2 = previa2["itens"]!.AsArray().Single()!["sugestao"]!.AsObject();
+        sugestao2["origem"]!.GetValue<string>().Should().Be("ia", previa2.ToJsonString());
+        sugestao2["categoria"]!.GetValue<string>().Should().Be("Despesa Operacional");
     }
 }

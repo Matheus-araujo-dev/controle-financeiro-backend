@@ -62,6 +62,37 @@ Regras atuais de isolamento por workspace (família) e de sessão. O histórico 
 - A trilha de auditoria guarda a família de cada linha (`FamiliaId`), o que permite anonimizar a trilha de uma
   família expurgada sem tocar as demais.
 
+## API key com escopo
+
+Cada API key tem um escopo (`api_keys.Escopo`), informado na criação (`escopo`) e devolvido na listagem:
+
+| Escopo | O que pode |
+| --- | --- |
+| `Leitura` | Só consultas. Requisições de escrita recebem 403; no agente e no MCP a chave atua como visualizador e as ferramentas de escrita são recusadas. |
+| `Escrita` | O mesmo acesso que uma API key tinha antes do escopo existir. É o padrão quando `escopo` não é informado. |
+| `Worker` | Só os endpoints da fila do Muse (`[PermiteEscopoWorker]`). Qualquer outro endpoint responde 403. |
+| `Legado` | Chaves criadas antes da migration. Não pode ser escolhido. Mantém o comportamento anterior, inclusive o acesso à fila do Muse (com o prefixo opcional `LlmProvider:Muse:PrefixoNomeChaveWorker`). |
+
+- O escopo vai na claim `api_key_scope` e é conferido no `PapelEscritaFilter` (HTTP), em `PapelAgente` (agente
+  e MCP) e em `MuseLlmController` (fila).
+- Recomendação de operação: recriar as chaves `Legado` com o menor escopo que serve (o worker do Muse com
+  `Worker`, integrações de consulta com `Leitura`) e revogar as antigas.
+
+## E-mail de usuário único
+
+- Índice único `UX_usuarios_Email_normalizado` em `lower("Email")`. A migration só o cria quando não há
+  e-mails repetidos; havendo, registra um aviso e segue. Depois de corrigir as duplicatas:
+  `CREATE UNIQUE INDEX IF NOT EXISTS "UX_usuarios_Email_normalizado" ON usuarios (lower("Email"));`
+- No login, se o e-mail do provedor já está em outra conta com identificador diferente (conta antiga do
+  mesmo endereço), a conta antiga tem o e-mail trocado por `email-reatribuido-<id>@anonimizado.local`. Ela não
+  é fundida nem apagada: o identificador do provedor continua sendo a identidade.
+
+## Idempotência
+
+- A chave de idempotência guarda o SHA-256 do corpo da requisição. Repetir a chave com o mesmo corpo devolve
+  o resultado original; com corpo diferente, 422. Chaves anteriores à migration (sem hash) são aceitas sem a
+  conferência e expiram em 7 dias.
+
 ## Compatibilidade
 
 Migrations de segurança são aditivas. Fixtures de teste que chamam serviços sem contexto HTTP definem o

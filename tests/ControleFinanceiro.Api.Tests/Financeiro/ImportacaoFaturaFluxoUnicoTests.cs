@@ -764,4 +764,24 @@ public sealed class ImportacaoFaturaFluxoUnicoTests(CustomWebApplicationFactory 
         var revisao = (await client.GetFromJsonAsync<ConciliacaoFaturaResponse>($"/api/v1/faturas/{importacao.FaturaId}/conciliacoes/{importacao.ConciliacaoId}"))!;
         revisao.PagadorPadraoId.Should().Be(f.PagadorId);
     }
+
+    [Fact]
+    public async Task Revisao_SemPagadorPadraoNoCartao_UsaOUnicoPagadorAtivo()
+    {
+        var (client, f) = await PrepararAsync();
+        using var _ = client;
+
+        var comVarios = await ImportacaoFaturaTestes.ImportarAsync(factory, client, Csv("2026-04-05,LOJA,\"50,00\""), "fatura.csv");
+        var revisaoComVarios = (await client.GetFromJsonAsync<ConciliacaoFaturaResponse>($"/api/v1/faturas/{comVarios.FaturaId}/conciliacoes/{comVarios.ConciliacaoId}"))!;
+        revisaoComVarios.PagadorPadraoId.Should().BeNull("com mais de um pagador não há como adivinhar");
+
+        foreach (var (id, nome) in new[] { (f.RecebedorId, "Fornecedor Fase 3"), (f.MembroId, "Membro Fase 3") })
+        {
+            var resposta = await client.PutAsJsonAsync($"/api/v1/pessoas/{id}", new { nome, tipoPessoa = "Juridica", ehPagador = false, ehRecebedor = true });
+            resposta.StatusCode.Should().Be(HttpStatusCode.OK, await resposta.Content.ReadAsStringAsync());
+        }
+
+        var revisao = (await client.GetFromJsonAsync<ConciliacaoFaturaResponse>($"/api/v1/faturas/{comVarios.FaturaId}/conciliacoes/{comVarios.ConciliacaoId}"))!;
+        revisao.PagadorPadraoId.Should().Be(f.PagadorId);
+    }
 }

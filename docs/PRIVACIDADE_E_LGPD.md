@@ -128,7 +128,9 @@ assistente e chaves de idempotência. Por fim a linha de `familias` é apagada.
 - Com o armazenamento em disco (só desenvolvimento), os arquivos de anexo são apagados em seguida.
 - Se o expurgo falhar, a família já está sem acesso e a resposta informa
   `familiasComExpurgoPendente`; a limpeza diária (`LimpezaPeriodicaService`) repete o expurgo de
-  toda família desativada. Ela também cobre famílias desativadas antes de o expurgo existir.
+  toda família desativada pelo fluxo de exclusão (as que têm `DesativadaEmUtc`). Famílias
+  desativadas antes de o expurgo existir ficam sem essa data: continuam sem acesso e com os dados
+  guardados, e só são apagadas por decisão manual.
 
 ### 3.5 O que é mantido
 

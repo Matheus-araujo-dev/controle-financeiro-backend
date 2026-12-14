@@ -430,12 +430,14 @@ public sealed class PrivacidadeAppService(
 
     /// <summary>
     /// Expurga as famílias desativadas que ainda têm dados (rede de segurança da limpeza diária:
-    /// cobre uma falha no expurgo imediato e as famílias desativadas antes de o expurgo existir).
+    /// cobre uma falha no expurgo imediato). Só entra a família com data de desativação, isto é,
+    /// excluída pelo fluxo com confirmação; a desativada antes de o expurgo existir fica como está,
+    /// sem acesso e com os dados guardados, até uma decisão manual.
     /// </summary>
     public async Task<int> ExpurgarFamiliasDesativadasAsync(CancellationToken cancellationToken)
     {
         var pendentes = await dbContext.Familias.AsNoTracking()
-            .Where(f => !f.Ativa)
+            .Where(f => !f.Ativa && f.DesativadaEmUtc != null)
             .Select(f => f.Id)
             .ToListAsync(cancellationToken);
         var (expurgadas, _) = await ExpurgarFamiliasAsync(pendentes, cancellationToken);

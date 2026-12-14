@@ -56,8 +56,8 @@ public sealed class LimpezaPeriodicaService(
 
         var anexosOrfaos = await RemoverAnexosOrfaosAsync(cancellationToken);
 
-        // LGPD: família desativada que ainda tem dados (falha no expurgo imediato ou desativada
-        // antes de o expurgo existir).
+        // LGPD: família excluída pelo fluxo com confirmação que ainda tem dados (falha no expurgo
+        // imediato). Família desativada antes de o expurgo existir não entra.
         var familiasExpurgadas = await privacidade.ExpurgarFamiliasDesativadasAsync(cancellationToken);
         if (familiasExpurgadas > 0)
             logger.LogInformation("Limpeza periódica: {Familias} família(s) desativada(s) expurgada(s).", familiasExpurgadas);

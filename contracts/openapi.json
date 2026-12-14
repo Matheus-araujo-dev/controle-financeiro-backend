@@ -26706,6 +26706,21 @@
           "origem": {
             "type": "string",
             "nullable": true
+          },
+          "baixaConfianca": {
+            "type": "boolean"
+          },
+          "motivoBaixaConfianca": {
+            "type": "string",
+            "nullable": true
+          },
+          "categoriaSugeridaNova": {
+            "type": "string",
+            "nullable": true
+          },
+          "recebedorSugeridoNovo": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false

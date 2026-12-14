@@ -139,8 +139,12 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, ContaPagarShar
     {
         var pendentes = session.Itens.Where(x => x.StatusItem == StatusItemConciliacao.Pendente).Select(x => x.Id).ToHashSet();
         var aplicou = false;
-        foreach (var s in sugestoes.Where(s => s.Confianca >= ConfiancaMinimaSugestao && pendentes.Contains(s.ItemId)
-            && (s.Descricao is not null || s.RecebedorId.HasValue || s.PagadorId.HasValue || s.ContaGerencialId.HasValue)))
+        // Baixa confiança também é gravada: a revisão destaca o item (com a descrição limpa e as
+        // sugestões de criação) em vez de esconder que a IA não teve base para categorizar.
+        foreach (var s in sugestoes.Where(s => pendentes.Contains(s.ItemId)
+            && (s.Confianca >= ConfiancaMinimaSugestao || s.BaixaConfianca)
+            && (s.Descricao is not null || s.RecebedorId.HasValue || s.PagadorId.HasValue || s.ContaGerencialId.HasValue
+                || s.CategoriaSugeridaNova is not null || s.RecebedorSugeridoNovo is not null)))
         {
             session.DefinirSugestaoFatura(s.ItemId, JsonSerializer.Serialize(s, JsonWeb));
             aplicou = true;

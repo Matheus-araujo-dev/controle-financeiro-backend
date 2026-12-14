@@ -58,7 +58,15 @@ public sealed record PreviaReembolsoFaturaResponse(Guid PagadorId, string Pagado
 
 public sealed record SugestaoItemConciliacaoResponse(Guid ItemId, string? Descricao, Guid? RecebedorId, Guid? PagadorId, Guid? ContaGerencialId, double Confianca,
     // "ia" (modelo de linguagem) ou "cadastro" (nome do estabelecimento casado com um recebedor cadastrado).
-    string Origem = OrigemSugestaoFatura.Ia);
+    string Origem = OrigemSugestaoFatura.Ia,
+    // A IA não tem base para categorizar (nome cortado/genérico): a revisão destaca o item em vez
+    // de fingir certeza, e a confirmação automática não usa os IDs sugeridos.
+    bool BaixaConfianca = false,
+    string? MotivoBaixaConfianca = null,
+    // Nenhum cadastro adequado foi encontrado: nome sugerido para CRIAR categoria/recebedor.
+    // É só sugestão para o usuário ver e aprovar na revisão; nada é criado silenciosamente.
+    string? CategoriaSugeridaNova = null,
+    string? RecebedorSugeridoNovo = null);
 public sealed record SugestoesConciliacaoResponse(IReadOnlyList<SugestaoItemConciliacaoResponse> Sugestoes);
 
 public static class OrigemSugestaoFatura

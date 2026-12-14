@@ -15,7 +15,9 @@ namespace ControleFinanceiro.Application.Conciliacao;
 public sealed record ItemFaturaAgente(CsvFaturaItem Item, string Chave, bool ImportarMesmoSeDuplicata = false);
 
 public sealed record SugestaoPreviaFaturaAgente(string? Descricao, string? Categoria, string? Recebedor,
-    string? Pagador, double Confianca, string Origem);
+    string? Pagador, double Confianca, string Origem,
+    bool BaixaConfianca = false, string? MotivoBaixaConfianca = null,
+    string? CategoriaSugeridaNova = null, string? RecebedorSugeridoNovo = null);
 
 public sealed record PreviaItemFaturaAgente(CsvFaturaItem Item, string Chave, bool JaImportado, bool PossivelDuplicata,
     PreferenciasFaturaResponse? Preferencias, SugestaoPreviaFaturaAgente? Sugestao = null);
@@ -109,11 +111,13 @@ public sealed class ImportacaoFaturaAgenteAppService(
         {
             // A decisão é da IA (que já viu a memória no prompt); a memória só aparece se a IA
             // não sugerir nada aproveitável (falha/expiração da LLM).
-            if (sugestaoPorChave.TryGetValue(x.Chave, out var ia) && ia.Confianca >= ConciliacaoFaturaAppService.ConfiancaMinimaSugestao)
+            if (sugestaoPorChave.TryGetValue(x.Chave, out var ia)
+                && (ia.Confianca >= ConciliacaoFaturaAppService.ConfiancaMinimaSugestao || ia.BaixaConfianca))
                 return x with
                 {
                     Sugestao = new SugestaoPreviaFaturaAgente(ia.Descricao, NomeCategoria(ia.ContaGerencialId),
-                        NomePessoa(ia.RecebedorId), NomePessoa(ia.PagadorId), ia.Confianca, ia.Origem)
+                        NomePessoa(ia.RecebedorId), NomePessoa(ia.PagadorId), ia.Confianca, ia.Origem,
+                        ia.BaixaConfianca, ia.MotivoBaixaConfianca, ia.CategoriaSugeridaNova, ia.RecebedorSugeridoNovo)
                 };
             if (x.Preferencias is { } pref)
                 return x with
@@ -192,7 +196,12 @@ public sealed class ImportacaoFaturaAgenteAppService(
             // memória no prompt, gravada na abertura da revisão), memória como reserva e, por
             // último, os padrões da conversa.
             var preferencias = naSessao.Preferencias is { Origem: OrigemSugestaoFatura.Memoria } memorizadas ? memorizadas : null;
-            var sugestao = naSessao.Sugestao;
+            // Baixa confiança não decide vínculo: IDs dela são ignorados (memória/padrões/erro claro
+            // assumem); a descrição limpa continua aproveitável.
+            var sugestaoBruta = naSessao.Sugestao;
+            var sugestao = sugestaoBruta is { BaixaConfianca: true }
+                ? sugestaoBruta with { RecebedorId = null, PagadorId = null, ContaGerencialId = null }
+                : sugestaoBruta;
             var pagador = pagadorId ?? sugestao?.PagadorId ?? preferencias?.PagadorId ?? pagadorPadraoId;
             if (pagador is null)
             {

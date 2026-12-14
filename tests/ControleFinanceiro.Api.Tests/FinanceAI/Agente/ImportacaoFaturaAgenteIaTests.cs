@@ -35,9 +35,13 @@ public sealed class ImportacaoFaturaAgenteIaTests
         {
             Chamadas++;
             Prompts.Add(request.SystemPrompt + "\n" + string.Join("\n", request.Messages.Select(m => m.Content)));
-            var ids = Regex.Matches(request.Messages[0].Content, "itemId:([0-9a-fA-F-]{36})").Select(m => m.Groups[1].Value);
-            var sugestoes = string.Join(",", ids.Select(id =>
-                $$"""{"itemId":"{{id}}","descricao":"Corrida de aplicativo","recebedorId":"{{RecebedorId}}","pagadorId":"{{PagadorId}}","contaGerencialId":"{{ContaGerencialId}}","confianca":0.9}"""));
+            var linhas = request.Messages[0].Content.Split('\n');
+            var sugestoes = string.Join(",", linhas
+                .Select(l => (Id: Regex.Match(l, "itemId:([0-9a-fA-F-]{36})").Groups[1].Value, Linha: l))
+                .Where(x => x.Id.Length > 0)
+                .Select(x => x.Linha.Contains("GENERICO")
+                    ? $$"""{"itemId":"{{x.Id}}","descricao":"Compra genérica","recebedorId":null,"pagadorId":null,"contaGerencialId":null,"confianca":0.2,"baixaConfianca":true,"motivoBaixaConfianca":"Nome cortado e genérico","categoriaSugeridaNova":"Compras diversas","recebedorSugeridoNovo":"Loja Genérica"}"""
+                    : $$"""{"itemId":"{{x.Id}}","descricao":"Corrida de aplicativo","recebedorId":"{{RecebedorId}}","pagadorId":"{{PagadorId}}","contaGerencialId":"{{ContaGerencialId}}","confianca":0.9,"baixaConfianca":false}"""));
             return Task.FromResult(new LlmCompletion($$"""{"sugestoes":[{{sugestoes}}]}""", [], new LlmUsage(10, 10), "end_turn"));
         }
     }
@@ -123,5 +127,19 @@ public sealed class ImportacaoFaturaAgenteIaTests
         var sugestao2 = previa2["itens"]!.AsArray().Single()!["sugestao"]!.AsObject();
         sugestao2["origem"]!.GetValue<string>().Should().Be("ia", previa2.ToJsonString());
         sugestao2["categoria"]!.GetValue<string>().Should().Be("Despesa Operacional");
+
+        // Item genérico: baixa confiança sinalizada e sugestões de criação claras, sem criar cadastro.
+        var previa3 = await ChamarAsync("importar_fatura_cartao", new
+        {
+            cartaoNome = "Cartao Fase 3",
+            dataVencimentoFatura = new DateOnly(data2.Year, data2.Month, 20).ToString("dd/MM/yyyy"),
+            itens = new[] { new { dataTransacao = data2.ToString("dd/MM/yyyy"), descricao = "PAG*GENERICO 123", valor = 19.90m } }
+        });
+        var sugestao3 = previa3["itens"]!.AsArray().Single()!["sugestao"]!.AsObject();
+        sugestao3["baixaConfianca"]!.GetValue<bool>().Should().BeTrue(previa3.ToJsonString());
+        sugestao3["motivoBaixaConfianca"]!.GetValue<string>().Should().Contain("genérico");
+        sugestao3["categoriaSugeridaNova"]!.GetValue<string>().Should().Be("Compras diversas");
+        sugestao3["recebedorSugeridoNovo"]!.GetValue<string>().Should().Be("Loja Genérica");
+        sugestao3["descricao"]!.GetValue<string>().Should().Be("Compra genérica");
     }
 }

@@ -14,14 +14,15 @@ namespace ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
 /// pagar/receber pelo mesmo serviço de edição da tela (<c>AtualizarAsync</c>):
 /// o restante do lançamento é reenviado como está, o rateio em várias categorias
 /// é preservado (ou redistribuído na proporção, se o valor mudar) e o bloqueio de
-/// fatura fechada/paga continua valendo.
+/// fatura fechada/paga continua valendo. Com conta vinculada, a alteração pode ser
+/// propagada para ela (PropagarParaVinculada), pelo mesmo AppService da tela.
 /// </summary>
 public sealed class AlterarLancamentoOperacao(
     ResolucaoCampos campos,
     IContaPagarQueryService consultaPagar,
     IContaReceberQueryService consultaReceber,
-    IContaPagarCommandService comandosPagar,
-    IContaReceberCommandService comandosReceber,
+    ContaPagarAppService comandosPagar,
+    ContaReceberAppService comandosReceber,
     ContaPagarSharedHelper auxiliarPagar,
     ContaReceberSharedHelper auxiliarReceber) : IOperacaoAgente
 {
@@ -131,7 +132,17 @@ public sealed class AlterarLancamentoOperacao(
             }
         }
 
-        plano.Comando = new Alteracao(lancamento, descricao, valor is > 0 ? valor : null, vencimento, categoriaId, observacao, parcelasFuturas);
+        var propagar = dados.Booleano("propagarParaVinculada") ?? false;
+        if (propagar && lancamento.ContaVinculada is null)
+            plano.Pendente("propagarParaVinculada", "Esse lançamento não tem conta vinculada; não há para onde propagar a alteração.");
+        else if (lancamento.ContaVinculada is { } vinculada)
+        {
+            plano.Definir("propagarParaVinculada", "Propagar para a conta vinculada",
+                propagar ? $"sim ({vinculada.Descricao})" : $"não ({vinculada.Descricao} fica como está)",
+                propagar, dados.Informado("propagarParaVinculada") ? OrigemValor.Informado : OrigemValor.Padrao);
+        }
+
+        plano.Comando = new Alteracao(lancamento, descricao, valor is > 0 ? valor : null, vencimento, categoriaId, observacao, parcelasFuturas, propagar);
         plano.AdicionarPendencias(dados.ErrosFormato);
         return plano;
     }
@@ -153,7 +164,7 @@ public sealed class AlterarLancamentoOperacao(
                 alteracao.Vencimento ?? p.DataVencimento, p.FormaPagamentoId, p.CartaoId, p.ContaBancariaId, p.DataLiquidacao,
                 valorOriginal, p.ValorDesconto, p.ValorJuros, p.ValorMulta, p.QuantidadeParcelas,
                 alteracao.Descricao ?? p.Descricao, alteracao.Observacao ?? p.Observacao, rateios, Recorrencia: null,
-                AtualizarParcelasFuturas: alteracao.ParcelasFuturas, DataCompra: p.DataCompra);
+                AtualizarParcelasFuturas: alteracao.ParcelasFuturas, DataCompra: p.DataCompra, PropagarParaVinculada: alteracao.PropagarParaVinculada);
 
             var conta = await comandosPagar.AtualizarAsync(p.Id, request, cancellationToken)
                 ?? throw new InvalidOperationException("Conta a pagar não encontrada.");
@@ -171,7 +182,8 @@ public sealed class AlterarLancamentoOperacao(
             r.Id, r.NumeroDocumento, r.DataEmissao, r.RecebedorId, r.PagadorId,
             alteracao.Vencimento ?? r.DataVencimento, r.FormaPagamentoId, r.CartaoId, r.ContaBancariaId, r.DataLiquidacao,
             valorReceber, r.ValorDesconto, r.ValorJuros, r.ValorMulta, r.QuantidadeParcelas,
-            alteracao.Descricao ?? r.Descricao, alteracao.Observacao ?? r.Observacao, rateiosReceber, Recorrencia: null);
+            alteracao.Descricao ?? r.Descricao, alteracao.Observacao ?? r.Observacao, rateiosReceber, Recorrencia: null,
+            PropagarParaVinculada: alteracao.PropagarParaVinculada);
 
         var receber = await comandosReceber.AtualizarAsync(r.Id, requestReceber, cancellationToken)
             ?? throw new InvalidOperationException("Conta a receber não encontrada.");
@@ -221,5 +233,6 @@ public sealed class AlterarLancamentoOperacao(
         DateOnly? Vencimento,
         Guid? CategoriaId,
         string? Observacao,
-        bool ParcelasFuturas);
+        bool ParcelasFuturas,
+        bool PropagarParaVinculada);
 }

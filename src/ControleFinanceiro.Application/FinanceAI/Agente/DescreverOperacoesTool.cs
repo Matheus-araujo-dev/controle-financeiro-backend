@@ -49,7 +49,14 @@ public sealed class DescreverOperacoesTool(IEnumerable<IOperacaoAgente> operacoe
                     tipo = c.Tipo.ToString().ToLowerInvariant(),
                     obrigatorio = c.Obrigatorio,
                     descricao = c.Descricao,
-                    valores = c.Valores
+                    valores = c.Valores,
+                    itens = c.Itens?.Select(i => new
+                    {
+                        nome = i.Nome,
+                        tipo = i.Tipo.ToString().ToLowerInvariant(),
+                        obrigatorio = i.Obrigatorio,
+                        descricao = i.Descricao
+                    })
                 })
             })
         }));

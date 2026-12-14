@@ -138,6 +138,37 @@ public sealed partial class DadosOperacao(JsonObject json, DateOnly hoje)
         return null;
     }
 
+    /// <summary>
+    /// Lista de objetos (rateios, divisão): null se o campo não veio; lista vazia
+    /// com erro de formato registrado se veio em formato inválido.
+    /// </summary>
+    public IReadOnlyList<DadosOperacao>? Lista(string campo)
+    {
+        var no = json[campo];
+        if (no is null || no.GetValueKind() == JsonValueKind.Null)
+            return null;
+
+        if (no is not JsonArray lista)
+        {
+            Invalido(campo, $"'{campo}' deve ser uma lista de objetos.");
+            return [];
+        }
+
+        var itens = new List<DadosOperacao>(lista.Count);
+        foreach (var item in lista)
+        {
+            if (item is JsonObject objeto)
+                itens.Add(new DadosOperacao(objeto, Hoje));
+            else
+            {
+                Invalido(campo, $"'{campo}' deve ser uma lista de objetos.");
+                return [];
+            }
+        }
+
+        return itens;
+    }
+
     private string? Bruto(string campo) => json[campo] switch
     {
         null => null,

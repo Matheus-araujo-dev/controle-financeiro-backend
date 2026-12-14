@@ -1,5 +1,6 @@
 using ControleFinanceiro.Application.Financeiro.ContasPagar;
 using ControleFinanceiro.Application.Financeiro.ContasReceber;
+using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
 using ControleFinanceiro.Contracts.Financeiro.ContasReceber;
 
@@ -33,6 +34,7 @@ public sealed record LancamentoExistente(
     public Guid? CartaoId => Pagar is not null ? Pagar.CartaoId : Receber!.CartaoId;
     public string? Observacao => Pagar is not null ? Pagar.Observacao : Receber!.Observacao;
     public string Contraparte => Pagar?.RecebedorNome ?? Receber!.PagadorNome;
+    public ContaVinculadaResumo? ContaVinculada => Pagar?.ContaVinculada ?? Receber!.ContaVinculada;
 
     public bool Cancelado => StatusCodigo == "CANCELADA";
     public bool Liquidado => StatusCodigo == "LIQUIDADA";

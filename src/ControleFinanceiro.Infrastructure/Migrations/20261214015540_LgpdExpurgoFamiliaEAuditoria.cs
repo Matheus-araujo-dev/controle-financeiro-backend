@@ -58,10 +58,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                   AND a."EntityName" = origem."EntityName"
                   AND a."EntityId" = origem."EntityId";
                 """);
-            // Família desativada antes desta versão: marca a data, para constar no expurgo.
-            migrationBuilder.Sql("""
-                UPDATE familias SET "DesativadaEmUtc" = now() WHERE NOT "Ativa" AND "DesativadaEmUtc" IS NULL;
-                """);
+            // Família desativada antes desta versão fica sem data de desativação de propósito:
+            // a limpeza diária só expurga quem tem a data, ou seja, quem foi excluída pelo fluxo novo.
         }
 
         /// <inheritdoc />

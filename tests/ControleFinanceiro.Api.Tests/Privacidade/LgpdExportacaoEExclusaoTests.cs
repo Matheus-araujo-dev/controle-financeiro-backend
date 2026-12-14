@@ -328,7 +328,7 @@ public sealed class LgpdExportacaoEExclusaoTests : IAsyncLifetime
         integracao.DefaultRequestHeaders.Add("X-Api-Key", chave.Key);
         (await integracao.GetAsync("/api/v1/contas-pagar")).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // Família desativada cujo expurgo não rodou (ex.: desativada por versão anterior).
+        // Família excluída pelo fluxo novo cujo expurgo não rodou (ex.: falha no expurgo imediato).
         using (var scope = _host.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -362,6 +362,34 @@ public sealed class LgpdExportacaoEExclusaoTests : IAsyncLifetime
         (await ContarLinhasDaFamiliaAsync(sessaoPedro.Usuario.Familia.Id)).Values.Sum().Should().BeGreaterThan(20);
         using var verificacao = _host.Services.CreateScope();
         (await verificacao.ServiceProvider.GetRequiredService<AppDbContext>().Familias.AnyAsync(f => f.Id == familia)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task FamiliaDesativadaAntesDoExpurgoExistir_SemDataDeDesativacao_ALimpezaNaoApaga()
+    {
+        var (maria, sessaoMaria) = await _host.EntrarAsync("maria");
+        var familia = sessaoMaria.Usuario.Familia.Id;
+        await MontarFamiliaAsync(maria, sessaoMaria, MarcadorMaria);
+        var linhasAntes = (await ContarLinhasDaFamiliaAsync(familia)).Values.Sum();
+        linhasAntes.Should().BeGreaterThan(20);
+
+        // Estado deixado pela versão anterior: inativa, sem data de desativação.
+        using (var scope = _host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE familias SET \"Ativa\" = false, \"DesativadaEmUtc\" = NULL WHERE \"Id\" = {familia}");
+        }
+
+        using (var scope = _host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<LimpezaPeriodicaService>().ExecutarAsync(CancellationToken.None);
+        }
+
+        (await ContarLinhasDaFamiliaAsync(familia)).Values.Sum().Should().Be(linhasAntes);
+        using var verificacao = _host.Services.CreateScope();
+        (await verificacao.ServiceProvider.GetRequiredService<AppDbContext>().Familias.AnyAsync(f => f.Id == familia)).Should().BeTrue();
+        (await maria.GetAsync("/api/v1/contas-pagar")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

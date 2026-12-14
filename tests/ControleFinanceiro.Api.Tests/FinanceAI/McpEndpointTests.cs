@@ -194,7 +194,7 @@ public sealed class McpEndpointTests(CustomWebApplicationFactory factory) : ICla
 
         corpo["result"].Should().NotBeNull();
         var invalida = await LerAsync(await client.PostAsync(Rota,
-            Json(Chamada("tools/call", new { name = "buscar_contas_a_pagar", arguments = new { recebedorId = "Pessoa Inexistente XYZ" } }))));
+            Json(Chamada("tools/call", new { name = "buscar_contas_a_pagar", arguments = new { pessoaId = "Pessoa Inexistente XYZ" } }))));
         invalida["result"]!["isError"]!.GetValue<bool>().Should().BeTrue();
         invalida["result"]!["structuredContent"]!["codigo"]!.GetValue<string>().Should().Be("REFERENCIA_NAO_ENCONTRADA");
     }

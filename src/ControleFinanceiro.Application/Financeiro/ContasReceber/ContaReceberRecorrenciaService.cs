@@ -82,10 +82,26 @@ public sealed class ContaReceberRecorrenciaService(
             request.CartaoId, request.ContaBancariaId, request.DataLiquidacao,
             request.QuantidadeParcelas, request.Rateios, cancellationToken);
 
-        ContaReceberSharedHelper.AtualizarContaExistente(conta, request);
+        // Conta liquidada não é editável, mas vincular recorrência automática sem
+        // mudar nenhum campo é permitido: a regra gera as ocorrências futuras e o
+        // lançamento liquidado fica como está.
+        var somenteVinculoRecorrencia = conta.StatusContaId == StatusConta.LiquidadaId
+            && regraRecorrenciaCriadaId.HasValue
+            && request.Descricao == conta.Descricao
+            && request.ValorOriginal == conta.ValorOriginal
+            && request.DataVencimento == conta.DataVencimento
+            && request.DataEmissao == conta.DataEmissao
+            && request.PagadorId == conta.PagadorId
+            && request.RecebedorId == conta.RecebedorId
+            && request.FormaPagamentoId == conta.FormaPagamentoId
+            && request.ContaBancariaId == conta.ContaBancariaId
+            && request.Observacao == conta.Observacao;
+        if (!somenteVinculoRecorrencia)
+            ContaReceberSharedHelper.AtualizarContaExistente(conta, request);
         if (regraRecorrenciaCriadaId.HasValue) conta.VincularRecorrencia(regraRecorrenciaCriadaId.Value);
 
-        await helper.SincronizarRateiosContaAsync(conta, cancellationToken);
+        if (!somenteVinculoRecorrencia)
+            await helper.SincronizarRateiosContaAsync(conta, cancellationToken);
 
         if (liquidarNaCriacao &&
             // R2-BE-33: movimentação cancelada (estorno) não impede a nova baixa automática.

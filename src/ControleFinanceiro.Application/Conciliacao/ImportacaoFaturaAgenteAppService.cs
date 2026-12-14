@@ -15,7 +15,9 @@ namespace ControleFinanceiro.Application.Conciliacao;
 public sealed record ItemFaturaAgente(CsvFaturaItem Item, string Chave, bool ImportarMesmoSeDuplicata = false);
 
 public sealed record SugestaoPreviaFaturaAgente(string? Descricao, string? Categoria, string? Recebedor,
-    string? Pagador, double Confianca, string Origem);
+    string? Pagador, double Confianca, string Origem,
+    bool BaixaConfianca = false, string? MotivoBaixaConfianca = null,
+    string? CategoriaSugeridaNova = null, string? RecebedorSugeridoNovo = null);
 
 public sealed record PreviaItemFaturaAgente(CsvFaturaItem Item, string Chave, bool JaImportado, bool PossivelDuplicata,
     PreferenciasFaturaResponse? Preferencias, SugestaoPreviaFaturaAgente? Sugestao = null);
@@ -71,8 +73,9 @@ public sealed class ImportacaoFaturaAgenteAppService(
                 preferencias.GetValueOrDefault(EstabelecimentoKey.Normalizar(x.Item.Descricao)));
         }).ToArray();
 
-        // Mesma categorização da tela, item a item: memória/histórico primeiro; o restante vai para a
-        // IA configurada (que pode ser o Muse, via fila). A prévia não grava nada.
+        // Mesma categorização da tela, item a item: TODOS os itens vão para a IA configurada
+        // (que pode ser o Muse, via fila), com a memória/histórico incluídos no prompt dela.
+        // A prévia não grava nada.
         var transitorios = basePrevia.Where(x => !x.JaImportado)
             .Select(x => (Previa: x, Item: ItemConciliacao.CriarFatura(
                 x.Item.DataTransacao, x.Item.Descricao, x.Item.Valor, x.Chave,
@@ -106,6 +109,16 @@ public sealed class ImportacaoFaturaAgenteAppService(
 
         var previa = basePrevia.Select(x =>
         {
+            // A decisão é da IA (que já viu a memória no prompt); a memória só aparece se a IA
+            // não sugerir nada aproveitável (falha/expiração da LLM).
+            if (sugestaoPorChave.TryGetValue(x.Chave, out var ia)
+                && (ia.Confianca >= ConciliacaoFaturaAppService.ConfiancaMinimaSugestao || ia.BaixaConfianca))
+                return x with
+                {
+                    Sugestao = new SugestaoPreviaFaturaAgente(ia.Descricao, NomeCategoria(ia.ContaGerencialId),
+                        NomePessoa(ia.RecebedorId), NomePessoa(ia.PagadorId), ia.Confianca, ia.Origem,
+                        ia.BaixaConfianca, ia.MotivoBaixaConfianca, ia.CategoriaSugeridaNova, ia.RecebedorSugeridoNovo)
+                };
             if (x.Preferencias is { } pref)
                 return x with
                 {
@@ -114,13 +127,7 @@ public sealed class ImportacaoFaturaAgenteAppService(
                         NomePessoa(pref.RecebedorId), NomePessoa(pref.PagadorId),
                         pref.Confianca ?? 0, pref.Origem ?? OrigemSugestaoFatura.Memoria)
                 };
-            return sugestaoPorChave.TryGetValue(x.Chave, out var ia) && ia.Confianca >= ConciliacaoFaturaAppService.ConfiancaMinimaSugestao
-                ? x with
-                {
-                    Sugestao = new SugestaoPreviaFaturaAgente(ia.Descricao, NomeCategoria(ia.ContaGerencialId),
-                        NomePessoa(ia.RecebedorId), NomePessoa(ia.PagadorId), ia.Confianca, ia.Origem)
-                }
-                : x;
+            return x;
         }).ToArray();
 
         return new PreviaFaturaAgente(fatura?.Id, vencimentoFatura, fatura is null, fatura?.Status.ToString(), previa);
@@ -185,36 +192,45 @@ public sealed class ImportacaoFaturaAgenteAppService(
                 continue;
             }
 
-            // Ordem de preenchimento, igual à tela: memória do estabelecimento, sugestão da IA
-            // configurada (gravada na abertura da revisão) e, por último, os padrões da conversa.
+            // Ordem de preenchimento, igual à tela: sugestão da IA configurada (que decidiu vendo a
+            // memória no prompt, gravada na abertura da revisão), memória como reserva e, por
+            // último, os padrões da conversa. Baixa confiança não decide vínculo.
             var preferencias = naSessao.Preferencias is { Origem: OrigemSugestaoFatura.Memoria } memorizadas ? memorizadas : null;
-            var sugestao = naSessao.Sugestao;
-            var pagador = pagadorId ?? preferencias?.PagadorId ?? sugestao?.PagadorId ?? pagadorPadraoId;
+            var sugestaoBruta = naSessao.Sugestao;
+            var sugestao = sugestaoBruta is { BaixaConfianca: true }
+                ? sugestaoBruta with { RecebedorId = null, PagadorId = null, ContaGerencialId = null }
+                : sugestaoBruta;
+            var pagador = pagadorId ?? sugestao?.PagadorId ?? preferencias?.PagadorId ?? pagadorPadraoId;
             if (pagador is null)
             {
                 erros.Add($"\"{item.Item.Descricao}\": informe o pagador (pagadorNome) ou defina o pagador padrão do cartão.");
                 continue;
             }
-            var recebedor = preferencias?.RecebedorId ?? sugestao?.RecebedorId ?? recebedorPadraoId;
+            var recebedor = sugestao?.RecebedorId ?? preferencias?.RecebedorId ?? recebedorPadraoId;
             if (recebedor is null)
             {
                 erros.Add($"\"{item.Item.Descricao}\": a IA não identificou o recebedor; informe recebedorNome.");
                 continue;
             }
             var contaPadrao = sugestao?.ContaGerencialId ?? contaGerencialPadraoId;
-            if (preferencias?.Rateios is not { Count: > 0 } && contaPadrao is null)
+            // Rateio memorizado só vale se a IA não escolheu outra categoria única para o item.
+            var rateiosMemoria = sugestao?.ContaGerencialId is { } categoriaIa
+                && preferencias?.Rateios is { Count: > 0 } rateios
+                && rateios.All(r => r.ContaGerencialId != categoriaIa)
+                ? null : preferencias?.Rateios;
+            if (rateiosMemoria is not { Count: > 0 } && contaPadrao is null)
             {
                 erros.Add($"\"{item.Item.Descricao}\": a IA não identificou a categoria; informe contaGerencialNome.");
                 continue;
             }
 
-            var descricao = preferencias?.Descricao ?? sugestao?.Descricao ?? naSessao.DescricaoOriginal;
+            var descricao = sugestao?.Descricao ?? preferencias?.Descricao ?? naSessao.DescricaoOriginal;
             criar.Add(new ItemLoteFaturaRequest(itemId, AcaoLoteFatura.Criar, Criar: new CriarItemFaturaRequest(
                 descricao.Length > 200 ? descricao[..200] : descricao,
                 recebedor.Value,
                 pagador,
                 formaPagamentoId,
-                Ratear(preferencias?.Rateios, contaPadrao!.Value, naSessao.Valor),
+                Ratear(rateiosMemoria, contaPadrao ?? rateiosMemoria![0].ContaGerencialId, naSessao.Valor),
                 Recorrencia: null,
                 Reembolso: null,
                 Observacao: "Importação de fatura",

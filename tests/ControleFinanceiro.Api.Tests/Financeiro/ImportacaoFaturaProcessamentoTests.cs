@@ -288,7 +288,7 @@ public sealed class ImportacaoFaturaProcessamentoTests
     }
 
     [Fact]
-    public async Task Sugestao_NaoChamaOModeloParaOQueMemoriaOuHistoricoJaResolvem()
+    public async Task Sugestao_ChamaOModeloMesmoComHistorico_EIncluiMemoriaNoPrompt()
     {
         var llm = new LlmFalso();
         var (factory, client, f) = await SubirAsync(ComLlm(llm));
@@ -300,9 +300,12 @@ public sealed class ImportacaoFaturaProcessamentoTests
         var revisao = await ImportacaoFaturaTestes.AbrirRevisaoAsync(factory, client,
             Encoding.UTF8.GetBytes("data,descricao,valor\n2026-04-05,ACADEMIA FORMA,\"30,00\""), "fatura.csv");
 
-        llm.Chamadas.Should().Be(0);
+        // Sem economizar chamada: mesmo com histórico, a LLM decide vendo a memória no prompt.
+        llm.Chamadas.Should().Be(1);
         revisao.Itens.Single().Preferencias!.Origem.Should().Be(OrigemSugestaoFatura.Historico);
-        revisao.Itens.Single().Sugestao.Should().BeNull();
+        revisao.Itens.Single().Sugestao.Should().NotBeNull();
+        revisao.Itens.Single().Sugestao!.Origem.Should().Be(OrigemSugestaoFatura.Ia);
+        llm.UltimoPrompt.Should().Contain("memoria: origem:historico");
     }
 
     [Theory]
@@ -397,7 +400,7 @@ public sealed class ImportacaoFaturaProcessamentoTests
         public async Task<LlmCompletion> CompleteAsync(LlmRequest request, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _chamadas);
-            UltimoPrompt = request.SystemPrompt;
+            UltimoPrompt = request.SystemPrompt + "\n" + string.Join("\n", request.Messages.Select(m => m.Content));
             if (Atraso.HasValue) await Task.Delay(Atraso.Value, cancellationToken);
             if (Falhar) throw new InvalidOperationException("modelo indisponível");
 

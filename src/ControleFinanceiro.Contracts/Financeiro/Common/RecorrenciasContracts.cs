@@ -84,3 +84,22 @@ public sealed record GerarOcorrenciasResultResponse(
     int RegrasProcessadas,
     int OcorrenciasGeradas,
     int Erros);
+
+/// <summary>
+/// Horizonte de geração das recorrências da família. Com <c>GerarTodas</c>, as ocorrências vão até a
+/// data fim de cada regra, limitadas a <c>MesesTetoGerarTodas</c> meses a partir de hoje (regra sem
+/// data fim fica nesse teto e continua avançando mês a mês); <c>MesesAFrente</c> fica guardado, mas
+/// não é usado enquanto o modo estiver ligado.
+/// </summary>
+public sealed record AtualizarConfiguracaoRecorrenciaRequest(int MesesAFrente, bool GerarTodas);
+
+public sealed record ConfiguracaoRecorrenciaResponse(
+    int MesesAFrente,
+    bool GerarTodas,
+    int MesesPadrao,
+    int MesesMinimo,
+    int MesesMaximo,
+    int MesesTetoGerarTodas,
+    DateOnly HorizonteAte,
+    DateOnly LimiteGeracaoManualAte,
+    int? OcorrenciasGeradas = null);

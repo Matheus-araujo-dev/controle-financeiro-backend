@@ -21,11 +21,12 @@ public sealed class RecorrenciaAppService(
     IClock clock,
     IAtomicOperation atomico)
 {
-    private static DateOnly HorizonteSeisMeses(DateOnly referencia) => HorizonteRecorrencia.Limite(referencia);
+    private Task<DateOnly> HorizonteDaFamiliaAsync(DateOnly referencia, CancellationToken cancellationToken) =>
+        HorizonteRecorrencia.LimiteDaFamiliaAsync(dbContext, referencia, cancellationToken);
 
     public async Task<GerarOcorrenciasResultResponse> GerarOcorrenciasRecorrentesNoMesAsync(DateOnly dataReferencia, CancellationToken cancellationToken)
     {
-        var ateData = HorizonteSeisMeses(dataReferencia);
+        var ateData = await HorizonteDaFamiliaAsync(dataReferencia, cancellationToken);
         logger.LogInformation(
             "Iniciando geração automática de recorrências — referência {Data}, horizonte até {AteData}.",
             dataReferencia, ateData);
@@ -227,7 +228,7 @@ public sealed class RecorrenciaAppService(
         foreach (var conta in receber) conta.RetomarAposPausaRecorrencia();
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        var ateData = HorizonteSeisMeses(hoje);
+        var ateData = await HorizonteDaFamiliaAsync(hoje, cancellationToken);
         if (regra.TipoLancamento == Domain.Financeiro.TipoLancamentoRecorrencia.ContaPagar)
         {
             await contaPagarRecorrenciaService.GerarPorRegraAsync(regra, ateData, cancellationToken);

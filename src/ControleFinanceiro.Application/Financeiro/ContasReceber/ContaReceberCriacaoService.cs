@@ -27,7 +27,8 @@ public sealed class ContaReceberCriacaoService(
     ExecucaoIdempotente idempotente,
     IClock clock) : IContaReceberCriacaoService
 {
-    private DateOnly HorizonteSeisMeses() => HorizonteRecorrencia.Limite(DataReferencia.Hoje(clock));
+    private Task<DateOnly> HorizonteDaFamiliaAsync(CancellationToken cancellationToken) =>
+        HorizonteRecorrencia.LimiteDaFamiliaAsync(dbContext, DataReferencia.Hoje(clock), cancellationToken);
 
     public Task<ContaReceberDetalheResponse> CriarAsync(
         CriarContaReceberRequest request, CancellationToken cancellationToken) =>
@@ -108,7 +109,7 @@ public sealed class ContaReceberCriacaoService(
         await dbContext.SaveChangesAsync(cancellationToken);
 
         if (regra is not null)
-            await recorrenciaService.GerarPorRegraAsync(regra, HorizonteSeisMeses(), cancellationToken);
+            await recorrenciaService.GerarPorRegraAsync(regra, await HorizonteDaFamiliaAsync(cancellationToken), cancellationToken);
 
         var primeiraConta = contas.First();
 

@@ -2820,6 +2820,16 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
 
+                    b.Property<bool>("GerarTodasOcorrenciasRecorrencia")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<int>("HorizonteRecorrenciaMeses")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(6);
+
                     b.Property<string>("Nome")
                         .IsRequired()
                         .HasMaxLength(200)

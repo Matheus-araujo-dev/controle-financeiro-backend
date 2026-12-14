@@ -148,7 +148,10 @@ public sealed class ContaPagarRecorrenciaService(
         if (regraRecorrenciaCriadaId.HasValue)
         {
             var regra = await dbContext.RegrasRecorrencia.SingleAsync(x => x.Id == regraRecorrenciaCriadaId.Value, cancellationToken);
-            await GerarPorRegraAsync(regra, HorizonteRecorrencia.Limite(DataReferencia.Hoje(clock)), cancellationToken);
+            await GerarPorRegraAsync(
+                regra,
+                await HorizonteRecorrencia.LimiteDaFamiliaAsync(dbContext, DataReferencia.Hoje(clock), cancellationToken),
+                cancellationToken);
         }
 
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
@@ -238,7 +241,10 @@ public sealed class ContaPagarRecorrenciaService(
             throw helper.CriarErroValidacao("Recorrencia", "A recorrência está pausada ou encerrada.");
 
         // R2-BE-31: a geração manual pode passar do horizonte rolante, mas tem teto.
-        HorizonteRecorrencia.ValidarGeracaoManual(request.AteData, DataReferencia.Hoje(clock));
+        HorizonteRecorrencia.ValidarGeracaoManual(
+            request.AteData,
+            DataReferencia.Hoje(clock),
+            await HorizonteRecorrencia.ObterConfiguracaoAsync(dbContext, cancellationToken));
 
         await GerarPorRegraAsync(regra, request.AteData, cancellationToken);
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
@@ -272,7 +278,8 @@ public sealed class ContaPagarRecorrenciaService(
 
         if (template.CartaoId.HasValue)
         {
-            var limite = HorizonteRecorrencia.Limite(dataReferencia ?? DataReferencia.Hoje(clock));
+            var limite = await HorizonteRecorrencia.LimiteDaFamiliaAsync(
+                dbContext, dataReferencia ?? DataReferencia.Hoje(clock), cancellationToken);
             if (ateData > limite) ateData = limite;
             var cartao = await dbContext.Cartoes.AsNoTracking()
                 .SingleAsync(x => x.Id == template.CartaoId.Value, cancellationToken);

@@ -46,6 +46,14 @@ public sealed class FamiliaConfiguration : IEntityTypeConfiguration<Familia>
             .HasMaxLength(200)
             .IsRequired();
 
+        builder.Property(x => x.HorizonteRecorrenciaMeses)
+            .HasDefaultValue(Familia.HorizonteRecorrenciaMesesPadrao)
+            .IsRequired();
+
+        builder.Property(x => x.GerarTodasOcorrenciasRecorrencia)
+            .HasDefaultValue(false)
+            .IsRequired();
+
         builder.HasMany(x => x.Membros)
             .WithOne()
             .HasForeignKey(x => x.FamiliaId)

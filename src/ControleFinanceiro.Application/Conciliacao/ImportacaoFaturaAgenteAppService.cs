@@ -14,8 +14,11 @@ namespace ControleFinanceiro.Application.Conciliacao;
 
 public sealed record ItemFaturaAgente(CsvFaturaItem Item, string Chave, bool ImportarMesmoSeDuplicata = false);
 
+public sealed record SugestaoPreviaFaturaAgente(string? Descricao, string? Categoria, string? Recebedor,
+    string? Pagador, double Confianca, string Origem);
+
 public sealed record PreviaItemFaturaAgente(CsvFaturaItem Item, string Chave, bool JaImportado, bool PossivelDuplicata,
-    PreferenciasFaturaResponse? Preferencias);
+    PreferenciasFaturaResponse? Preferencias, SugestaoPreviaFaturaAgente? Sugestao = null);
 
 public sealed record PreviaFaturaAgente(Guid? FaturaId, DateOnly Vencimento, bool FaturaSeraCriada, string? StatusFatura,
     IReadOnlyList<PreviaItemFaturaAgente> Itens);
@@ -36,7 +39,8 @@ public sealed class ImportacaoFaturaAgenteAppService(
     ConciliacaoFaturaAppService conciliacao,
     ConciliacaoFaturaLoteAppService lote,
     MemoriaEstabelecimentoAppService memoria,
-    ImportacaoFaturaAppService importacao)
+    ImportacaoFaturaAppService importacao,
+    ConciliacaoSugestaoService sugestaoIa)
 {
     /// <summary>Prévia sem gravar nada: o que já foi importado, o que parece duplicado e o que a memória sugere.</summary>
     public async Task<PreviaFaturaAgente> PreverAsync(Guid cartaoId, DateOnly vencimento, IReadOnlyList<ItemFaturaAgente> itens, CancellationToken ct)
@@ -57,7 +61,7 @@ public sealed class ImportacaoFaturaAgenteAppService(
             .ToListAsync(ct);
         var preferencias = await memoria.ConsultarAsync(cartaoId, itens.Select(x => x.Item.Descricao), ct);
 
-        var previa = itens.Select(x =>
+        var basePrevia = itens.Select(x =>
         {
             var jaImportado = importadas.Contains($"{cartaoId}|{x.Chave}");
             var possivel = !jaImportado && FaturaMatching.Encontrar(
@@ -65,6 +69,58 @@ public sealed class ImportacaoFaturaAgenteAppService(
                 .Any(c => c.CorrespondenciaClara);
             return new PreviaItemFaturaAgente(x.Item, x.Chave, jaImportado, possivel,
                 preferencias.GetValueOrDefault(EstabelecimentoKey.Normalizar(x.Item.Descricao)));
+        }).ToArray();
+
+        // Mesma categorização da tela, item a item: memória/histórico primeiro; o restante vai para a
+        // IA configurada (que pode ser o Muse, via fila). A prévia não grava nada.
+        var transitorios = basePrevia.Where(x => !x.JaImportado)
+            .Select(x => (Previa: x, Item: ItemConciliacao.CriarFatura(
+                x.Item.DataTransacao, x.Item.Descricao, x.Item.Valor, x.Chave,
+                x.Item.NumeroParcela, x.Item.QuantidadeParcelas)))
+            .ToArray();
+        var sugestoesIa = transitorios.Length == 0
+            ? new Dictionary<Guid, SugestaoItemConciliacaoResponse>()
+            : (await sugestaoIa.SugerirParaItensAsync(cartaoId, transitorios.Select(x => x.Item).ToArray(), ct))
+                .Sugestoes.ToDictionary(x => x.ItemId);
+        var sugestaoPorChave = transitorios
+            .Where(x => sugestoesIa.ContainsKey(x.Item.Id))
+            .ToDictionary(x => x.Previa.Chave, x => sugestoesIa[x.Item.Id]);
+
+        var idsPessoas = basePrevia.SelectMany(x => new[] { x.Preferencias?.PagadorId, x.Preferencias?.RecebedorId })
+            .Concat(sugestoesIa.Values.SelectMany(x => new[] { x.PagadorId, x.RecebedorId }))
+            .OfType<Guid>().Distinct().ToArray();
+        var nomesPessoas = idsPessoas.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Pessoas.AsNoTracking().Where(x => idsPessoas.Contains(x.Id))
+                .ToDictionaryAsync(x => x.Id, x => x.Nome, ct);
+        var idsCategorias = basePrevia.SelectMany(x => x.Preferencias?.Rateios?.Select(r => (Guid?)r.ContaGerencialId) ?? [])
+            .Concat(sugestoesIa.Values.Select(x => x.ContaGerencialId))
+            .OfType<Guid>().Distinct().ToArray();
+        var nomesCategorias = idsCategorias.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await db.ContasGerenciais.AsNoTracking().Where(x => idsCategorias.Contains(x.Id))
+                .ToDictionaryAsync(x => x.Id, x => x.Descricao, ct);
+
+        string? NomePessoa(Guid? id) => id is { } v ? nomesPessoas.GetValueOrDefault(v) : null;
+        string? NomeCategoria(Guid? id) => id is { } v ? nomesCategorias.GetValueOrDefault(v) : null;
+
+        var previa = basePrevia.Select(x =>
+        {
+            if (x.Preferencias is { } pref)
+                return x with
+                {
+                    Sugestao = new SugestaoPreviaFaturaAgente(pref.Descricao,
+                        NomeCategoria(pref.Rateios?.FirstOrDefault()?.ContaGerencialId),
+                        NomePessoa(pref.RecebedorId), NomePessoa(pref.PagadorId),
+                        pref.Confianca ?? 0, pref.Origem ?? OrigemSugestaoFatura.Memoria)
+                };
+            return sugestaoPorChave.TryGetValue(x.Chave, out var ia) && ia.Confianca >= ConciliacaoFaturaAppService.ConfiancaMinimaSugestao
+                ? x with
+                {
+                    Sugestao = new SugestaoPreviaFaturaAgente(ia.Descricao, NomeCategoria(ia.ContaGerencialId),
+                        NomePessoa(ia.RecebedorId), NomePessoa(ia.PagadorId), ia.Confianca, ia.Origem)
+                }
+                : x;
         }).ToArray();
 
         return new PreviaFaturaAgente(fatura?.Id, vencimentoFatura, fatura is null, fatura?.Status.ToString(), previa);
@@ -76,7 +132,7 @@ public sealed class ImportacaoFaturaAgenteAppService(
     /// os demais ficam pendentes na revisão, para o usuário decidir na tela.
     /// </summary>
     public async Task<ConfirmacaoFaturaAgente> ConfirmarAsync(Guid cartaoId, DateOnly vencimento, IReadOnlyList<ItemFaturaAgente> itens,
-        Guid recebedorPadraoId, Guid contaGerencialPadraoId, Guid? pagadorId, CancellationToken ct)
+        Guid? recebedorPadraoId, Guid? contaGerencialPadraoId, Guid? pagadorId, CancellationToken ct)
     {
         if (itens.Count == 0) throw Erro("Nenhum item para importar.");
         var cartao = await db.Cartoes.AsNoTracking().SingleOrDefaultAsync(x => x.Id == cartaoId, ct) ?? throw Erro("Cartão não encontrado.");
@@ -86,7 +142,7 @@ public sealed class ImportacaoFaturaAgenteAppService(
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"agente|{cartaoId:N}|{vencimento:yyyyMMdd}|{string.Join('|', itens.Select(x => x.Chave).Order(StringComparer.Ordinal))}")));
         var aberta = await abertura.AbrirAsync(
-            new PedidoAberturaRevisao($"fatura-{vencimento:yyyy-MM-dd}-agente.csv", hash, FormatoArquivo.Csv, leitura, cartaoId, Sugerir: false), ct);
+            new PedidoAberturaRevisao($"fatura-{vencimento:yyyy-MM-dd}-agente.csv", hash, FormatoArquivo.Csv, leitura, cartaoId), ct);
         var (faturaId, sessaoId) = (aberta.FaturaId!.Value, aberta.ConciliacaoId!.Value);
 
         var sessao = await conciliacao.ObterAsync(faturaId, sessaoId, ct) ?? throw Erro("Revisão não encontrada.");
@@ -129,23 +185,36 @@ public sealed class ImportacaoFaturaAgenteAppService(
                 continue;
             }
 
-            // O que o usuário já confirmou antes para o estabelecimento (memória) vale mais que o padrão
-            // informado na conversa; histórico e demais origens são só palpite e não substituem o padrão.
+            // Ordem de preenchimento, igual à tela: memória do estabelecimento, sugestão da IA
+            // configurada (gravada na abertura da revisão) e, por último, os padrões da conversa.
             var preferencias = naSessao.Preferencias is { Origem: OrigemSugestaoFatura.Memoria } memorizadas ? memorizadas : null;
-            var pagador = pagadorId ?? preferencias?.PagadorId ?? pagadorPadraoId;
+            var sugestao = naSessao.Sugestao;
+            var pagador = pagadorId ?? preferencias?.PagadorId ?? sugestao?.PagadorId ?? pagadorPadraoId;
             if (pagador is null)
             {
                 erros.Add($"\"{item.Item.Descricao}\": informe o pagador (pagadorNome) ou defina o pagador padrão do cartão.");
                 continue;
             }
+            var recebedor = preferencias?.RecebedorId ?? sugestao?.RecebedorId ?? recebedorPadraoId;
+            if (recebedor is null)
+            {
+                erros.Add($"\"{item.Item.Descricao}\": a IA não identificou o recebedor; informe recebedorNome.");
+                continue;
+            }
+            var contaPadrao = sugestao?.ContaGerencialId ?? contaGerencialPadraoId;
+            if (preferencias?.Rateios is not { Count: > 0 } && contaPadrao is null)
+            {
+                erros.Add($"\"{item.Item.Descricao}\": a IA não identificou a categoria; informe contaGerencialNome.");
+                continue;
+            }
 
-            var descricao = preferencias?.Descricao ?? naSessao.DescricaoOriginal;
+            var descricao = preferencias?.Descricao ?? sugestao?.Descricao ?? naSessao.DescricaoOriginal;
             criar.Add(new ItemLoteFaturaRequest(itemId, AcaoLoteFatura.Criar, Criar: new CriarItemFaturaRequest(
                 descricao.Length > 200 ? descricao[..200] : descricao,
-                preferencias?.RecebedorId ?? recebedorPadraoId,
+                recebedor.Value,
                 pagador,
                 formaPagamentoId,
-                Ratear(preferencias?.Rateios, contaGerencialPadraoId, naSessao.Valor),
+                Ratear(preferencias?.Rateios, contaPadrao!.Value, naSessao.Valor),
                 Recorrencia: null,
                 Reembolso: null,
                 Observacao: "Importação de fatura",

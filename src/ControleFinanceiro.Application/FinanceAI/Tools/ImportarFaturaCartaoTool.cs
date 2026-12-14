@@ -13,7 +13,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class ImportarFaturaCartaoTool(IAppDbContext db, ImportacaoFaturaAgenteAppService importacao) : IFinanceTool
 {
     public string Name => "importar_fatura_cartao";
-    public string Description => "Gera preview de importação de fatura de cartão de crédito. Recebe os lançamentos extraídos de uma fatura (PDF ou digitados) e identifica quais já foram importados e quais são novos. Use quando o usuário enviar uma fatura ou pedir para importar lançamentos de cartão.";
+    public string Description => "Gera preview de importação de fatura de cartão de crédito. Recebe os lançamentos extraídos de uma fatura (PDF ou digitados), identifica quais já foram importados e quais são novos e sugere, item a item, categoria, recebedor e pagador (memória do estabelecimento, histórico e IA configurada, igual à tela). Mostre as sugestões ao usuário antes de confirmar. Use quando o usuário enviar uma fatura ou pedir para importar lançamentos de cartão.";
     public string InputSchema => """
         {
           "type": "object",
@@ -94,6 +94,15 @@ public sealed class ImportarFaturaCartaoTool(IAppDbContext db, ImportacaoFaturaA
                 jaImportado = entry.JaImportado,
                 possivelDuplicata = entry.PossivelDuplicata,
                 memoria = entry.Preferencias is { Origem: "memoria" },
+                sugestao = entry.Sugestao is null ? null : new
+                {
+                    descricao = entry.Sugestao.Descricao,
+                    categoria = entry.Sugestao.Categoria,
+                    recebedor = entry.Sugestao.Recebedor,
+                    pagador = entry.Sugestao.Pagador,
+                    confianca = entry.Sugestao.Confianca,
+                    origem = entry.Sugestao.Origem
+                },
                 chaveImportacao = entry.Chave
             };
         }).ToList();

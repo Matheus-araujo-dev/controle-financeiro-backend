@@ -11,21 +11,8 @@ namespace ControleFinanceiro.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1/faturas/{faturaId:guid}/conciliacoes")]
-public sealed class ConciliacoesFaturaController(ConciliacaoFaturaAppService service, CriarItemFaturaAppService criacao, ConciliacaoSugestaoService sugestao) : ApiControllerBase
+public sealed class ConciliacoesFaturaController(ConciliacaoFaturaAppService service, CriarItemFaturaAppService criacao, ConciliacaoFaturaLoteAppService lote, ControleFinanceiro.SharedKernel.Abstractions.IClock clock) : ApiControllerBase
 {
-    [HttpPost]
-    [EnableRateLimiting(RateLimitPolicies.UploadPolicy)]
-    [Consumes("multipart/form-data")]
-    [RequestSizeLimit(PdfFaturaUpload.MaxRequestBytes)]
-    [RequestFormLimits(MultipartBodyLengthLimit = PdfFaturaUpload.MaxRequestBytes)]
-    [ProducesResponseType(typeof(ConciliacaoFaturaResponse), StatusCodes.Status200OK)]
-    public async Task<ActionResult<ConciliacaoFaturaResponse>> Iniciar(Guid faturaId, IFormFile arquivo, CancellationToken ct, [FromForm] string? senha = null)
-    {
-        await using var stream = arquivo.OpenReadStream();
-        var result = await service.IniciarAsync(faturaId, arquivo.FileName, stream, ct, senha);
-        return result is null ? NotFoundResponse() : Ok(result);
-    }
-
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(ConciliacaoFaturaResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<ConciliacaoFaturaResponse>> Obter(Guid faturaId, Guid id, CancellationToken ct)
@@ -43,6 +30,30 @@ public sealed class ConciliacoesFaturaController(ConciliacaoFaturaAppService ser
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Criar(Guid faturaId, Guid id, Guid itemId, CriarItemFaturaRequest request, CancellationToken ct)
         => await criacao.CriarAsync(faturaId, id, itemId, request, ct) ? NoContent() : NotFoundResponse();
+
+    /// <summary>Vincular, criar e ignorar vários itens numa chamada (até 100), com resultado por item.</summary>
+    [HttpPost("{id:guid}/itens/lote")]
+    [ProducesResponseType(typeof(ProcessarLoteFaturaResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ProcessarLoteFaturaResponse>> Lote(Guid faturaId, Guid id, ProcessarLoteFaturaRequest request, CancellationToken ct)
+    {
+        var result = await lote.ProcessarAsync(faturaId, id, request, ct);
+        return result is null ? NotFoundResponse() : Ok(result);
+    }
+
+    /// <summary>Grava vários rascunhos numa chamada (até 100), com resultado por item.</summary>
+    [HttpPut("{id:guid}/rascunhos")]
+    [ProducesResponseType(typeof(SalvarRascunhosFaturaResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<SalvarRascunhosFaturaResponse>> Rascunhos(Guid faturaId, Guid id, SalvarRascunhosFaturaRequest request, CancellationToken ct)
+    {
+        var result = await service.SalvarRascunhosAsync(faturaId, id, request, ct);
+        return result is null ? NotFoundResponse() : Ok(result);
+    }
+
+    /// <summary>Aceite explícito de uma leitura parcial (soma dos itens diferente do total do documento).</summary>
+    [HttpPost("{id:guid}/aceitar-leitura-parcial")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> AceitarLeituraParcial(Guid faturaId, Guid id, CancellationToken ct)
+        => await service.AceitarLeituraParcialAsync(faturaId, id, clock.UtcNow, ct) ? NoContent() : NotFoundResponse();
 
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<RevisaoFaturaResumoResponse>), StatusCodes.Status200OK)]
@@ -76,7 +87,7 @@ public sealed class ConciliacoesFaturaController(ConciliacaoFaturaAppService ser
     [ProducesResponseType(typeof(SugestoesConciliacaoResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<SugestoesConciliacaoResponse>> Sugerir(Guid faturaId, Guid id, CancellationToken ct)
     {
-        var result = await sugestao.SugerirAsync(faturaId, id, ct);
+        var result = await service.SugerirAsync(faturaId, id, ct);
         return result is null ? NotFoundResponse() : Ok(result);
     }
 }

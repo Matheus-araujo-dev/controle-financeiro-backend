@@ -8,16 +8,16 @@ using ControleFinanceiro.Application.FinanceAI.Agente;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class IniciarConciliacaoFaturaTool(IAppDbContext db, ConciliacaoFaturaAppService conciliacao) : IFinanceTool
+public sealed class IniciarConciliacaoFaturaTool(IAppDbContext db, ImportacaoFaturaAgenteAppService importacao) : IFinanceTool
 {
     public string Name => "iniciar_conciliacao_fatura";
-    public string Description => "Inicia conciliação de fatura de cartão a partir de um PDF anexado. Faz parse do PDF, identifica itens e encontra correspondências inteligentes com lançamentos já existentes (fuzzy matching por valor, data e nome). Retorna preview com itens pendentes, candidatos e sugestões aprendidas.";
+    public string Description => "Inicia a revisão (conciliação) de uma fatura de cartão a partir do arquivo anexado (PDF, CSV ou OFX). O cartão e a fatura são detectados pelo arquivo; informe cartaoNome ou faturaId só se a detecção pedir. Lê o arquivo, identifica itens e encontra correspondências inteligentes com lançamentos já existentes (fuzzy matching por valor, data e nome). Retorna preview com itens pendentes, candidatos e sugestões aprendidas.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
             "cartaoNome": { "type": "string", "description": "Nome do cartão (ex: 'Mercado Pago', 'Nubank'). Busca parcial." },
-            "faturaId": { "type": "string", "description": "ID da fatura (GUID). Se informado, usa diretamente; senão, busca a fatura aberta do cartão." }
+            "faturaId": { "type": "string", "description": "ID da fatura (GUID). Opcional: sem ele a fatura é encontrada (ou criada) pelo vencimento do arquivo." }
           },
           "required": []
         }
@@ -30,7 +30,7 @@ public sealed class IniciarConciliacaoFaturaTool(IAppDbContext db, ConciliacaoFa
         var faturaIdStr = input?["faturaId"]?.GetValue<string>();
 
         if (string.IsNullOrWhiteSpace(context.ArquivoAnexoPath))
-            return JsonSerializer.Serialize(new { erro = "Nenhum arquivo PDF foi anexado. Peça ao usuário para enviar o PDF da fatura." });
+            return JsonSerializer.Serialize(new { erro = "Nenhum arquivo foi anexado. Peça ao usuário para enviar o arquivo da fatura (PDF, CSV ou OFX)." });
 
         if (!File.Exists(context.ArquivoAnexoPath))
             return JsonSerializer.Serialize(new { erro = "Arquivo anexado não encontrado no servidor." });
@@ -39,11 +39,9 @@ public sealed class IniciarConciliacaoFaturaTool(IAppDbContext db, ConciliacaoFa
         if (!string.IsNullOrWhiteSpace(faturaIdStr) && Guid.TryParse(faturaIdStr, out var fid))
             faturaId = fid;
 
-        if (faturaId is null)
+        Guid? cartaoId = null;
+        if (faturaId is null && !string.IsNullOrWhiteSpace(cartaoNome))
         {
-            if (string.IsNullOrWhiteSpace(cartaoNome))
-                return JsonSerializer.Serialize(new { erro = "Informe cartaoNome ou faturaId para identificar a fatura." });
-
             var cartoes = await db.Cartoes.AsNoTracking()
                 .Where(c => c.Ativo)
                 .Select(c => new { c.Id, c.Nome, c.Bandeira, c.NumeroFinal })
@@ -58,24 +56,23 @@ public sealed class IniciarConciliacaoFaturaTool(IAppDbContext db, ConciliacaoFa
                 return JsonSerializer.Serialize(new { erro = $"Cartão '{cartaoNome}' não encontrado.", cartoesDisponiveis = disponiveis });
             }
 
-            var fatura = await db.FaturasCartao.AsNoTracking()
-                .Where(f => f.CartaoId == cartao.Id && f.Status == Domain.Financeiro.StatusFaturaCartao.Aberta)
-                .OrderBy(f => f.DataVencimento)
-                .Select(f => new { f.Id, f.DataVencimento })
-                .FirstOrDefaultAsync(cancellationToken);
-
-            if (fatura is null)
-                return JsonSerializer.Serialize(new { erro = $"Nenhuma fatura aberta encontrada para o cartão '{cartao.Nome}'." });
-
-            faturaId = fatura.Id;
+            cartaoId = cartao.Id;
         }
 
         var fileName = context.ArquivoAnexoNome ?? "fatura.pdf";
         try
         {
-            await using var stream = new FileStream(context.ArquivoAnexoPath, FileMode.Open, FileAccess.Read);
-            var resultado = await conciliacao.IniciarAsync(faturaId.Value, fileName, stream, cancellationToken);
+            var aberta = await importacao.AbrirArquivoAsync(context.ArquivoAnexoPath, fileName, cartaoId, faturaId, cancellationToken);
+            if (aberta.Abertura.Ambiguidade is { } ambiguidade)
+            {
+                return JsonSerializer.Serialize(new
+                {
+                    erro = ambiguidade.Mensagem + " Pergunte ao usuário e chame de novo com cartaoNome.",
+                    cartoesDisponiveis = ambiguidade.Cartoes.Select(c => $"{c.Nome} ({c.Bandeira} ****{c.NumeroFinal})").ToArray()
+                });
+            }
 
+            var resultado = aberta.Sessao;
             if (resultado is null)
                 return JsonSerializer.Serialize(new { erro = "Fatura não encontrada." });
 
@@ -89,8 +86,14 @@ public sealed class IniciarConciliacaoFaturaTool(IAppDbContext db, ConciliacaoFa
                 conciliacaoId = resultado.Id,
                 faturaId = resultado.FaturaId,
                 arquivo = resultado.NomeArquivo,
+                cartao = aberta.Abertura.Cartao?.Nome,
+                vencimento = aberta.Abertura.Vencimento?.ToString("dd/MM/yyyy"),
+                faturaCriada = aberta.Abertura.FaturaCriada,
                 avisoLeitura = resultado.AvisoLeitura,
+                avisos = aberta.Abertura.Avisos,
                 totalDocumento = resultado.TotalDocumento,
+                leituraParcial = resultado.LeituraParcial,
+                diferencaLeitura = resultado.DiferencaLeitura,
                 resumo = new
                 {
                     totalItens = resultado.Itens.Count,
@@ -102,9 +105,17 @@ public sealed class IniciarConciliacaoFaturaTool(IAppDbContext db, ConciliacaoFa
                     valorTotalConciliado = conciliados.Sum(i => i.Valor)
                 },
                 instrucao = pendentes.Length > 0
-                    ? $"Há {pendentes.Length} itens pendentes ({comCorrespondenciaClara} com correspondência clara). Use listar_itens_pendentes_conciliacao para ver os detalhes e conciliar item a item, ou direcione o usuário para a tela de conciliação no app."
+                    ? $"Há {pendentes.Length} itens pendentes ({comCorrespondenciaClara} com correspondência clara). Use listar_itens_pendentes_conciliacao para ver os detalhes e conciliar item a item, ou direcione o usuário para a tela de revisão da fatura."
                     : "Todos os itens já foram processados."
             });
+        }
+        catch (ControleFinanceiro.Application.Common.Exceptions.PdfProtegidoPorSenhaException)
+        {
+            return JsonSerializer.Serialize(new { erro = "O PDF está protegido por senha. Peça ao usuário para enviar o arquivo pela tela de importação de fatura, que pede a senha." });
+        }
+        catch (ControleFinanceiro.Application.Common.Exceptions.ApplicationValidationException ex)
+        {
+            return JsonSerializer.Serialize(new { erro = string.Join(" ", ex.Errors.SelectMany(e => e.Value)) });
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or FormatException or InvalidDataException)
         {

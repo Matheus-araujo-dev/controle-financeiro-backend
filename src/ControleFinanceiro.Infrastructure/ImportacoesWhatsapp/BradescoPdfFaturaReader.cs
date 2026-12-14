@@ -18,13 +18,22 @@ public sealed class BradescoPdfFaturaReader(IInvoiceImageOcr? ocr = null, IInvoi
 
     public async Task<CsvFaturaParser.ParseResult> ParseAsync(Stream stream, CancellationToken cancellationToken, DateOnly? vencimentoSelecionado = null, string? senha = null)
     {
+        // Texto visto durante a leitura, só para achar o final do cartão (R2-IMP-05).
+        var textos = new List<string>();
+        var resultado = await LerAsync(stream, textos, vencimentoSelecionado, senha, cancellationToken);
+        return resultado.FinaisCartao is null ? resultado with { FinaisCartao = FinalCartaoExtractor.Extrair(textos) } : resultado;
+    }
+
+    private async Task<CsvFaturaParser.ParseResult> LerAsync(Stream stream, List<string> textos, DateOnly? vencimentoSelecionado, string? senha, CancellationToken cancellationToken)
+    {
         try
         {
-            var imageResult = await ReadImagesAsync(stream, vencimentoSelecionado, senha, cancellationToken);
+            var imageResult = await ReadImagesAsync(stream, textos, vencimentoSelecionado, senha, cancellationToken);
             if (imageResult is not null) return imageResult;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            var criptografado = ex is UglyToad.PdfPig.Exceptions.PdfDocumentEncryptedException;
             // Fontes e criptografia de alguns emissores não são suportadas pelo PdfPig.
             if (textReader is not null && stream.Length <= 16 * 1024 * 1024)
             {
@@ -32,13 +41,14 @@ public sealed class BradescoPdfFaturaReader(IInvoiceImageOcr? ocr = null, IInvoi
                 {
                     stream.Position = 0;
                     var textResult = await textReader.ReadAsync(stream, senha, cancellationToken);
-                    if (textResult.Error is not null) return new([], textResult.Error);
+                    if (textResult.Error is not null) return new([], textResult.Error, ProtegidoPorSenha: textResult.Protegido);
+                    textos.AddRange(textResult.Pages.SelectMany(p => p));
                     return MultiBankPdfParser.ParseRows(textResult.Pages) ?? Failure();
                 }
                 catch (Exception fallbackError) when (fallbackError is not OperationCanceledException)
-                { return new([], "Não foi possível ler o PDF. Verifique o arquivo e tente novamente. Nenhum lançamento foi criado."); }
+                { return new([], "Não foi possível ler o PDF. Verifique o arquivo e tente novamente. Nenhum lançamento foi criado.", ProtegidoPorSenha: criptografado); }
             }
-            return new([], "Não foi possível ler o PDF. Verifique se o arquivo está legível e informe a senha, se houver. Nenhum lançamento foi criado.");
+            return new([], "Não foi possível ler o PDF. Verifique se o arquivo está legível e informe a senha, se houver. Nenhum lançamento foi criado.", ProtegidoPorSenha: criptografado);
         }
         stream.Position = 0;
         using var buffer = new MemoryStream();
@@ -76,12 +86,16 @@ public sealed class BradescoPdfFaturaReader(IInvoiceImageOcr? ocr = null, IInvoi
         catch (ArgumentException) { return Failure(); }
     }
 
-    private async Task<CsvFaturaParser.ParseResult?> ReadImagesAsync(Stream stream, DateOnly? due, string? senha, CancellationToken ct)
+    private async Task<CsvFaturaParser.ParseResult?> ReadImagesAsync(Stream stream, List<string> textos, DateOnly? due, string? senha, CancellationToken ct)
     {
         stream.Position = 0;
         using var document = PdfDocument.Open(stream, new ParsingOptions { Password = senha ?? string.Empty });
         if (document.NumberOfPages > 20) return new([], "O PDF deve ter no máximo 20 páginas.");
-        if (document.GetPages().Any(p => p.Text.Any(char.IsLetterOrDigit))) return MultiBankPdfParser.Parse(document);
+        if (document.GetPages().Any(p => p.Text.Any(char.IsLetterOrDigit)))
+        {
+            textos.AddRange(document.GetPages().Select(p => string.Join(' ', p.GetWords().Select(w => w.Text))));
+            return MultiBankPdfParser.Parse(document);
+        }
         if (ocr is null) return new([], "Este PDF contém imagens. O serviço de OCR não está disponível.");
 
         await OcrLock.WaitAsync(ct);
@@ -107,6 +121,7 @@ public sealed class BradescoPdfFaturaReader(IInvoiceImageOcr? ocr = null, IInvoi
                 if (!image.TryGetPng(out var png)) return new([], "Não foi possível extrair a imagem da fatura.");
                 text.AppendLine(await ocr.ReadAsync(png, ct));
             }
+            textos.Add(text.ToString());
             return BradescoAbertoOcrParser.Parse(text.ToString(), due);
         }
         finally { OcrLock.Release(); }

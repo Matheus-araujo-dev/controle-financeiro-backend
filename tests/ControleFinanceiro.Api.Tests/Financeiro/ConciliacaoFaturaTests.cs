@@ -140,11 +140,7 @@ public sealed class ConciliacaoFaturaTests(CustomWebApplicationFactory factory) 
         var bytes = builder.Build();
         async Task<ConciliacaoFaturaResponse> Upload()
         {
-            using var form = new MultipartFormDataContent();
-            form.Add(new ByteArrayContent(bytes), "arquivo", "bradesco.pdf");
-            var response = await client.PostAsync($"/api/v1/faturas/{invoiceId}/conciliacoes", form);
-            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-            return (await response.Content.ReadFromJsonAsync<ConciliacaoFaturaResponse>())!;
+            return await ImportacaoFaturaTestes.AbrirRevisaoAsync(factory, client, bytes, "bradesco.pdf", faturaId: invoiceId);
         }
         var first = await Upload();
         var again = await Upload();
@@ -175,7 +171,9 @@ public sealed class ConciliacaoFaturaTests(CustomWebApplicationFactory factory) 
             var antiga = FaturaCartao.Criar(fixture.CartaoId, "2026-08", new DateOnly(2026,8,3), new DateOnly(2026,8,13), 33.33m, null);
             antiga.Fechar(); db.FaturasCartao.Add(antiga);
             var item = ItemConciliacao.CriarFatura(new DateOnly(2026,8,1), "LOJA", 33.33m, "nova", 6, 10);
-            var session = Domain.Conciliacao.Conciliacao.CriarFatura("nova.pdf", invoice.Id, "nova", [item]);
+            // Segundo item do mesmo estabelecimento: fica pendente e mostra o que a memória aprendeu.
+            var outro = ItemConciliacao.CriarFatura(new DateOnly(2026,9,2), "LOJA", 10m, "nova-2", 1, 1);
+            var session = Domain.Conciliacao.Conciliacao.CriarFatura("nova.pdf", invoice.Id, "nova", [item, outro]);
             db.FaturasCartao.Add(invoice); db.Conciliacoes.Add(session);
             await db.SaveChangesAsync();
             invoiceId = invoice.Id; sessionId = session.Id; itemId = item.Id;
@@ -232,10 +230,16 @@ public sealed class ConciliacaoFaturaTests(CustomWebApplicationFactory factory) 
         var memoria = await context.MemoriasEstabelecimento.IgnoreQueryFilters().SingleAsync(x => x.CartaoId == fixture.CartaoId);
         memoria.Confirmacoes.Should().Be(1);
         var review = await client.GetFromJsonAsync<ConciliacaoFaturaResponse>($"/api/v1/faturas/{invoiceId}/conciliacoes/{sessionId}");
-        review!.Itens.Single().DescricaoOriginal.Should().Be("LOJA");
-        review.Itens.Single().Preferencias!.Descricao.Should().Be("Tênis de presente");
-        review.Itens.Single().Preferencias!.GerarReembolso.Should().BeTrue();
-        review.Itens.Single().Preferencias!.ReembolsoPagadoresIds.Should().Contain(fixture.PagadorId);
+        review!.Itens.Single(x => x.Id == itemId).DescricaoOriginal.Should().Be("LOJA");
+        review.Itens.Single(x => x.Id == itemId).Preferencias.Should().BeNull("preferências só acompanham itens pendentes");
+        var pendente = review.Itens.Single(x => x.Id != itemId);
+        pendente.Preferencias!.Descricao.Should().Be("Tênis de presente");
+        pendente.Preferencias!.Origem.Should().Be("memoria");
+        pendente.Preferencias!.GerarReembolso.Should().BeTrue();
+        pendente.Preferencias!.ReembolsoPagadoresIds.Should().Contain(fixture.PagadorId);
+        // R2-IMP-12: a forma e o rateio do reembolso também são lembrados.
+        pendente.Preferencias!.ReembolsoFormaPagamentoId.Should().Be(fixture.FormaPagamentoManualId);
+        pendente.Preferencias!.ReembolsoRateios.Should().ContainSingle().Which.ContaGerencialId.Should().Be(fixture.ContaGerencialReceitaId);
     }
 
     [Fact]

@@ -9,7 +9,7 @@ def read_pdf(source, password):
     try:
         reader = PdfReader(source)
         if reader.is_encrypted and (not password or not reader.decrypt(password)):
-            return {"Pages": [], "Error": "O PDF está protegido. Informe a senha correta do arquivo."}
+            return {"Pages": [], "Error": "O PDF está protegido. Informe a senha correta do arquivo.", "Protegido": True}
         if len(reader.pages) > 20:
             return {"Pages": [], "Error": "O PDF deve ter no máximo 20 páginas."}
         pages = []

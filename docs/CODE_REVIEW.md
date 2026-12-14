@@ -1789,3 +1789,44 @@ Nenhuma correção desta rodada altera o modelo EF nem cria migration.
 | R2-BE-41 | Corrigido em parte | Pausar, retomar e encerrar respondem 404 quando a conta de origem não existe; retomar é atômico; limite Standard nos endpoints (R2-BE-43). A listagem segue ordenando e paginando em memória a união de contas a pagar e a receber: volume pequeno (regras por família), registrado como dívida. |
 | R2-BE-47 | Pendente | Migration: índice por data (e `FamiliaId`) em `audit_trail_entries`; índice em `convites_familia.EmailConvidado`; trocar o `Cascade` de `ContaGerencial` para `MetaOrcamento` por `Restrict`. |
 | R2-BE-48 | Documentado | O `Task.Delay(1500)` de `BackgroundWorkersTests` comprova que o worker não age antes das migrations; trocar por um sinal determinístico exige um ponto de observação no worker. Os usos de relógio real e os testes exclusivos de PostgreSQL ficam registrados; as lacunas de teste apontadas foram cobertas (R2-BE-12), exceto a corrida de vínculo da conciliação (R2-BE-37). |
+
+## 15. Rodada 2 — Importação de fatura
+
+Situação dos achados R2-IMP no backend. "Frontend" indica que o que resta é trabalho de tela; o contrato que
+a tela precisa já está exposto. Comportamento atual em `IMPORTACAO_E_CONCILIACAO_DE_FATURAS.md`.
+
+| Item | Situação | O que foi feito / o que falta |
+|---|---|---|
+| R2-IMP-01 | Corrigido | Sugestão automática em campo próprio do item (`sugestao`, coluna `SugestaoJson`), com `origem` e `confianca`. O rascunho é só do usuário; rascunhos antigos gravados pela sugestão foram movidos pela migration. Falta a tela aplicar o campo. |
+| R2-IMP-02 | Corrigido | A entrada única aceita `.ofx` (e `.csv`, `.txt`, `.pdf`), com teste no endpoint. O endpoint que recusava OFX foi removido. |
+| R2-IMP-03 | Corrigido | Não existe mais conta gerencial escolhida em silêncio: o serviço que usava "a primeira folha de Despesa" foi removido e toda criação passa pela revisão, que exige rateio por item. |
+| R2-IMP-04 | Corrigido | Um só fluxo (`POST /api/v1/faturas/importacoes` → revisão → lote). `importar/preview`, `importar/confirmar`, o envio por fatura e `ImportacaoFaturaService` foram removidos; as ferramentas do agente usam o mesmo fluxo. A fatura é criada quando não existe. |
+| R2-IMP-05 | Corrigido | Cartão detectado pelo final lido do arquivo (ou único cartão ativo), vencimento lido ou inferido pelos dias do cartão, fatura localizada ou criada. Ambiguidade devolve os cartões candidatos. |
+| R2-IMP-06 | Corrigido | `POST .../itens/lote` (vincular, criar e ignorar, até 100, resultado por item, devolve a sessão) e `PUT .../rascunhos`. Pagadores adicionais carregados numa consulta. Conflitos de serialização são repetidos e, se persistirem, respondem `409`. `ignorar` passou a ser atômico. |
+| R2-IMP-07 | Corrigido | Memória vale para todos os cartões da família, com fallback no histórico de contas a pagar do estabelecimento; chave normalizada sem prefixo de intermediador, cidade e números. O histórico é lido em consultas limitadas, sem coluna indexada de estabelecimento (ver pendências). |
+| R2-IMP-08 | Corrigido | `Cartao.PagadorPadraoId` opcional, devolvido na sessão (`pagadorPadraoId`) e usado pelo agente. Falta a tela usar como padrão. |
+| R2-IMP-09 | Parcial | A memória guarda forma de pagamento e rateios do reembolso e os devolve nas preferências. Mostrar os campos escondidos é trabalho de tela. |
+| R2-IMP-10 | Corrigido | Sufixos "Parcela n/m", "Pc. n/m" e o "nn/mm" do Bradesco saem da descrição padrão. |
+| R2-IMP-11 | Pendente | Frontend (grade, filtros e lote de vários campos). O backend só fornece o endpoint de lote. |
+| R2-IMP-12 | Pendente | Frontend (teclado, mobile, compartilhamento de arquivo). |
+| R2-IMP-13 | Parcial | `PUT .../rascunhos` permite salvar automaticamente em lote; o salvamento automático e a retomada são da tela. |
+| R2-IMP-14 | Parcial | Envio assíncrono (`202` + consulta de estado com etapa), senha informada depois sem reenviar o arquivo, vários envios em paralelo com limite de dois em processamento. Arrastar, colar e a barra de progresso são da tela. Não há cancelamento de um envio em processamento. |
+| R2-IMP-15 | Parcial | O envio devolve código e mensagem legível por estado (`erro.codigo`, `erro.mensagem`); os `catch {}` eram da tela do fluxo removido. |
+| R2-IMP-16 | Parcial | Leitura parcial para Nubank, Mercado Pago, BMG e Bradesco mensal: itens entregues com `leituraParcial` e `diferencaLeitura`, confirmação só com aceite explícito. O OCR do Bradesco aberto e o PDF genérico continuam tudo-ou-nada: neles a divergência costuma indicar linha lida errada, não linha faltando. |
+| R2-IMP-17 | Parcial | CSV: cabeçalho localizado em qualquer linha, Windows-1252, convenção de sinal deduzida, estornos mantidos, parcela lida da coluna ou do sufixo, formato de data americano só quando o arquivo inteiro o exige. OFX: `CREDIT` vira estorno. Pendente: tratamento de moeda estrangeira e IOF, parsers dedicados para outros bancos e parcela/estorno no PDF genérico. |
+| R2-IMP-18 | Parcial | Sessão reaproveitada quando chegam os mesmos lançamentos em arquivo com bytes diferentes; a chave e a heurística do fluxo removido deixaram de existir (a deduplicação é o casamento da revisão mais `ChaveOrigem`). Pendente: reconhecer a mesma compra vinda de formatos diferentes quando a descrição muda. |
+| R2-IMP-19 | Parcial | Conta com parcela divergente vira candidato "a conferir" (vínculo com `aceitarParcelaDivergente`); identidade por semelhança; pré-seleção só com identidade ou data idêntica. Pendente: candidatos da competência vizinha e tolerância percentual para compra internacional — mudam quais contas entram numa fatura e pedem decisão de produto. |
+| R2-IMP-20 | Pendente | Frontend. As rotas antigas que a página órfã chamava não existem mais. |
+| R2-IMP-21 | Parcial | A sessão devolve `cartaoId` e `pagadorPadraoId` e o lote devolve a sessão atualizada, evitando recargas. Reduzir os GETs de cadastro é da tela. |
+| R2-IMP-22 | Corrigido (doc) | A documentação separa leitura (sem IA) de sugestão de preenchimento (pode usar IA). O texto da tela é do frontend. |
+
+Pendências de backend que ficaram registradas:
+
+- Coluna indexada com a chave do estabelecimento em `contas_pagar` (hoje o histórico é normalizado em memória
+  sobre uma janela limitada de contas da família).
+- Migração em massa das chaves antigas da memória (hoje a chave antiga é encontrada e regravada quando o item
+  é confirmado de novo).
+- Cancelamento de um envio em processamento e limpeza periódica dos registros concluídos de
+  `importacoes_fatura` (o arquivo já é apagado ao concluir ou falhar).
+- Parâmetros do executor (simultâneos, intervalo) e o limite de tempo das sugestões ainda não são lidos da
+  configuração.

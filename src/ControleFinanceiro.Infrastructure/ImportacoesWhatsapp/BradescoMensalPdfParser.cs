@@ -97,7 +97,14 @@ internal static class BradescoMensalPdfParser
             Flush();
         }
         if (error is not null) return Failure(error);
-        if (result.Count == 0 || decimal.Round(result.Sum(i => i.Valor) + previous + payments, 2) != total)
+        var conferido = decimal.Round(result.Sum(i => i.Valor) + previous + payments, 2);
+        if (result.Count > 0 && conferido != total)
+        {
+            // Leitura parcial (R2-IMP-14): os itens seguem para a revisão com a diferença à vista.
+            return new(result, $"Bradesco: leitura parcial. {result.Count} lançamentos lidos, mas a soma não confere com o total da fatura de {total.ToString("C", PtBr)} (diferença de {Math.Abs(total - conferido).ToString("C", PtBr)}). Confira se falta algum lançamento antes de confirmar.",
+                total, LeituraParcial: true, DiferencaTotal: total - conferido);
+        }
+        if (result.Count == 0)
             return Failure($"Conferência divergente: {result.Count} itens, soma {result.Sum(i => i.Valor):F2}, saldo anterior {previous:F2}, pagamentos {payments:F2}, total {total:F2}. Nenhum item liberado para importação.");
         return new(result, $"Bradesco: {result.Count} lançamentos conferidos com o total da fatura de {total.ToString("C", PtBr)}. Pagamentos e saldo anterior foram usados somente na conferência. Revise antes de confirmar.");
     }

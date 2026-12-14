@@ -35,12 +35,8 @@ public class ConciliacaoFaturaUploadTests
         }
         async Task<ConciliacaoFaturaResponse> Upload()
         {
-            using var content = new MultipartFormDataContent();
-            content.Add(new StringContent("senha-sintetica"), "senha");
-            content.Add(new ByteArrayContent(PdfSintetico(7 * 1024 * 1024)), "arquivo", "extrato.pdf");
-            var response = await client.PostAsync($"/api/v1/faturas/{invoiceId}/conciliacoes", content);
-            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-            return (await response.Content.ReadFromJsonAsync<ConciliacaoFaturaResponse>())!;
+            return await ImportacaoFaturaTestes.AbrirRevisaoAsync(factory, client, PdfSintetico(7 * 1024 * 1024), "extrato.pdf",
+                faturaId: invoiceId, senha: "senha-sintetica");
         }
         var first = await Upload();
         var second = await Upload();
@@ -83,7 +79,8 @@ public class ConciliacaoFaturaUploadTests
 
         using var content = new MultipartFormDataContent();
         content.Add(new ByteArrayContent(comAssinatura ? PdfSintetico(tamanho) : new byte[tamanho]), "arquivo", "fatura.pdf");
-        var response = await client.PostAsync($"/api/v1/faturas/{invoiceId}/conciliacoes", content);
+        content.Add(new StringContent(invoiceId.ToString()), "faturaId");
+        var response = await client.PostAsync(ImportacaoFaturaTestes.Rota, content);
 
         response.IsSuccessStatusCode.Should().BeFalse();
         (await response.Content.ReadAsStringAsync()).Should().Contain(mensagem);

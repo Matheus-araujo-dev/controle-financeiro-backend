@@ -186,6 +186,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(4)
                         .HasColumnType("character varying(4)");
 
+                    b.Property<Guid?>("PagadorPadraoId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("RecebedorPadraoFaturaId")
                         .HasColumnType("uuid");
 
@@ -202,6 +205,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasIndex("FamiliaId");
 
                     b.HasIndex("FormaPagamentoPadraoFaturaId");
+
+                    b.HasIndex("PagadorPadraoId");
 
                     b.HasIndex("RecebedorPadraoFaturaId");
 
@@ -575,6 +580,10 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<DateOnly>("DataInicio")
                         .HasColumnType("date");
 
+                    b.Property<decimal?>("DiferencaLeitura")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
                     b.Property<Guid>("FamiliaId")
                         .HasColumnType("uuid");
 
@@ -592,6 +601,14 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<int>("ItensConciliados")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("LeituraParcial")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime?>("LeituraParcialAceitaEmUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("NomeArquivo")
                         .IsRequired()
@@ -629,6 +646,100 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("conciliacoes", (string)null);
+                });
+
+            modelBuilder.Entity("ControleFinanceiro.Domain.Conciliacao.ImportacaoFatura", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CartaoIdInformado")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ChaveArquivo")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid?>("ConciliacaoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ErroCodigo")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<string>("ErroMensagem")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Etapa")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("FamiliaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("FaturaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("FaturaIdInformada")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Formato")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("HashArquivo")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("NomeArquivo")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTime?>("ProcessandoDesdeUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ResultadoJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<long>("TamanhoBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Tentativas")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FamiliaId");
+
+                    b.HasIndex("FamiliaId", "HashArquivo");
+
+                    b.HasIndex("Status", "CreatedAtUtc");
+
+                    b.ToTable("importacoes_fatura", (string)null);
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.Conciliacao.ItemConciliacao", b =>
@@ -691,6 +802,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<string>("SugestaoJson")
+                        .HasColumnType("text");
 
                     b.Property<Guid?>("SugestaoMovimentacaoId")
                         .HasColumnType("uuid");
@@ -3241,6 +3355,11 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasOne("ControleFinanceiro.Domain.Cadastros.FormasPagamento.FormaPagamento", null)
                         .WithMany()
                         .HasForeignKey("FormaPagamentoPadraoFaturaId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa", null)
+                        .WithMany()
+                        .HasForeignKey("PagadorPadraoId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa", null)

@@ -297,6 +297,7 @@ public static class DependencyInjection
 
         services.AddScoped<ArquivosBanco>();
         services.AddScoped<IFileStorage, BancoImportFileStorage>();
+        services.AddScoped<ControleFinanceiro.Application.Financeiro.Importacao.IArquivoImportacaoFaturaStorage, BancoImportacaoFaturaStorage>();
         services.AddScoped<IAnexoFileStorage, BancoAnexoFileStorage>();
         services.AddScoped<IAgentFileService, BancoAgentFileService>();
     }

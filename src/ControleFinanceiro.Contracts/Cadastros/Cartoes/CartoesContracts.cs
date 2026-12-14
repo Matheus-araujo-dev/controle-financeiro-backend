@@ -29,7 +29,8 @@ public sealed record CriarCartaoRequest(
     string? Icone = null,
     string? Cor = null,
     Guid? RecebedorPadraoFaturaId = null,
-    Guid? FormaPagamentoPadraoFaturaId = null);
+    Guid? FormaPagamentoPadraoFaturaId = null,
+    Guid? PagadorPadraoId = null);
 
 public sealed record AtualizarCartaoRequest(
     string Nome,
@@ -43,7 +44,8 @@ public sealed record AtualizarCartaoRequest(
     string? Icone = null,
     string? Cor = null,
     Guid? RecebedorPadraoFaturaId = null,
-    Guid? FormaPagamentoPadraoFaturaId = null);
+    Guid? FormaPagamentoPadraoFaturaId = null,
+    Guid? PagadorPadraoId = null);
 
 public sealed record CartaoResumoResponse(
     Guid Id,
@@ -62,7 +64,8 @@ public sealed record CartaoResumoResponse(
     string? Icone,
     string? Cor,
     Guid? RecebedorPadraoFaturaId = null,
-    Guid? FormaPagamentoPadraoFaturaId = null);
+    Guid? FormaPagamentoPadraoFaturaId = null,
+    Guid? PagadorPadraoId = null);
 
 public sealed record CartaoDetalheResponse(
     Guid Id,
@@ -83,4 +86,5 @@ public sealed record CartaoDetalheResponse(
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
     Guid? RecebedorPadraoFaturaId = null,
-    Guid? FormaPagamentoPadraoFaturaId = null);
+    Guid? FormaPagamentoPadraoFaturaId = null,
+    Guid? PagadorPadraoId = null);

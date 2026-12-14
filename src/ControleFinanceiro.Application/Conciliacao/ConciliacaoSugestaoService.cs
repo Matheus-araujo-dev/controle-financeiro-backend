@@ -44,7 +44,22 @@ public sealed class ConciliacaoSugestaoService(
         var pendentes = session.Itens.Where(x => x.StatusItem == StatusItemConciliacao.Pendente).ToArray();
         if (pendentes.Length == 0) return new([]);
 
-        var preferencias = await memoria.ConsultarAsync(fatura.CartaoId, pendentes.Select(x => x.Descricao), ct);
+        return await SugerirParaItensAsync(fatura.CartaoId, pendentes, ct, limite);
+    }
+
+    /// <summary>
+    /// Mesmo núcleo de sugestões para itens ainda não persistidos (prévia do agente/MCP): memória e
+    /// histórico primeiro; o que sobrar vai para o modelo de linguagem configurado, item a item.
+    /// Nada é gravado.
+    /// </summary>
+    public async Task<SugestoesConciliacaoResponse> SugerirParaItensAsync(
+        Guid cartaoId, IReadOnlyList<ItemConciliacao> pendentes, CancellationToken ct, TimeSpan? limite = null)
+    {
+        var familiaId = db.WorkspaceCorrente ?? currentUser.FamiliaId
+            ?? throw new InvalidOperationException("Família não identificada.");
+        if (pendentes.Count == 0) return new([]);
+
+        var preferencias = await memoria.ConsultarAsync(cartaoId, pendentes.Select(x => x.Descricao), ct);
         var semPreferencia = pendentes
             .Where(x => !preferencias.ContainsKey(EstabelecimentoKey.Normalizar(x.Descricao)))
             .ToArray();

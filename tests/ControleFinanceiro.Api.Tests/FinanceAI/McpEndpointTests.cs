@@ -9,6 +9,8 @@ using ControleFinanceiro.Api.Tests.Infrastructure;
 using ControleFinanceiro.Contracts.Auth;
 using ControleFinanceiro.Domain.Identidade;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ControleFinanceiro.Api.Tests.FinanceAI;
 
@@ -33,10 +35,33 @@ public sealed class McpEndpointTests(CustomWebApplicationFactory factory) : ICla
         return JsonNode.Parse(await resposta.Content.ReadAsStringAsync())!;
     }
 
-    private async Task<string> CriarChaveAsync()
+    /// <summary>R2-BE-34: chave de leitura consulta pelo MCP, mas não grava — nem pelo MCP nem pela API.</summary>
+    [Fact]
+    public async Task ChaveDeLeitura_ConsultaMasNaoGrava()
+    {
+        await factory.ResetDatabaseAsync();
+        using (var admin = factory.CreateClient())
+            await FinancialFixtureSeed.CreateAsync(admin);
+        using var client = factory.CreateAnonymousClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", await CriarChaveAsync("Leitura"));
+
+        var leitura = await LerAsync(await client.PostAsync(Rota,
+            Json(Chamada("tools/call", new { name = "carregar_contexto", arguments = new { } }))));
+        var escrita = await LerAsync(await client.PostAsync(Rota,
+            Json(Chamada("tools/call", new { name = "criar_lancamento", arguments = new { descricao = "Mercado", valor = 50 } }))));
+        var rest = await client.PostAsJsonAsync("/api/v1/pessoas", new { nome = "Fulano" });
+        var restLeitura = await client.GetAsync("/api/v1/pessoas");
+
+        leitura["result"]!["isError"]!.GetValue<bool>().Should().BeFalse();
+        escrita["result"]!["isError"]!.GetValue<bool>().Should().BeTrue(escrita.ToJsonString());
+        rest.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        restLeitura.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private async Task<string> CriarChaveAsync(string? escopo = null)
     {
         using var admin = factory.CreateClient();
-        var resposta = await admin.PostAsJsonAsync("/api/v1/api-keys", new CriarApiKeyRequest("Agente MCP", null));
+        var resposta = await admin.PostAsJsonAsync("/api/v1/api-keys", new CriarApiKeyRequest("Agente MCP", null, escopo));
         resposta.EnsureSuccessStatusCode();
         return (await resposta.Content.ReadFromJsonAsync<ApiKeyCriadaResponse>())!.Key;
     }
@@ -127,6 +152,35 @@ public sealed class McpEndpointTests(CustomWebApplicationFactory factory) : ICla
         var estruturado = corpo["result"]!["structuredContent"]!;
         estruturado["status"]!.GetValue<string>().Should().Be("incompleto");
         corpo["result"]!["isError"]!.GetValue<bool>().Should().BeFalse();
+    }
+
+    /// <summary>R2-BE-34: o cliente MCP não confirma a própria escrita em chamadas seguidas.</summary>
+    [Fact]
+    public async Task ToolsCall_ConfirmacaoLogoEmSeguida_NaoExecutaAEscrita()
+    {
+        await factory.ResetDatabaseAsync();
+        FinancialFixtureSeed.FixtureIds fixture;
+        using (var admin = factory.CreateClient())
+            fixture = await FinancialFixtureSeed.CreateAsync(admin);
+        var chave = await CriarChaveAsync();
+
+        using var client = factory.CreateAnonymousClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", chave);
+
+        var resumo = await LerAsync(await client.PostAsync(Rota, Json(Chamada("tools/call",
+            new { name = "gerenciar_conta_bancaria", arguments = new { acao = "atualizar", contaBancariaId = fixture.ContaBancariaId, nome = "Renomeada pelo modelo" } }))));
+        var pendente = resumo["result"]!["structuredContent"] ?? throw new Xunit.Sdk.XunitException(resumo.ToJsonString());
+        (pendente["status"]?.GetValue<string>()).Should().Be("aguardando_confirmacao", resumo.ToJsonString());
+        var codigo = pendente["confirmacao"]!.GetValue<string>();
+
+        var seguida = await LerAsync(await client.PostAsync(Rota, Json(Chamada("tools/call",
+            new { name = "gerenciar_conta_bancaria", arguments = new { acao = "atualizar", contaBancariaId = fixture.ContaBancariaId, nome = "Renomeada pelo modelo", confirmacao = codigo } }))));
+        seguida["result"]!["structuredContent"]!["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao");
+        seguida["result"]!["structuredContent"]!["confirmacao"]!.GetValue<string>().Should().Be(codigo);
+
+        using var consulta = factory.Services.CreateWorkspaceScope();
+        (await consulta.ServiceProvider.GetRequiredService<ControleFinanceiro.Infrastructure.Persistence.AppDbContext>()
+            .ContasBancarias.AsNoTracking().Select(c => c.Nome).ToListAsync()).Should().NotContain("Renomeada pelo modelo");
     }
 
     [Fact]

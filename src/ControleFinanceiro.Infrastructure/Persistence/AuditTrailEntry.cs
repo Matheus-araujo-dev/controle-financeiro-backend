@@ -12,6 +12,12 @@ public sealed class AuditTrailEntry : Entity
     public string? BeforeJson { get; private set; }
     public string? AfterJson { get; private set; }
 
+    /// <summary>
+    /// Família dona do registro auditado, quando há. Permite anonimizar a trilha de uma família
+    /// expurgada (LGPD) sem procurar o id dentro do JSON.
+    /// </summary>
+    public Guid? FamiliaId { get; private set; }
+
     public static AuditTrailEntry Create(
         string entityName,
         Guid entityId,
@@ -19,7 +25,8 @@ public sealed class AuditTrailEntry : Entity
         DateTime occurredAtUtc,
         string? executedBy = null,
         string? beforeJson = null,
-        string? afterJson = null)
+        string? afterJson = null,
+        Guid? familiaId = null)
     {
         return new AuditTrailEntry
         {
@@ -29,7 +36,8 @@ public sealed class AuditTrailEntry : Entity
             OccurredAtUtc = occurredAtUtc,
             ExecutedBy = string.IsNullOrWhiteSpace(executedBy) ? "system" : executedBy.Trim(),
             BeforeJson = beforeJson,
-            AfterJson = afterJson
+            AfterJson = afterJson,
+            FamiliaId = familiaId is { } id && id != Guid.Empty ? id : null
         };
     }
 }

@@ -19,6 +19,13 @@ public sealed record ToolContext(
     /// chamada no MCP). Código de confirmação emitido neste turno não confirma (SEG-12).
     /// </summary>
     public Guid TurnoId { get; init; } = Guid.NewGuid();
+
+    /// <summary>
+    /// Tempo mínimo entre a emissão do código e a confirmação. No MCP cada chamada é uma
+    /// requisição independente (não há "turno" do usuário), então o intervalo impede que o
+    /// modelo cliente confirme a própria escrita logo em seguida (R2-BE-34).
+    /// </summary>
+    public TimeSpan EsperaMinimaConfirmacao { get; init; } = TimeSpan.Zero;
 }
 
 public interface IFinanceTool

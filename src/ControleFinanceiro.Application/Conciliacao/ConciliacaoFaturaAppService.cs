@@ -4,6 +4,7 @@ using ControleFinanceiro.Application.Financeiro.Reembolsos;
 using ControleFinanceiro.Contracts.Financeiro.Reembolsos;
 using System.Security.Cryptography;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Application.Financeiro.ContasPagar;
 using ControleFinanceiro.Application.Financeiro.Importacao;
@@ -12,81 +13,88 @@ using ControleFinanceiro.Domain.Conciliacao;
 using ControleFinanceiro.Domain.Financeiro;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace ControleFinanceiro.Application.Conciliacao;
 
-public sealed class ConciliacaoFaturaAppService(IAppDbContext db, IPdfFaturaReader reader, ContaPagarSharedHelper helper, MemoriaEstabelecimentoAppService memoria, IAtomicOperation atomic, IReembolsoAppService reembolsos, ConciliacaoSugestaoService sugestaoIa, ILogger<ConciliacaoFaturaAppService> logger)
+public sealed class ConciliacaoFaturaAppService(IAppDbContext db, ContaPagarSharedHelper helper, MemoriaEstabelecimentoAppService memoria, IAtomicOperation atomic, IReembolsoAppService reembolsos, ConciliacaoSugestaoService sugestaoIa, ILogger<ConciliacaoFaturaAppService> logger, IOptions<ConciliacaoSugestaoOptions>? sugestaoOptions = null)
 {
-    public async Task<ConciliacaoFaturaResponse?> IniciarAsync(Guid faturaId, string nome, Stream arquivo, CancellationToken ct, string? senha = null)
+    private static readonly JsonSerializerOptions JsonWeb = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Confiança mínima para a sugestão automática ser gravada no item.</summary>
+    internal const double ConfiancaMinimaSugestao = 0.5;
+
+    /// <summary>
+    /// Abre a revisão dos itens lidos do arquivo. Reaproveita a sessão quando o mesmo arquivo (hash) ou
+    /// o mesmo conjunto de itens (arquivo baixado de novo, com bytes diferentes — R2-IMP-18) já foi
+    /// enviado para esta fatura. <paramref name="faturaNova"/> grava a fatura junto com a sessão, na
+    /// mesma gravação: fatura sem compras só existe enquanto houver revisão apontando para ela.
+    /// </summary>
+    internal async Task<(Guid SessaoId, bool Reutilizada)> CriarOuReabrirSessaoAsync(FaturaCartao fatura, bool faturaNova, string nome,
+        string hash, IReadOnlyList<CsvFaturaItem> lidos, string? aviso, decimal? totalDocumento, FormatoArquivo formato, CancellationToken ct, decimal? diferencaLeitura = null,
+        Func<CancellationToken, Task>? antesDasSugestoes = null, bool sugerir = true)
     {
-        var fatura = await db.FaturasCartao.SingleOrDefaultAsync(x => x.Id == faturaId, ct);
-        if (fatura is null) return null;
-        if (senha?.Length > 128) throw Erro("A senha do PDF deve ter até 128 caracteres.");
-        if (!string.Equals(Path.GetExtension(nome), ".pdf", StringComparison.OrdinalIgnoreCase))
-            throw Erro("Envie o PDF da fatura.");
-        await using var buffer = new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()),
-            FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920,
-            FileOptions.Asynchronous | FileOptions.DeleteOnClose);
-        var chunk = new byte[81920];
-        int read;
-        while ((read = await arquivo.ReadAsync(chunk, ct)) > 0)
-        {
-            if (buffer.Length + read > PdfFaturaUpload.MaxBytes) throw Erro(PdfFaturaUpload.MensagemLimite);
-            await buffer.WriteAsync(chunk.AsMemory(0, read), ct);
-        }
-        if (buffer.Length == 0) throw Erro("Arquivo vazio.");
-        buffer.Position = 0;
-        if (!await PdfFaturaUpload.TemAssinaturaPdfAsync(buffer, ct)) throw Erro("O arquivo enviado não é um PDF.");
-        var hash = Convert.ToHexString(await SHA256.HashDataAsync(buffer, ct));
-        var existente = await db.Conciliacoes.AsNoTracking().SingleOrDefaultAsync(x => x.FaturaId == faturaId && x.HashArquivo == hash, ct);
-        if (existente is not null) return await ObterAsync(faturaId, existente.Id, ct);
-        buffer.Position = 0;
-        var parsed = await reader.ParseAsync(buffer, ct, fatura.DataVencimento, senha);
-        if (parsed.Itens.Count == 0) throw Erro(parsed.AvisoFormato ?? "Nenhum lançamento encontrado.");
-        if (parsed.Itens.Any(x => x.DataVencimentoFatura != fatura.DataVencimento))
-            throw Erro("O vencimento do PDF não corresponde à fatura selecionada.");
         var ocorrencias = new Dictionary<string, int>();
-        var itens = parsed.Itens.Select(x =>
+        var itens = lidos.Select(x =>
         {
             var key = CsvFaturaParser.GerarChave(x);
             ocorrencias.TryGetValue(key, out var count);
             ocorrencias[key] = ++count;
             if (count > 1) key += $"-{count}";
-            return ItemConciliacao.CriarFatura(x.DataTransacao, LimparDescricaoParcela(x.Descricao), x.Valor, key, x.NumeroParcela, x.QuantidadeParcelas);
+            var descricao = LimparDescricaoParcela(x.Descricao, x.NumeroParcela, x.QuantidadeParcelas);
+            return ItemConciliacao.CriarFatura(x.DataTransacao, descricao.Length == 0 ? x.Descricao : descricao,
+                decimal.Round(x.Valor, 2, MidpointRounding.AwayFromZero), key, x.NumeroParcela, x.QuantidadeParcelas);
         }).ToArray();
-        var session = Domain.Conciliacao.Conciliacao.CriarFatura(Path.GetFileName(nome), faturaId, hash, itens, parsed.AvisoFormato, parsed.TotalDocumento);
+
+        if (!faturaNova)
+        {
+            var porHash = await db.Conciliacoes.AsNoTracking().Where(x => x.FaturaId == fatura.Id && x.HashArquivo == hash)
+                .Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
+            if (porHash.HasValue) return (porHash.Value, true);
+
+            var chavesNovas = itens.Select(x => x.ChaveOrigem!).ToHashSet();
+            var chavesExistentes = await (from i in db.ItensConciliacao.AsNoTracking()
+                join s in db.Conciliacoes.AsNoTracking() on i.ConciliacaoId equals s.Id
+                where s.FaturaId == fatura.Id && s.Status != StatusConciliacao.Cancelada && i.ChaveOrigem != null
+                select new { s.Id, s.CreatedAtUtc, i.ChaveOrigem }).ToListAsync(ct);
+            var mesmaLeitura = chavesExistentes.GroupBy(x => (x.Id, x.CreatedAtUtc))
+                .Where(g => g.Count() == chavesNovas.Count && g.All(x => chavesNovas.Contains(x.ChaveOrigem!)))
+                .OrderByDescending(g => g.Key.CreatedAtUtc).Select(g => (Guid?)g.Key.Id).FirstOrDefault();
+            if (mesmaLeitura.HasValue) return (mesmaLeitura.Value, true);
+        }
+        else
+        {
+            db.FaturasCartao.Add(fatura);
+        }
+
+        if (aviso?.Length > 2000) aviso = aviso[..2000];
+        var session = Domain.Conciliacao.Conciliacao.CriarFatura(Path.GetFileName(nome), fatura.Id, hash, itens, aviso, totalDocumento, formato);
+        if (diferencaLeitura.HasValue) session.MarcarLeituraParcial(decimal.Round(diferencaLeitura.Value, 2, MidpointRounding.AwayFromZero));
         db.Conciliacoes.Add(session);
 
         // INT-15: o total impresso no PDF fica em Conciliacao.TotalDocumento; o total da fatura é
         // sempre a soma dos itens, recalculado quando as compras do cartão são gravadas.
         await db.SaveChangesAsync(ct);
 
-        await AutoSugerirAsync(faturaId, session, ct);
+        if (!sugerir) return (session.Id, false);
+        if (antesDasSugestoes is not null) await antesDasSugestoes(ct);
+        await AutoSugerirAsync(fatura.Id, session, ct);
 
-        return await ObterAsync(faturaId, session.Id, ct);
+        return (session.Id, false);
     }
 
+    /// <summary>
+    /// Sugestões para o que memória e histórico não resolveram, gravadas em <c>SugestaoJson</c>
+    /// (R2-IMP-01: antes iam para o rascunho, num formato que a tela descartava). O tempo é limitado e
+    /// qualquer falha é só registrada: o envio do arquivo nunca falha por causa da sugestão.
+    /// </summary>
     private async Task AutoSugerirAsync(Guid faturaId, Domain.Conciliacao.Conciliacao session, CancellationToken ct)
     {
         try
         {
-            var sugestoes = await sugestaoIa.SugerirAsync(faturaId, session.Id, ct);
-            if (sugestoes?.Sugestoes is null or { Count: 0 }) return;
-
-            foreach (var s in sugestoes.Sugestoes.Where(s => s.Confianca >= 0.5))
-            {
-                var rascunho = JsonSerializer.Serialize(new
-                {
-                    descricao = s.Descricao,
-                    recebedorId = s.RecebedorId,
-                    pagadorId = s.PagadorId,
-                    contaGerencialId = s.ContaGerencialId,
-                    confianca = s.Confianca,
-                    fonteIA = true
-                });
-
-                session.SalvarRascunho(s.ItemId, rascunho);
-            }
+            var limite = (sugestaoOptions?.Value ?? new ConciliacaoSugestaoOptions()).LimiteNoEnvio;
+            var sugestoes = await sugestaoIa.SugerirAsync(faturaId, session.Id, ct, limite);
+            if (sugestoes is null || !AplicarSugestoes(session, sugestoes.Sugestoes)) return;
 
             await db.SaveChangesAsync(ct);
         }
@@ -94,7 +102,32 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, IPdfFaturaRead
         {
             // Falha nas sugestões não bloqueia a importação, mas fica registrada (CC-06).
             logger.LogWarning(ex, "Falha ao gravar sugestões automáticas da conciliação {ConciliacaoId}", session.Id);
+            // O que não foi gravado não pode ir junto na próxima gravação desta unidade de trabalho.
+            db.LimparChangeTracker();
         }
+    }
+
+    private static bool AplicarSugestoes(Domain.Conciliacao.Conciliacao session, IReadOnlyList<SugestaoItemConciliacaoResponse> sugestoes)
+    {
+        var pendentes = session.Itens.Where(x => x.StatusItem == StatusItemConciliacao.Pendente).Select(x => x.Id).ToHashSet();
+        var aplicou = false;
+        foreach (var s in sugestoes.Where(s => s.Confianca >= ConfiancaMinimaSugestao && pendentes.Contains(s.ItemId)
+            && (s.Descricao is not null || s.RecebedorId.HasValue || s.PagadorId.HasValue || s.ContaGerencialId.HasValue)))
+        {
+            session.DefinirSugestaoFatura(s.ItemId, JsonSerializer.Serialize(s, JsonWeb));
+            aplicou = true;
+        }
+        return aplicou;
+    }
+
+    /// <summary>Pedido explícito de sugestões ("Sugerir com IA"): sem limite de tempo e também gravado.</summary>
+    public async Task<SugestoesConciliacaoResponse?> SugerirAsync(Guid faturaId, Guid id, CancellationToken ct)
+    {
+        var sugestoes = await sugestaoIa.SugerirAsync(faturaId, id, ct);
+        if (sugestoes is null) return null;
+        var session = await db.Conciliacoes.Include(x => x.Itens).SingleOrDefaultAsync(x => x.Id == id && x.FaturaId == faturaId, ct);
+        if (session is not null && AplicarSugestoes(session, sugestoes.Sugestoes)) await db.SaveChangesAsync(ct);
+        return sugestoes;
     }
 
     public async Task<ConciliacaoFaturaResponse?> ObterAsync(Guid faturaId, Guid id, CancellationToken ct)
@@ -109,51 +142,85 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, IPdfFaturaRead
                 && (!x.FaturaCartaoId.HasValue || x.FaturaCartaoId == faturaId)
                 && x.StatusContaId != StatusConta.CanceladaId).ToListAsync(ct);
         var contaIds = contas.Select(x => x.Id).ToArray();
-        var rateios = await db.RateiosContaGerencial.AsNoTracking().Where(x => x.ContaPagarId.HasValue && contaIds.Contains(x.ContaPagarId.Value)).ToListAsync(ct);
+        var rateios = (await db.RateiosContaGerencial.AsNoTracking().Where(x => x.ContaPagarId.HasValue && contaIds.Contains(x.ContaPagarId.Value)).ToListAsync(ct))
+            .ToLookup(x => x.ContaPagarId!.Value);
         var consumidas = session.Itens.Where(x => x.ContaPagarVinculadaId.HasValue).Select(x => x.ContaPagarVinculadaId!.Value).ToHashSet();
         var comparaveis = contas.Where(x => !consumidas.Contains(x.Id)).Select(Comparavel).ToArray();
         var cartaoId = fatura.CartaoId;
-        var preferencias = await memoria.ConsultarAsync(cartaoId, session.Itens.Select(x => x.Descricao), ct);
-        var sugestoes = session.Itens.Where(x => x.StatusItem == StatusItemConciliacao.Pendente)
+        var pagadorPadraoId = await db.Cartoes.AsNoTracking().Where(x => x.Id == cartaoId).Select(x => x.PagadorPadraoId).SingleOrDefaultAsync(ct);
+        var pendentes = session.Itens.Where(x => x.StatusItem == StatusItemConciliacao.Pendente).ToArray();
+        var preferencias = await memoria.ConsultarAsync(cartaoId, pendentes.Select(x => x.Descricao), ct);
+        var sugestoes = pendentes
             .ToDictionary(x => x.Id, x => FaturaMatching.Encontrar(new(x.Id, x.Data, x.Descricao, x.Valor, x.NumeroParcela, x.QuantidadeParcelas), comparaveis, preferencias.GetValueOrDefault(EstabelecimentoKey.Normalizar(x.Descricao))?.Descricao));
         var disputadas = sugestoes.Values.SelectMany(x => x.Where(c => c.CorrespondenciaClara))
             .GroupBy(x => x.ContaId).Where(x => x.Count() > 1).Select(x => x.Key).ToHashSet();
         return new(session.Id, faturaId, session.NomeArquivo, session.Status.ToString(),
-            session.Itens.OrderBy(x => x.Data).ThenBy(x => x.Id).Select(x => new ItemFaturaConciliacaoResponse(
-                x.Id, x.Data, x.Descricao, x.Valor, x.NumeroParcela, x.QuantidadeParcelas, x.StatusItem.ToString(),
-                x.ContaPagarVinculadaId, x.ValorAnteriorSistema,
-                x.StatusItem == StatusItemConciliacao.Pendente
-                    ? sugestoes[x.Id]
-                        .Select(c => new CandidatoConciliacaoResponse(c.ContaId, c.Diferenca, c.Pontos, c.Motivo, c.CorrespondenciaClara && !disputadas.Contains(c.ContaId))).ToArray()
-                    : [], preferencias.GetValueOrDefault(EstabelecimentoKey.Normalizar(x.Descricao)),
-                    x.RascunhoJson is null ? null : JsonSerializer.Deserialize<JsonElement>(x.RascunhoJson), x.UpdatedAtUtc)).ToArray(),
+            session.Itens.OrderBy(x => x.Data).ThenBy(x => x.Id).Select(x =>
+            {
+                var pendente = x.StatusItem == StatusItemConciliacao.Pendente;
+                return new ItemFaturaConciliacaoResponse(
+                    x.Id, x.Data, x.Descricao, x.Valor, x.NumeroParcela, x.QuantidadeParcelas, x.StatusItem.ToString(),
+                    x.ContaPagarVinculadaId, x.ValorAnteriorSistema,
+                    pendente
+                        ? sugestoes[x.Id]
+                            .Select(c => new CandidatoConciliacaoResponse(c.ContaId, c.Diferenca, c.Pontos, c.Motivo,
+                                c.CorrespondenciaClara && !disputadas.Contains(c.ContaId), c.ParcelamentoDivergente)).ToArray()
+                        : [],
+                    pendente ? preferencias.GetValueOrDefault(EstabelecimentoKey.Normalizar(x.Descricao)) : null,
+                    x.RascunhoJson is null ? null : JsonSerializer.Deserialize<JsonElement>(x.RascunhoJson), x.UpdatedAtUtc,
+                    pendente ? LerSugestao(x) : null);
+            }).ToArray(),
             contas.Select(x => new ContaConciliacaoResponse(x.Id, x.DataCompra ?? x.DataEmissao, x.Descricao, x.ValorLiquido,
                 x.NumeroParcela, x.QuantidadeParcelas, x.PagadorId, x.RecebedorId, x.FormaPagamentoId,
-                x.RegraRecorrenciaId, x.GrupoReembolsoId, rateios.Where(r => r.ContaPagarId == x.Id).Select(r => new RateioConciliacaoResponse(r.ContaGerencialId, r.Valor)).ToArray())).ToArray(), session.AvisoLeitura, session.TotalDocumento);
+                x.RegraRecorrenciaId, x.GrupoReembolsoId, rateios[x.Id].Select(r => new RateioConciliacaoResponse(r.ContaGerencialId, r.Valor)).ToArray())).ToArray(),
+            session.AvisoLeitura, session.TotalDocumento, cartaoId, pagadorPadraoId,
+            session.LeituraParcial, session.DiferencaLeitura, session.LeituraParcialAceitaEmUtc.HasValue);
+    }
+
+    private SugestaoItemConciliacaoResponse? LerSugestao(ItemConciliacao item)
+    {
+        if (item.SugestaoJson is null) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<SugestaoItemConciliacaoResponse>(item.SugestaoJson, JsonWeb)! with { ItemId = item.Id };
+        }
+        catch (JsonException ex)
+        {
+            logger.LogWarning(ex, "Sugestão ilegível no item {ItemId}", item.Id);
+            return null;
+        }
     }
 
     public Task<bool> VincularAsync(Guid faturaId, Guid id, Guid itemId, VincularItemFaturaRequest request, CancellationToken ct)
-        => atomic.ExecutarAsync(() => VincularCoreAsync(faturaId, id, itemId, request, ct), ct);
-
-    private async Task<bool> VincularCoreAsync(Guid faturaId, Guid id, Guid itemId, VincularItemFaturaRequest request, CancellationToken ct)
     {
-        var session = await db.Conciliacoes.Include(x => x.Itens).SingleOrDefaultAsync(x => x.Id == id && x.FaturaId == faturaId, ct);
-        if (session is null) return false;
+        var contexto = new ContextoSessaoFatura(db, faturaId, id);
+        return contexto.ExecutarAsync(atomic, () => VincularCoreAsync(contexto, itemId, request, ct), ct);
+    }
+
+    internal async Task<bool> VincularCoreAsync(ContextoSessaoFatura contexto, Guid itemId, VincularItemFaturaRequest request, CancellationToken ct)
+    {
+        if (!await contexto.CarregarAsync(ct)) return false;
+        var session = contexto.Sessao!;
+        var fatura = contexto.Fatura!;
+        var faturaId = contexto.FaturaId;
         var item = session.Itens.SingleOrDefault(x => x.Id == itemId);
         if (item is null) return false;
         if (item.StatusItem == StatusItemConciliacao.Conciliado && item.ContaPagarVinculadaId == request.ContaPagarId) return true;
         if (item.StatusItem != StatusItemConciliacao.Pendente) throw Erro("Este item já foi processado.");
+        session.ExigirLeituraAceita();
         if (session.Itens.Any(x => x.Id != itemId && x.ContaPagarVinculadaId == request.ContaPagarId))
             throw Erro("Esta conta já foi vinculada a outro item desta fatura.");
-        var fatura = await db.FaturasCartao.SingleAsync(x => x.Id == faturaId, ct);
         var conta = await db.ContasPagar
             .SingleOrDefaultAsync(x => x.Id == request.ContaPagarId && x.CartaoId == fatura.CartaoId
                 && x.DataVencimento == fatura.DataVencimento
                 && (!x.FaturaCartaoId.HasValue || x.FaturaCartaoId == faturaId), ct);
         if (conta is null) throw Erro("Selecione uma conta desta fatura.");
         if (conta.StatusContaId == StatusConta.CanceladaId) throw Erro("Conta cancelada não pode ser conciliada.");
-        if (conta.NumeroParcela != item.NumeroParcela || conta.QuantidadeParcelas != item.QuantidadeParcelas
-            || Math.Sign(conta.ValorLiquido) != Math.Sign(item.Valor)) throw Erro("Parcela ou sinal incompatível com o item da fatura.");
+        if (Math.Sign(conta.ValorLiquido) != Math.Sign(item.Valor)) throw Erro("Parcela ou sinal incompatível com o item da fatura.");
+        // R2-IMP-19: parcela diferente (lançada 1/1 e parcelada pelo banco, extrato sem parcela) só
+        // com confirmação explícita; a parcela registrada na conta não é alterada.
+        if ((conta.NumeroParcela != item.NumeroParcela || conta.QuantidadeParcelas != item.QuantidadeParcelas) && !request.AceitarParcelaDivergente)
+            throw Erro("Parcela ou sinal incompatível com o item da fatura. Confirme o vínculo com parcelamento diferente para continuar.");
         if (conta.ValorLiquido != request.ValorEsperadoSistema) throw Erro("O valor da conta mudou. Atualize a revisão antes de confirmar.");
         var anterior = conta.ValorLiquido;
         if (anterior != item.Valor)
@@ -250,20 +317,99 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, IPdfFaturaRead
         return resultado;
     }
 
-    public async Task<bool> IgnorarAsync(Guid faturaId, Guid id, Guid itemId, CancellationToken ct)
+    /// <summary>
+    /// Grava vários rascunhos numa só requisição (R2-IMP-06). O resultado é por item: versão
+    /// desatualizada ou item já processado não impedem a gravação dos demais.
+    /// </summary>
+    public async Task<SalvarRascunhosFaturaResponse?> SalvarRascunhosAsync(Guid faturaId, Guid id, SalvarRascunhosFaturaRequest request, CancellationToken ct)
     {
+        if (request.Itens is null || request.Itens.Count == 0) throw Erro("Nenhum rascunho para salvar.");
+        if (request.Itens.Count > ConciliacaoFaturaLoteAppService.MaximoItens)
+            throw Erro($"Envie no máximo {ConciliacaoFaturaLoteAppService.MaximoItens} rascunhos por chamada.");
+        if (request.Itens.Select(x => x.ItemId).Distinct().Count() != request.Itens.Count) throw Erro("Há itens repetidos nos rascunhos.");
         var session = await db.Conciliacoes.Include(x => x.Itens).SingleOrDefaultAsync(x => x.Id == id && x.FaturaId == faturaId, ct);
-        var item = session?.Itens.SingleOrDefault(x => x.Id == itemId);
+        if (session is null) return null;
+        var itens = session.Itens.ToDictionary(x => x.Id);
+        var resultados = new ResultadoRascunhoLoteResponse?[request.Itens.Count];
+        var gravados = new List<(int Indice, Guid ItemId)>();
+        for (var i = 0; i < request.Itens.Count; i++)
+        {
+            var rascunho = request.Itens[i];
+            if (!itens.TryGetValue(rascunho.ItemId, out var item))
+                resultados[i] = new(rascunho.ItemId, false, null, "Item não encontrado nesta revisão.");
+            else if (item.StatusItem != StatusItemConciliacao.Pendente)
+                resultados[i] = new(rascunho.ItemId, false, item.UpdatedAtUtc, "Item já processado.");
+            else if (TruncarMicrossegundos(rascunho.AtualizadoEmUtc) != TruncarMicrossegundos(item.UpdatedAtUtc))
+                resultados[i] = new(rascunho.ItemId, false, item.UpdatedAtUtc, "O item foi alterado por outra operação. Recarregue a revisão.", Conflito: true);
+            else if (rascunho.Dados.ValueKind != JsonValueKind.Object || rascunho.Dados.GetRawText().Length > 65536)
+                resultados[i] = new(rascunho.ItemId, false, item.UpdatedAtUtc, "Rascunho inválido ou muito grande.");
+            else
+            {
+                session.SalvarRascunho(rascunho.ItemId, rascunho.Dados.GetRawText());
+                gravados.Add((i, rascunho.ItemId));
+            }
+        }
+
+        if (gravados.Count > 0)
+        {
+            await db.SaveChangesAsync(ct);
+            var ids = gravados.Select(x => x.ItemId).ToArray();
+            var versoes = await db.ItensConciliacao.AsNoTracking().Where(x => ids.Contains(x.Id))
+                .Select(x => new { x.Id, x.UpdatedAtUtc }).ToDictionaryAsync(x => x.Id, x => x.UpdatedAtUtc, ct);
+            foreach (var (indice, itemId) in gravados) resultados[indice] = new(itemId, true, versoes[itemId]);
+        }
+
+        return new(resultados.Select(x => x!).ToArray());
+    }
+
+    /// <summary>Aceite explícito da leitura parcial; sem ele vincular e criar são recusados.</summary>
+    public async Task<bool> AceitarLeituraParcialAsync(Guid faturaId, Guid id, DateTime agoraUtc, CancellationToken ct)
+    {
+        var session = await db.Conciliacoes.SingleOrDefaultAsync(x => x.Id == id && x.FaturaId == faturaId, ct);
+        if (session is null) return false;
+        session.AceitarLeituraParcial(agoraUtc);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    public Task<bool> IgnorarAsync(Guid faturaId, Guid id, Guid itemId, CancellationToken ct)
+    {
+        // R2-IMP-06: antes gravava fora de transação; duas requisições na mesma sessão viravam 409.
+        var contexto = new ContextoSessaoFatura(db, faturaId, id);
+        return contexto.ExecutarAsync(atomic, () => IgnorarCoreAsync(contexto, itemId, ct), ct);
+    }
+
+    internal async Task<bool> IgnorarCoreAsync(ContextoSessaoFatura contexto, Guid itemId, CancellationToken ct)
+    {
+        if (!await contexto.CarregarAsync(ct)) return false;
+        var session = contexto.Sessao!;
+        var item = session.Itens.SingleOrDefault(x => x.Id == itemId);
         if (item is null) return false;
         if (item.StatusItem == StatusItemConciliacao.Ignorado) return true;
         if (item.StatusItem != StatusItemConciliacao.Pendente) throw Erro("Não é possível ignorar um item já conciliado.");
-        session!.IgnorarItem(itemId);
+        session.IgnorarItem(itemId);
         await db.SaveChangesAsync(ct);
         return true;
     }
 
     private static readonly Regex ParcelaRegex = new(@"\s*parcela\s+\d+\s+de\s+\d+\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex ParcelaNumericaRegex = new(@"[\s\-–]+0*(\d{1,2})/0*(\d{1,3})\s*$", RegexOptions.Compiled);
+
     internal static string LimparDescricaoParcela(string descricao) => ParcelaRegex.Replace(descricao, "").Trim();
+
+    /// <summary>
+    /// Tira da descrição o sufixo de parcela em qualquer formato dos bancos (R2-IMP-10): "parcela N de
+    /// M", "Parcela N/M", "Pc. N/M" e, quando confere com a parcela do item, o "NN/MM" solto do Bradesco.
+    /// </summary>
+    internal static string LimparDescricaoParcela(string descricao, int numeroParcela, int quantidadeParcelas)
+    {
+        var limpa = EstabelecimentoKey.SufixoParcelaNomeado().Replace(LimparDescricaoParcela(descricao), "").Trim();
+        if (quantidadeParcelas <= 1) return limpa;
+        var match = ParcelaNumericaRegex.Match(limpa);
+        return match.Success && int.Parse(match.Groups[1].Value) == numeroParcela && int.Parse(match.Groups[2].Value) == quantidadeParcelas
+            ? limpa[..match.Index].Trim()
+            : limpa;
+    }
 
     private static CompraComparavel Comparavel(ContaPagar c) => new(c.Id, c.DataCompra ?? c.DataEmissao, c.Descricao, c.ValorLiquido, c.NumeroParcela, c.QuantidadeParcelas);
     private static DateTime TruncarMicrossegundos(DateTime dt) => new(dt.Ticks - dt.Ticks % 10, dt.Kind);

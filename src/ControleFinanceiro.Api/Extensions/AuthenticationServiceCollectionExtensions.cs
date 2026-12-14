@@ -181,10 +181,19 @@ public static class AuthenticationServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Confere no banco, a cada requisição, o que o JWT afirma: usuário ativo e participação
-    /// no workspace com o mesmo papel (SEG-21). Papel e família ficavam congelados por até
-    /// 30 minutos depois de o administrador remover ou rebaixar alguém; com a recusa, o
-    /// frontend renova a sessão e recebe o papel atual (ou é deslogado, se saiu da família).
+    /// Depois de trocado por um novo (refresh), o refresh token antigo continua aceito como sessão
+    /// do access token por este tempo: cobre as requisições que já estavam em voo com o token antigo.
+    /// </summary>
+    private static readonly TimeSpan ToleranciaAposRotacao = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Confere no banco, a cada requisição, o que o JWT afirma: usuário ativo, participação
+    /// no workspace com o mesmo papel (SEG-21) e sessão não revogada (R2-BE-30). Papel e família
+    /// ficavam congelados por até 30 minutos depois de o administrador remover ou rebaixar alguém;
+    /// com a recusa, o frontend renova a sessão e recebe o papel atual (ou é deslogado, se saiu da
+    /// família). A claim <c>sid</c> aponta para o refresh token da sessão: logout, detecção de reuso
+    /// e troca de workspace revogam esse registro, e o access token deixa de valer na hora.
+    /// Tudo em uma única consulta (R2-BE-10).
     /// </summary>
     private static async Task RecusarSessaoDesatualizadaAsync(TokenValidatedContext context)
     {
@@ -197,40 +206,67 @@ public static class AuthenticationServiceCollectionExtensions
             return;
         }
 
+        var workspaceClaim = context.Principal?.FindFirst(Infrastructure.Identity.JwtTokenService.WorkspaceClaim)?.Value
+            ?? context.Principal?.FindFirst(Infrastructure.Identity.JwtTokenService.FamiliaClaim)?.Value;
+        var temWorkspace = Guid.TryParse(workspaceClaim, out var workspaceId);
+        var temSessao = Guid.TryParse(
+            context.Principal?.FindFirst(Infrastructure.Identity.JwtTokenService.SessaoClaim)?.Value, out var sessaoId);
+
         // Escopo próprio: o AppDbContext fixa o tenant ao ser criado, e aqui o usuário da
         // requisição ainda não está autenticado. Resolver o do request o deixaria sem família.
         await using var scope = context.HttpContext.RequestServices
             .GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
-        var ativo = await db.Usuarios.AsNoTracking()
-            .AnyAsync(u => u.Id == usuarioId && u.Ativo, context.HttpContext.RequestAborted);
+        var estado = await db.Usuarios.AsNoTracking()
+            .Where(u => u.Id == usuarioId)
+            .Select(u => new
+            {
+                u.Ativo,
+                Papel = db.MembrosFamilia
+                    .Where(m => m.UsuarioId == usuarioId
+                        && m.FamiliaId == workspaceId
+                        && db.Familias.Any(f => f.Id == workspaceId && f.Ativa))
+                    .Select(m => (Domain.Identidade.PapelFamilia?)m.Papel)
+                    .FirstOrDefault(),
+                Sessao = db.RefreshTokens
+                    .Where(t => t.Id == sessaoId && t.UsuarioId == usuarioId)
+                    .Select(t => new { t.RevogadoEmUtc, t.SubstituidoPorTokenHash })
+                    .FirstOrDefault()
+            })
+            .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
 
-        if (!ativo)
+        if (estado is null || !estado.Ativo)
         {
             context.Fail("Usuário desativado.");
             return;
         }
 
-        var workspaceClaim = context.Principal?.FindFirst(Infrastructure.Identity.JwtTokenService.WorkspaceClaim)?.Value
-            ?? context.Principal?.FindFirst(Infrastructure.Identity.JwtTokenService.FamiliaClaim)?.Value;
-        if (!Guid.TryParse(workspaceClaim, out var workspaceId))
+        if (temSessao)
+        {
+            var agora = scope.ServiceProvider.GetRequiredService<SharedKernel.Abstractions.IClock>().UtcNow;
+            var revogadaEm = estado.Sessao?.RevogadoEmUtc;
+            var emRotacao = estado.Sessao?.SubstituidoPorTokenHash is not null
+                && revogadaEm.HasValue && agora - revogadaEm.Value <= ToleranciaAposRotacao;
+            if (estado.Sessao is null || (revogadaEm.HasValue && !emRotacao))
+            {
+                context.Fail("Sessão encerrada.");
+                return;
+            }
+        }
+
+        if (!temWorkspace)
         {
             return;
         }
 
-        var papelAtual = await db.MembrosFamilia.AsNoTracking()
-            .Where(m => m.UsuarioId == usuarioId && m.FamiliaId == workspaceId)
-            .Select(m => (Domain.Identidade.PapelFamilia?)m.Papel)
-            .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
-
-        if (papelAtual is null)
+        if (estado.Papel is null)
         {
             context.Fail("Participação no workspace encerrada.");
             return;
         }
 
         var papelClaim = context.Principal?.FindFirst(Infrastructure.Identity.JwtTokenService.PapelClaim)?.Value;
-        if (!string.Equals(papelClaim, papelAtual.Value.ToString(), StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(papelClaim, estado.Papel.Value.ToString(), StringComparison.OrdinalIgnoreCase))
         {
             context.Fail("Papel no workspace alterado.");
         }

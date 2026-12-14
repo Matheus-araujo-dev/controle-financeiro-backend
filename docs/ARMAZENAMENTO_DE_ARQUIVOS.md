@@ -62,7 +62,14 @@ um caminho em disco) e `RemoverAsync` (para a retenção dos arquivos de importa
 ## Exclusão e limpeza
 
 - Excluir o último vínculo de um anexo apaga o registro e o conteúdo. Na inclusão, se o
-  `SaveChanges` do anexo falhar, o conteúdo recém-gravado é apagado.
+  `SaveChanges` do anexo falhar, o conteúdo recém-gravado é apagado. Se apagar o conteúdo falhar
+  depois de o registro já ter saído, a falha é registrada em log e a exclusão não é desfeita.
+- O vínculo é polimórfico (sem chave estrangeira para a conta). Remover parcelas da fatura apaga os
+  vínculos das contas excluídas na mesma gravação (`AnexoLimpeza`); os demais caminhos que excluem
+  contas fisicamente são cobertos pela limpeza diária, que recolhe os vínculos cujo dono não existe
+  mais e o anexo que ficar sem vínculo.
+- O upload lê o arquivo em blocos com teto de tamanho e tem limite de requisições próprio (10/min);
+  nomes acima de 255 caracteres são encurtados preservando a extensão.
 - Arquivos do agente: a limpeza diária (`LimpezaPeriodicaService`, SEG-16) chama
   `IAgentFileService.RemoverAnterioresAsync` e apaga os da categoria `agente` com mais de 7 dias.
 - Arquivos de importação: a retenção de 90 dias (SEG-38) deve chamar `IFileStorage.RemoverAsync`

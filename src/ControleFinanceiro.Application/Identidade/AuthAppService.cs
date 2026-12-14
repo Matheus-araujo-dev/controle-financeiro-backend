@@ -18,7 +18,8 @@ public sealed class AuthAppService(
     IOptions<IdentidadeOptions> identidadeOptions,
     Cadastros.ContasGerenciais.ContasGerenciaisPadraoSeedService contasPadraoSeedService,
     SessaoEmissor sessaoEmissor,
-    IRegistroUsoUnico registroUsoUnico)
+    IRegistroUsoUnico registroUsoUnico,
+    IAtomicOperation atomico)
 {
     /// <summary>
     /// Janela em que reapresentar um refresh token já rotacionado é tratado como corrida
@@ -81,10 +82,44 @@ public sealed class AuthAppService(
         }
     }
 
-    private async Task<AuthTokenResponse> EntrarAsync(GoogleUserInfo googleUser, CancellationToken cancellationToken)
+    /// <summary>
+    /// R2-BE-44: usuário, família, sessão e plano de contas padrão do primeiro login são gravados
+    /// juntos — uma falha no seed não deixa a família criada sem plano de contas.
+    /// </summary>
+    private Task<AuthTokenResponse> EntrarAsync(GoogleUserInfo googleUser, CancellationToken cancellationToken) =>
+        atomico.ExecutarAsync(() => EntrarNaTransacaoAsync(googleUser, cancellationToken), cancellationToken);
+
+    /// <summary>
+    /// R2-BE-40: o e-mail é único entre usuários. Se o Google confirma o endereço para uma conta
+    /// (subject) e ele ainda está em outro cadastro, o cadastro antigo perde o e-mail — não é
+    /// fundido: quem entra agora não herda famílias nem convites da conta anterior.
+    /// </summary>
+    private async Task LiberarEmailDeOutraContaAsync(GoogleUserInfo googleUser, CancellationToken cancellationToken)
+    {
+        var email = googleUser.Email.Trim().ToLowerInvariant();
+        var outros = await dbContext.Usuarios
+            .Where(u => u.Email == email && u.GoogleSubject != googleUser.Subject)
+            .ToListAsync(cancellationToken);
+        if (outros.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var outro in outros)
+        {
+            outro.LiberarEmail();
+        }
+
+        // Grava antes do novo dono: o índice único não aceita os dois ao mesmo tempo.
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<AuthTokenResponse> EntrarNaTransacaoAsync(GoogleUserInfo googleUser, CancellationToken cancellationToken)
     {
         var usuario = await dbContext.Usuarios
             .SingleOrDefaultAsync(u => u.GoogleSubject == googleUser.Subject, cancellationToken);
+
+        await LiberarEmailDeOutraContaAsync(googleUser, cancellationToken);
 
         if (usuario is null)
         {
@@ -234,7 +269,7 @@ public sealed class AuthAppService(
             .Include(f => f.Membros)
             .SingleOrDefaultAsync(f => f.Id == familiaPadraoId, cancellationToken);
 
-        return familiaPadrao is not null && familiaPadrao.Membros.Count == 0 ? familiaPadrao : null;
+        return familiaPadrao is not null && familiaPadrao.Ativa && familiaPadrao.Membros.Count == 0 ? familiaPadrao : null;
     }
 
     private async Task<MembroFamilia?> ObterMembroAtivoAsync(Usuario usuario, CancellationToken cancellationToken)
@@ -243,7 +278,9 @@ public sealed class AuthAppService(
         {
             var membroAtivo = await dbContext.MembrosFamilia
                 .SingleOrDefaultAsync(
-                    m => m.UsuarioId == usuario.Id && m.FamiliaId == usuario.FamiliaAtivaId.Value,
+                    m => m.UsuarioId == usuario.Id
+                        && m.FamiliaId == usuario.FamiliaAtivaId.Value
+                        && dbContext.Familias.Any(f => f.Id == m.FamiliaId && f.Ativa),
                     cancellationToken);
 
             if (membroAtivo is not null)
@@ -252,8 +289,9 @@ public sealed class AuthAppService(
             }
         }
 
+        // Família desativada (excluída) não entra em login nem em renovação de sessão.
         return await dbContext.MembrosFamilia
-            .Where(m => m.UsuarioId == usuario.Id)
+            .Where(m => m.UsuarioId == usuario.Id && dbContext.Familias.Any(f => f.Id == m.FamiliaId && f.Ativa))
             .OrderBy(m => m.CreatedAtUtc)
             .FirstOrDefaultAsync(cancellationToken);
     }

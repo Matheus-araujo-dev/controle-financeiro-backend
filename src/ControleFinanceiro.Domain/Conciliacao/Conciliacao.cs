@@ -15,6 +15,32 @@ public sealed class Conciliacao : TenantEntity
     public string? HashArquivo { get; private set; }
     public string? AvisoLeitura { get; private set; }
     public decimal? TotalDocumento { get; private set; }
+
+    /// <summary>
+    /// A soma dos itens lidos não fecha com o total impresso no documento (R2-IMP-16): os itens são
+    /// entregues para revisão, mas nada pode ser confirmado antes do aceite explícito do usuário.
+    /// </summary>
+    public bool LeituraParcial { get; private set; }
+    public decimal? DiferencaLeitura { get; private set; }
+    public DateTime? LeituraParcialAceitaEmUtc { get; private set; }
+
+    public void MarcarLeituraParcial(decimal diferenca)
+    {
+        if (!FaturaId.HasValue) throw new InvalidOperationException("Esta conciliação é de extrato bancário.");
+        LeituraParcial = true;
+        DiferencaLeitura = decimal.Round(diferenca, 2, MidpointRounding.AwayFromZero);
+    }
+
+    public void AceitarLeituraParcial(DateTime agoraUtc)
+    {
+        if (LeituraParcial) LeituraParcialAceitaEmUtc ??= agoraUtc;
+    }
+
+    public void ExigirLeituraAceita()
+    {
+        if (LeituraParcial && !LeituraParcialAceitaEmUtc.HasValue)
+            throw new InvalidOperationException("A leitura deste arquivo foi parcial: a soma dos itens não confere com o total da fatura. Confirme que deseja continuar mesmo assim.");
+    }
     public DateOnly DataInicio { get; private set; }
     public DateOnly DataFim { get; private set; }
     public int TotalItens { get; private set; }
@@ -49,7 +75,8 @@ public sealed class Conciliacao : TenantEntity
         return conciliacao;
     }
 
-    public static Conciliacao CriarFatura(string nomeArquivo, Guid faturaId, string hashArquivo, IReadOnlyList<ItemConciliacao> itens, string? avisoLeitura = null, decimal? totalDocumento = null)
+    public static Conciliacao CriarFatura(string nomeArquivo, Guid faturaId, string hashArquivo, IReadOnlyList<ItemConciliacao> itens, string? avisoLeitura = null, decimal? totalDocumento = null,
+        FormatoArquivo formato = FormatoArquivo.Pdf)
     {
         if (faturaId == Guid.Empty || string.IsNullOrWhiteSpace(nomeArquivo) || string.IsNullOrWhiteSpace(hashArquivo) || itens.Count == 0)
             throw new ArgumentException("Fatura, arquivo e itens são obrigatórios.");
@@ -57,7 +84,7 @@ public sealed class Conciliacao : TenantEntity
             throw new ArgumentException("Os itens da fatura precisam de chaves independentes.");
         if (avisoLeitura?.Length > 2000) throw new ArgumentException("Aviso de leitura excede 2000 caracteres.", nameof(avisoLeitura));
         var session = new Conciliacao { AvisoLeitura = avisoLeitura, TotalDocumento = totalDocumento, NomeArquivo = nomeArquivo.Trim(), FaturaId = faturaId, HashArquivo = hashArquivo,
-            Formato = FormatoArquivo.Pdf, DataInicio = itens.Min(i => i.Data), DataFim = itens.Max(i => i.Data),
+            Formato = formato, DataInicio = itens.Min(i => i.Data), DataFim = itens.Max(i => i.Data),
             TotalItens = itens.Count, Status = StatusConciliacao.EmRevisao };
         session._itens.AddRange(itens);
         return session;
@@ -78,6 +105,13 @@ public sealed class Conciliacao : TenantEntity
         if (!FaturaId.HasValue) throw new InvalidOperationException("Esta conciliação é de extrato bancário.");
         var item = _itens.SingleOrDefault(i => i.Id == itemId) ?? throw new InvalidOperationException("Item não encontrado.");
         item.SalvarRascunho(json);
+    }
+
+    public void DefinirSugestaoFatura(Guid itemId, string json)
+    {
+        if (!FaturaId.HasValue) throw new InvalidOperationException("Esta conciliação é de extrato bancário.");
+        var item = _itens.SingleOrDefault(i => i.Id == itemId) ?? throw new InvalidOperationException("Item não encontrado.");
+        item.DefinirSugestaoFatura(json);
     }
 
     private void AtualizarProgresso()

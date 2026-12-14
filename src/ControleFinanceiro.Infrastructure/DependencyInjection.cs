@@ -79,6 +79,8 @@ public static class DependencyInjection
                 }));
         services.AddScoped<IAppDbContext>(serviceProvider => serviceProvider.GetRequiredService<AppDbContext>());
         services.AddScoped<IAtomicOperation, AtomicOperation>();
+        services.AddScoped<ControleFinanceiro.Application.Privacidade.IDadosFamilia, Privacidade.DadosFamilia>();
+        services.AddScoped<ControleFinanceiro.Application.Privacidade.IAuditoriaPrivacidade, Privacidade.AuditoriaPrivacidade>();
         services.AddScoped<IContaPagarRepository, ContaPagarRepository>();
         services.AddScoped<IContaReceberRepository, ContaReceberRepository>();
         services.AddScoped<IPessoaRepository, PessoaRepository>();
@@ -297,6 +299,7 @@ public static class DependencyInjection
 
         services.AddScoped<ArquivosBanco>();
         services.AddScoped<IFileStorage, BancoImportFileStorage>();
+        services.AddScoped<ControleFinanceiro.Application.Financeiro.Importacao.IArquivoImportacaoFaturaStorage, BancoImportacaoFaturaStorage>();
         services.AddScoped<IAnexoFileStorage, BancoAnexoFileStorage>();
         services.AddScoped<IAgentFileService, BancoAgentFileService>();
     }

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -37,14 +38,53 @@ public sealed class MuseLlmControllerTests(CustomWebApplicationFactory factory)
     private Guid FamiliaDev =>
         _factory.Services.GetRequiredService<IOptions<AuthOptions>>().Value.DevelopmentFamiliaId;
 
-    private async Task<string> CriarChaveAgenteAsync()
+    private async Task<string> CriarChaveAgenteAsync(string escopo = "Worker")
     {
         using var adminClient = _factory.CreateClient();
-        var response = await adminClient.PostAsJsonAsync("/api/v1/api-keys", new CriarApiKeyRequest("Worker Muse Teste", null));
+        var response = await adminClient.PostAsJsonAsync("/api/v1/api-keys", new CriarApiKeyRequest("Worker Muse Teste", null, escopo));
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = await response.Content.ReadFromJsonAsync<ApiKeyCriadaResponse>();
         return created!.Key;
+    }
+
+    [Theory]
+    [InlineData("Escrita")]
+    [InlineData("Leitura")]
+    public async Task ListarPendentes_ComChaveSemEscopoWorker_Retorna403(string escopo)
+    {
+        using var client = CriarClienteComApiKey(await CriarChaveAgenteAsync(escopo));
+
+        var resposta = await client.GetAsync("/api/v1/agente/muse/pendentes");
+
+        resposta.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task ChaveWorker_SoAlcancaAFila_NaoLeDadosDaFamilia()
+    {
+        using var client = CriarClienteComApiKey(await CriarChaveAgenteAsync());
+
+        (await client.GetAsync("/api/v1/agente/muse/pendentes")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync("/api/v1/contas-pagar")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.GetAsync("/api/v1/pessoas")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task ChaveAnteriorAoEscopo_Legado_ContinuaOperandoAFila()
+    {
+        var rawKey = await CriarChaveAgenteAsync("Escrita");
+        await using (var scope = _factory.Services.CreateWorkspaceAsyncScope())
+        {
+            // Como a migration deixa as chaves que já existiam.
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Database.ExecuteSqlRawAsync("UPDATE api_keys SET \"Escopo\" = 'Legado' WHERE \"KeyPrefix\" = {0}", rawKey[..8]);
+        }
+
+        using var client = CriarClienteComApiKey(rawKey);
+
+        (await client.GetAsync("/api/v1/agente/muse/pendentes")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync("/api/v1/contas-pagar")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     private HttpClient CriarClienteComApiKey(string rawKey)

@@ -34,6 +34,9 @@ public sealed partial class WhatsappVinculoService(
     IWhatsappOutboundService outbound,
     ILogger<WhatsappVinculoService> logger) : IWhatsappVinculoService
 {
+    /// <summary>Códigos que outras contas podem mandar ao mesmo número dentro do intervalo entre códigos.</summary>
+    public const int MaximoCodigosPorNumeroNoIntervalo = 2;
+
     public const string MensagemAguardeNovoCodigo = "Aguarde um minuto antes de pedir um novo código.";
     public const string RespostaConfirmado = "Pronto! Este número está vinculado à sua conta do Controle Financeiro. Pode mandar suas mensagens por aqui.";
     public const string RespostaCodigoInvalido = "Código incorreto ou expirado. Peça um novo código na tela de WhatsApp do aplicativo.";
@@ -52,6 +55,14 @@ public sealed partial class WhatsappVinculoService(
             return wup;
 
         if (wup is not null && !wup.PodeEnviarNovoCodigo(agora))
+            throw ValidationExceptionFactory.Create("telefone", MensagemAguardeNovoCodigo);
+
+        // R2-BE-39: teto também por número de destino — várias contas não fazem a ponte mandar
+        // mensagens em série para o mesmo telefone. Roda sem filtro de família.
+        var enviosAoNumero = await db.WhatsappUsuarios.IgnoreQueryFilters().AsNoTracking()
+            .Where(w => w.Telefone == numero && w.UsuarioId != usuarioId)
+            .ToListAsync(cancellationToken);
+        if (enviosAoNumero.Count(w => !w.PodeEnviarNovoCodigo(agora)) >= MaximoCodigosPorNumeroNoIntervalo)
             throw ValidationExceptionFactory.Create("telefone", MensagemAguardeNovoCodigo);
 
         var codigo = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");

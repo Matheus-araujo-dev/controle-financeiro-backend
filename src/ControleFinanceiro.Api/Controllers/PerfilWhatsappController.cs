@@ -30,6 +30,8 @@ public sealed class PerfilWhatsappController(
 
     [HttpPut]
     [RequireFamiliaId]
+    // R2-BE-39: cada chamada pode mandar um código pelo número da ponte.
+    [EnableRateLimiting(RateLimitPolicies.StrictPolicy)]
     [ProducesResponseType(typeof(WhatsappPerfilResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status403Forbidden)]

@@ -1,16 +1,45 @@
+using ControleFinanceiro.Api.Configuration;
 using ControleFinanceiro.Application.Financeiro.Recorrencias;
 using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ControleFinanceiro.Api.Controllers;
 
 [ApiController]
 [Authorize]
 [Route("api/v1/recorrencias")]
-public sealed class RecorrenciasController(RecorrenciaAppService service, IClock clock) : ApiControllerBase
+public sealed class RecorrenciasController(
+    RecorrenciaAppService service,
+    ConfiguracaoRecorrenciaAppService configuracaoService,
+    IClock clock) : ApiControllerBase
 {
+    /// <summary>
+    /// Horizonte de geração das recorrências da família: meses à frente (padrão 6) ou "gerar todas"
+    /// (até a data fim de cada regra, com teto de <c>mesesTetoGerarTodas</c> meses a partir de hoje —
+    /// regra sem data fim fica nesse teto). Qualquer membro pode ler.
+    /// </summary>
+    [HttpGet("configuracao")]
+    [ProducesResponseType(typeof(ConfiguracaoRecorrenciaResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ConfiguracaoRecorrenciaResponse>> ObterConfiguracao(CancellationToken cancellationToken) =>
+        Ok(await configuracaoService.ObterAsync(cancellationToken));
+
+    /// <summary>
+    /// Altera o horizonte (só administrador da família). Aumentar gera na hora as ocorrências que
+    /// faltam (<c>ocorrenciasGeradas</c>); diminuir não apaga nem cancela contas já geradas.
+    /// </summary>
+    [HttpPut("configuracao")]
+    [EnableRateLimiting(RateLimitPolicies.StandardPolicy)]
+    [ProducesResponseType(typeof(ConfiguracaoRecorrenciaResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ControleFinanceiro.Contracts.Errors.ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ControleFinanceiro.Contracts.Errors.ApiErrorResponse), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<ConfiguracaoRecorrenciaResponse>> AtualizarConfiguracao(
+        [FromBody] AtualizarConfiguracaoRecorrenciaRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await configuracaoService.AtualizarAsync(request, cancellationToken));
+
     [HttpGet]
     [ProducesResponseType(typeof(RecorrenciaListResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<RecorrenciaListResponse>> Listar(
@@ -31,6 +60,7 @@ public sealed class RecorrenciasController(RecorrenciaAppService service, IClock
     }
 
     [HttpPost("{id:guid}/pausar")]
+    [EnableRateLimiting(RateLimitPolicies.StandardPolicy)]
     [ProducesResponseType(typeof(RecorrenciaListItemResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<RecorrenciaListItemResponse>> Pausar(Guid id, CancellationToken cancellationToken)
@@ -40,6 +70,7 @@ public sealed class RecorrenciasController(RecorrenciaAppService service, IClock
     }
 
     [HttpPost("{id:guid}/retomar")]
+    [EnableRateLimiting(RateLimitPolicies.StandardPolicy)]
     [ProducesResponseType(typeof(RecorrenciaListItemResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<RecorrenciaListItemResponse>> Retomar(Guid id, CancellationToken cancellationToken)
@@ -56,6 +87,7 @@ public sealed class RecorrenciasController(RecorrenciaAppService service, IClock
         => Ok(await service.EncerrarAsync(id, cancellationToken));
 
     [HttpPost("gerar-ocorrencias")]
+    [EnableRateLimiting(RateLimitPolicies.StandardPolicy)]
     [ProducesResponseType(typeof(GerarOcorrenciasResultResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<GerarOcorrenciasResultResponse>> GerarOcorrencias(CancellationToken cancellationToken)
     {

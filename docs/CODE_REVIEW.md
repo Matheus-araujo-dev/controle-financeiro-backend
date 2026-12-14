@@ -1697,3 +1697,216 @@ Cada correção deve vir com o teste de regressão do caso descrito no item. Ite
 - Suíte rápida e confiável: TST-04, TST-09, TST-08.
 - Qualidade dos asserts e lacunas: TST-05, TST-06.
 - Pipeline e ferramentas: TST-07, TST-10, TST-12.
+
+## 14. Rodada 2 — Backend
+
+Segunda rodada de revisão (achados `R2-BE-01` a `R2-BE-48`). Status possíveis: **Corrigido**, **Corrigido em parte** (o que ficou de
+fora está descrito), **Documentado** (comportamento mantido, com o motivo) e **Pendente** (depende de
+migration, de decisão de produto ou de área em alteração por outro trabalho — com a mudança necessária).
+Nenhuma correção desta rodada altera o modelo EF nem cria migration.
+
+### 14.1 Cartão, fatura e recorrência
+
+| ID | Status | O que foi feito / o que falta |
+|---|---|---|
+| R2-BE-01 | Corrigido | Liquidar direto uma compra de cartão devolve 400; só a conta consolidada da fatura paga a fatura (`ContaPagarLiquidacaoService`). |
+| R2-BE-02 | Corrigido | Edição que retira o cartão limpa `FaturaCartaoId`; troca de cartão ou de vencimento reatribui a fatura (`ReatribuirFaturasCartaoAsync`). |
+| R2-BE-03 | Corrigido | A fatura de destino também é conferida depois de aplicar a edição; fechada ou paga recusa (400). |
+| R2-BE-04 | Corrigido | `AlterarFuturasAsync` valida uma vez, aplica as guardas de fatura (origem e destino) em lote e recusa a conta consolidada. O item (d), dado como incerto, foi confirmado por teste: os vencimentos das ocorrências de cartão iam para o mês errado; agora vencimento e competência são preservados e a data da compra acompanha o mês. |
+| R2-BE-05 | Corrigido | Baixa parcial com "atualizar recorrência" não reescreve o modelo nem as futuras (contas a pagar e a receber). |
+| R2-BE-06 | Corrigido | Remover da fatura recusa quando há reembolso recebido (total ou parcial) e só apaga os reembolsos das parcelas removidas. |
+| R2-BE-07 | Corrigido | Reembolso usa a mesma regra de descrição de parcela do domínio (`ContaReceber.AjustarDescricaoParcela`); a regex duplicada saiu. |
+| R2-BE-15 | Corrigido em parte | `AtualizarValorFuturasAsync` e "alterar futuras" pulam ocorrências com baixa parcial. Ficou como dívida: o sincronizador ainda carrega todas as faturas dos cartões afetados a cada gravação e os rateios das futuras são lidos por ocorrência (filtrar por competência afetada e carregar em lote). |
+| R2-BE-17 | Corrigido | Removido o `Update` em entidade já rastreada. |
+| R2-BE-22 | Documentado | Parcelas liquidadas na criação geram movimentações efetivadas com a data de cada parcela. Mantido: é a regra atual de compra parcelada já quitada; mudar para liquidar só a parcela 1 é decisão de produto. Com o R2-BE-23, essas movimentações futuras deixam de compor o saldo atual antes da data. |
+| R2-BE-31 | Corrigido | Ver 14.4. |
+| R2-BE-33 | Corrigido em parte | Regra encerrada não é reescrita pela edição pontual; "alterar futuras" de contas a receber roda em transação e pula parciais; a baixa automática na edição ignora movimentações canceladas. Mantido: a edição pontual que envia `Recorrencia` continua atualizando a regra (o frontend depende disso para editar a configuração); separar em uma operação explícita "alterar série" exige mudança de contrato com o frontend. |
+
+### 14.2 Validação, erros e regras financeiras
+
+| ID | Status | O que foi feito / o que falta |
+|---|---|---|
+| R2-BE-08 | Corrigido em parte | O plano só aceita, para a conta das parcelas, recebedor marcado como recebedor, forma de pagamento que não é cartão e conta gerencial de despesa lançável. Etapa 2: a conta gerada fica vinculada ao plano (`contas_pagar.PlanoId`), o aporte só conta quando a conta é paga, o estorno desfaz o aporte, cancelar ou excluir a conta devolve a parcela e cancelar o plano cancela as contas em aberto (seção 16.3). Pendente (decisão de produto): gerar movimentação na retirada e definir o pagador. |
+| R2-BE-09 | Corrigido em parte | Validators de tamanho para transferência, pagamento de fatura e plano; qualquer outro estouro de coluna (PostgreSQL 22001) vira 400 no `ExceptionHandlingMiddleware` em vez de 500. Os demais contratos ficam cobertos só por essa rede; validators campo a campo podem ser acrescentados aos poucos. |
+| R2-BE-11 | Corrigido em parte | (a) vencidos de contas a pagar passam a ignorar a conta consolidada da fatura; (b) fechamento concorrente responde "mês já fechado" e o fechamento não recalcula o diagnóstico duas vezes. (c) Documentado: fechar o mês corrente ou futuro continua permitido — é decisão de produto. |
+| R2-BE-19 | Corrigido | Validators de criação e edição de contas a pagar com as mesmas regras (precisão dos valores e soma dos rateios igual ao valor líquido). |
+| R2-BE-23 | Corrigido em parte | O saldo atual da conta bancária passa a considerar movimentações até hoje, como o dashboard. Documentado: o dashboard soma só contas ativas, então inativar uma conta com saldo muda o saldo consolidado; exigir saldo zero para inativar é decisão de produto. |
+| R2-BE-24 | Documentado | Compra de cartão não recebe baixa direta (R2-BE-01), logo não fica em status Parcial; o limite comprometido pelo valor cheio está correto. |
+| R2-BE-25 | Documentado | Aplicação e resgate de investimento não geram movimentação: comportamento atual do módulo, a confirmar com produto. A conta bancária inativa na criação e a busca sem `PadraoLike` ficam como dívida menor. |
+| R2-BE-26 | Corrigido | Enum inválido no filtro de movimentações devolve 400. |
+| R2-BE-29 | Corrigido | `UpsertMetaAsync` trata a violação do índice único (corrida) recarregando e atualizando a meta. |
+| R2-BE-42 | Corrigido em parte | Transferência exige contas de origem e destino ativas. Documentado: o fechamento mensal hoje não bloqueia nenhuma escrita (liquidação, edição, transferência); o bloqueio por período fechado deve ser decidido e aplicado em um ponto único para todas as escritas. |
+| R2-BE-46 | Corrigido em parte | Nome de anexo acima de 255 caracteres é encurtado preservando a extensão. Documentado: marcar uma compra planejada como "Comprada" sem conta a pagar segue permitido (decisão de produto); `RealizarAsync` depende da atomicidade de `CriarAsync` de contas a pagar. |
+
+### 14.3 Segurança, sessão e integrações
+
+| ID | Status | O que foi feito / o que falta |
+|---|---|---|
+| R2-BE-10 | Corrigido | A validação da sessão a cada requisição JWT faz uma única consulta (usuário ativo, papel e sessão). Sem cache, de propósito: a revogação precisa valer na requisição seguinte. |
+| R2-BE-20 | Corrigido | Criar workspace é atômico e revoga a sessão anterior por último; criar convite não revela se o e-mail tem cadastro (limite de participações conferido no aceite) e há teto de 20 convites pendentes por família. |
+| R2-BE-21 | Corrigido | Políticas de limite trocadas: `SecurityController` em Standard e upload de anexos na política de upload. |
+| R2-BE-30 | Corrigido | A claim `sid` é validada: logout, reuso de refresh token e troca de workspace invalidam o access token. Na rotação normal, o token anterior vale por mais 1 minuto. |
+| R2-BE-32 | Corrigido | Etapa 2: exportação dos dados do titular e da família, exclusão de conta e de família com expurgo real, expurgo diário das famílias desativadas e bloqueio de login e jobs para família inativa. Ver `PRIVACIDADE_E_LGPD.md` e a seção 16.2. |
+| R2-BE-34 | Corrigido em parte | No MCP, a requisição (inclusive em lote) é um turno só e o código de confirmação só vale 10 segundos depois do resumo; chamadas seguidas do modelo cliente não confirmam. Etapa 2: a API key tem escopo (`Leitura`, `Escrita`, `Worker`); a chave de leitura não escreve por nenhum caminho, inclusive ferramentas do agente (seção 16.3). Pendente: prova de presença humana (`elicitation` do MCP ou aprovação fora do canal). |
+| R2-BE-38 | Corrigido | Etapa 2: escopo `Worker` na API key. A fila do Muse aceita a chave `Worker`; a chave antiga (`Legado`) segue a regra anterior, com o prefixo opcional `LlmProvider:Muse:PrefixoNomeChaveWorker`; chaves `Leitura` e `Escrita` são recusadas. A chave `Worker` não acessa o restante da API. |
+| R2-BE-39 | Corrigido em parte | Cadastro do número com limite de requisições restrito e teto de códigos por número de destino. Pendente: proteção de replay no webhook de importação (timestamp assinado com janela de 5 minutos), que exige mudança coordenada com a ponte. |
+| R2-BE-40 | Corrigido | O `SingleOrDefaultAsync` por e-mail saiu de `CriarConviteAsync` (R2-BE-20). Etapa 2: índice único em `lower("Email")` de `usuarios`, criado pela migration só quando não há duplicatas (seção 16.3), e o login libera o e-mail preso a uma conta antiga do mesmo endereço. |
+| R2-BE-43 | Corrigido em parte | Limite Standard nas escritas pesadas sem limite próprio: pausar, retomar e gerar ocorrências de recorrência, fechar e reabrir mês. Os controllers de cadastro e o dashboard seguem só com o limite global, como os demais CRUDs (que usam a política Relaxed, de mesmo valor). |
+| R2-BE-44 | Corrigido em parte | Primeiro login grava família, sessão e plano de contas em uma transação; token de convite mascarado no log de requisições. Não aplicado: apagar o cookie quando o refresh devolve 401 — na corrida benigna entre duas abas, a resposta 401 da aba perdedora apagaria o cookie recém-gravado pela vencedora. A checagem de `Origin` no refresh fica documentada: a resposta só é legível pelas origens do CORS. |
+| R2-BE-45 | Documentado | Workers sem lock distribuído, `/health` anônimo com todos os checks (fora do limitador) e anti-replay de nonce em memória. A aplicação roda hoje em uma réplica. Para escalar: `pg_try_advisory_lock` por job, `/health` só de liveness com detalhes em rota protegida e anti-replay em tabela (migration). |
+
+### 14.4 Horizonte de recorrência (R2-BE-31)
+
+- Regra atual: as ocorrências são materializadas até o último dia do mês que fica 6 meses depois de hoje.
+  Antes desta rodada o valor era um literal `AddMonths(6)` repetido em cinco serviços; agora é a constante
+  `HorizonteRecorrencia.MesesAFrente` (`Application/Financeiro/Recorrencias/HorizonteRecorrencia.cs`).
+- Quem estende: o `RecorrenciaMensalWorker` (a cada 4 horas) chama
+  `RecorrenciaAppService.GerarOcorrenciasRecorrentesNoMesAsync`; também geram até o horizonte a criação da
+  conta recorrente, a edição que cria a regra e o "Retomar".
+- O endpoint "gerar ocorrências até a data" passava `AteData` direto para a geração e ignorava o horizonte em
+  contas a pagar fora do cartão e em todas as contas a receber. Agora `AteData` além de
+  `MesesMaximoGeracaoManual` (24 meses) devolve 400.
+- Etapa 2: o horizonte passou a ser configurável por família (seção 16.1 e `RECORRENCIA.md`).
+
+### 14.5 Limpeza, desempenho e manutenção
+
+| ID | Status | O que foi feito / o que falta |
+|---|---|---|
+| R2-BE-12 | Corrigido | Testes de API para os fluxos dos achados 01 a 07 (`Rodada2ContasPagarTests`) e para os demais (`Rodada2DiversosTests`, `AuthFlowTests`, `McpEndpointTests`, `ConfirmacaoNoServidorTests`, `WhatsappVinculoServiceTests`). |
+| R2-BE-13 | Corrigido | A limpeza diária expurga chaves de idempotência com mais de 7 dias. Etapa 2: a chave guarda o SHA-256 do corpo; a mesma chave com corpo diferente responde 422. Chaves gravadas antes da migration (sem hash) continuam aceitas. |
+| R2-BE-14 | Documentado | Itens da fatura são filtrados, ordenados e paginados em memória. Fica como dívida de desempenho, sem defeito funcional: o serviço de faturas está sendo alterado pelo trabalho de importação/conciliação em paralelo. Mudança: levar filtro, ordenação e `Skip/Take` para o SQL e devolver só totais no detalhe. |
+| R2-BE-16 | Corrigido | Jobs de status usam `IClock`, renovam o `ConcurrencyStamp` e o comentário foi corrigido. |
+| R2-BE-18 | Corrigido em parte | Duplicações removidas (`EhPagamentoDeFatura`, guarda de fatura fechada, dependência sem uso). O `SaveChanges` síncrono do `AppDbContext` foi mantido: é usado pelo armazenamento de chaves do Data Protection. |
+| R2-BE-27 | Documentado | Totalizadores da listagem de contas bancárias carregam o conjunto filtrado; volume pequeno por família, registrado como dívida. |
+| R2-BE-28 | Corrigido | Upload lido em blocos com teto; falha ao apagar o arquivo depois da exclusão do registro é registrada em log, sem erro para o usuário. |
+| R2-BE-35 | Corrigido em parte | Remover da fatura apaga os vínculos e anexos das contas excluídas; a limpeza diária recolhe vínculos de anexo cuja conta não existe mais (cobre as exclusões da importação por WhatsApp). Pendente: cota de armazenamento por família. |
+| R2-BE-36 | Corrigido | Etapa 2: índices prefixados por `FamiliaId` em `contas_receber`, `movimentacoes_financeiras`, `transferencias`, `regras_recorrencia` e `pessoas`; o índice isolado de `FamiliaId` deixou de ser criado onde há composto não filtrado que começa por ele. |
+| R2-BE-37 | Corrigido | Etapa 2: índice único filtrado em `(FamiliaId, MovimentacaoVinculadaId)` de `itens_conciliacao` (a migration desfaz antes os vínculos duplicados, mantendo o mais antigo), violação tratada como erro de validação, teto de 5.000 linhas por extrato e movimentações indexadas por valor antes de pontuar. |
+| R2-BE-41 | Corrigido em parte | Pausar, retomar e encerrar respondem 404 quando a conta de origem não existe; retomar é atômico; limite Standard nos endpoints (R2-BE-43). A listagem segue ordenando e paginando em memória a união de contas a pagar e a receber: volume pequeno (regras por família), registrado como dívida. |
+| R2-BE-47 | Corrigido | Etapa 2: índice por `OccurredAtUtc` em `audit_trail_entries`, índice em `convites_familia.EmailConvidado` e `Restrict` no lugar do `Cascade` de `ContaGerencial` para `MetaOrcamento`. |
+| R2-BE-48 | Documentado | O `Task.Delay(1500)` de `BackgroundWorkersTests` comprova que o worker não age antes das migrations; trocar por um sinal determinístico exige um ponto de observação no worker. Os usos de relógio real e os testes exclusivos de PostgreSQL ficam registrados; as lacunas de teste apontadas foram cobertas (R2-BE-12), exceto a corrida de vínculo da conciliação (R2-BE-37). |
+
+## 15. Rodada 2 — Importação de fatura
+
+Situação dos achados R2-IMP no backend. "Frontend" indica que o que resta é trabalho de tela; o contrato que
+a tela precisa já está exposto. Comportamento atual em `IMPORTACAO_E_CONCILIACAO_DE_FATURAS.md`.
+
+| Item | Situação | O que foi feito / o que falta |
+|---|---|---|
+| R2-IMP-01 | Corrigido | Sugestão automática em campo próprio do item (`sugestao`, coluna `SugestaoJson`), com `origem` e `confianca`. O rascunho é só do usuário; rascunhos antigos gravados pela sugestão foram movidos pela migration. Falta a tela aplicar o campo. |
+| R2-IMP-02 | Corrigido | A entrada única aceita `.ofx` (e `.csv`, `.txt`, `.pdf`), com teste no endpoint. O endpoint que recusava OFX foi removido. |
+| R2-IMP-03 | Corrigido | Não existe mais conta gerencial escolhida em silêncio: o serviço que usava "a primeira folha de Despesa" foi removido e toda criação passa pela revisão, que exige rateio por item. |
+| R2-IMP-04 | Corrigido | Um só fluxo (`POST /api/v1/faturas/importacoes` → revisão → lote). `importar/preview`, `importar/confirmar`, o envio por fatura e `ImportacaoFaturaService` foram removidos; as ferramentas do agente usam o mesmo fluxo. A fatura é criada quando não existe. |
+| R2-IMP-05 | Corrigido | Cartão detectado pelo final lido do arquivo (ou único cartão ativo), vencimento lido ou inferido pelos dias do cartão, fatura localizada ou criada. Ambiguidade devolve os cartões candidatos. |
+| R2-IMP-06 | Corrigido | `POST .../itens/lote` (vincular, criar e ignorar, até 100, resultado por item, devolve a sessão) e `PUT .../rascunhos`. Pagadores adicionais carregados numa consulta. Conflitos de serialização são repetidos e, se persistirem, respondem `409`. `ignorar` passou a ser atômico. |
+| R2-IMP-07 | Corrigido | Memória vale para todos os cartões da família, com fallback no histórico de contas a pagar do estabelecimento; chave normalizada sem prefixo de intermediador, cidade e números. O histórico é lido em consultas limitadas, sem coluna indexada de estabelecimento (ver pendências). |
+| R2-IMP-08 | Corrigido | `Cartao.PagadorPadraoId` opcional, devolvido na sessão (`pagadorPadraoId`) e usado pelo agente. Falta a tela usar como padrão. |
+| R2-IMP-09 | Parcial | A memória guarda forma de pagamento e rateios do reembolso e os devolve nas preferências. Mostrar os campos escondidos é trabalho de tela. |
+| R2-IMP-10 | Corrigido | Sufixos "Parcela n/m", "Pc. n/m" e o "nn/mm" do Bradesco saem da descrição padrão. |
+| R2-IMP-11 | Pendente | Frontend (grade, filtros e lote de vários campos). O backend só fornece o endpoint de lote. |
+| R2-IMP-12 | Pendente | Frontend (teclado, mobile, compartilhamento de arquivo). |
+| R2-IMP-13 | Parcial | `PUT .../rascunhos` permite salvar automaticamente em lote; o salvamento automático e a retomada são da tela. |
+| R2-IMP-14 | Parcial | Envio assíncrono (`202` + consulta de estado com etapa), senha informada depois sem reenviar o arquivo, vários envios em paralelo com limite de dois em processamento. Arrastar, colar e a barra de progresso são da tela. Etapa 2: o envio na fila ou em processamento pode ser cancelado (`POST .../importacoes/{id}/cancelar`). |
+| R2-IMP-15 | Parcial | O envio devolve código e mensagem legível por estado (`erro.codigo`, `erro.mensagem`); os `catch {}` eram da tela do fluxo removido. |
+| R2-IMP-16 | Parcial | Leitura parcial para Nubank, Mercado Pago, BMG e Bradesco mensal: itens entregues com `leituraParcial` e `diferencaLeitura`, confirmação só com aceite explícito. O OCR do Bradesco aberto e o PDF genérico continuam tudo-ou-nada: neles a divergência costuma indicar linha lida errada, não linha faltando. |
+| R2-IMP-17 | Parcial | CSV: cabeçalho localizado em qualquer linha, Windows-1252, convenção de sinal deduzida, estornos mantidos, parcela lida da coluna ou do sufixo, formato de data americano só quando o arquivo inteiro o exige. OFX: `CREDIT` vira estorno. Pendente: tratamento de moeda estrangeira e IOF, parsers dedicados para outros bancos e parcela/estorno no PDF genérico. |
+| R2-IMP-18 | Parcial | Sessão reaproveitada quando chegam os mesmos lançamentos em arquivo com bytes diferentes; a chave e a heurística do fluxo removido deixaram de existir (a deduplicação é o casamento da revisão mais `ChaveOrigem`). Pendente: reconhecer a mesma compra vinda de formatos diferentes quando a descrição muda. |
+| R2-IMP-19 | Parcial | Conta com parcela divergente vira candidato "a conferir" (vínculo com `aceitarParcelaDivergente`); identidade por semelhança; pré-seleção só com identidade ou data idêntica. Pendente: candidatos da competência vizinha e tolerância percentual para compra internacional — mudam quais contas entram numa fatura e pedem decisão de produto. |
+| R2-IMP-20 | Pendente | Frontend. As rotas antigas que a página órfã chamava não existem mais. |
+| R2-IMP-21 | Parcial | A sessão devolve `cartaoId` e `pagadorPadraoId` e o lote devolve a sessão atualizada, evitando recargas. Reduzir os GETs de cadastro é da tela. |
+| R2-IMP-22 | Corrigido (doc) | A documentação separa leitura (sem IA) de sugestão de preenchimento (pode usar IA). O texto da tela é do frontend. |
+
+Pendências de backend que ficaram registradas:
+
+- Coluna indexada com a chave do estabelecimento em `contas_pagar` (hoje o histórico é normalizado em memória
+  sobre uma janela limitada de contas da família).
+- Migração em massa das chaves antigas da memória. Não feita na etapa 2: a chave nova é calculada a partir da
+  descrição original, que a linha antiga não guarda; a leitura continua encontrando a chave antiga e a regrava
+  quando o item é confirmado de novo.
+
+O cancelamento de envio, a limpeza dos registros terminados e a leitura dos parâmetros do executor pela
+configuração foram feitos na etapa 2 (seção 16.5).
+
+## 16. Rodada 2 — Etapa 2
+
+Itens que dependiam de migration ou de decisão do responsável pelo produto. O contrato dos endpoints novos está
+no OpenAPI (`contracts/openapi.json`).
+
+### 16.1 Horizonte de recorrência por família
+
+- `familias` ganhou `HorizonteRecorrenciaMeses` (padrão 6, de 1 a 24) e `HorizonteRecorrenciaGerarTodas`.
+  Famílias existentes ficam com 6 meses, o comportamento anterior.
+- "Gerar todas" vai até a data fim de cada regra, com teto de 60 meses a partir de hoje; regra sem data fim
+  fica nesse teto e avança mês a mês.
+- `GET /api/v1/recorrencias/configuracao` (qualquer membro) e `PUT` (administrador). Aumentar gera na hora as
+  ocorrências que faltam; diminuir não apaga nem cancela o que já foi gerado.
+- Todos os pontos de geração (criação, edição, retomar, worker, item de fatura) leem a configuração da
+  família. Detalhes em `RECORRENCIA.md`.
+
+### 16.2 LGPD
+
+- Exportação pessoal (JSON) e da família (ZIP com um JSON por tabela e os anexos).
+- Exclusão de conta e de família com confirmação digitada e, no login pelo Google, `id_token` recente da
+  mesma conta. Sem carência: imediata e irreversível.
+- O expurgo apaga por `FamiliaId` todas as tabelas da família (lista tirada do modelo) e o conteúdo dos
+  arquivos. Ficam: a trilha de auditoria sem autor e sem conteúdo, pelo prazo de retenção, e a linha de
+  `usuarios` anonimizada.
+- A limpeza diária repete o expurgo de qualquer família desativada.
+- `DELETE /api/v1/privacidade/dados` foi removido. Detalhes em `PRIVACIDADE_E_LGPD.md`.
+
+### 16.3 Migrations pendentes da rodada 2
+
+| Migration | Conteúdo |
+|---|---|
+| `FamiliaHorizonteRecorrencia` | Duas colunas com valor padrão em `familias`. |
+| `LgpdExpurgoFamiliaEAuditoria` | `familias.DesativadaEmUtc` e `audit_trail_entries.FamiliaId` (anulável, com índice), preenchido por SQL quando a origem é conhecida. |
+| `R2IndicesPorFamiliaEIntegridade` | Índices por `FamiliaId` (R2-BE-36), índice único de vínculo da conciliação (R2-BE-37), índices de auditoria e convites e `Restrict` em metas (R2-BE-47), índice único do e-mail (R2-BE-40). |
+| `R2IdempotenciaEscopoApiKeyEPlano` | `chaves_idempotencia.HashCorpo`, `api_keys.Escopo` (padrão `Legado`) e `contas_pagar.PlanoId` com chave estrangeira e índice filtrado. |
+
+Cuidados com o banco em produção:
+
+- Só colunas novas anuláveis ou com valor padrão constante: não reescrevem a tabela.
+- Os índices são criados sem `CONCURRENTLY`, como no restante do repositório; a escrita na tabela fica
+  bloqueada durante a criação, o que é breve no volume atual.
+- Vínculos duplicados de conciliação: a migration mantém o vínculo mais antigo de cada movimentação e, nos
+  demais itens, limpa o vínculo e guarda a movimentação como sugestão. Nenhuma linha é apagada.
+- E-mail único: se houver e-mails repetidos (sem diferenciar maiúsculas), a migration **não cria** o índice e
+  registra um aviso. Depois de resolver as duplicatas, criar à mão:
+  `CREATE UNIQUE INDEX IF NOT EXISTS "UX_usuarios_Email_normalizado" ON usuarios (lower("Email"));`
+- Os testes `MigrationsComDadosTests` aplicam as migrations sobre um banco com dados (inclusive duplicatas).
+
+API key com escopo:
+
+- `Leitura`: só consulta, inclusive pelo agente e pelo MCP. `Escrita`: o mesmo acesso de antes. `Worker`: só a
+  fila do Muse. Chaves criadas sem informar escopo nascem com `Escrita`.
+- Chaves anteriores à migration ficam com `Legado` e mantêm exatamente o comportamento anterior.
+
+### 16.4 Acréscimos de API
+
+- Lista de contas a pagar devolve `cartaoId`, `faturaCartaoId`, `planoId` e `ehContaDaFatura`.
+- `POST /api/v1/contas-pagar/liquidar-lote` e `POST /api/v1/contas-receber/liquidar-lote`: até 100 contas,
+  cada uma liquidada pelo saldo em aberto em sua própria transação, com resultado por item. A falha de uma não
+  desfaz as outras.
+- `POST /api/v1/alertas/push/subscriptions/remover-dispositivo`: remove, no logout, a inscrição de push do
+  dispositivo (pelo `endpoint`), só do usuário autenticado.
+- Recorrências devolvem `pessoaId` e `pessoaSecundariaId` (o responsável: pagador da conta a pagar ou
+  recebedor da conta a receber).
+
+### 16.5 Importação de fatura
+
+- `POST /api/v1/faturas/importacoes/{id}/cancelar`: cancela o envio na fila, aguardando senha ou em
+  processamento. O executor confere o cancelamento antes de detectar a fatura e ao encerrar, e descarta o
+  resultado. O arquivo é apagado. Envio já terminado responde 422.
+- A limpeza diária remove os registros terminados há mais de `RetencaoDados:ImportacoesFaturaTerminadasDias`
+  (padrão 30). A sessão de revisão criada pelo envio não é afetada.
+- `ImportacaoFatura:Trabalhador` (`MaximoSimultaneos`, `ValidadeDoProcessamento`, `Intervalo`) e
+  `ImportacaoFatura:Sugestoes:LimiteNoEnvio` vêm da configuração; valores fora da faixa são ajustados
+  (1 a 8 simultâneos, validade mínima de 1 minuto, intervalo mínimo de 1 segundo).
+
+### 16.6 O que ficou de fora
+
+- Migração em massa das chaves antigas da memória de estabelecimentos (ver seção 15).
+- R2-BE-08: movimentação na retirada do plano e definição do pagador (decisão de produto).
+- R2-BE-34: prova de presença humana na confirmação pelo MCP.
+- R2-BE-35: cota de armazenamento por família.
+- R2-BE-39: proteção de replay no webhook de importação (depende da ponte).

@@ -21,6 +21,7 @@ namespace ControleFinanceiro.Api.Controllers;
 /// </summary>
 [ApiController]
 [ControleFinanceiro.Api.Filters.PermiteVisualizador]
+[ControleFinanceiro.Api.Filters.PermiteEscopoWorker]
 [Authorize]
 [EnableRateLimiting("Relaxed")]
 [Route("api/v1/agente/muse")]
@@ -28,8 +29,16 @@ public sealed class MuseLlmController(
     IAppDbContext db,
     ICurrentUser currentUser,
     IClock clock,
+    IConfiguration configuration,
     ILogger<MuseLlmController> logger) : ApiControllerBase
 {
+    /// <summary>
+    /// R2-BE-38: quando configurado, só a API key cujo nome começa com este prefixo opera a fila
+    /// (ex.: <c>muse-worker</c>); as demais integrações da família deixam de ler as conversas e de
+    /// injetar respostas. Vazio (padrão) mantém o comportamento anterior.
+    /// </summary>
+    public const string ChavePrefixoNomeWorker = "LlmProvider:Muse:PrefixoNomeChaveWorker";
+
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -146,6 +155,19 @@ public sealed class MuseLlmController(
         if (currentUser.FamiliaId is null)
             return false;
 
-        return string.Equals(currentUser.Papel, "Agente", StringComparison.OrdinalIgnoreCase);
+        if (!string.Equals(currentUser.Papel, "Agente", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        // R2-BE-38: chave de escopo Worker opera a fila; Leitura e Escrita nunca. A chave antiga
+        // (Legado) segue a regra anterior, inclusive o prefixo de nome quando configurado.
+        var escopo = currentUser.EscopoApiKey;
+        if (Domain.Identidade.EscopoApiKey.EhWorker(escopo))
+            return true;
+        if (!Domain.Identidade.EscopoApiKey.EhLegado(escopo))
+            return false;
+
+        var prefixo = configuration[ChavePrefixoNomeWorker];
+        return string.IsNullOrWhiteSpace(prefixo)
+            || (User.Identity?.Name ?? string.Empty).StartsWith(prefixo.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 }

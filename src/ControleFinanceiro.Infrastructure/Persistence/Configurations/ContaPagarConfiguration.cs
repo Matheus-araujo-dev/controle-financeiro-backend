@@ -50,6 +50,12 @@ public sealed class ContaPagarConfiguration : IEntityTypeConfiguration<ContaPaga
         builder.HasIndex("FamiliaId", "DataVencimento");
         builder.HasIndex("FamiliaId", "StatusContaId", "DataVencimento");
         builder.HasIndex("FamiliaId", "DataEmissao");
+        // R2-BE-08: conta gerada por parcela de plano.
+        builder.HasOne<Plano>()
+            .WithMany()
+            .HasForeignKey(x => x.PlanoId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => x.PlanoId).HasFilter("\"PlanoId\" IS NOT NULL");
         builder.HasIndex(x => x.RegraRecorrenciaId);
         // INT-09: uma ocorrência gerada por regra e mês; gerações simultâneas não duplicam.
         builder.HasIndex(x => new { x.RegraRecorrenciaId, x.CompetenciaRecorrencia })

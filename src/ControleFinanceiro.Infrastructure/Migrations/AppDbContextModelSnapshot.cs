@@ -186,6 +186,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(4)
                         .HasColumnType("character varying(4)");
 
+                    b.Property<Guid?>("PagadorPadraoId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("RecebedorPadraoFaturaId")
                         .HasColumnType("uuid");
 
@@ -202,6 +205,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasIndex("FamiliaId");
 
                     b.HasIndex("FormaPagamentoPadraoFaturaId");
+
+                    b.HasIndex("PagadorPadraoId");
 
                     b.HasIndex("RecebedorPadraoFaturaId");
 
@@ -466,15 +471,13 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("ContaGerencialReceitaId");
 
-                    b.HasIndex("FamiliaId");
-
-                    b.HasIndex("Nome");
-
-                    b.HasIndex("Ativo", "Nome");
-
                     b.HasIndex("FamiliaId", "CpfCnpj")
                         .IsUnique()
                         .HasFilter("\"CpfCnpj\" IS NOT NULL");
+
+                    b.HasIndex("FamiliaId", "Nome");
+
+                    b.HasIndex("FamiliaId", "Ativo", "Nome");
 
                     b.ToTable("pessoas", (string)null);
                 });
@@ -526,6 +529,10 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<Guid>("FamiliaId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("HashCorpo")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("Operacao")
                         .IsRequired()
                         .HasMaxLength(60)
@@ -541,8 +548,6 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("FamiliaId");
 
                     b.HasIndex("FamiliaId", "Operacao", "Chave")
                         .IsUnique();
@@ -575,6 +580,10 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<DateOnly>("DataInicio")
                         .HasColumnType("date");
 
+                    b.Property<decimal?>("DiferencaLeitura")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
                     b.Property<Guid>("FamiliaId")
                         .HasColumnType("uuid");
 
@@ -592,6 +601,14 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<int>("ItensConciliados")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("LeituraParcial")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime?>("LeituraParcialAceitaEmUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("NomeArquivo")
                         .IsRequired()
@@ -621,14 +638,104 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("ContaBancariaId");
 
-                    b.HasIndex("FamiliaId");
-
                     b.HasIndex("FaturaId");
 
                     b.HasIndex("FamiliaId", "FaturaId", "HashArquivo")
                         .IsUnique();
 
                     b.ToTable("conciliacoes", (string)null);
+                });
+
+            modelBuilder.Entity("ControleFinanceiro.Domain.Conciliacao.ImportacaoFatura", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CartaoIdInformado")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ChaveArquivo")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid?>("ConciliacaoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ErroCodigo")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<string>("ErroMensagem")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Etapa")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("FamiliaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("FaturaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("FaturaIdInformada")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Formato")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("HashArquivo")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("NomeArquivo")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTime?>("ProcessandoDesdeUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ResultadoJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<long>("TamanhoBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Tentativas")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FamiliaId", "HashArquivo");
+
+                    b.HasIndex("Status", "CreatedAtUtc");
+
+                    b.ToTable("importacoes_fatura", (string)null);
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.Conciliacao.ItemConciliacao", b =>
@@ -692,6 +799,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("SugestaoJson")
+                        .HasColumnType("text");
+
                     b.Property<Guid?>("SugestaoMovimentacaoId")
                         .HasColumnType("uuid");
 
@@ -717,13 +827,15 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("FamiliaId");
 
-                    b.HasIndex("MovimentacaoVinculadaId");
-
                     b.HasIndex("ConciliacaoId", "ChaveOrigem")
                         .IsUnique();
 
                     b.HasIndex("ConciliacaoId", "ContaPagarVinculadaId")
                         .IsUnique();
+
+                    b.HasIndex("FamiliaId", "MovimentacaoVinculadaId")
+                        .IsUnique()
+                        .HasFilter("\"MovimentacaoVinculadaId\" IS NOT NULL");
 
                     b.ToTable("itens_conciliacao", (string)null);
                 });
@@ -768,8 +880,6 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CartaoId");
-
-                    b.HasIndex("FamiliaId");
 
                     b.HasIndex("FamiliaId", "CartaoId", "Chave")
                         .IsUnique();
@@ -1215,8 +1325,6 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("FamiliaId");
-
                     b.HasIndex("FamiliaId", "Data")
                         .IsUnique()
                         .HasDatabaseName("IX_consumos_llm_diarios_familia_data");
@@ -1575,6 +1683,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<Guid?>("PagadorId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("PlanoId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("QuantidadeParcelas")
                         .HasColumnType("integer");
 
@@ -1626,8 +1737,6 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("ContaVinculadaId");
 
-                    b.HasIndex("FamiliaId");
-
                     b.HasIndex("FaturaCartaoId");
 
                     b.HasIndex("FormaPagamentoId");
@@ -1647,6 +1756,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasIndex("OrigemImportacaoWhatsappId");
 
                     b.HasIndex("PagadorId");
+
+                    b.HasIndex("PlanoId")
+                        .HasFilter("\"PlanoId\" IS NOT NULL");
 
                     b.HasIndex("RegraRecorrenciaId");
 
@@ -1807,12 +1919,6 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("ContaVinculadaId");
 
-                    b.HasIndex("DataEmissao");
-
-                    b.HasIndex("DataVencimento");
-
-                    b.HasIndex("FamiliaId");
-
                     b.HasIndex("FormaPagamentoId");
 
                     b.HasIndex("GrupoRecebedoresId")
@@ -1821,17 +1927,25 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasIndex("GrupoReembolsoId")
                         .HasFilter("\"GrupoReembolsoId\" IS NOT NULL");
 
+                    b.HasIndex("PagadorId");
+
                     b.HasIndex("RecebedorId");
 
                     b.HasIndex("RegraRecorrenciaId");
 
-                    b.HasIndex("PagadorId", "StatusContaId");
+                    b.HasIndex("StatusContaId");
+
+                    b.HasIndex("FamiliaId", "DataEmissao");
+
+                    b.HasIndex("FamiliaId", "DataVencimento");
 
                     b.HasIndex("RegraRecorrenciaId", "CompetenciaRecorrencia")
                         .IsUnique()
                         .HasFilter("\"CompetenciaRecorrencia\" IS NOT NULL");
 
-                    b.HasIndex("StatusContaId", "DataVencimento");
+                    b.HasIndex("FamiliaId", "PagadorId", "StatusContaId");
+
+                    b.HasIndex("FamiliaId", "StatusContaId", "DataVencimento");
 
                     b.ToTable("contas_receber", (string)null);
                 });
@@ -1982,8 +2096,6 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("FamiliaId");
-
                     b.HasIndex("FamiliaId", "Competencia")
                         .IsUnique();
 
@@ -2098,8 +2210,6 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("ContaGerencialId");
 
-                    b.HasIndex("FamiliaId");
-
                     b.HasIndex("FamiliaId", "ContaGerencialId", "Competencia")
                         .IsUnique();
 
@@ -2172,23 +2282,25 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ContaBancariaId");
+
                     b.HasIndex("ContaPagarId");
 
                     b.HasIndex("ContaReceberId");
 
-                    b.HasIndex("DataMovimentacao");
-
-                    b.HasIndex("FamiliaId");
-
                     b.HasIndex("FaturaCartaoId");
+
+                    b.HasIndex("StatusMovimentacaoId");
 
                     b.HasIndex("TransferenciaId");
 
-                    b.HasIndex("ContaBancariaId", "DataMovimentacao");
+                    b.HasIndex("FamiliaId", "DataMovimentacao");
 
-                    b.HasIndex("StatusMovimentacaoId", "DataMovimentacao");
+                    b.HasIndex("FamiliaId", "ContaBancariaId", "DataMovimentacao");
 
-                    b.HasIndex("Natureza", "StatusMovimentacaoId", "DataMovimentacao");
+                    b.HasIndex("FamiliaId", "StatusMovimentacaoId", "DataMovimentacao");
+
+                    b.HasIndex("FamiliaId", "Natureza", "StatusMovimentacaoId", "DataMovimentacao");
 
                     b.ToTable("movimentacoes_financeiras", (string)null);
                 });
@@ -2398,9 +2510,7 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("FamiliaId");
-
-                    b.HasIndex("TipoLancamento", "Ativa");
+                    b.HasIndex("FamiliaId", "TipoLancamento", "Ativa");
 
                     b.ToTable("regras_recorrencia", (string)null);
                 });
@@ -2564,9 +2674,7 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("ContaBancariaOrigemId");
 
-                    b.HasIndex("DataTransferencia");
-
-                    b.HasIndex("FamiliaId");
+                    b.HasIndex("FamiliaId", "DataTransferencia");
 
                     b.ToTable("transferencias", (string)null);
                 });
@@ -2585,6 +2693,13 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
+
+                    b.Property<string>("Escopo")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Legado");
 
                     b.Property<DateTime?>("ExpiraEmUtc")
                         .HasColumnType("timestamp with time zone");
@@ -2683,6 +2798,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("EmailConvidado");
+
                     b.HasIndex("FamiliaId");
 
                     b.HasIndex("TokenHash")
@@ -2705,6 +2822,19 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
+
+                    b.Property<DateTime?>("DesativadaEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("GerarTodasOcorrenciasRecorrencia")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<int>("HorizonteRecorrenciaMeses")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(6);
 
                     b.Property<string>("Nome")
                         .IsRequired()
@@ -3193,12 +3323,19 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<Guid?>("FamiliaId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("OccurredAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("OccurredAtUtc");
+
                     b.HasIndex("EntityName", "EntityId");
+
+                    b.HasIndex("FamiliaId", "OccurredAtUtc");
 
                     b.ToTable("audit_trail_entries", (string)null);
                 });
@@ -3241,6 +3378,11 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasOne("ControleFinanceiro.Domain.Cadastros.FormasPagamento.FormaPagamento", null)
                         .WithMany()
                         .HasForeignKey("FormaPagamentoPadraoFaturaId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa", null)
+                        .WithMany()
+                        .HasForeignKey("PagadorPadraoId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa", null)
@@ -3399,6 +3541,11 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasForeignKey("PagadorId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("ControleFinanceiro.Domain.Financeiro.Plano", null)
+                        .WithMany()
+                        .HasForeignKey("PlanoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa", null)
                         .WithMany()
                         .HasForeignKey("RecebedorId")
@@ -3486,7 +3633,7 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasOne("ControleFinanceiro.Domain.Cadastros.ContasGerenciais.ContaGerencial", null)
                         .WithMany()
                         .HasForeignKey("ContaGerencialId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

@@ -23,6 +23,12 @@ public sealed class ItemConciliacao : TenantEntity
     public int QuantidadeParcelas { get; private set; } = 1;
     public string? RascunhoJson { get; private set; }
 
+    /// <summary>
+    /// Sugestão automática de preenchimento (R2-IMP-01), separada do rascunho: o rascunho é o que o
+    /// usuário editou na tela; a sugestão é o que o servidor propôs e a tela pode aplicar ou ignorar.
+    /// </summary>
+    public string? SugestaoJson { get; private set; }
+
     public static ItemConciliacao CriarFatura(DateOnly data, string descricao, decimal valor, string chaveOrigem, int numeroParcela, int quantidadeParcelas)
     {
         if (string.IsNullOrWhiteSpace(chaveOrigem) || string.IsNullOrWhiteSpace(descricao) || valor == 0 || decimal.Round(valor, 2) != valor)
@@ -39,6 +45,14 @@ public sealed class ItemConciliacao : TenantEntity
         if (StatusItem != StatusItemConciliacao.Pendente) throw new InvalidOperationException("Item já processado.");
         if (string.IsNullOrWhiteSpace(json)) throw new ArgumentException("Rascunho obrigatório.");
         RascunhoJson = json;
+    }
+
+    public void DefinirSugestaoFatura(string json)
+    {
+        if (ChaveOrigem is null) throw new InvalidOperationException("Sugestão de fatura só se aplica a itens de fatura.");
+        if (StatusItem != StatusItemConciliacao.Pendente) throw new InvalidOperationException("Item já processado.");
+        if (string.IsNullOrWhiteSpace(json) || json.Length > 8192) throw new ArgumentException("Sugestão inválida.");
+        SugestaoJson = json;
     }
 
     public void ConciliarContaPagar(Guid contaId, decimal? valorAnterior)

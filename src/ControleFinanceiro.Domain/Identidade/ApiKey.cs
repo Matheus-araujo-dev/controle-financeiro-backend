@@ -18,13 +18,15 @@ public sealed class ApiKey : AuditableEntity
 
     public string Papel { get; private set; } = "Agente";
 
+    public string Escopo { get; private set; } = EscopoApiKey.Escrita;
+
     public bool Ativo { get; private set; }
 
     public DateTime? ExpiraEmUtc { get; private set; }
 
     public DateTime? UltimoUsoEmUtc { get; private set; }
 
-    public static ApiKey Criar(string nome, string keyHash, string keyPrefix, Guid familiaId, string papel = "Agente", DateTime? expiraEmUtc = null)
+    public static ApiKey Criar(string nome, string keyHash, string keyPrefix, Guid familiaId, string papel = "Agente", DateTime? expiraEmUtc = null, string escopo = EscopoApiKey.Escrita)
     {
         if (string.IsNullOrWhiteSpace(nome))
             throw new ArgumentException("Nome é obrigatório.", nameof(nome));
@@ -38,8 +40,12 @@ public sealed class ApiKey : AuditableEntity
         if (familiaId == Guid.Empty)
             throw new ArgumentException("FamiliaId é obrigatório.", nameof(familiaId));
 
+        var escopoNormalizado = EscopoApiKey.Normalizar(escopo)
+            ?? throw new ArgumentException("Escopo inválido. Use Leitura, Escrita ou Worker.", nameof(escopo));
+
         return new ApiKey
         {
+            Escopo = escopoNormalizado,
             Nome = nome.Trim(),
             KeyHash = keyHash,
             KeyPrefix = keyPrefix,

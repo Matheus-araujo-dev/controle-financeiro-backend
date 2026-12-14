@@ -62,7 +62,8 @@ public sealed class ContaReceberRecorrenciaService(
             if (!regra.PermiteEdicaoOcorrenciaIndividual)
                 throw ValidationExceptionFactory.Create("Recorrencia", "A regra atual não permite edição pontual da ocorrência.");
 
-            if (request.Recorrencia is not null)
+            // R2-BE-33: regra encerrada não é reescrita pela edição de uma ocorrência antiga.
+            if (request.Recorrencia is not null && !regra.Encerrada)
             {
                 regra.Atualizar(
                     ContaReceberSharedHelper.MapearTipoPeriodicidadeDominio(request.Recorrencia.TipoPeriodicidade),
@@ -87,7 +88,9 @@ public sealed class ContaReceberRecorrenciaService(
         await helper.SincronizarRateiosContaAsync(conta, cancellationToken);
 
         if (liquidarNaCriacao &&
-            !await dbContext.MovimentacoesFinanceiras.AnyAsync(x => x.ContaReceberId == conta.Id, cancellationToken))
+            // R2-BE-33: movimentação cancelada (estorno) não impede a nova baixa automática.
+            !await dbContext.MovimentacoesFinanceiras.AnyAsync(
+                x => x.ContaReceberId == conta.Id && x.StatusMovimentacaoId != StatusMovimentacao.CanceladaId, cancellationToken))
         {
             dbContext.MovimentacoesFinanceiras.AddRange(
                 ContaReceberSharedHelper.AplicarLiquidacaoAutomatica([conta], request.DataLiquidacao, request.ContaBancariaId!.Value));
@@ -117,15 +120,21 @@ public sealed class ContaReceberRecorrenciaService(
         if (regraRecorrenciaCriadaId.HasValue)
         {
             var regra = await dbContext.RegrasRecorrencia.SingleAsync(x => x.Id == regraRecorrenciaCriadaId.Value, cancellationToken);
-            var horizonte = DataReferencia.Hoje(clock).AddMonths(6);
-            await GerarPorRegraAsync(regra, new DateOnly(horizonte.Year, horizonte.Month,
-                DateTime.DaysInMonth(horizonte.Year, horizonte.Month)), cancellationToken);
+            await GerarPorRegraAsync(
+                regra,
+                await HorizonteRecorrencia.LimiteDaFamiliaAsync(dbContext, DataReferencia.Hoje(clock), cancellationToken),
+                cancellationToken);
         }
 
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
     }
 
-    public async Task<ContaReceberDetalheResponse?> AlterarFuturasAsync(
+    /// <summary>R2-BE-33: a série é alterada por inteiro ou não é (uma transação).</summary>
+    public Task<ContaReceberDetalheResponse?> AlterarFuturasAsync(
+        Guid id, AtualizarContaReceberRequest request, CancellationToken cancellationToken) =>
+        atomico.ExecutarAsync(() => AlterarFuturasNaTransacaoAsync(id, request, cancellationToken), cancellationToken);
+
+    private async Task<ContaReceberDetalheResponse?> AlterarFuturasNaTransacaoAsync(
         Guid id, AtualizarContaReceberRequest request, CancellationToken cancellationToken)
     {
         var conta = await dbContext.ContasReceber.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
@@ -160,6 +169,8 @@ public sealed class ContaReceberRecorrenciaService(
                 x.RegraRecorrenciaId == regra.Id &&
                 x.DataVencimento >= conta.DataVencimento &&
                 x.StatusContaId != StatusConta.LiquidadaId &&
+                // Ocorrência com recebimento parcial guarda o valor já baixado: não é reescrita.
+                x.StatusContaId != StatusConta.ParcialId &&
                 x.StatusContaId != StatusConta.CanceladaId)
             .OrderBy(x => x.DataVencimento)
             .ToListAsync(cancellationToken);
@@ -186,6 +197,12 @@ public sealed class ContaReceberRecorrenciaService(
 
         if (!regra.Ativa)
             throw ValidationExceptionFactory.Create("Recorrencia", "A recorrência está pausada ou encerrada.");
+
+        // R2-BE-31: a geração manual pode passar do horizonte rolante, mas tem teto.
+        HorizonteRecorrencia.ValidarGeracaoManual(
+            request.AteData,
+            DataReferencia.Hoje(clock),
+            await HorizonteRecorrencia.ObterConfiguracaoAsync(dbContext, cancellationToken));
 
         await GerarPorRegraAsync(regra, request.AteData, cancellationToken);
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);

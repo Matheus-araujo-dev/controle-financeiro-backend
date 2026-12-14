@@ -11,6 +11,7 @@ public sealed class ChaveIdempotencia : TenantEntity
 {
     public const int TamanhoMaximoChave = 100;
     public const int TamanhoMaximoOperacao = 60;
+    public const int TamanhoHashCorpo = 64;
 
     private ChaveIdempotencia()
     {
@@ -22,7 +23,16 @@ public sealed class ChaveIdempotencia : TenantEntity
 
     public Guid RecursoId { get; private set; }
 
-    public static ChaveIdempotencia Criar(string operacao, string chave, Guid recursoId)
+    /// <summary>
+    /// SHA-256 (hex) do corpo da requisição que criou o recurso (R2-BE-13). Nulo nas chaves gravadas
+    /// antes de o hash existir: para elas vale a regra antiga (a chave sozinha identifica a operação).
+    /// </summary>
+    public string? HashCorpo { get; private set; }
+
+    public bool CorpoConfere(string? hashCorpo) =>
+        HashCorpo is null || hashCorpo is null || string.Equals(HashCorpo, hashCorpo, StringComparison.Ordinal);
+
+    public static ChaveIdempotencia Criar(string operacao, string chave, Guid recursoId, string? hashCorpo = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(operacao);
         ArgumentException.ThrowIfNullOrWhiteSpace(chave);
@@ -33,6 +43,9 @@ public sealed class ChaveIdempotencia : TenantEntity
         if (recursoId == Guid.Empty)
             throw new ArgumentException("Recurso é obrigatório.", nameof(recursoId));
 
-        return new ChaveIdempotencia { Operacao = operacao, Chave = chave.Trim(), RecursoId = recursoId };
+        if (hashCorpo is { Length: not TamanhoHashCorpo })
+            throw new ArgumentException("Hash do corpo inválido.", nameof(hashCorpo));
+
+        return new ChaveIdempotencia { Operacao = operacao, Chave = chave.Trim(), RecursoId = recursoId, HashCorpo = hashCorpo };
     }
 }

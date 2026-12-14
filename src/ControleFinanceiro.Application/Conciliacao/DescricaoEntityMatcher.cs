@@ -4,9 +4,7 @@ namespace ControleFinanceiro.Application.Conciliacao;
 
 public static class DescricaoEntityMatcher
 {
-    private static readonly Regex GatewayPrefix = new(
-        @"^(?:PAG|PAGTO|PAGSEGURO|MERCPAGO|MERCADOPAGO|MP|COMPRA|DEB|PGTO)\s*\*\s*",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static Regex GatewayPrefix => EstabelecimentoKey.PrefixoGateway();
 
     public static (Guid? Id, double Score) EncontrarMelhorMatch(
         string descricao,
@@ -15,7 +13,7 @@ public static class DescricaoEntityMatcher
         if (string.IsNullOrWhiteSpace(descricao) || entidades.Count == 0)
             return (null, 0);
 
-        var descNorm = EstabelecimentoKey.Normalizar(descricao);
+        var descNorm = EstabelecimentoKey.NormalizarLegado(descricao);
         var descLimpa = EstabelecimentoKey.Normalizar(GatewayPrefix.Replace(descricao, ""));
 
         if (descNorm.Length == 0 && descLimpa.Length == 0) return (null, 0);

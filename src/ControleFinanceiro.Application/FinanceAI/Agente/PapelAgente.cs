@@ -29,6 +29,11 @@ public sealed class PapelAgente(IAppDbContext db, ICurrentUser currentUser) : IP
                 return papel;
         }
 
+        // R2-BE-34: chave sem escopo de escrita opera como Visualizador — o executor recusa toda
+        // ferramenta que não seja de leitura, no MCP e no chat.
+        if (currentUser.AutenticadoPorApiKey && !EscopoApiKey.PermiteEscrita(currentUser.EscopoApiKey))
+            return PapelFamilia.Visualizador;
+
         return PapelDaCredencial(currentUser.Papel);
     }
 

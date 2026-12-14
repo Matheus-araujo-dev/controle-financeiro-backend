@@ -18,17 +18,15 @@ public sealed class RecorrenciaAppService(
     IContaPagarRecorrenciaService contaPagarRecorrenciaService,
     IContaReceberRecorrenciaService contaReceberRecorrenciaService,
     ILogger<RecorrenciaAppService> logger,
-    IClock clock)
+    IClock clock,
+    IAtomicOperation atomico)
 {
-    private static DateOnly HorizonteSeisMeses(DateOnly referencia)
-    {
-        var horizonte = referencia.AddMonths(6);
-        return new DateOnly(horizonte.Year, horizonte.Month, DateTime.DaysInMonth(horizonte.Year, horizonte.Month));
-    }
+    private Task<DateOnly> HorizonteDaFamiliaAsync(DateOnly referencia, CancellationToken cancellationToken) =>
+        HorizonteRecorrencia.LimiteDaFamiliaAsync(dbContext, referencia, cancellationToken);
 
     public async Task<GerarOcorrenciasResultResponse> GerarOcorrenciasRecorrentesNoMesAsync(DateOnly dataReferencia, CancellationToken cancellationToken)
     {
-        var ateData = HorizonteSeisMeses(dataReferencia);
+        var ateData = await HorizonteDaFamiliaAsync(dataReferencia, cancellationToken);
         logger.LogInformation(
             "Iniciando geração automática de recorrências — referência {Data}, horizonte até {AteData}.",
             dataReferencia, ateData);
@@ -166,7 +164,7 @@ public sealed class RecorrenciaAppService(
                 regra.Id, regra.TipoPeriodicidade, regra.TipoDia, regra.DiaOrdemMensal,
                 regra.DataInicio, regra.DataFim, regra.Ativa, regra.Encerrada, regra.PermiteEdicaoOcorrenciaIndividual, regra.Observacao,
                 "ContaPagar", conta.Id, conta.Descricao, conta.ValorLiquido,
-                recebedor.Nome, pagador.Nome)
+                recebedor.Nome, pagador.Nome, conta.RecebedorId, conta.PagadorId)
         ).FirstOrDefaultAsync(cancellationToken);
 
         if (pagar != null) return MapearRow(pagar);
@@ -185,7 +183,7 @@ public sealed class RecorrenciaAppService(
                 regra.Id, regra.TipoPeriodicidade, regra.TipoDia, regra.DiaOrdemMensal,
                 regra.DataInicio, regra.DataFim, regra.Ativa, regra.Encerrada, regra.PermiteEdicaoOcorrenciaIndividual, regra.Observacao,
                 "ContaReceber", conta.Id, conta.Descricao, conta.ValorLiquido,
-                pagador.Nome, recebedor.Nome)
+                pagador.Nome, recebedor.Nome, conta.PagadorId, conta.RecebedorId)
         ).FirstOrDefaultAsync(cancellationToken);
 
         return receber != null ? MapearRow(receber) : null;
@@ -205,10 +203,15 @@ public sealed class RecorrenciaAppService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        return (await ObterAsync(id, cancellationToken))!;
+        return await ObterAsync(id, cancellationToken)
+            ?? throw new KeyNotFoundException("Recorrência não encontrada.");
     }
 
-    public async Task<RecorrenciaListItemResponse> RetomarAsync(Guid id, CancellationToken cancellationToken)
+    /// <summary>R2-BE-41: reativar as contas e gerar as ocorrências novas é uma operação só.</summary>
+    public Task<RecorrenciaListItemResponse> RetomarAsync(Guid id, CancellationToken cancellationToken) =>
+        atomico.ExecutarAsync(() => RetomarNaTransacaoAsync(id, cancellationToken), cancellationToken);
+
+    private async Task<RecorrenciaListItemResponse> RetomarNaTransacaoAsync(Guid id, CancellationToken cancellationToken)
     {
         var regra = await dbContext.RegrasRecorrencia
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
@@ -225,7 +228,7 @@ public sealed class RecorrenciaAppService(
         foreach (var conta in receber) conta.RetomarAposPausaRecorrencia();
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        var ateData = HorizonteSeisMeses(hoje);
+        var ateData = await HorizonteDaFamiliaAsync(hoje, cancellationToken);
         if (regra.TipoLancamento == Domain.Financeiro.TipoLancamentoRecorrencia.ContaPagar)
         {
             await contaPagarRecorrenciaService.GerarPorRegraAsync(regra, ateData, cancellationToken);
@@ -235,7 +238,8 @@ public sealed class RecorrenciaAppService(
             await contaReceberRecorrenciaService.GerarPorRegraAsync(regra, ateData, cancellationToken);
         }
 
-        return (await ObterAsync(id, cancellationToken))!;
+        return await ObterAsync(id, cancellationToken)
+            ?? throw new KeyNotFoundException("Recorrência não encontrada.");
     }
 
     public async Task<RecorrenciaListItemResponse> EncerrarAsync(Guid id, CancellationToken cancellationToken)
@@ -249,7 +253,8 @@ public sealed class RecorrenciaAppService(
             regra.Encerrar(hoje < regra.DataInicio ? regra.DataInicio : hoje);
             await dbContext.SaveChangesAsync(cancellationToken);
         }
-        return (await ObterAsync(id, cancellationToken))!;
+        return await ObterAsync(id, cancellationToken)
+            ?? throw new KeyNotFoundException("Recorrência não encontrada.");
     }
 
     private Task<List<RecorrenciaRow>> ConsultarOrigensPagarAsync(
@@ -282,7 +287,7 @@ public sealed class RecorrenciaAppService(
                 regra.Id, regra.TipoPeriodicidade, regra.TipoDia, regra.DiaOrdemMensal,
                 regra.DataInicio, regra.DataFim, regra.Ativa, regra.Encerrada, regra.PermiteEdicaoOcorrenciaIndividual, regra.Observacao,
                 "ContaPagar", conta.Id, conta.Descricao, conta.ValorLiquido,
-                recebedor.Nome, pagador.Nome);
+                recebedor.Nome, pagador.Nome, conta.RecebedorId, conta.PagadorId);
 
         return consulta.ToListAsync(cancellationToken);
     }
@@ -317,7 +322,7 @@ public sealed class RecorrenciaAppService(
                 regra.Id, regra.TipoPeriodicidade, regra.TipoDia, regra.DiaOrdemMensal,
                 regra.DataInicio, regra.DataFim, regra.Ativa, regra.Encerrada, regra.PermiteEdicaoOcorrenciaIndividual, regra.Observacao,
                 "ContaReceber", conta.Id, conta.Descricao, conta.ValorLiquido,
-                pagador.Nome, recebedor.Nome);
+                pagador.Nome, recebedor.Nome, conta.PagadorId, conta.RecebedorId);
 
         return consulta.ToListAsync(cancellationToken);
     }
@@ -350,7 +355,9 @@ public sealed class RecorrenciaAppService(
             row.ValorLiquido,
             row.PessoaPrincipalNome,
             row.PessoaSecundariaNome,
-            row.Encerrada);
+            row.Encerrada,
+            row.PessoaPrincipalId,
+            row.PessoaSecundariaId);
     }
 
     private sealed record RecorrenciaRow(
@@ -369,5 +376,7 @@ public sealed class RecorrenciaAppService(
         string Descricao,
         decimal ValorLiquido,
         string PessoaPrincipalNome,
-        string? PessoaSecundariaNome);
+        string? PessoaSecundariaNome,
+        Guid PessoaPrincipalId,
+        Guid? PessoaSecundariaId);
 }

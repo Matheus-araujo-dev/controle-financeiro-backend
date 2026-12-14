@@ -27,6 +27,11 @@ public sealed class ApiKeyAppService(
     {
         var familiaId = ExigirFamiliaAdministrada();
         var expiraEm = ValidarExpiracao(request.ExpiraEmUtc);
+        var escopo = string.IsNullOrWhiteSpace(request.Escopo)
+            ? EscopoApiKey.Escrita
+            : EscopoApiKey.Normalizar(request.Escopo)
+                ?? throw Common.Validation.ValidationExceptionFactory.Create(
+                    "Escopo", "Escopo inválido. Use Leitura, Escrita ou Worker.");
 
         var rawKey = GenerateRawKey();
         var keyHash = HashKey(rawKey);
@@ -37,7 +42,8 @@ public sealed class ApiKeyAppService(
             keyHash,
             keyPrefix,
             familiaId,
-            expiraEmUtc: expiraEm);
+            expiraEmUtc: expiraEm,
+            escopo: escopo);
 
         dbContext.ApiKeys.Add(apiKey);
         await dbContext.SaveChangesAsync(ct);
@@ -50,7 +56,8 @@ public sealed class ApiKeyAppService(
             familiaId,
             apiKey.Papel,
             apiKey.ExpiraEmUtc,
-            apiKey.CreatedAtUtc);
+            apiKey.CreatedAtUtc,
+            apiKey.Escopo);
     }
 
     public async Task<IReadOnlyList<ApiKeyResponse>> ListarAsync(CancellationToken ct)
@@ -69,7 +76,8 @@ public sealed class ApiKeyAppService(
                 k.Ativo,
                 k.ExpiraEmUtc,
                 k.UltimoUsoEmUtc,
-                k.CreatedAtUtc))
+                k.CreatedAtUtc,
+                k.Escopo))
             .ToListAsync(ct);
     }
 

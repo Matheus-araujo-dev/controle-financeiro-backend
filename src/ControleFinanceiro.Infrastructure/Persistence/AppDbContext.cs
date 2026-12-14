@@ -151,6 +151,8 @@ public sealed class AppDbContext(
 
     public DbSet<ItemConciliacao> ItensConciliacao => Set<ItemConciliacao>();
 
+    public DbSet<ImportacaoFatura> ImportacoesFatura => Set<ImportacaoFatura>();
+
     public DbSet<Usuario> Usuarios => Set<Usuario>();
 
     public DbSet<Familia> Familias => Set<Familia>();
@@ -163,10 +165,17 @@ public sealed class AppDbContext(
 
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
 
+    /// <summary>
+    /// Versão síncrona: só o repositório de chaves do Data Protection (EF Core) a usa, e ele não tem
+    /// alternativa assíncrona. As guardas consultam o banco de forma assíncrona; aqui são aguardadas
+    /// de forma bloqueante (R2-BE-18, mantido de propósito). O código do produto usa SaveChangesAsync.
+    /// </summary>
     public override int SaveChanges()
     {
         GarantirCompetenciasAbertasAsync(CancellationToken.None).GetAwaiter().GetResult();
         SincronizarFaturasCartaoAsync(CancellationToken.None).GetAwaiter().GetResult();
+        SincronizarPlanosAsync(CancellationToken.None).GetAwaiter().GetResult();
+        MarcarContasComRateioAlterado();
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
         return base.SaveChanges();
@@ -176,9 +185,69 @@ public sealed class AppDbContext(
     {
         await GarantirCompetenciasAbertasAsync(cancellationToken);
         await SincronizarFaturasCartaoAsync(cancellationToken);
+        await SincronizarPlanosAsync(cancellationToken);
+        MarcarContasComRateioAlterado();
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
         return await base.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// R2-BE-08: a conta a pagar gerada por uma parcela de plano mantém o plano coerente em qualquer
+    /// caminho de escrita (tela, lote, agente, conciliação): pagar conta o aporte, estornar desfaz o
+    /// aporte, cancelar ou excluir devolve a parcela.
+    /// </summary>
+    private async Task SincronizarPlanosAsync(CancellationToken cancellationToken)
+    {
+        foreach (var entry in ChangeTracker.Entries<ContaPagar>().ToList())
+        {
+            if (entry.State is not (EntityState.Modified or EntityState.Deleted))
+            {
+                continue;
+            }
+
+            var planoId = entry.Property(x => x.PlanoId).OriginalValue ?? entry.Entity.PlanoId;
+            if (!planoId.HasValue)
+            {
+                continue;
+            }
+
+            var statusAntes = entry.Property(x => x.StatusContaId).OriginalValue;
+            Guid? statusDepois = entry.State == EntityState.Deleted ? null : entry.Entity.StatusContaId;
+            if (statusAntes == statusDepois)
+            {
+                continue;
+            }
+
+            var pagaAntes = statusAntes == StatusConta.LiquidadaId;
+            var pagaDepois = statusDepois == StatusConta.LiquidadaId;
+            var ativaAntes = statusAntes != StatusConta.CanceladaId;
+            var ativaDepois = statusDepois.HasValue && statusDepois != StatusConta.CanceladaId;
+            if (pagaAntes == pagaDepois && ativaAntes == ativaDepois)
+            {
+                continue;
+            }
+
+            var plano = await Planos.FindAsync([planoId.Value], cancellationToken);
+            if (plano is null)
+            {
+                continue;
+            }
+
+            if (pagaAntes && !pagaDepois)
+            {
+                plano.EstornarAportePago(entry.Property(x => x.ValorOriginal).OriginalValue);
+            }
+            else if (!pagaAntes && pagaDepois)
+            {
+                plano.RegistrarAportePago(entry.Entity.ValorOriginal);
+            }
+
+            if (ativaAntes && !ativaDepois)
+            {
+                plano.ReverterParcela();
+            }
+        }
     }
 
     private static readonly HashSet<string> PropriedadesDeItemDeFatura =
@@ -370,8 +439,15 @@ public sealed class AppDbContext(
 
             aplicarFiltro.Invoke(this, [modelBuilder]);
 
-            modelBuilder.Entity(entityType.ClrType)
-                .HasIndex(nameof(ITenantEntity.FamiliaId));
+            // R2-BE-36: um índice composto (sem filtro) que começa por FamiliaId já atende às consultas
+            // só por família; o índice isolado seria custo de escrita sem ganho.
+            var jaTemIndicePorFamilia = entityType.GetIndexes().Any(i =>
+                i.Properties[0].Name == nameof(ITenantEntity.FamiliaId) && i.GetFilter() is null);
+            if (!jaTemIndicePorFamilia)
+            {
+                modelBuilder.Entity(entityType.ClrType)
+                    .HasIndex(nameof(ITenantEntity.FamiliaId));
+            }
         }
     }
 
@@ -403,6 +479,35 @@ public sealed class AppDbContext(
             }
 
             entry.Property(ConcurrencyStampProperty).CurrentValue = Guid.NewGuid();
+        }
+    }
+
+    /// <summary>
+    /// R2-BE-17: os rateios não são mapeados na conta (<c>Ignore(Rateios)</c>); quando só eles mudam,
+    /// a conta rastreada continuaria "Unchanged" e a gravação não renovaria o token de concorrência
+    /// nem a data de alteração. Marca só <c>UpdatedAtUtc</c>, em vez de forçar a linha inteira como
+    /// modificada (o que inflava o UPDATE e a trilha de auditoria).
+    /// </summary>
+    private void MarcarContasComRateioAlterado()
+    {
+        var contaIds = ChangeTracker.Entries<RateioContaGerencial>()
+            .Where(e => e.State is EntityState.Added or EntityState.Deleted or EntityState.Modified)
+            .Select(e => e.Entity.ContaPagarId ?? e.Entity.ContaReceberId)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .ToHashSet();
+        if (contaIds.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var entry in ChangeTracker.Entries<AuditableEntity>())
+        {
+            if (entry.State == EntityState.Unchanged && entry.Entity is ContaPagar or ContaReceber &&
+                contaIds.Contains(entry.Entity.Id))
+            {
+                entry.Property(nameof(AuditableEntity.UpdatedAtUtc)).IsModified = true;
+            }
         }
     }
 
@@ -529,7 +634,29 @@ public sealed class AppDbContext(
             occurredAtUtc,
             userId,
             AuditTrailSerializer.Sanitize(entityName, beforeJson),
-            AuditTrailSerializer.Sanitize(entityName, afterJson));
+            AuditTrailSerializer.Sanitize(entityName, afterJson),
+            FamiliaDoRegistro(entry));
+    }
+
+    /// <summary>Família dona do registro auditado: a coluna FamiliaId da entidade ou a própria família.</summary>
+    private static Guid? FamiliaDoRegistro(
+        Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<AuditableEntity> entry)
+    {
+        if (entry.Entity is Familia familia)
+        {
+            return familia.Id;
+        }
+
+        var propriedade = entry.Metadata.FindProperty(nameof(ITenantEntity.FamiliaId));
+        if (propriedade is null)
+        {
+            return null;
+        }
+
+        var valor = entry.State == EntityState.Deleted
+            ? entry.OriginalValues[propriedade]
+            : entry.CurrentValues[propriedade];
+        return valor is Guid id && id != Guid.Empty ? id : null;
     }
 
     private sealed class DefaultClock : IClock

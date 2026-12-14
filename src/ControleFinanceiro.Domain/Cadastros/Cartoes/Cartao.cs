@@ -32,6 +32,9 @@ public sealed class Cartao : TenantEntity
 
     public Guid? FormaPagamentoPadraoFaturaId { get; private set; }
 
+    /// <summary>Pagador sugerido nas compras deste cartão ao importar a fatura (R2-IMP-08). Opcional.</summary>
+    public Guid? PagadorPadraoId { get; private set; }
+
     public static Cartao Criar(
         string nome,
         string bandeira,
@@ -44,7 +47,8 @@ public sealed class Cartao : TenantEntity
         string? icone = null,
         string? cor = null,
         Guid? recebedorPadraoFaturaId = null,
-        Guid? formaPagamentoPadraoFaturaId = null)
+        Guid? formaPagamentoPadraoFaturaId = null,
+        Guid? pagadorPadraoId = null)
     {
         var cartao = new Cartao();
         cartao.Atualizar(
@@ -59,7 +63,8 @@ public sealed class Cartao : TenantEntity
             icone,
             cor,
             recebedorPadraoFaturaId,
-            formaPagamentoPadraoFaturaId);
+            formaPagamentoPadraoFaturaId,
+            pagadorPadraoId);
 
         return cartao;
     }
@@ -76,7 +81,8 @@ public sealed class Cartao : TenantEntity
         string? icone = null,
         string? cor = null,
         Guid? recebedorPadraoFaturaId = null,
-        Guid? formaPagamentoPadraoFaturaId = null)
+        Guid? formaPagamentoPadraoFaturaId = null,
+        Guid? pagadorPadraoId = null)
     {
         if (string.IsNullOrWhiteSpace(nome))
         {
@@ -117,5 +123,6 @@ public sealed class Cartao : TenantEntity
         Cor = string.IsNullOrWhiteSpace(cor) ? null : cor.Trim();
         RecebedorPadraoFaturaId = recebedorPadraoFaturaId == Guid.Empty ? null : recebedorPadraoFaturaId;
         FormaPagamentoPadraoFaturaId = formaPagamentoPadraoFaturaId == Guid.Empty ? null : formaPagamentoPadraoFaturaId;
+        PagadorPadraoId = pagadorPadraoId == Guid.Empty ? null : pagadorPadraoId;
     }
 }

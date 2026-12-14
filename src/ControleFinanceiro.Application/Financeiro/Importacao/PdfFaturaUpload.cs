@@ -12,6 +12,39 @@ public static class PdfFaturaUpload
     public const long MaxRequestBytes = MaxBytes + 1024 * 1024;
     public const string MensagemLimite = "O PDF deve ter até 20 MB.";
 
+    /// <summary>Teto de CSV, TXT e OFX de fatura: o mesmo do endpoint de prévia.</summary>
+    public const long MaxBytesTexto = 5L * 1024 * 1024;
+    public const string MensagemLimiteTexto = "O arquivo CSV ou OFX deve ter até 5 MB.";
+
+    /// <summary>
+    /// Copia o envio para um arquivo temporário (apagado ao fechar), recusando o que passar do limite
+    /// antes de qualquer leitura pelo parser.
+    /// </summary>
+    public static async Task<FileStream> BufferizarAsync(Stream arquivo, long limite, Exception limiteExcedido, CancellationToken ct)
+    {
+        var buffer = new FileStream(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()),
+            FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920,
+            FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+        try
+        {
+            var chunk = new byte[81920];
+            int read;
+            while ((read = await arquivo.ReadAsync(chunk, ct)) > 0)
+            {
+                if (buffer.Length + read > limite) throw limiteExcedido;
+                await buffer.WriteAsync(chunk.AsMemory(0, read), ct);
+            }
+
+            buffer.Position = 0;
+            return buffer;
+        }
+        catch
+        {
+            await buffer.DisposeAsync();
+            throw;
+        }
+    }
+
     /// <summary>A especificação admite bytes antes do cabeçalho, dentro do primeiro KB.</summary>
     private const int JanelaCabecalho = 1024;
 

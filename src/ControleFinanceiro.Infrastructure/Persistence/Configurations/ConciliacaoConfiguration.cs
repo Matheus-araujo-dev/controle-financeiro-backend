@@ -18,6 +18,8 @@ public sealed class ConciliacaoConfiguration : IEntityTypeConfiguration<Concilia
         builder.Property(x => x.HashArquivo).HasMaxLength(64);
         builder.Property(x => x.AvisoLeitura).HasMaxLength(2000);
         builder.Property(x => x.TotalDocumento).HasPrecision(18, 2);
+        builder.Property(x => x.DiferencaLeitura).HasPrecision(18, 2);
+        builder.Property(x => x.LeituraParcial).HasDefaultValue(false);
         builder.HasIndex(x => new { x.FamiliaId, x.FaturaId, x.HashArquivo }).IsUnique();
         builder.HasOne<ControleFinanceiro.Domain.Financeiro.FaturaCartao>().WithMany()
             .HasForeignKey(x => x.FaturaId).OnDelete(DeleteBehavior.Restrict);

@@ -137,10 +137,7 @@ public sealed class FaturaIntegridadeTests(CustomWebApplicationFactory factory)
             "CLIENTE EXEMPLO - VISA", "XXXX.XXXX.XXXX.1111", "05/03", "MERCADO", "150,00", "06/03", "PADARIA", "80,00"];
         for (var n = 0; n < lines.Length; n++)
             page.AddText(lines[n], 10, new UglyToad.PdfPig.Core.PdfPoint(40, 800 - n * 15), font);
-        using var form = new MultipartFormDataContent();
-        form.Add(new ByteArrayContent(builder.Build()), "arquivo", "bradesco.pdf");
-        var upload = await client.PostAsync($"/api/v1/faturas/{faturaId}/conciliacoes", form);
-        upload.StatusCode.Should().Be(HttpStatusCode.OK, await upload.Content.ReadAsStringAsync());
+        await ImportacaoFaturaTestes.AbrirRevisaoAsync(factory, client, builder.Build(), "bradesco.pdf", faturaId: faturaId);
 
         (await TotaisDasFaturasAsync()).Should().Equal(("2026-04", 150m));
     }

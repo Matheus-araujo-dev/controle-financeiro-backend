@@ -22,9 +22,16 @@ public sealed class ConciliacaoSugestaoService(
     internal static IEnumerable<ItemConciliacao[]> EmLotes(IReadOnlyList<ItemConciliacao> itens) =>
         itens.Chunk(TamanhoLote);
 
-    public async Task<SugestoesConciliacaoResponse?> SugerirAsync(Guid faturaId, Guid sessionId, CancellationToken ct)
+    /// <summary>
+    /// Sugestões para os itens pendentes que memória e histórico não resolveram
+    /// (<see cref="MemoriaEstabelecimentoAppService.ConsultarAsync"/>). Com <paramref name="limite"/>,
+    /// o tempo total gasto com o modelo de linguagem é limitado: os lotes que não couberem caem no
+    /// casamento por nome de recebedor, sem falhar nem segurar o chamador (envio do arquivo).
+    /// </summary>
+    public async Task<SugestoesConciliacaoResponse?> SugerirAsync(Guid faturaId, Guid sessionId, CancellationToken ct, TimeSpan? limite = null)
     {
-        var familiaId = currentUser.FamiliaId
+        // No processamento em segundo plano não há usuário corrente: vale o workspace do contexto.
+        var familiaId = db.WorkspaceCorrente ?? currentUser.FamiliaId
             ?? throw new InvalidOperationException("Família não identificada.");
 
         var session = await db.Conciliacoes.AsNoTracking().Include(x => x.Itens)
@@ -96,9 +103,20 @@ public sealed class ConciliacaoSugestaoService(
         var responsaveisValidos = responsaveis.Select(r => r.Id).ToHashSet();
         var sugestoes = new List<SugestaoItemConciliacaoResponse>();
 
+        using var limiteCts = limite is null ? null : CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limiteCts?.CancelAfter(limite!.Value);
+        var llmCt = limiteCts?.Token ?? ct;
+        var tempoEsgotado = false;
+
         // CC-06: um lote que falha cai na heurística sem descartar as sugestões dos demais.
         foreach (var lote in EmLotes(semPreferencia))
         {
+            if (tempoEsgotado)
+            {
+                sugestoes.AddRange(FallbackHeuristico(lote, heuristicMatches).Sugestoes);
+                continue;
+            }
+
             var itensTexto = string.Join("\n", lote.Select(i =>
                 $"- itemId:{i.Id} | descricao:\"{i.Descricao}\" | valor:{i.Valor} | data:{i.Data:yyyy-MM-dd}"));
 
@@ -110,9 +128,15 @@ public sealed class ConciliacaoSugestaoService(
             try
             {
                 var request = new LlmRequest(LlmModelTier.Fast, systemPrompt, messages);
-                var completion = await llmClient.CompleteAsync(request, ct);
+                var completion = await llmClient.CompleteAsync(request, llmCt);
                 var result = ParseSugestoes(completion.Text, lote, categoriasValidas, recebedoresValidos, responsaveisValidos);
                 sugestoes.AddRange(EnriquecerComHeuristica(result, heuristicMatches).Sugestoes);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && limiteCts is { IsCancellationRequested: true })
+            {
+                tempoEsgotado = true;
+                logger.LogWarning("Sugestões de conciliação via IA excederam o limite de {Limite}s; os itens restantes ficam sem sugestão de IA", limite!.Value.TotalSeconds);
+                sugestoes.AddRange(FallbackHeuristico(lote, heuristicMatches).Sugestoes);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -149,8 +173,8 @@ public sealed class ConciliacaoSugestaoService(
         var sugestoes = itens.Select(i =>
         {
             if (!heuristicMatches.TryGetValue(i.Id, out var match) || match.Id is null || match.Score < 0.7)
-                return new SugestaoItemConciliacaoResponse(i.Id, null, null, null, null, 0);
-            return new SugestaoItemConciliacaoResponse(i.Id, null, match.Id, null, null, match.Score);
+                return new SugestaoItemConciliacaoResponse(i.Id, null, null, null, null, 0, OrigemSugestaoFatura.Cadastro);
+            return new SugestaoItemConciliacaoResponse(i.Id, null, match.Id, null, null, match.Score, OrigemSugestaoFatura.Cadastro);
         }).ToList();
         return new(sugestoes);
     }

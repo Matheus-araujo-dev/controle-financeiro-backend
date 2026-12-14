@@ -43,6 +43,11 @@ public sealed class CartaoConfiguration : IEntityTypeConfiguration<Cartao>
             .HasForeignKey(x => x.RecebedorPadraoFaturaId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne<ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa>()
+            .WithMany()
+            .HasForeignKey(x => x.PagadorPadraoId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasOne<ControleFinanceiro.Domain.Cadastros.FormasPagamento.FormaPagamento>()
             .WithMany()
             .HasForeignKey(x => x.FormaPagamentoPadraoFaturaId)

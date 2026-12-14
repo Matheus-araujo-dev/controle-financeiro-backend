@@ -296,7 +296,7 @@ public sealed class FerramentasEscritaDelegadasTests(CustomWebApplicationFactory
         }
     }
 
-    // ── confirmar_importacao_fatura: delega ao ImportacaoFaturaService (INT-07) ──
+    // ── confirmar_importacao_fatura: delega ao fluxo único de importação (INT-07) ──
 
     private async Task<JsonObject> ConfirmarLegadaAsync(IServiceProvider services, string ferramenta, object argumentos)
     {
@@ -307,12 +307,16 @@ public sealed class FerramentasEscritaDelegadasTests(CustomWebApplicationFactory
         return await ChamarAsync(services, ferramenta, comCodigo.ToJsonString());
     }
 
-    private static object ImportacaoDe(string dataCompra, string vencimento, params (string Descricao, decimal Valor)[] itens) => new
+    private static object ImportacaoDe(string dataCompra, string vencimento, params (string Descricao, decimal Valor)[] itens) =>
+        ImportacaoDe(dataCompra, vencimento, "Cliente Fase 3", itens);
+
+    private static object ImportacaoDe(string dataCompra, string vencimento, string? pagadorNome, (string Descricao, decimal Valor)[] itens) => new
     {
         cartaoNome = "Cartao Fase 3",
         dataVencimentoFatura = vencimento,
         recebedorNome = "Fornecedor Fase 3",
         contaGerencialNome = "Despesa Operacional",
+        pagadorNome,
         itens = itens.Select(i => new { dataTransacao = dataCompra, descricao = i.Descricao, valor = i.Valor }).ToArray()
     };
 
@@ -359,6 +363,152 @@ public sealed class FerramentasEscritaDelegadasTests(CustomWebApplicationFactory
             repetida["duplicadas"]!.GetValue<int>().Should().Be(1);
             var db = segundo.ServiceProvider.GetRequiredService<IAppDbContext>();
             (await db.ContasPagar.AsNoTracking().CountAsync(c => c.CartaoId == f.CartaoId && c.Descricao == "LIVRARIA")).Should().Be(1);
+        }
+    }
+
+    // Fluxo único: a ferramenta abre a mesma revisão da tela e cria as contas pelo lote — parcelas
+    // futuras, pagador e vínculo com a fatura seguem as regras da revisão.
+    [Fact]
+    public async Task ConfirmarImportacaoFatura_UsaOFluxoUnico_CriaRevisaoParcelasFuturasEPagador()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            var data = DateOnly.Parse(DateTime.UtcNow.AddMonths(2).ToString("yyyy-MM-05"));
+            var vencimento = new DateOnly(data.Year, data.Month, 20);
+            var argumentos = new
+            {
+                cartaoNome = "Cartao Fase 3",
+                dataVencimentoFatura = vencimento.ToString("dd/MM/yyyy"),
+                recebedorNome = "Fornecedor Fase 3",
+                contaGerencialNome = "Despesa Operacional",
+                pagadorNome = "Cliente Fase 3",
+                itens = new[] { new { dataTransacao = data.ToString("dd/MM/yyyy"), descricao = "MAGAZINE", valor = 100m, numeroParcela = 2, quantidadeParcelas = 4 } }
+            };
+
+            var resposta = await ConfirmarLegadaAsync(scope.ServiceProvider, "confirmar_importacao_fatura", argumentos);
+
+            resposta["sucesso"]!.GetValue<bool>().Should().BeTrue(resposta.ToJsonString());
+            resposta["criadas"]!.GetValue<int>().Should().Be(1);
+            var faturaId = resposta["faturaId"]!.GetValue<Guid>();
+            var conciliacaoId = resposta["conciliacaoId"]!.GetValue<Guid>();
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var contas = await db.ContasPagar.AsNoTracking().Where(c => c.CartaoId == f.CartaoId).OrderBy(c => c.NumeroParcela).ToListAsync();
+            contas.Select(c => c.NumeroParcela).Should().Equal(2, 3, 4);
+            contas.Should().OnlyContain(c => c.PagadorId == f.PagadorId && c.RecebedorId == f.RecebedorId && c.QuantidadeParcelas == 4);
+            contas[0].FaturaCartaoId.Should().Be(faturaId);
+            contas[0].DataVencimento.Should().Be(vencimento);
+            (await db.Conciliacoes.AsNoTracking().SingleAsync(c => c.Id == conciliacaoId)).FaturaId.Should().Be(faturaId);
+            (await db.ItensConciliacao.AsNoTracking().SingleAsync(i => i.ConciliacaoId == conciliacaoId)).ContaPagarVinculadaId.Should().Be(contas[0].Id);
+        }
+    }
+
+    [Fact]
+    public async Task ConfirmarImportacaoFatura_SemPagador_UsaOPadraoDoCartaoOuPedeOPagador()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            var data = DateOnly.Parse(DateTime.UtcNow.AddMonths(2).ToString("yyyy-MM-05"));
+            var vencimento = new DateOnly(data.Year, data.Month, 20).ToString("dd/MM/yyyy");
+
+            // Sem pagador informado, memorizado nem padrão no cartão (e com mais de um pagador na família): não cria.
+            var semPagador = await ConfirmarLegadaAsync(scope.ServiceProvider, "confirmar_importacao_fatura",
+                ImportacaoDe(data.ToString("dd/MM/yyyy"), vencimento, null, [("PADARIA", 30m)]));
+            semPagador["criadas"]!.GetValue<int>().Should().Be(0, semPagador.ToJsonString());
+            semPagador.ToJsonString().Should().Contain("pagador");
+
+            await using (var ajuste = NovoEscopo())
+            {
+                var db = ajuste.ServiceProvider.GetRequiredService<IAppDbContext>();
+                var cartao = await db.Cartoes.SingleAsync(c => c.Id == f.CartaoId);
+                cartao.Atualizar(cartao.Nome, cartao.Bandeira, cartao.NumeroFinal, cartao.DiaFechamentoFatura, cartao.DiaVencimentoFatura,
+                    cartao.ContaBancariaPagamentoPadraoId, cartao.LimiteCredito, cartao.Ativo, cartao.Icone, cartao.Cor,
+                    cartao.RecebedorPadraoFaturaId, cartao.FormaPagamentoPadraoFaturaId, f.PagadorId);
+                await db.SaveChangesAsync();
+            }
+
+            await using var segundo = NovoEscopo();
+            var comPadrao = await ConfirmarLegadaAsync(segundo.ServiceProvider, "confirmar_importacao_fatura",
+                ImportacaoDe(data.ToString("dd/MM/yyyy"), vencimento, null, [("PADARIA", 30m)]));
+            comPadrao["criadas"]!.GetValue<int>().Should().Be(1, comPadrao.ToJsonString());
+            var verificacao = segundo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await verificacao.ContasPagar.AsNoTracking().SingleAsync(c => c.Descricao == "PADARIA")).PagadorId.Should().Be(f.PagadorId);
+        }
+    }
+
+    [Fact]
+    public async Task ImportarFaturaCartao_Previa_SegueAsRegrasDoFluxoUnico_SemGravarNada()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var dataCompra = DateTime.UtcNow.AddMonths(2).ToString("yyyy-MM-05");
+            await CriarCompraCartaoAsync(client, f, "Mercado lançado à mão", 120m, dataCompra);
+            var data = DateOnly.Parse(dataCompra);
+            var vencimento = new DateOnly(data.Year, data.Month, 20).ToString("dd/MM/yyyy");
+
+            var previa = await ChamarAsync(scope.ServiceProvider, "importar_fatura_cartao", new
+            {
+                cartaoNome = "Cartao Fase 3",
+                dataVencimentoFatura = vencimento,
+                itens = new[]
+                {
+                    new { dataTransacao = data.ToString("dd/MM/yyyy"), descricao = "MERCADO XYZ", valor = 120m },
+                    new { dataTransacao = data.ToString("dd/MM/yyyy"), descricao = "POSTO ABC", valor = 90m },
+                }
+            });
+
+            previa["totalItens"]!.GetValue<int>().Should().Be(2, previa.ToJsonString());
+            previa["novos"]!.GetValue<int>().Should().Be(2);
+            previa["possiveisDuplicatas"]!.GetValue<int>().Should().Be(1);
+            previa["itens"]!.AsArray().Single(i => i!["descricao"]!.GetValue<string>() == "MERCADO XYZ")!["possivelDuplicata"]!.GetValue<bool>().Should().BeTrue();
+            await using var novo = NovoEscopo();
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.Conciliacoes.AsNoTracking().CountAsync()).Should().Be(0, "a prévia é somente leitura");
+            (await db.ContasPagar.AsNoTracking().CountAsync(c => c.CartaoId == f.CartaoId)).Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task IniciarConciliacaoFatura_ComArquivoAnexado_DetectaCartaoEFaturaEAbreARevisao()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            var caminho = Path.Combine(Path.GetTempPath(), $"fatura-{Guid.NewGuid():N}.csv");
+            await File.WriteAllTextAsync(caminho, "data,descricao,valor\n2026-04-05,PADARIA,\"35,90\"\n2026-04-06,POSTO,\"90,00\"");
+            try
+            {
+                var tool = scope.ServiceProvider.GetServices<IFinanceTool>().Single(t => t.Name == "iniciar_conciliacao_fatura");
+                var contexto = Contexto() with { ArquivoAnexoPath = caminho, ArquivoAnexoNome = "fatura.csv" };
+
+                var resposta = JsonNode.Parse(await tool.ExecuteAsync("{}", contexto, CancellationToken.None))!.AsObject();
+
+                resposta["erro"].Should().BeNull(resposta.ToJsonString());
+                resposta["cartao"]!.GetValue<string>().Should().Be("Cartao Fase 3");
+                resposta["vencimento"]!.GetValue<string>().Should().Be("20/04/2026");
+                resposta["faturaCriada"]!.GetValue<bool>().Should().BeTrue();
+                resposta["resumo"]!["pendentes"]!.GetValue<int>().Should().Be(2);
+                var conciliacaoId = resposta["conciliacaoId"]!.GetValue<Guid>();
+                await using var novo = NovoEscopo();
+                var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+                var fatura = await db.FaturasCartao.AsNoTracking().SingleAsync();
+                fatura.CartaoId.Should().Be(f.CartaoId);
+                (await db.Conciliacoes.AsNoTracking().SingleAsync(c => c.Id == conciliacaoId)).FaturaId.Should().Be(fatura.Id);
+
+                // Sem arquivo anexado e com cartão desconhecido: erro para o agente, nada criado.
+                var semArquivo = JsonNode.Parse(await tool.ExecuteAsync("{}", Contexto(), CancellationToken.None))!.AsObject();
+                semArquivo["erro"].Should().NotBeNull();
+                var cartaoErrado = JsonNode.Parse(await tool.ExecuteAsync("""{"cartaoNome":"Inexistente"}""", contexto, CancellationToken.None))!.AsObject();
+                cartaoErrado["cartoesDisponiveis"].Should().NotBeNull(cartaoErrado.ToJsonString());
+            }
+            finally
+            {
+                File.Delete(caminho);
+            }
         }
     }
 

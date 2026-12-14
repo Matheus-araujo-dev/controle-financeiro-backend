@@ -18,6 +18,13 @@ public sealed class MemoriaEstabelecimento : TenantEntity
         return new() { CartaoId = cartaoId, Chave = chave.Trim() };
     }
 
+    /// <summary>Troca a chave quando a regra de normalização do estabelecimento muda (rodada 2).</summary>
+    public void RenomearChave(string chave)
+    {
+        if (string.IsNullOrWhiteSpace(chave) || chave.Length > 500) throw new ArgumentException("Estabelecimento é obrigatório.");
+        Chave = chave.Trim();
+    }
+
     public void AplicarDecisao(IReadOnlyDictionary<string, string> campos)
     {
         if (campos.Count == 0) throw new ArgumentException("Informe ao menos um campo confirmado.");

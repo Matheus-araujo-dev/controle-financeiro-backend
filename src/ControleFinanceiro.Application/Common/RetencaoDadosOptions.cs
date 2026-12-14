@@ -15,4 +15,10 @@ public sealed class RetencaoDadosOptions
 
     /// <summary>Arquivos recebidos para importação (WhatsApp/upload) mais antigos que isto são apagados.</summary>
     public int ArquivosImportacaoDias { get; init; } = 90;
+
+    /// <summary>
+    /// Registros de envio de fatura já terminados (concluídos, com falha ou cancelados) mais antigos
+    /// que isto são apagados. A fatura e a revisão abertas pelo envio ficam.
+    /// </summary>
+    public int ImportacoesFaturaTerminadasDias { get; init; } = 30;
 }

@@ -218,7 +218,21 @@ public sealed class OrcamentoAppService(
             meta.Atualizar(request.ValorMeta);
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ConflitoDeGravacaoConcorrente.Eh(ex))
+        {
+            // R2-BE-29: outra chamada criou a meta da mesma conta/competência entre a leitura e a
+            // gravação (índice único). O upsert vira atualização da meta que venceu.
+            dbContext.LimparChangeTracker();
+            meta = await dbContext.MetasOrcamento.SingleAsync(
+                m => m.ContaGerencialId == request.ContaGerencialId && m.Competencia == competencia,
+                cancellationToken);
+            meta.Atualizar(request.ValorMeta);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
 
         return new MetaOrcamentoResponse(meta.Id, meta.ContaGerencialId, meta.Competencia, meta.ValorMeta);
     }

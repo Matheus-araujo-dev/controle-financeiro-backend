@@ -73,6 +73,12 @@ public sealed class Usuario : AuditableEntity
     /// O GoogleSubject recebe um valor próprio do usuário: a coluna tem índice único e um valor
     /// comum a todos os anonimizados fazia o segundo pedido de exclusão falhar.
     /// </summary>
+    /// <summary>
+    /// R2-BE-40: o Google confirmou este e-mail para outra conta (endereço reatribuído ou conta
+    /// recriada). O cadastro antigo continua existindo, mas deixa de responder pelo e-mail.
+    /// </summary>
+    public void LiberarEmail() => Email = $"email-reatribuido-{Id:N}@anonimizado.local";
+
     public void AnonimizarDados(string emailAnonimizado)
     {
         Email = emailAnonimizado;

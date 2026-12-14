@@ -57,6 +57,8 @@ public sealed class TenantIsolationRotasTests(TenantIsolationRotasTests.CenarioD
         ["compra-planejada"] = a => $"/api/v1/compras-planejadas/{a.CompraPlanejadaId}",
         ["conciliacao"] = a => $"/api/v1/conciliacoes/{a.ConciliacaoId}",
         ["anexo-conteudo"] = a => $"/api/v1/anexos/{a.AnexoId}/conteudo",
+        ["importacao-fatura"] = a => $"/api/v1/faturas/importacoes/{a.ImportacaoFaturaId}",
+        ["revisao-fatura"] = a => $"/api/v1/faturas/{a.FaturaId}/conciliacoes/{a.RevisaoFaturaId}",
     };
 
     private static readonly string[] Listagens =
@@ -151,6 +153,40 @@ public sealed class TenantIsolationRotasTests(TenantIsolationRotasTests.CenarioD
             a => $"/api/v1/conciliacoes/{a.ConciliacaoId}"),
         ["anexo-excluir"] = new(HttpMethod.Delete, a => $"/api/v1/anexos/contas-pagar/{a.ContaPagarId}/{a.AnexoId}",
             (_, _) => null, a => $"/api/v1/anexos/contas-pagar/{a.ContaPagarId}"),
+        // Rodada 2 da importação de fatura: lote, rascunhos em lote, aceite de leitura parcial e retomada.
+        ["revisao-fatura-lote"] = new(HttpMethod.Post, a => $"/api/v1/faturas/{a.FaturaId}/conciliacoes/{a.RevisaoFaturaId}/itens/lote",
+            (a, b) => new
+            {
+                aceitarLeituraParcial = true,
+                itens = new object[]
+                {
+                    new
+                    {
+                        itemId = a.RevisaoFaturaItemId,
+                        acao = "criar",
+                        criar = new
+                        {
+                            descricao = "Compra de B",
+                            recebedorId = b.PessoaId,
+                            pagadorId = b.PessoaId,
+                            formaPagamentoId = b.FormaPagamentoId,
+                            rateios = new[] { new { contaGerencialId = a.ContaGerencialId, valor = 42.5m } }
+                        }
+                    }
+                }
+            },
+            a => $"/api/v1/faturas/{a.FaturaId}/conciliacoes/{a.RevisaoFaturaId}"),
+        ["revisao-fatura-rascunhos"] = new(HttpMethod.Put, a => $"/api/v1/faturas/{a.FaturaId}/conciliacoes/{a.RevisaoFaturaId}/rascunhos",
+            (a, _) => new { itens = new[] { new { itemId = a.RevisaoFaturaItemId, dados = new { descricao = "de B" }, atualizadoEmUtc = DateTime.UtcNow } } },
+            a => $"/api/v1/faturas/{a.FaturaId}/conciliacoes/{a.RevisaoFaturaId}"),
+        ["revisao-fatura-aceitar-leitura-parcial"] = new(HttpMethod.Post, a => $"/api/v1/faturas/{a.FaturaId}/conciliacoes/{a.RevisaoFaturaId}/aceitar-leitura-parcial",
+            (_, _) => null, a => $"/api/v1/faturas/{a.FaturaId}/conciliacoes/{a.RevisaoFaturaId}"),
+        ["revisao-fatura-ignorar-item"] = new(HttpMethod.Post, a => $"/api/v1/faturas/{a.FaturaId}/conciliacoes/{a.RevisaoFaturaId}/itens/{a.RevisaoFaturaItemId}/ignorar",
+            (_, _) => null, a => $"/api/v1/faturas/{a.FaturaId}/conciliacoes/{a.RevisaoFaturaId}"),
+        ["revisao-fatura-sugerir"] = new(HttpMethod.Post, a => $"/api/v1/faturas/{a.FaturaId}/conciliacoes/{a.RevisaoFaturaId}/sugerir",
+            (_, _) => null, a => $"/api/v1/faturas/{a.FaturaId}/conciliacoes/{a.RevisaoFaturaId}"),
+        ["importacao-fatura-retomar"] = new(HttpMethod.Post, a => $"/api/v1/faturas/importacoes/{a.ImportacaoFaturaId}/retomar",
+            (_, _) => new { senha = "senha-de-b" }, a => $"/api/v1/faturas/importacoes/{a.ImportacaoFaturaId}"),
     };
 
     [Theory]
@@ -231,6 +267,45 @@ public sealed class TenantIsolationRotasTests(TenantIsolationRotasTests.CenarioD
         (await cenario.Maria.GetStringAsync(url)).Should().Be(antes);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ImportacaoDeFatura_ComCartaoOuFaturaDeOutraFamilia_Retorna404SemCriarNada(bool comCartao, bool comFatura)
+    {
+        var antes = await cenario.Maria.GetStringAsync($"/api/v1/faturas/{cenario.A.FaturaId}/conciliacoes");
+
+        using var form = ImportacaoFaturaTestes.Formulario(
+            Encoding.UTF8.GetBytes("data,descricao,valor\n2026-04-05,COMPRA DE B,\"10,00\""), "fatura.csv",
+            faturaId: comFatura ? cenario.A.FaturaId : null, cartaoId: comCartao ? cenario.A.CartaoId : null);
+        var resposta = await cenario.Pedro.PostAsync(ImportacaoFaturaTestes.Rota, form);
+
+        resposta.StatusCode.Should().Be(HttpStatusCode.NotFound, await resposta.Content.ReadAsStringAsync());
+        (await cenario.Services.GetRequiredService<ControleFinanceiro.Application.Conciliacao.ImportacaoFaturaExecutor>()
+            .ProcessarPendentesAsync(CancellationToken.None)).Should().Be(0, "nada foi posto na fila");
+        (await cenario.Maria.GetStringAsync($"/api/v1/faturas/{cenario.A.FaturaId}/conciliacoes")).Should().Be(antes);
+    }
+
+    [Fact]
+    public async Task ImportacaoDeFatura_SemInformarCartao_SoEnxergaOsCartoesDaPropriaFamilia()
+    {
+        // O final 4242 é o do cartão de Maria e também o do cartão de Pedro (mesma semente): o envio de
+        // Pedro só pode cair no cartão dele.
+        using var form = ImportacaoFaturaTestes.Formulario(
+            Encoding.UTF8.GetBytes("data,descricao,valor\n2026-04-05,COMPRA DE PEDRO,\"10,00\""), "fatura.csv");
+        var enviado = await cenario.Pedro.PostAsync(ImportacaoFaturaTestes.Rota, form);
+        enviado.StatusCode.Should().Be(HttpStatusCode.Accepted, await enviado.Content.ReadAsStringAsync());
+        var id = (await enviado.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<Guid>();
+        await cenario.Services.GetRequiredService<ControleFinanceiro.Application.Conciliacao.ImportacaoFaturaExecutor>()
+            .ProcessarPendentesAsync(CancellationToken.None);
+
+        var dePedro = (await cenario.Pedro.GetFromJsonAsync<JsonObject>($"{ImportacaoFaturaTestes.Rota}/{id}"))!;
+        dePedro["status"]!.GetValue<string>().Should().Be("concluida", dePedro.ToJsonString());
+        dePedro["cartaoDetectado"]!["id"]!.GetValue<Guid>().Should().Be(cenario.CadastrosB.CartaoId);
+        (await cenario.Maria.GetAsync($"{ImportacaoFaturaTestes.Rota}/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var faturasDeMaria = await cenario.Maria.GetStringAsync("/api/v1/faturas?pageSize=100");
+        faturasDeMaria.Should().NotContain(dePedro["faturaId"]!.GetValue<Guid>().ToString());
+    }
+
     public sealed record IdsFamiliaA(
         Guid FamiliaId,
         Guid PessoaId,
@@ -252,8 +327,15 @@ public sealed class TenantIsolationRotasTests(TenantIsolationRotasTests.CenarioD
         Guid ConciliacaoItemId,
         Guid AnexoId)
     {
+        public Guid ImportacaoFaturaId { get; init; }
+
+        public Guid RevisaoFaturaId { get; init; }
+
+        public Guid RevisaoFaturaItemId { get; init; }
+
         public IEnumerable<Guid> Todos() =>
         [
+            ImportacaoFaturaId, RevisaoFaturaId, RevisaoFaturaItemId,
             FamiliaId, PessoaId, ContaBancariaId, CartaoId, ContaGerencialId, FormaPagamentoId, ContaPagarId,
             ContaPagarLiquidadaId, ContaReceberId, CompraCartaoId, FaturaId, MovimentacaoId, TransferenciaId,
             InvestimentoId, PlanoId, CompraPlanejadaId, ConciliacaoId, ConciliacaoItemId, AnexoId,
@@ -311,9 +393,31 @@ public sealed class TenantIsolationRotasTests(TenantIsolationRotasTests.CenarioD
             Pedro = ClienteAutenticado(loginPedro.AccessToken);
 
             (A, CadastrosA) = await MontarCenarioDaFamiliaAAsync(Maria, loginMaria.Usuario.Familia.Id);
+            A = await ImportarFaturaDaFamiliaAAsync(A);
             var fixtureB = await FinancialFixtureSeed.CreateAsync(Pedro);
             CadastrosB = fixtureB;
             B = new IdsFamiliaB(loginPedro.Usuario.Familia.Id, fixtureB.RecebedorId, fixtureB.ContaBancariaId, fixtureB.FormaPagamentoManualId);
+        }
+
+        /// <summary>Maria envia um arquivo de fatura; o processamento abre a revisão com um item pendente.</summary>
+        private async Task<IdsFamiliaA> ImportarFaturaDaFamiliaAAsync(IdsFamiliaA a)
+        {
+            using var form = ImportacaoFaturaTestes.Formulario(
+                Encoding.UTF8.GetBytes($"data,descricao,valor\n2026-04-05,{Marcador} compra importada,\"42,50\""), "fatura.csv", faturaId: a.FaturaId);
+            var enviado = await (await Garantir(await Maria.PostAsync(ImportacaoFaturaTestes.Rota, form))).Content.ReadFromJsonAsync<JsonObject>();
+            var importacaoId = enviado!["id"]!.GetValue<Guid>();
+            await _selfJwt.Services.GetRequiredService<ControleFinanceiro.Application.Conciliacao.ImportacaoFaturaExecutor>()
+                .ProcessarPendentesAsync(CancellationToken.None);
+            var importacao = (await Maria.GetFromJsonAsync<JsonObject>($"{ImportacaoFaturaTestes.Rota}/{importacaoId}"))!;
+            importacao["status"]!.GetValue<string>().Should().Be("concluida", importacao.ToJsonString());
+            var revisaoId = importacao["conciliacaoId"]!.GetValue<Guid>();
+            var revisao = (await Maria.GetFromJsonAsync<JsonObject>($"/api/v1/faturas/{a.FaturaId}/conciliacoes/{revisaoId}"))!;
+            return a with
+            {
+                ImportacaoFaturaId = importacaoId,
+                RevisaoFaturaId = revisaoId,
+                RevisaoFaturaItemId = revisao["itens"]!.AsArray().First()!["id"]!.GetValue<Guid>()
+            };
         }
 
         public async Task DisposeAsync()

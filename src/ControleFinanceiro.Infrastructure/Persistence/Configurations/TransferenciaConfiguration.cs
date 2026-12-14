@@ -20,7 +20,7 @@ public sealed class TransferenciaConfiguration : IEntityTypeConfiguration<Transf
         builder.Property(x => x.Descricao)
             .HasMaxLength(500);
 
-        builder.HasIndex(x => x.DataTransferencia);
+        builder.HasIndex("FamiliaId", "DataTransferencia");
         builder.HasIndex(x => x.ContaBancariaOrigemId);
         builder.HasIndex(x => x.ContaBancariaDestinoId);
 

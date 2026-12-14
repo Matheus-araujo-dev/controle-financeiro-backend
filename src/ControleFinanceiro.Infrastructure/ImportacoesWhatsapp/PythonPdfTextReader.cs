@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 
 namespace ControleFinanceiro.Infrastructure.ImportacoesWhatsapp;
 
-public sealed record InvoiceTextResult(string[][] Pages, string? Error);
+public sealed record InvoiceTextResult(string[][] Pages, string? Error, bool Protegido = false);
 public interface IInvoicePdfTextReader
 {
     Task<InvoiceTextResult> ReadAsync(Stream stream, string? password, CancellationToken ct);

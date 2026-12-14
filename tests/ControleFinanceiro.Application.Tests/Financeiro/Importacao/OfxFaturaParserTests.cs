@@ -41,7 +41,7 @@ public sealed class OfxFaturaParserTests
     }
 
     [Fact]
-    public void Parse_FaturaComPagamentoETransferencia_DeveIgnorarPagamentoXferECreditos()
+    public void Parse_FaturaComPagamentoETransferencia_DeveIgnorarPagamentoEXfer()
     {
         // INT-12: o pagamento da fatura anterior (PAYMENT/XFER) não é compra.
         var ofx = string.Join('\n',
@@ -76,9 +76,12 @@ public sealed class OfxFaturaParserTests
 
         var resultado = OfxFaturaParser.Parse(ofx);
 
-        resultado.Itens.Should().ContainSingle();
+        // O estorno (crédito) entra como item negativo (R2-IMP-19); pagamento e transferência, não.
+        resultado.Itens.Should().HaveCount(2);
         resultado.Itens[0].Descricao.Should().Be("FARMACIA");
         resultado.Itens[0].Valor.Should().Be(89.90m);
+        resultado.Itens[1].Descricao.Should().Be("ESTORNO LOJA");
+        resultado.Itens[1].Valor.Should().Be(-25m);
     }
 
     [Fact]
@@ -91,14 +94,31 @@ public sealed class OfxFaturaParserTests
     }
 
     [Fact]
-    public void Parse_SemDebitos_DeveRetornarAviso()
+    public void Parse_SoPagamento_DeveRetornarAviso()
     {
-        var ofx = "<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260601<TRNAMT>50.00<MEMO>Estorno</STMTTRN>";
+        var ofx = "<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260601<TRNAMT>50.00<MEMO>PAGAMENTO RECEBIDO</STMTTRN>";
 
         var resultado = OfxFaturaParser.Parse(ofx);
 
         resultado.Itens.Should().BeEmpty();
         resultado.AvisoFormato.Should().Contain("Nenhuma transação");
+    }
+
+    [Fact]
+    public void Parse_CreditoDeEstorno_EntraComoItemNegativo()
+    {
+        // R2-IMP-19: o estorno é um crédito na fatura e precisa aparecer na revisão, com valor negativo.
+        var ofx = "<CCACCTFROM><ACCTID>5222XXXXXXXX4321</CCACCTFROM>"
+            + "<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260601<TRNAMT>50.00<MEMO>Estorno LOJA</STMTTRN>"
+            + "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260602<TRNAMT>-300.00<MEMO>MAGAZINE 03/10</STMTTRN>";
+
+        var resultado = OfxFaturaParser.Parse(ofx);
+
+        resultado.Itens.Should().HaveCount(2);
+        resultado.Itens.Single(x => x.Valor < 0).Valor.Should().Be(-50m);
+        var parcelado = resultado.Itens.Single(x => x.Valor > 0);
+        (parcelado.NumeroParcela, parcelado.QuantidadeParcelas).Should().Be((3, 10));
+        resultado.FinaisCartao.Should().Equal("4321");
     }
 
     [Theory]

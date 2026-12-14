@@ -46,6 +46,12 @@ builder.Host.UseSerilog();
 builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOptions.SectionName));
 builder.Services.Configure<ControleFinanceiro.Application.Common.RetencaoDadosOptions>(
     builder.Configuration.GetSection(ControleFinanceiro.Application.Common.RetencaoDadosOptions.SectionName));
+// Parâmetros do trabalhador de importação de fatura e do limite das sugestões no envio: ajustáveis
+// por configuração (ImportacaoFatura:Trabalhador e ImportacaoFatura:Sugestoes), sem novo deploy de código.
+builder.Services.Configure<ControleFinanceiro.Application.Conciliacao.ImportacaoFaturaExecutorOptions>(
+    builder.Configuration.GetSection("ImportacaoFatura:Trabalhador"));
+builder.Services.Configure<ControleFinanceiro.Application.Conciliacao.ConciliacaoSugestaoOptions>(
+    builder.Configuration.GetSection("ImportacaoFatura:Sugestoes"));
 builder.Services.Configure<WhatsappWebhookOptions>(builder.Configuration.GetSection(WhatsappWebhookOptions.SectionName));
 builder.Services.AddFeatureFlags(builder.Configuration);
 builder.Services.AddObservability(builder.Configuration);
@@ -157,6 +163,7 @@ builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.Reco
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.AtualizacaoStatusContasWorker>();
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.TransicaoStatusFuturoWorker>();
 builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.LimpezaSegurancaWorker>();
+builder.Services.AddHostedService<ControleFinanceiro.Api.BackgroundServices.ImportacaoFaturaWorker>();
 builder.Services.AddControllers(options =>
     {
         options.Filters.Add<ControleFinanceiro.Api.Filters.PapelEscritaFilter>();
@@ -244,6 +251,14 @@ app.Use(async (context, next) =>
 
 app.UseSerilogRequestLogging(options =>
 {
+    // R2-BE-44: o token do convite vai no caminho da URL e não pode ficar no log de requisições.
+    options.GetMessageTemplateProperties = (httpContext, requestPath, elapsedMs, statusCode) =>
+    [
+        new Serilog.Events.LogEventProperty("RequestMethod", new Serilog.Events.ScalarValue(httpContext.Request.Method)),
+        new Serilog.Events.LogEventProperty("RequestPath", new Serilog.Events.ScalarValue(CaminhoDeLog.Mascarar(requestPath))),
+        new Serilog.Events.LogEventProperty("StatusCode", new Serilog.Events.ScalarValue(statusCode)),
+        new Serilog.Events.LogEventProperty("Elapsed", new Serilog.Events.ScalarValue(elapsedMs))
+    ];
     options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
     {
         diagnosticContext.Set("RequestHost", httpContext.Request.Host.Value);

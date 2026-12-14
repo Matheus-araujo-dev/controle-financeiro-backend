@@ -25,6 +25,22 @@ public sealed class AnexoTests
         anexo.Origem.Should().Be(OrigemAnexo.Manual);
     }
 
+    // R2-BE-46: nome acima do tamanho da coluna é encurtado preservando a extensão.
+    [Fact]
+    public void Criar_QuandoNomeMuitoLongo_DeveEncurtarPreservandoExtensao()
+    {
+        var anexo = Anexo.Criar(
+            new string('a', 400) + ".pdf",
+            "/path/comprovante.pdf",
+            "application/pdf",
+            12345,
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            OrigemAnexo.Manual,
+            null, null);
+
+        anexo.NomeArquivoOriginal.Should().HaveLength(Anexo.TamanhoMaximoNome).And.EndWith(".pdf");
+    }
+
     [Fact]
     public void Criar_QuandoNomeArquivoVazio_DeveFalhar()
     {

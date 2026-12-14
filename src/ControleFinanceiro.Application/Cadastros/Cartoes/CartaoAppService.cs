@@ -98,7 +98,8 @@ public sealed class CartaoAppService(IAppDbContext dbContext)
                 x.CreatedAtUtc,
                 x.UpdatedAtUtc,
                 x.RecebedorPadraoFaturaId,
-                x.FormaPagamentoPadraoFaturaId))
+                x.FormaPagamentoPadraoFaturaId,
+                x.PagadorPadraoId))
             .ToListAsync(cancellationToken);
         var calculos = await CalcularLimitesAsync(selecionados, cancellationToken);
 
@@ -123,7 +124,8 @@ public sealed class CartaoAppService(IAppDbContext dbContext)
                     x.Icone,
                     x.Cor,
                     x.RecebedorPadraoFaturaId,
-                    x.FormaPagamentoPadraoFaturaId);
+                    x.FormaPagamentoPadraoFaturaId,
+                    x.PagadorPadraoId);
             })
             .ToList();
 
@@ -149,7 +151,8 @@ public sealed class CartaoAppService(IAppDbContext dbContext)
                 x.CreatedAtUtc,
                 x.UpdatedAtUtc,
                 x.RecebedorPadraoFaturaId,
-                x.FormaPagamentoPadraoFaturaId))
+                x.FormaPagamentoPadraoFaturaId,
+                x.PagadorPadraoId))
             .SingleOrDefaultAsync(cancellationToken);
 
         if (cartao is null)
@@ -178,7 +181,8 @@ public sealed class CartaoAppService(IAppDbContext dbContext)
             cartao.CreatedAtUtc,
             cartao.UpdatedAtUtc,
             cartao.RecebedorPadraoFaturaId,
-            cartao.FormaPagamentoPadraoFaturaId);
+            cartao.FormaPagamentoPadraoFaturaId,
+            cartao.PagadorPadraoId);
     }
 
     public async Task<CartaoDetalheResponse> CriarAsync(CriarCartaoRequest request, CancellationToken cancellationToken)
@@ -187,6 +191,7 @@ public sealed class CartaoAppService(IAppDbContext dbContext)
         await ValidarContaBancariaPadraoAsync(request.ContaBancariaPagamentoPadraoId, cancellationToken);
         await ValidarRecebedorPadraoFaturaAsync(request.RecebedorPadraoFaturaId, cancellationToken);
         await ValidarFormaPagamentoPadraoFaturaAsync(request.FormaPagamentoPadraoFaturaId, cancellationToken);
+        await ValidarPagadorPadraoAsync(request.PagadorPadraoId, cancellationToken);
 
         Cartao cartao;
 
@@ -204,7 +209,8 @@ public sealed class CartaoAppService(IAppDbContext dbContext)
                 request.Icone,
                 request.Cor,
                 request.RecebedorPadraoFaturaId,
-                request.FormaPagamentoPadraoFaturaId);
+                request.FormaPagamentoPadraoFaturaId,
+                request.PagadorPadraoId);
         }
         catch (Exception exception) when (exception is ArgumentException or ArgumentOutOfRangeException)
         {
@@ -234,6 +240,7 @@ public sealed class CartaoAppService(IAppDbContext dbContext)
         await ValidarContaBancariaPadraoAsync(request.ContaBancariaPagamentoPadraoId, cancellationToken);
         await ValidarRecebedorPadraoFaturaAsync(request.RecebedorPadraoFaturaId, cancellationToken);
         await ValidarFormaPagamentoPadraoFaturaAsync(request.FormaPagamentoPadraoFaturaId, cancellationToken);
+        await ValidarPagadorPadraoAsync(request.PagadorPadraoId, cancellationToken);
 
         try
         {
@@ -249,7 +256,8 @@ public sealed class CartaoAppService(IAppDbContext dbContext)
                 request.Icone,
                 request.Cor,
                 request.RecebedorPadraoFaturaId,
-                request.FormaPagamentoPadraoFaturaId);
+                request.FormaPagamentoPadraoFaturaId,
+                request.PagadorPadraoId);
         }
         catch (Exception exception) when (exception is ArgumentException or ArgumentOutOfRangeException)
         {
@@ -299,6 +307,21 @@ public sealed class CartaoAppService(IAppDbContext dbContext)
         if (!existe)
         {
             throw ValidationExceptionFactory.Create("RecebedorPadraoFaturaId", "Recebedor não encontrado.");
+        }
+    }
+
+    private async Task ValidarPagadorPadraoAsync(Guid? pagadorId, CancellationToken cancellationToken)
+    {
+        if (!pagadorId.HasValue || pagadorId == Guid.Empty)
+        {
+            return;
+        }
+
+        var valido = await dbContext.Pessoas.AnyAsync(x => x.Id == pagadorId.Value && x.EhPagador, cancellationToken);
+
+        if (!valido)
+        {
+            throw ValidationExceptionFactory.Create("PagadorPadraoId", "Pagador não encontrado ou não marcado como pagador.");
         }
     }
 
@@ -437,7 +460,8 @@ var contaInfo = contaIds.Length == 0
         DateTime CreatedAtUtc,
         DateTime UpdatedAtUtc,
         Guid? RecebedorPadraoFaturaId = null,
-        Guid? FormaPagamentoPadraoFaturaId = null);
+        Guid? FormaPagamentoPadraoFaturaId = null,
+        Guid? PagadorPadraoId = null);
 
     private sealed record ContaLimiteInfo(Guid Id, decimal? LimiteCartoesCompartilhado);
 

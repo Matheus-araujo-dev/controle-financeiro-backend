@@ -52,6 +52,35 @@ public sealed class ApiKeysControllerTests(CustomWebApplicationFactory factory)
         body.Id.Should().NotBeEmpty();
     }
 
+    [Theory]
+    [InlineData(null, "Escrita")]
+    [InlineData("leitura", "Leitura")]
+    [InlineData("Worker", "Worker")]
+    public async Task Criar_ComEscopo_GravaEListaOEscopo(string? enviado, string esperado)
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/v1/api-keys", new CriarApiKeyRequest("Bot", null, enviado));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await response.Content.ReadFromJsonAsync<ApiKeyCriadaResponse>())!.Escopo.Should().Be(esperado);
+        var lista = await client.GetFromJsonAsync<List<ApiKeyResponse>>("/api/v1/api-keys");
+        lista!.Single().Escopo.Should().Be(esperado);
+    }
+
+    [Theory]
+    [InlineData("Legado")]
+    [InlineData("Admin")]
+    public async Task Criar_ComEscopoInvalidoOuLegado_Retorna400(string escopo)
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/v1/api-keys", new CriarApiKeyRequest("Bot", null, escopo));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task Criar_ComExpiracao_DeveRetornarData()
     {

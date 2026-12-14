@@ -63,6 +63,21 @@ public sealed class AlertasController(
         return criada ? CreatedAtAction(nameof(ListarSubscriptions), inscricao) : Ok(inscricao);
     }
 
+    /// <summary>
+    /// Remove a inscrição de push do dispositivo atual, identificado pelo endpoint (chamado no
+    /// logout). Só alcança inscrições do próprio usuário; responde 204 mesmo se não houver nenhuma.
+    /// </summary>
+    [HttpPost("push/subscriptions/remover-dispositivo")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> RemoverSubscriptionDoDispositivo(
+        [FromBody] RemoverPushSubscriptionDoDispositivoRequest request,
+        CancellationToken cancellationToken)
+    {
+        await notificacoes.RemoverSubscriptionDoDispositivoAsync(request.Endpoint, cancellationToken);
+        return NoContent();
+    }
+
     [HttpDelete("push/subscriptions/{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]

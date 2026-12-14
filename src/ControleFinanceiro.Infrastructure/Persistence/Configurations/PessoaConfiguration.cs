@@ -42,8 +42,9 @@ public sealed class PessoaConfiguration : IEntityTypeConfiguration<Pessoa>
             .IsUnique()
             .HasFilter("\"CpfCnpj\" IS NOT NULL");
 
-        builder.HasIndex(x => x.Nome);
-        builder.HasIndex("Ativo", "Nome");
+        // R2-BE-36: listagem e busca por nome sempre dentro da família.
+        builder.HasIndex("FamiliaId", "Nome");
+        builder.HasIndex("FamiliaId", "Ativo", "Nome");
 
         builder.Property(x => x.ContaGerencialDespesaId);
         builder.Property(x => x.ContaGerencialReceitaId);

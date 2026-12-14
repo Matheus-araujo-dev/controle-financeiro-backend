@@ -64,6 +64,12 @@ public sealed class ContaPagar : TenantEntity
 
     public Guid? RegraRecorrenciaId { get; private set; }
 
+    /// <summary>
+    /// Plano que gerou esta conta ao adiantar uma parcela (R2-BE-08). Com o vínculo, pagar a conta
+    /// conta o aporte no plano, estornar desfaz o aporte e cancelar ou excluir devolve a parcela.
+    /// </summary>
+    public Guid? PlanoId { get; private set; }
+
     public OrigemLancamento Origem { get; private set; }
 
     public Guid? ContaVinculadaId { get; private set; }
@@ -85,9 +91,6 @@ public sealed class ContaPagar : TenantEntity
     public bool RemovidaDaFatura { get; private set; }
 
     public IReadOnlyCollection<RateioContaGerencial> Rateios => _rateios;
-
-    /// <summary>Conta que paga uma fatura de cartão (criada por <see cref="CriarParaFatura"/>): não tem rateios próprios.</summary>
-    public bool EhPagamentoDeFatura => FaturaCartaoId.HasValue && !CartaoId.HasValue;
 
     public static ContaPagar Criar(
         string? numeroDocumento,
@@ -148,7 +151,7 @@ public sealed class ContaPagar : TenantEntity
     /// <summary>
     /// Conta a pagar que representa o pagamento de uma fatura de cartão (ARQ-11). É a única
     /// conta sem rateios: as categorias estão nas compras da fatura, e ratear o total de novo
-    /// contaria a despesa em dobro. Identificada por <see cref="EhPagamentoDeFatura"/>.
+    /// contaria a despesa em dobro. Identificada por <see cref="EhContaDaFatura"/>.
     /// </summary>
     public static ContaPagar CriarParaFatura(
         Guid recebedorId,
@@ -635,6 +638,14 @@ public sealed class ContaPagar : TenantEntity
         origem == OrigemLancamento.Recorrencia && regraRecorrenciaId.HasValue
             ? new DateOnly(dataVencimento.Year, dataVencimento.Month, 1)
             : null;
+
+    public void VincularPlano(Guid planoId)
+    {
+        if (planoId == Guid.Empty)
+            throw new ArgumentException("Plano é obrigatório.", nameof(planoId));
+
+        PlanoId = planoId;
+    }
 
     public void Cancelar()
     {

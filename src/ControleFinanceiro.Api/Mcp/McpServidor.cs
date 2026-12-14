@@ -157,6 +157,12 @@ public sealed class McpServidor(
         return new JsonObject { ["tools"] = lista };
     }
 
+    /// <summary>
+    /// Intervalo mínimo entre o resumo (<c>aguardando_confirmacao</c>) e a chamada que confirma.
+    /// É o tempo de o usuário ler o resumo e responder; chamadas seguidas do modelo não confirmam.
+    /// </summary>
+    public static readonly TimeSpan EsperaMinimaConfirmacao = TimeSpan.FromSeconds(10);
+
     private async Task<JsonObject> ChamarFerramentaAsync(JsonNode id, JsonObject? parametros, McpContextoRequisicao requisicao, CancellationToken cancellationToken)
     {
         var nome = parametros?["name"] is JsonValue valorNome && valorNome.TryGetValue<string>(out var n) ? n : null;
@@ -171,7 +177,7 @@ public sealed class McpServidor(
         if (argumentos is not null and not JsonObject)
             return Erro(id, McpCodigosErro.ParametrosInvalidos, "'arguments' deve ser um objeto.");
 
-        var contexto = await CriarContextoAsync(cancellationToken);
+        var contexto = await CriarContextoAsync(requisicao, cancellationToken);
         if (contexto is null)
             return Erro(id, McpCodigosErro.ParametrosInvalidos, "Credencial sem família associada.");
 
@@ -204,7 +210,7 @@ public sealed class McpServidor(
         return Sucesso(id, resposta);
     }
 
-    private async Task<ToolContext?> CriarContextoAsync(CancellationToken cancellationToken)
+    private async Task<ToolContext?> CriarContextoAsync(McpContextoRequisicao requisicao, CancellationToken cancellationToken)
     {
         if (currentUser.FamiliaId is not { } familiaId)
             return null;
@@ -219,7 +225,13 @@ public sealed class McpServidor(
             .Select(f => f.Nome)
             .FirstOrDefaultAsync(cancellationToken) ?? "Família";
 
-        return new ToolContext(familiaId, usuarioId, papel, nomeFamilia, FileService: fileService);
+        // R2-BE-34: o lote inteiro é um turno só e a confirmação exige um intervalo desde o
+        // resumo, para o modelo cliente não confirmar a própria escrita em chamadas seguidas.
+        return new ToolContext(familiaId, usuarioId, papel, nomeFamilia, FileService: fileService)
+        {
+            TurnoId = requisicao.TurnoId,
+            EsperaMinimaConfirmacao = EsperaMinimaConfirmacao
+        };
     }
 
     /// <inheritdoc cref="PapelAgente.PapelDaCredencial"/>
@@ -273,6 +285,9 @@ public static class McpCodigosErro
 /// <summary>Dados do transporte HTTP necessários ao servidor (ex.: montar links absolutos).</summary>
 public sealed record McpContextoRequisicao(string UrlBase)
 {
+    /// <summary>Uma requisição HTTP (inclusive em lote) é um único turno para a confirmação de escrita.</summary>
+    public Guid TurnoId { get; } = Guid.NewGuid();
+
     public string UrlAbsoluta(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out _) ? url : UrlBase.TrimEnd('/') + "/" + url.TrimStart('/');
 }

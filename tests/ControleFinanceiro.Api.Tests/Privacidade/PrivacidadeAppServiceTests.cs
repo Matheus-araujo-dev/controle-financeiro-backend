@@ -7,6 +7,9 @@ using ControleFinanceiro.SharedKernel.Abstractions;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using ControleFinanceiro.Infrastructure.Persistence;
+using ControleFinanceiro.Infrastructure.Privacidade;
 
 namespace ControleFinanceiro.Api.Tests.Privacidade;
 
@@ -34,8 +37,37 @@ public sealed class PrivacidadeAppServiceTests(CustomWebApplicationFactory facto
 
     // ─── Helper ───────────────────────────────────────────────────────────────
 
-    private PrivacidadeAppService CriarServico(IAppDbContext db, string? userId = null) =>
-        new(db, new FakeCurrentUser(userId), new FakeClock(DateTime.UtcNow));
+    private static ServicoDeTeste CriarServico(IAppDbContext db, string? userId = null)
+    {
+        var contexto = (AppDbContext)db;
+        var clock = new FakeClock(DateTime.UtcNow);
+        var servico = new PrivacidadeAppService(
+            db,
+            new FakeCurrentUser(userId),
+            clock,
+            googleTokenValidator: null!,
+            new DadosFamilia(contexto),
+            new AuditoriaPrivacidade(contexto, clock),
+            arquivosAnexos: null!,
+            new AtomicOperation(contexto),
+            NullLogger<PrivacidadeAppService>.Instance);
+        return new ServicoDeTeste(servico, db, userId);
+    }
+
+    /// <summary>Preenche a confirmação digitada (o e-mail da conta), como a tela faz.</summary>
+    private sealed class ServicoDeTeste(PrivacidadeAppService servico, IAppDbContext db, string? userId)
+    {
+        public async Task SolicitarEsquecimentoAsync(CancellationToken cancellationToken)
+        {
+            var email = Guid.TryParse(userId, out var id)
+                ? await db.Usuarios.AsNoTracking().Where(u => u.Id == id).Select(u => u.Email).SingleOrDefaultAsync(cancellationToken)
+                : null;
+            await servico.SolicitarEsquecimentoAsync(
+                new ControleFinanceiro.Contracts.Auth.ExcluirContaRequest(email ?? "sem-conta@example.com"),
+                exigirReautenticacao: false,
+                cancellationToken);
+        }
+    }
 
     // ─── Testes ───────────────────────────────────────────────────────────────
 
@@ -209,7 +241,7 @@ public sealed class PrivacidadeAppServiceTests(CustomWebApplicationFactory facto
     }
 
     [Fact]
-    public async Task SolicitarEsquecimentoAsync_UnicoMembro_RemoveParticipacaoDesativaFamiliaERevogaApiKeys()
+    public async Task SolicitarEsquecimentoAsync_UnicoMembro_RemoveParticipacaoEExpurgaAFamilia()
     {
         await _factory.ResetDatabaseAsync();
 
@@ -231,9 +263,9 @@ public sealed class PrivacidadeAppServiceTests(CustomWebApplicationFactory facto
         await CriarServico(db, usuario.Id.ToString()).SolicitarEsquecimentoAsync(CancellationToken.None);
 
         (await db.MembrosFamilia.AsNoTracking().AnyAsync(m => m.UsuarioId == usuario.Id)).Should().BeFalse();
-        (await db.Familias.AsNoTracking().SingleAsync(f => f.Id == familia.Id)).Ativa.Should().BeFalse();
-        (await db.ApiKeys.AsNoTracking().Where(k => k.FamiliaId == familia.Id).ToListAsync())
-            .Should().OnlyContain(k => !k.Ativo);
+        // Etapa 2 (LGPD): a família que ficou sem membros é expurgada, não só desativada.
+        (await db.Familias.AsNoTracking().AnyAsync(f => f.Id == familia.Id)).Should().BeFalse();
+        (await db.ApiKeys.AsNoTracking().AnyAsync(k => k.FamiliaId == familia.Id)).Should().BeFalse();
         (await db.PushSubscriptions.IgnoreQueryFilters().AsNoTracking().AnyAsync(p => p.UsuarioId == usuario.Id)).Should().BeFalse();
         (await db.ConfiguracoesNotificacao.IgnoreQueryFilters().AsNoTracking().AnyAsync(c => c.UsuarioId == usuario.Id)).Should().BeFalse();
         (await db.AiConversas.IgnoreQueryFilters().AsNoTracking().AnyAsync(c => c.UsuarioId == usuario.Id)).Should().BeFalse();

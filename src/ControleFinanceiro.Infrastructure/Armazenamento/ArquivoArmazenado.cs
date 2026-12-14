@@ -37,4 +37,5 @@ public static class CategoriaArquivo
     public const string Anexo = "anexo";
     public const string ImportacaoWhatsapp = "importacao-whatsapp";
     public const string Agente = "agente";
+    public const string ImportacaoFatura = "importacao-fatura";
 }

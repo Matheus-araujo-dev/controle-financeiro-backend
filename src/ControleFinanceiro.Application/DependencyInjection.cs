@@ -29,6 +29,9 @@ public static class DependencyInjection
     /// </summary>
     private static IServiceCollection AddServicosDeApoio(this IServiceCollection services)
     {
+        services.AddSingleton<Conciliacao.ImportacaoFaturaExecutor>();
+        services.AddSingleton<Conciliacao.SenhasImportacaoFatura>();
+        services.AddMemoryCache();
         services.AddScoped<Dashboard.DashboardDbHelpers>();
         services.AddScoped<Financeiro.Investimentos.IndicadoresBcbService>();
         services.AddScoped<Financeiro.ContasPagar.ContaPagarSharedHelper>();
@@ -55,7 +58,6 @@ public static class DependencyInjection
         services.AddScopedComInterfaces<Financeiro.ContasReceber.ContaReceberCriacaoService>();
         services.AddScopedComInterfaces<Financeiro.ContasReceber.ContaReceberLiquidacaoService>();
         services.AddScopedComInterfaces<Financeiro.ContasReceber.ContaReceberRecorrenciaService>();
-        services.AddScopedComInterfaces<Financeiro.Importacao.ImportacaoFaturaService>();
         services.AddScopedComInterfaces<Cadastros.ContasGerenciais.ContasGerenciaisPadraoSeedService>();
         services.AddScopedComInterfaces<Cadastros.Pessoas.PessoaResumoFinanceiroService>();
         services.AddScopedComInterfaces<Dashboard.DashboardAnomaliasService>();

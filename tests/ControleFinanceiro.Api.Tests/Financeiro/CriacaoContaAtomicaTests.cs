@@ -163,6 +163,70 @@ public sealed class CriacaoContaAtomicaTests(CustomWebApplicationFactory factory
         (await db.ContasReceber.CountAsync()).Should().Be(1);
     }
 
+    [Fact]
+    public async Task CriarContaReceber_MesmaChaveComOutroCorpo_Retorna422ENaoCria()
+    {
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+        var f = await FinancialFixtureSeed.CreateAsync(client);
+        object Corpo(decimal valor) => new
+        {
+            dataEmissao = MesAtual,
+            pagadorId = f.PagadorId,
+            dataVencimento = MesAtual.AddDays(9),
+            formaPagamentoId = f.FormaPagamentoManualId,
+            valorOriginal = valor,
+            quantidadeParcelas = 1,
+            descricao = "Reembolso",
+            rateios = new[] { new { contaGerencialId = f.ContaGerencialReceitaId, valor } }
+        };
+        var chave = Guid.NewGuid().ToString();
+
+        var primeira = await EnviarComChave(client, "/api/v1/contas-receber", Corpo(100m), chave);
+        var outroCorpo = await EnviarComChave(client, "/api/v1/contas-receber", Corpo(250m), chave);
+        var repeticao = await EnviarComChave(client, "/api/v1/contas-receber", Corpo(100m), chave);
+
+        primeira.StatusCode.Should().Be(HttpStatusCode.Created);
+        outroCorpo.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity, await outroCorpo.Content.ReadAsStringAsync());
+        (await outroCorpo.Content.ReadAsStringAsync()).Should().Contain("outro conteúdo");
+        repeticao.StatusCode.Should().Be(HttpStatusCode.Created);
+        using var scope = Scope();
+        var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+        (await db.ContasReceber.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ChaveGravadaAntesDoHash_SemHashCorpo_ContinuaDevolvendoORecurso()
+    {
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+        var f = await FinancialFixtureSeed.CreateAsync(client);
+        var corpo = new
+        {
+            dataEmissao = MesAtual,
+            pagadorId = f.PagadorId,
+            dataVencimento = MesAtual.AddDays(9),
+            formaPagamentoId = f.FormaPagamentoManualId,
+            valorOriginal = 100m,
+            quantidadeParcelas = 1,
+            descricao = "Reembolso",
+            rateios = new[] { new { contaGerencialId = f.ContaGerencialReceitaId, valor = 100m } }
+        };
+        var chave = Guid.NewGuid().ToString();
+        var primeira = await EnviarComChave(client, "/api/v1/contas-receber", corpo, chave);
+        using (var scope = Scope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ControleFinanceiro.Infrastructure.Persistence.AppDbContext>();
+            await db.Database.ExecuteSqlRawAsync("UPDATE chaves_idempotencia SET \"HashCorpo\" = NULL");
+        }
+
+        var segunda = await EnviarComChave(client, "/api/v1/contas-receber", corpo with { descricao = "Outro texto" }, chave);
+
+        segunda.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await segunda.Content.ReadFromJsonAsync<IdResponse>())!.Id
+            .Should().Be((await primeira.Content.ReadFromJsonAsync<IdResponse>())!.Id);
+    }
+
     private static Task<HttpResponseMessage> EnviarComChave(HttpClient client, string url, object corpo, string chave)
     {
         var requisicao = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(corpo) };

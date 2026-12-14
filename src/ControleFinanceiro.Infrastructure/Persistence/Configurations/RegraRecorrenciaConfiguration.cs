@@ -36,6 +36,6 @@ public sealed class RegraRecorrenciaConfiguration : IEntityTypeConfiguration<Reg
         builder.Property(x => x.TemplateJson)
             .IsRequired();
 
-        builder.HasIndex(x => new { x.TipoLancamento, x.Ativa });
+        builder.HasIndex(x => new { x.FamiliaId, x.TipoLancamento, x.Ativa });
     }
 }

@@ -1,7 +1,7 @@
-using ControleFinanceiro.Application.Common.Cache;
 using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Pagination;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Common;
 using ControleFinanceiro.Contracts.Financeiro.Movimentacoes;
 using ControleFinanceiro.Domain.Financeiro;
@@ -9,10 +9,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Financeiro.Movimentacoes;
 
-public sealed class MovimentacaoFinanceiraAppService(IAppDbContext dbContext, ILookupCacheService lookupCache)
+public sealed class MovimentacaoFinanceiraAppService(IAppDbContext dbContext)
 {
-    private readonly ILookupCacheService _lookupCache = lookupCache;
-
     public async Task<MovimentacaoListResponse> ListarAsync(
         MovimentacaoListQueryRequest query,
         CancellationToken cancellationToken)
@@ -273,7 +271,8 @@ public sealed class MovimentacaoFinanceiraAppService(IAppDbContext dbContext, IL
         {
             TipoMovimentacaoResponse.Entrada => TipoMovimentacao.Entrada,
             TipoMovimentacaoResponse.Saida => TipoMovimentacao.Saida,
-            _ => throw new ArgumentOutOfRangeException(nameof(tipo))
+            // R2-BE-26: valor fora do enum vindo do filtro é erro de entrada (400), não regra de negócio.
+            _ => throw ValidationExceptionFactory.Create("Tipo", "Tipo de movimentação inválido.")
         };
     }
 
@@ -294,7 +293,7 @@ public sealed class MovimentacaoFinanceiraAppService(IAppDbContext dbContext, IL
             NaturezaMovimentacaoResponse.Prevista => NaturezaMovimentacao.Prevista,
             NaturezaMovimentacaoResponse.Realizada => NaturezaMovimentacao.Realizada,
             NaturezaMovimentacaoResponse.Economica => NaturezaMovimentacao.Economica,
-            _ => throw new ArgumentOutOfRangeException(nameof(natureza))
+            _ => throw ValidationExceptionFactory.Create("Natureza", "Natureza de movimentação inválida.")
         };
     }
 

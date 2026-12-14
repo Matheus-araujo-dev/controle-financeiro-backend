@@ -112,7 +112,10 @@ public sealed class AuthFlowTests : IDisposable
         using var client = _selfJwtFactory.CreateClient();
         var login = await LoginAsync(client, "token-carla");
 
-        using var esquecer = new HttpRequestMessage(HttpMethod.Delete, "/api/v1/privacidade/dados");
+        using var esquecer = new HttpRequestMessage(HttpMethod.Post, "/api/v1/privacidade/exclusao-conta")
+        {
+            Content = JsonContent.Create(new ExcluirContaRequest(login.Usuario.Email, "token-carla")),
+        };
         esquecer.Headers.Authorization = new AuthenticationHeaderValue("Bearer", login.AccessToken);
         var respostaEsquecer = await client.SendAsync(esquecer);
         respostaEsquecer.IsSuccessStatusCode.Should().BeTrue();
@@ -508,6 +511,65 @@ public sealed class AuthFlowTests : IDisposable
             new RefreshTokenRequest(null));
 
         refreshAposLogout.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    // R2-BE-30: a sessão (claim sid) revogada no logout derruba também o access token em uso.
+    [Fact]
+    public async Task Logout_AccessTokenDaSessaoDeixaDeValer()
+    {
+        using var client = _selfJwtFactory.CreateClient();
+        var login = await LoginAsync(client, "token-maria");
+        (await SendJsonAsync<object>(client, HttpMethod.Get, "/api/v1/familias/minha", null, login.AccessToken))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await client.PostAsJsonAsync("/api/v1/auth/logout", new LogoutRequest(null)))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await SendJsonAsync<object>(client, HttpMethod.Get, "/api/v1/familias/minha", null, login.AccessToken))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    // R2-BE-30: a rotação do refresh token não derruba as requisições em andamento com o access
+    // token anterior; passada a tolerância, só o token novo vale.
+    [Fact]
+    public async Task Refresh_AccessTokenAnteriorValeSoDuranteATolerancia()
+    {
+        using var client = _selfJwtFactory.CreateClient();
+        var login = await LoginAsync(client, "token-maria");
+
+        var refresh = await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokenRequest(null));
+        var novo = (await refresh.Content.ReadFromJsonAsync<AuthTokenResponse>())!;
+
+        (await SendJsonAsync<object>(client, HttpMethod.Get, "/api/v1/familias/minha", null, login.AccessToken))
+            .StatusCode.Should().Be(HttpStatusCode.OK, "a troca acabou de acontecer");
+
+        using (var scope = _selfJwtFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var haDoisMinutos = DateTime.UtcNow.AddMinutes(-2);
+            await db.RefreshTokens.Where(t => t.RevogadoEmUtc != null)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevogadoEmUtc, haDoisMinutos));
+        }
+
+        (await SendJsonAsync<object>(client, HttpMethod.Get, "/api/v1/familias/minha", null, login.AccessToken))
+            .StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await SendJsonAsync<object>(client, HttpMethod.Get, "/api/v1/familias/minha", null, novo.AccessToken))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    // R2-BE-20: convites pendentes têm teto por família.
+    [Fact]
+    public async Task CriarConvite_AlemDoTetoDePendentes_DeveRetornar400()
+    {
+        using var client = _selfJwtFactory.CreateClient();
+        var login = await LoginAsync(client, "token-maria");
+        for (var i = 0; i < FamiliaAppService.MaxConvitesPendentesPorFamilia; i++)
+            await CriarConviteAsync(client, login.AccessToken, $"convidado{i}@example.com");
+
+        var excedente = await SendJsonAsync(client, HttpMethod.Post, "/api/v1/familias/convites",
+            new CriarConviteFamiliaRequest("mais-um@example.com", "Membro"), login.AccessToken);
+
+        excedente.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     private static async Task<ConviteCriadoResponse> CriarConviteAsync(HttpClient client, string accessToken, string email)

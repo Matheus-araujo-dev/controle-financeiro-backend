@@ -1,11 +1,16 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Common.Persistence;
-using Microsoft.EntityFrameworkCore;
+using ControleFinanceiro.Application.Conciliacao;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class ImportarFaturaCartaoTool(IAppDbContext db) : IFinanceTool
+/// <summary>
+/// Prévia somente leitura, pelas mesmas regras do fluxo único de importação: o que já foi importado,
+/// o que bate com uma compra já lançada no cartão e o que a memória do estabelecimento sugere.
+/// </summary>
+public sealed class ImportarFaturaCartaoTool(IAppDbContext db, ImportacaoFaturaAgenteAppService importacao) : IFinanceTool
 {
     public string Name => "importar_fatura_cartao";
     public string Description => "Gera preview de importação de fatura de cartão de crédito. Recebe os lançamentos extraídos de uma fatura (PDF ou digitados) e identifica quais já foram importados e quais são novos. Use quando o usuário enviar uma fatura ou pedir para importar lançamentos de cartão.";
@@ -60,39 +65,36 @@ public sealed class ImportarFaturaCartaoTool(IAppDbContext db) : IFinanceTool
         }
 
         // Itens sem data, descrição ou valor positivo ficam fora do preview.
-        var keyedItems = ItensFaturaAgente.LerItens(itensNode, vencimento).Itens
-            .Select(lido => (Item: lido.Item, Key: lido.Chave))
+        var lidos = ItensFaturaAgente.LerItens(itensNode, vencimento).Itens
+            .Select(lido => new ItemFaturaAgente(lido.Item, lido.Chave))
             .ToArray();
 
-        if (keyedItems.Length == 0)
+        if (lidos.Length == 0)
             return JsonSerializer.Serialize(new { erro = "Nenhum item válido após validação de datas e valores." });
 
-        var chaves = keyedItems
-            .Select(i => $"{cartao.Id}|{i.Key}")
-            .ToHashSet();
+        PreviaFaturaAgente previa;
+        try
+        {
+            previa = await importacao.PreverAsync(cartao.Id, vencimento, lidos, cancellationToken);
+        }
+        catch (ApplicationValidationException ex)
+        {
+            return JsonSerializer.Serialize(new { erro = string.Join(" ", ex.Errors.SelectMany(e => e.Value)) });
+        }
 
-        var jaImportadas = await db.ContasPagar
-            .AsNoTracking()
-            .Where(cp => cp.CartaoId == cartao.Id
-                      && cp.ChaveSerieImportacaoCartao != null
-                      && chaves.Contains(cp.ChaveSerieImportacaoCartao))
-            .Select(cp => cp.ChaveSerieImportacaoCartao!)
-            .ToListAsync(cancellationToken);
-
-        var jaImportadasSet = jaImportadas.ToHashSet();
-
-        var preview = keyedItems.Select(entry =>
+        var preview = previa.Itens.Select(entry =>
         {
             var i = entry.Item;
-            var chaveCompleta = $"{cartao.Id}|{entry.Key}";
             return new
             {
                 dataTransacao = i.DataTransacao.ToString("dd/MM/yyyy"),
                 descricao = i.Descricao,
                 valor = i.Valor,
                 parcela = i.QuantidadeParcelas > 1 ? $"{i.NumeroParcela}/{i.QuantidadeParcelas}" : (string?)null,
-                jaImportado = jaImportadasSet.Contains(chaveCompleta),
-                chaveImportacao = entry.Key
+                jaImportado = entry.JaImportado,
+                possivelDuplicata = entry.PossivelDuplicata,
+                memoria = entry.Preferencias is { Origem: "memoria" },
+                chaveImportacao = entry.Chave
             };
         }).ToList();
 
@@ -102,10 +104,14 @@ public sealed class ImportarFaturaCartaoTool(IAppDbContext db) : IFinanceTool
         return JsonSerializer.Serialize(new
         {
             cartao = new { cartao.Id, cartao.Nome, cartao.Bandeira, cartao.NumeroFinal },
-            vencimentoFatura = vencimento.ToString("dd/MM/yyyy"),
+            vencimentoFatura = previa.Vencimento.ToString("dd/MM/yyyy"),
+            faturaId = previa.FaturaId,
+            faturaSeraCriada = previa.FaturaSeraCriada,
+            statusFatura = previa.StatusFatura,
             totalItens = preview.Count,
             novos = novos.Count,
             jaImportados = existentes.Count,
+            possiveisDuplicatas = preview.Count(p => p.possivelDuplicata),
             valorNovos = novos.Sum(n => n.valor),
             valorJaImportados = existentes.Sum(e => e.valor),
             itens = preview

@@ -5,7 +5,9 @@ namespace ControleFinanceiro.Contracts.Auth;
 public sealed record CriarApiKeyRequest(
     [Required, StringLength(200)] string Nome,
     // Entre agora e 1 ano (validado no ApiKeyAppService; omitida = 90 dias).
-    DateTime? ExpiraEmUtc = null);
+    DateTime? ExpiraEmUtc = null,
+    // Leitura, Escrita (padrão) ou Worker.
+    [StringLength(20)] string? Escopo = null);
 
 public sealed record ApiKeyResponse(
     Guid Id,
@@ -16,7 +18,8 @@ public sealed record ApiKeyResponse(
     bool Ativo,
     DateTime? ExpiraEmUtc,
     DateTime? UltimoUsoEmUtc,
-    DateTime CriadoEmUtc);
+    DateTime CriadoEmUtc,
+    string Escopo = "Escrita");
 
 public sealed record ApiKeyCriadaResponse(
     Guid Id,
@@ -26,4 +29,5 @@ public sealed record ApiKeyCriadaResponse(
     Guid FamiliaId,
     string Papel,
     DateTime? ExpiraEmUtc,
-    DateTime CriadoEmUtc);
+    DateTime CriadoEmUtc,
+    string Escopo = "Escrita");

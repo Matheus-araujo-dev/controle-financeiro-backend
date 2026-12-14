@@ -15,6 +15,9 @@ public interface ICurrentUser
     /// </summary>
     bool AutenticadoPorApiKey => false;
 
+    /// <summary>Escopo da API key (Leitura, Escrita, Worker ou Legado); nulo para login de pessoa.</summary>
+    string? EscopoApiKey => null;
+
     /// <summary>Sessão (refresh token) que emitiu o access token corrente, quando houver.</summary>
     Guid? SessaoId => null;
 }

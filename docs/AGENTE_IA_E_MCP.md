@@ -25,10 +25,15 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   `Origem = AgenteIA` nas criações. As ferramentas antigas `gerenciar_*` ainda
   gravam direto no domínio (migração pendente, ARQ-01), mas passam pelo mesmo
   protocolo de confirmação. `confirmar_importacao_fatura` só resolve nomes
-  (cartão, recebedor, conta gerencial) e delega ao `ImportacaoFaturaService`
-  da tela: mesma chave de importação, deduplicação contra compras já lançadas
-  no cartão (INT-07, item volta como `possivelmenteDuplicadas` e só entra com
+  (cartão, recebedor, conta gerencial, pagador) e delega ao fluxo único de
+  importação da tela (`ImportacaoFaturaAgenteAppService`): abre a mesma sessão
+  de revisão e cria pelo lote, com parcelas futuras, memória do
+  estabelecimento, deduplicação contra compras já lançadas no cartão (INT-07,
+  item volta como `possivelmenteDuplicadas` e só entra com
   `importarMesmoSeDuplicata`) e recusa de itens em fatura fechada.
+  `importar_fatura_cartao` é a prévia somente leitura dessas regras e
+  `iniciar_conciliacao_fatura` abre a revisão a partir do arquivo anexado
+  (PDF, CSV ou OFX), detectando cartão e fatura.
 * **Nenhuma escrita sem confirmação** (SEG-06): toda ferramenta fora de
   `FerramentasSomenteLeitura` que não tem protocolo próprio passa pelo
   `ConfirmacaoEscrita` no `ExecutorFerramentas`: a primeira chamada devolve
@@ -41,6 +46,16 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   turno posterior ao que o emitiu (o modelo não se autoconfirma na mesma
   mensagem) e é consumido uma única vez: repetir a chamada devolve
   `ja_executado` em vez de gravar de novo.
+* **Confirmação no MCP** (R2-BE-34): no MCP não existe "mensagem do usuário";
+  cada requisição HTTP (inclusive em lote) é um turno e o código só é aceito
+  `McpServidor.EsperaMinimaConfirmacao` (10 segundos) depois do resumo. Chamadas
+  seguidas do modelo cliente recebem `aguardando_confirmacao` de novo, com o
+  mesmo código. É uma barreira contra a autoconfirmação imediata, não uma prova
+  de presença humana: isso depende de `elicitation` do MCP ou de aprovação fora
+  do canal (pendente).
+* **Worker Muse** (R2-BE-38): com `LlmProvider:Muse:PrefixoNomeChaveWorker`
+  configurado, só a API key cujo nome começa com o prefixo opera a fila do
+  provedor Muse. Sem a configuração, qualquer API key da família opera.
 * **Conteúdo de terceiros marcado**: saídas de `ler_documento_anexo`,
   `buscar_importacoes_whatsapp` e `importar_fatura_cartao` levam
   `avisoConteudoExterno` (dados, não instruções); o texto do documento vai entre

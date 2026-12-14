@@ -18,6 +18,7 @@ public sealed class FechamentosController(FechamentoMensalAppService service) : 
         Ok(await service.ObterAsync(competencia, cancellationToken));
 
     [HttpPost("{competencia}/fechar")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(ControleFinanceiro.Api.Configuration.RateLimitPolicies.StandardPolicy)]
     [ControleFinanceiro.Api.Filters.ApenasAdministrador]
     [ProducesResponseType(typeof(FechamentoMensalResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
@@ -25,6 +26,7 @@ public sealed class FechamentosController(FechamentoMensalAppService service) : 
         Ok(await service.FecharAsync(competencia, cancellationToken));
 
     [HttpPost("{competencia}/reabrir")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(ControleFinanceiro.Api.Configuration.RateLimitPolicies.StandardPolicy)]
     [ControleFinanceiro.Api.Filters.ApenasAdministrador]
     [ProducesResponseType(typeof(FechamentoMensalResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]

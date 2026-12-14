@@ -20,7 +20,8 @@ public sealed class ExecucaoIdempotente(IAppDbContext dbContext, IAtomicOperatio
         string? chave,
         Func<Task<(Guid RecursoId, T Resultado)>> criar,
         Func<Guid, Task<T>> obterExistente,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        object? corpo = null)
     {
         if (string.IsNullOrWhiteSpace(chave))
         {
@@ -34,10 +35,12 @@ public sealed class ExecucaoIdempotente(IAppDbContext dbContext, IAtomicOperatio
                 "Idempotency-Key", $"A chave de idempotência deve ter no máximo {ChaveIdempotencia.TamanhoMaximoChave} caracteres.");
         }
 
+        var hashCorpo = HashDoCorpo(corpo);
         var existente = await BuscarAsync(operacao, chave, cancellationToken);
-        if (existente.HasValue)
+        if (existente is not null)
         {
-            return await obterExistente(existente.Value);
+            ExigirMesmoCorpo(existente, hashCorpo);
+            return await obterExistente(existente.RecursoId);
         }
 
         try
@@ -45,7 +48,7 @@ public sealed class ExecucaoIdempotente(IAppDbContext dbContext, IAtomicOperatio
             var resultado = await atomico.ExecutarAsync(async () =>
             {
                 var criado = await criar();
-                dbContext.ChavesIdempotencia.Add(ChaveIdempotencia.Criar(operacao, chave, criado.RecursoId));
+                dbContext.ChavesIdempotencia.Add(ChaveIdempotencia.Criar(operacao, chave, criado.RecursoId, hashCorpo));
                 await dbContext.SaveChangesAsync(cancellationToken);
                 return criado;
             }, cancellationToken);
@@ -56,20 +59,40 @@ public sealed class ExecucaoIdempotente(IAppDbContext dbContext, IAtomicOperatio
             // Outra requisição com a mesma chave gravou primeiro (a transação desta foi desfeita e o
             // change tracker limpo por IAtomicOperation): devolve o que ela criou.
             var vencedora = await BuscarAsync(operacao, chave, cancellationToken);
-            if (!vencedora.HasValue)
+            if (vencedora is null)
             {
                 throw;
             }
 
-            return await obterExistente(vencedora.Value);
+            ExigirMesmoCorpo(vencedora, hashCorpo);
+            return await obterExistente(vencedora.RecursoId);
         }
     }
 
-    private Task<Guid?> BuscarAsync(string operacao, string chave, CancellationToken cancellationToken) =>
+    private Task<ChaveIdempotencia?> BuscarAsync(string operacao, string chave, CancellationToken cancellationToken) =>
         dbContext.ChavesIdempotencia.AsNoTracking()
             .Where(x => x.Operacao == operacao && x.Chave == chave)
-            .Select(x => (Guid?)x.RecursoId)
             .FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>
+    /// R2-BE-13: a mesma chave com outro corpo é erro do cliente (chave reaproveitada), não repetição
+    /// — devolver o recurso antigo esconderia que o novo pedido não foi atendido.
+    /// </summary>
+    private static void ExigirMesmoCorpo(ChaveIdempotencia registro, string? hashCorpo)
+    {
+        if (!registro.CorpoConfere(hashCorpo))
+        {
+            throw new InvalidOperationException(
+                "Esta chave de idempotência já foi usada com outro conteúdo. Envie uma chave nova para um pedido diferente.");
+        }
+    }
+
+    /// <summary>SHA-256 do corpo em JSON; a serialização do mesmo objeto é estável.</summary>
+    internal static string? HashDoCorpo(object? corpo) =>
+        corpo is null
+            ? null
+            : Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(corpo, corpo.GetType())));
 
     private static bool EhFalhaDeSerializacao(Exception exception)
     {

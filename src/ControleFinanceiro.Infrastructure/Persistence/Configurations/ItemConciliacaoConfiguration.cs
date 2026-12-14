@@ -15,7 +15,11 @@ public sealed class ItemConciliacaoConfiguration : IEntityTypeConfiguration<Item
         builder.Property(x => x.Documento).HasMaxLength(100);
         builder.Property(x => x.StatusItem).HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.HasIndex(x => x.ConciliacaoId);
-        builder.HasIndex(x => x.MovimentacaoVinculadaId);
+        // R2-BE-37: uma movimentação é vinculada a no máximo um item de extrato da família; dois
+        // vínculos simultâneos esbarram aqui e o segundo vira erro de validação.
+        builder.HasIndex(x => new { x.FamiliaId, x.MovimentacaoVinculadaId })
+            .IsUnique()
+            .HasFilter("\"MovimentacaoVinculadaId\" IS NOT NULL");
         builder.Property(x => x.ChaveOrigem).HasMaxLength(200);
         builder.Property(x => x.ValorAnteriorSistema).HasPrecision(18, 2);
         builder.Property(x => x.NumeroParcela).HasDefaultValue(1);

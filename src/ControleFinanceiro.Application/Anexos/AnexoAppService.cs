@@ -4,13 +4,15 @@ using ControleFinanceiro.Contracts.Anexos;
 using ControleFinanceiro.Domain.Anexos;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace ControleFinanceiro.Application.Anexos;
 
 public sealed class AnexoAppService(
     IAppDbContext dbContext,
     IAnexoFileStorage fileStorage,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    ILogger<AnexoAppService> logger)
 {
     private const int MaxFileBytes = 10 * 1024 * 1024;
     private static readonly IReadOnlyDictionary<string, string[]> AllowedExtensions =
@@ -130,7 +132,7 @@ public sealed class AnexoAppService(
         if (removerArquivo) dbContext.Anexos.Remove(anexo);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        if (removerArquivo) await fileStorage.DeleteAsync(anexo.CaminhoArquivo, cancellationToken);
+        if (removerArquivo) await AnexoLimpeza.ApagarArquivosAsync(fileStorage, [anexo.CaminhoArquivo], logger);
         return true;
     }
 
@@ -160,8 +162,17 @@ public sealed class AnexoAppService(
         if (tamanhoInformado <= 0 || tamanhoInformado > MaxFileBytes)
             throw ValidationExceptionFactory.Create("Arquivo", "O arquivo deve ter conteudo e no maximo 10 MB.");
 
+        // R2-BE-28: lê no máximo o limite + 1 byte; um stream maior que o tamanho informado é
+        // recusado sem ser copiado inteiro para a memória.
         var buffer = new MemoryStream((int)tamanhoInformado);
-        await conteudo.CopyToAsync(buffer, cancellationToken);
+        var bloco = new byte[81920];
+        int lidos;
+        while ((lidos = await conteudo.ReadAsync(bloco, cancellationToken)) > 0)
+        {
+            buffer.Write(bloco, 0, lidos);
+            if (buffer.Length > MaxFileBytes) break;
+        }
+
         if (buffer.Length == 0 || buffer.Length > MaxFileBytes)
             throw ValidationExceptionFactory.Create("Arquivo", "O arquivo deve ter conteudo e no maximo 10 MB.");
 

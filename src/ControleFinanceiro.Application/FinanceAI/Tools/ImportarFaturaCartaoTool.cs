@@ -101,7 +101,11 @@ public sealed class ImportarFaturaCartaoTool(IAppDbContext db, ImportacaoFaturaA
                     recebedor = entry.Sugestao.Recebedor,
                     pagador = entry.Sugestao.Pagador,
                     confianca = entry.Sugestao.Confianca,
-                    origem = entry.Sugestao.Origem
+                    origem = entry.Sugestao.Origem,
+                    baixaConfianca = entry.Sugestao.BaixaConfianca,
+                    motivoBaixaConfianca = entry.Sugestao.MotivoBaixaConfianca,
+                    categoriaSugeridaNova = entry.Sugestao.CategoriaSugeridaNova,
+                    recebedorSugeridoNovo = entry.Sugestao.RecebedorSugeridoNovo
                 },
                 chaveImportacao = entry.Chave
             };

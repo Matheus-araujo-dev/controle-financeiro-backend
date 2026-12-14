@@ -16,7 +16,24 @@ public sealed class FaturaCartao : TenantEntity
 
     public DateOnly DataVencimento { get; private set; }
 
+    /// <summary>
+    /// Valor da fatura: o total impresso no documento importado (<see cref="ValorDocumento"/>) quando há
+    /// um, senão a soma dos itens (<see cref="ValorConferido"/>). É o valor cobrado no pagamento e o da
+    /// conta a pagar consolidada da fatura.
+    /// </summary>
     public decimal ValorTotal { get; private set; }
+
+    /// <summary>Soma dos itens lançados na fatura (compras e estornos), sempre recalculada.</summary>
+    public decimal ValorConferido { get; private set; }
+
+    /// <summary>
+    /// Total lido do documento da última importação processada (PDF, ou CSV/OFX que tragam o total).
+    /// Nulo enquanto nenhuma importação informou o total: a fatura vale a soma dos itens.
+    /// </summary>
+    public decimal? ValorDocumento { get; private set; }
+
+    /// <summary>Diferença entre o total do documento e o que já foi lançado; zero sem documento.</summary>
+    public decimal DiferencaConferencia => ValorDocumento.HasValue ? ValorDocumento.Value - ValorConferido : 0m;
 
     public DateOnly? DataPagamento { get; private set; }
 
@@ -45,7 +62,8 @@ public sealed class FaturaCartao : TenantEntity
     /// cartão na competência, inclusive créditos de estorno com valor negativo —, arredondada em
     /// centavos. Quais contas são itens é decidido por <see cref="FaturaCartaoCompetencia"/> (cartão +
     /// mês do vencimento, contas não canceladas); a conta consolidada de pagamento nunca é item.
-    /// O total lido do PDF do banco fica na conciliação (<c>TotalDocumento</c>), não aqui.
+    /// O total lido do documento do banco vai para <see cref="ValorDocumento"/> e, quando existe, é o
+    /// valor da fatura (<see cref="ValorTotal"/>); esta soma continua como <see cref="ValorConferido"/>.
     /// </summary>
     public static decimal CalcularTotal(IEnumerable<decimal> valoresDosItens)
     {
@@ -88,7 +106,32 @@ public sealed class FaturaCartao : TenantEntity
             return;
         }
 
-        ValorTotal = total;
+        ValorConferido = total;
+        ValorTotal = ValorDocumento ?? ValorConferido;
+    }
+
+    /// <summary>
+    /// Grava o total lido do documento importado: a partir daí ele é o valor da fatura, ainda que os
+    /// itens não tenham sido revisados. Uma nova importação substitui o valor anterior. Fatura paga não
+    /// muda (o valor pago fica preservado) e o retorno é <c>false</c>; também é <c>false</c> quando o
+    /// valor já era esse.
+    /// </summary>
+    public bool InformarValorDocumento(decimal valorDocumento)
+    {
+        if (Status == StatusFaturaCartao.Paga)
+        {
+            return false;
+        }
+
+        var valor = decimal.Round(valorDocumento, 2, MidpointRounding.AwayFromZero);
+        if (ValorDocumento == valor && ValorTotal == valor)
+        {
+            return false;
+        }
+
+        ValorDocumento = valor;
+        ValorTotal = valor;
+        return true;
     }
 
     /// <summary>Fatura cujo dia de fechamento já passou: imutável quanto a datas.</summary>
@@ -176,6 +219,7 @@ public sealed class FaturaCartao : TenantEntity
         DataFechamento = dataFechamento;
         DataVencimento = dataVencimento;
         ValorTotal = decimal.Round(valorTotal, 2, MidpointRounding.AwayFromZero);
+        ValorConferido = ValorTotal;
         Observacao = string.IsNullOrWhiteSpace(observacao) ? null : observacao.Trim();
     }
 }

@@ -75,6 +75,67 @@ public sealed class ConciliacaoSugestaoServiceTests
     }
 
     [Fact]
+    public void Parse_TiposInesperados_NaoDerrubamAsSugestoes()
+    {
+        var item = Item("PAG*GENERICO 123");
+        var json = $$"""{"sugestoes":[{"itemId":"{{item.Id}}","descricao":"Compra genérica","recebedorId":null,"pagadorId":null,"contaGerencialId":null,"confianca":0.2,"baixaConfianca":"sim","motivoBaixaConfianca":42,"categoriaSugeridaNova":"  Compras diversas  ","recebedorSugeridoNovo":""}]}""";
+
+        var sugestao = ConciliacaoSugestaoService.ParseSugestoes(json, [item], new HashSet<Guid>(), new HashSet<Guid>(), new HashSet<Guid>())
+            .Sugestoes.Single();
+
+        sugestao.BaixaConfianca.Should().BeTrue("confiança abaixo de 0.5 já sinaliza baixa confiança");
+        sugestao.MotivoBaixaConfianca.Should().BeNull();
+        sugestao.CategoriaSugeridaNova.Should().Be("Compras diversas");
+        sugestao.RecebedorSugeridoNovo.Should().BeNull();
+    }
+
+    [Fact]
+    public void Parse_BaixaConfiancaExplicita_ComConfiancaAlta_MantemMotivo()
+    {
+        var item = Item("LOJA AMBIGUA");
+        var json = $$"""{"sugestoes":[{"itemId":"{{item.Id}}","descricao":"Loja Ambígua","recebedorId":null,"pagadorId":null,"contaGerencialId":null,"confianca":0.9,"baixaConfianca":true,"motivoBaixaConfianca":"Nome ambíguo"}]}""";
+
+        var sugestao = ConciliacaoSugestaoService.ParseSugestoes(json, [item], new HashSet<Guid>(), new HashSet<Guid>(), new HashSet<Guid>())
+            .Sugestoes.Single();
+
+        sugestao.BaixaConfianca.Should().BeTrue();
+        sugestao.MotivoBaixaConfianca.Should().Be("Nome ambíguo");
+    }
+
+    [Fact]
+    public void Fallback_SemMemoria_UsaHeuristica()
+    {
+        var item = Item("LOJA DESCONHECIDA");
+
+        var sugestao = ConciliacaoSugestaoService.FallbackComMemoria(
+                [item], new Dictionary<Guid, (Guid?, double)>(),
+                new Dictionary<string, PreferenciasFaturaResponse>())
+            .Sugestoes.Single();
+
+        sugestao.ItemId.Should().Be(item.Id);
+        sugestao.ContaGerencialId.Should().BeNull();
+    }
+
+    [Fact]
+    public void Fallback_MemoriaSemRateios_NaoEscolheCategoria()
+    {
+        var item = Item("ACADEMIA FORMA");
+        var preferencias = new Dictionary<string, PreferenciasFaturaResponse>
+        {
+            [EstabelecimentoKey.Normalizar(item.Descricao)] = new(
+                null, null, null, null, null, null, null)
+        };
+
+        var sugestao = ConciliacaoSugestaoService.FallbackComMemoria(
+                [item], new Dictionary<Guid, (Guid?, double)>(), preferencias)
+            .Sugestoes.Single();
+
+        sugestao.ContaGerencialId.Should().BeNull();
+        sugestao.Confianca.Should().Be(0);
+        sugestao.Origem.Should().Be(OrigemSugestaoFatura.Memoria);
+    }
+
+    [Fact]
     public void Prompt_PedeDescricaoLimpa_BaixaConfianca_E_SugestaoDeCriacao()
     {
         var prompt = ConciliacaoSugestaoService.MontarPrompt("categorias", "recebedores", "responsaveis", "{}");

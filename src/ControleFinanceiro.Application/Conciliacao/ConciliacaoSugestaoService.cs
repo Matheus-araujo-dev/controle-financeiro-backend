@@ -309,11 +309,14 @@ public sealed class ConciliacaoSugestaoService(
 
                 static string? TextoLimpo(JsonNode? node, int maximo)
                 {
-                    var texto = node?.GetValue<string>()?.Trim();
+                    // A LLM pode devolver tipo inesperado (número, objeto): ignora em vez de
+                    // derrubar o parse inteiro e perder as sugestões dos demais itens.
+                    var texto = (node as JsonValue)?.TryGetValue<string>(out var valor) == true ? valor?.Trim() : null;
                     if (string.IsNullOrWhiteSpace(texto)) return null;
                     return texto.Length > maximo ? texto[..maximo] : texto;
                 }
-                var baixaConfianca = confianca < 0.5 || item["baixaConfianca"]?.GetValue<bool>() == true;
+                var baixaConfianca = confianca < 0.5
+                    || (item["baixaConfianca"] as JsonValue)?.TryGetValue<bool>(out var baixa) == true && baixa;
                 // Sugestão de criação só faz sentido sem vínculo: com ID vinculado, ela é descartada.
                 var categoriaNova = categoriaId is null ? TextoLimpo(item["categoriaSugeridaNova"], 120) : null;
                 var recebedorNovo = recebedorId is null ? TextoLimpo(item["recebedorSugeridoNovo"], 200) : null;

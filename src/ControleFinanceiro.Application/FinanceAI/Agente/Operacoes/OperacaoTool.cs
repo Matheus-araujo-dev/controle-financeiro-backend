@@ -117,7 +117,31 @@ public sealed class OperacaoTool(IOperacaoAgente operacao, IClock clock, IRegist
     {
         var propriedades = new JsonObject();
         foreach (var campo in campos)
+            propriedades[campo.Nome] = DefinicaoCampo(campo);
+
+        static JsonObject DefinicaoCampo(CampoOperacao campo)
         {
+            if (campo.Tipo == TipoCampo.Lista)
+            {
+                var subcampos = campo.Itens ?? [];
+                var propriedadesItem = new JsonObject();
+                foreach (var subcampo in subcampos)
+                    propriedadesItem[subcampo.Nome] = DefinicaoCampo(subcampo);
+
+                return new JsonObject
+                {
+                    ["type"] = "array",
+                    ["description"] = campo.Descricao,
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["properties"] = propriedadesItem,
+                        ["required"] = new JsonArray(subcampos.Where(c => c.Obrigatorio)
+                            .Select(c => (JsonNode)JsonValue.Create(c.Nome)!).ToArray())
+                    }
+                };
+            }
+
             var (tipo, sufixo) = campo.Tipo switch
             {
                 TipoCampo.Numero => ("number", string.Empty),
@@ -137,7 +161,7 @@ public sealed class OperacaoTool(IOperacaoAgente operacao, IClock clock, IRegist
             if (campo.Valores is { Count: > 0 })
                 definicao["enum"] = new JsonArray(campo.Valores.Select(v => (JsonNode)JsonValue.Create(v)!).ToArray());
 
-            propriedades[campo.Nome] = definicao;
+            return definicao;
         }
 
         propriedades[CampoConfirmacao] = new JsonObject

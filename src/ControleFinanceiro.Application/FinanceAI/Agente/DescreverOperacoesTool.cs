@@ -34,6 +34,16 @@ public sealed class DescreverOperacoesTool(IEnumerable<IOperacaoAgente> operacoe
                 opcoes: operacoes.Select(o => new OpcaoSugerida(o.Nome, o.Titulo)).ToList()));
         }
 
+        static object DescreverCampo(CampoOperacao c) => new
+        {
+            nome = c.Nome,
+            tipo = c.Tipo.ToString().ToLowerInvariant(),
+            obrigatorio = c.Obrigatorio,
+            descricao = c.Descricao,
+            valores = c.Valores,
+            itens = c.Itens?.Select(DescreverCampo)
+        };
+
         return Task.FromResult(AgenteJson.Serializar(new
         {
             protocolo = "1) chame a operação só com o que o usuário informou; 2) se status=incompleto, pergunte o que está em 'faltando'; " +
@@ -43,14 +53,7 @@ public sealed class DescreverOperacoesTool(IEnumerable<IOperacaoAgente> operacoe
                 nome = o.Nome,
                 titulo = o.Titulo,
                 descricao = o.Descricao,
-                campos = o.Campos.Select(c => new
-                {
-                    nome = c.Nome,
-                    tipo = c.Tipo.ToString().ToLowerInvariant(),
-                    obrigatorio = c.Obrigatorio,
-                    descricao = c.Descricao,
-                    valores = c.Valores
-                })
+                campos = o.Campos.Select(DescreverCampo)
             })
         }));
     }

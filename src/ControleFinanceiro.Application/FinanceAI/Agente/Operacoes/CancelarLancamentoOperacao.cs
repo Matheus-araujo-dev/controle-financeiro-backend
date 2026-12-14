@@ -26,7 +26,7 @@ public sealed class CancelarLancamentoOperacao(
         "Cancela uma conta a pagar ou a receber pelas mesmas regras da tela: com pagamento parcial, só o restante é cancelado " +
         "(a conta fica liquidada pelo valor já pago); compra em fatura fechada ou paga não pode ser cancelada; parcelas seguintes " +
         "do parcelamento podem ser canceladas juntas; a compra planejada de origem volta a 'planejada'. Contas liquidadas precisam " +
-        "ser estornadas antes. Apenas administradores. Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
+        "ser estornadas antes (estornar_lancamento). Apenas administradores. Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
 
     public IReadOnlyList<CampoOperacao> Campos { get; } =
     [
@@ -58,7 +58,7 @@ public sealed class CancelarLancamentoOperacao(
 
         if (lancamento.Liquidado)
         {
-            plano.Pendente("id", "Lançamento liquidado não pode ser cancelado: estorne o pagamento/recebimento antes (pela tela).");
+            plano.Pendente("id", "Lançamento liquidado não pode ser cancelado: estorne o pagamento/recebimento antes (estornar_lancamento).");
             return plano;
         }
 

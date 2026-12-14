@@ -18183,6 +18183,10 @@
           "criadoEmUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "escopo": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -18226,6 +18230,10 @@
           "criadoEmUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "escopo": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -21121,6 +21129,10 @@
           "expiraEmUtc": {
             "type": "string",
             "format": "date-time",
+            "nullable": true
+          },
+          "escopo": {
+            "type": "string",
             "nullable": true
           }
         },

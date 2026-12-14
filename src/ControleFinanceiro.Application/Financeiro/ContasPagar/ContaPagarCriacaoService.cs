@@ -55,7 +55,8 @@ public sealed class ContaPagarCriacaoService(
             },
             async id => await queryService.ObterPorIdAsync(id, cancellationToken)
                 ?? throw new InvalidOperationException("Conta criada com a chave de idempotência não encontrada."),
-            cancellationToken);
+            cancellationToken,
+            request);
 
     private async Task<ContaPagarDetalheResponse> CriarNaTransacaoAsync(
         CriarContaPagarRequest request, OrigemLancamento origem, CancellationToken cancellationToken)

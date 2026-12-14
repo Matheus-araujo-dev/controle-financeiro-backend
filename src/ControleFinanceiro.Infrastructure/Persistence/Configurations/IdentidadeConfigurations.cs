@@ -112,6 +112,9 @@ public sealed class ConviteFamiliaConfiguration : IEntityTypeConfiguration<Convi
         builder.HasIndex(x => x.TokenHash)
             .IsUnique();
 
+        // R2-BE-47: convites recebidos são procurados pelo e-mail do convidado.
+        builder.HasIndex(x => x.EmailConvidado);
+
         builder.Property(x => x.Status)
             .HasConversion<string>()
             .HasMaxLength(30)

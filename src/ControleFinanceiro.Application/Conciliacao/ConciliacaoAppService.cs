@@ -40,6 +40,11 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
         // Lançamentos de valor zero não têm o que conciliar (ARQ-04: o item exige valor).
         var linhas = lidas.Where(l => l.Valor != 0).ToList();
 
+        if (linhas.Count > MaximoLinhasExtrato)
+            throw ValidationExceptionFactory.Create(
+                "Arquivo",
+                $"O extrato tem {linhas.Count} lançamentos; o máximo por arquivo é {MaximoLinhasExtrato}. Divida o período em arquivos menores.");
+
         if (linhas.Count == 0)
             throw ValidationExceptionFactory.Create(
                 "Arquivo",
@@ -67,6 +72,9 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
     }
 
     public const string NomeContaRemovida = "Conta removida";
+
+    /// <summary>R2-BE-37: teto de lançamentos por extrato (memória e tempo da sugestão de vínculos).</summary>
+    public const int MaximoLinhasExtrato = 5000;
 
     public async Task<IReadOnlyCollection<ConciliacaoResumoResponse>> ListarAsync(CancellationToken cancellationToken)
     {
@@ -128,7 +136,16 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             await ValidarMovimentacaoAsync(conciliacao, itemId, movimentacaoId, cancellationToken);
 
         conciliacao.ConciliarItem(itemId, request.MovimentacaoId);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (request.MovimentacaoId.HasValue && ViolacaoDeUnicidade.Eh(ex))
+        {
+            // R2-BE-37: outro item vinculou a mesma movimentação entre a conferência e a gravação.
+            throw ValidationExceptionFactory.Create("MovimentacaoId", "A movimentação já está vinculada a outro item do extrato.");
+        }
+
         return true;
     }
 
@@ -189,8 +206,18 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
         IReadOnlyList<MovimentacaoFinanceira> movimentacoes)
     {
         // Atribuicao gulosa pelo maior score: cada movimentacao e sugerida para no maximo um item (LOG-02).
+        // R2-BE-37: só pontua movimentações de mesmo valor (até 1 centavo) e direção — o score de
+        // qualquer outra é zero. Indexar por centavos evita comparar todo item com toda movimentação.
+        var porCentavos = movimentacoes.ToLookup(m => (m.Tipo, Centavos: Centavos(m.Valor)));
         var candidatos = conciliacao.Itens
-            .SelectMany(item => movimentacoes.Select(mov => (Item: item, Mov: mov, Score: CalcularScore(item, mov))))
+            .SelectMany(item =>
+            {
+                var tipo = item.Valor < 0 ? TipoMovimentacao.Saida : TipoMovimentacao.Entrada;
+                var centavos = Centavos(Math.Abs(item.Valor));
+                return new[] { centavos - 1, centavos, centavos + 1 }
+                    .SelectMany(c => porCentavos[(tipo, c)])
+                    .Select(mov => (Item: item, Mov: mov, Score: CalcularScore(item, mov)));
+            })
             .Where(x => x.Score >= 0.6m)
             .OrderByDescending(x => x.Score)
             .ThenBy(x => Math.Abs(x.Item.Data.DayNumber - x.Mov.DataMovimentacao.DayNumber))
@@ -208,6 +235,8 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             movimentacoesUsadas.Add(mov.Id);
         }
     }
+
+    private static long Centavos(decimal valor) => (long)Math.Floor(valor * 100m);
 
     private static decimal CalcularScore(ItemConciliacao item, MovimentacaoFinanceira mov)
     {

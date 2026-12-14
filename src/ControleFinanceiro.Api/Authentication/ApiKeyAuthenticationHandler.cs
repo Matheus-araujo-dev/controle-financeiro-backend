@@ -100,7 +100,8 @@ public sealed class ApiKeyAuthenticationHandler(
             new Claim(JwtTokenService.WorkspaceClaim, apiKey.FamiliaId.ToString()),
             new Claim(JwtTokenService.FamiliaClaim, apiKey.FamiliaId.ToString()),
             new Claim(JwtTokenService.PapelClaim, apiKey.Papel),
-            new Claim("auth_method", "api_key")
+            new Claim("auth_method", "api_key"),
+            new Claim("api_key_scope", apiKey.Escopo)
         };
 
         var identity = new ClaimsIdentity(claims, Scheme.Name);

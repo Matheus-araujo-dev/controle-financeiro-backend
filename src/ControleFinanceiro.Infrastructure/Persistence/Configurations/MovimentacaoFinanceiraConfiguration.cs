@@ -30,13 +30,14 @@ public sealed class MovimentacaoFinanceiraConfiguration : IEntityTypeConfigurati
         builder.Property(x => x.Observacao)
             .HasMaxLength(1000);
 
-        builder.HasIndex(x => x.DataMovimentacao);
+        // R2-BE-36: índices de período começam por FamiliaId (o filtro de tenant está em toda consulta).
+        builder.HasIndex("FamiliaId", "DataMovimentacao");
         builder.HasIndex(x => x.ContaPagarId);
         builder.HasIndex(x => x.ContaReceberId);
-        builder.HasIndex("Natureza", "StatusMovimentacaoId", "DataMovimentacao");
+        builder.HasIndex("FamiliaId", "Natureza", "StatusMovimentacaoId", "DataMovimentacao");
 
-        builder.HasIndex("StatusMovimentacaoId", "DataMovimentacao");
-        builder.HasIndex("ContaBancariaId", "DataMovimentacao");
+        builder.HasIndex("FamiliaId", "StatusMovimentacaoId", "DataMovimentacao");
+        builder.HasIndex("FamiliaId", "ContaBancariaId", "DataMovimentacao");
 
         builder.HasOne<ContaBancaria>()
             .WithMany()

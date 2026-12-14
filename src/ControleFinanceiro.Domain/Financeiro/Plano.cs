@@ -104,7 +104,12 @@ public sealed class Plano : TenantEntity
         NumParcelas = numParcelas;
     }
 
-    public void AdiantarParcela()
+    /// <param name="aporteNoPagamento">
+    /// Verdadeiro quando a parcela gera uma conta a pagar vinculada: o valor só entra no acumulado
+    /// quando a conta for paga (<see cref="RegistrarAportePago"/>). Falso para o plano sem conta a
+    /// pagar configurada, em que adiantar já é o aporte.
+    /// </param>
+    public void AdiantarParcela(bool aporteNoPagamento = false)
     {
         if (Cancelado)
             throw new InvalidOperationException("Plano cancelado não aceita novas parcelas.");
@@ -113,7 +118,39 @@ public sealed class Plano : TenantEntity
             throw new InvalidOperationException("Plano já está concluído.");
 
         ParcelasPagas++;
-        TotalAportado += ValorMensal;
+        if (!aporteNoPagamento)
+        {
+            TotalAportado += ValorMensal;
+        }
+    }
+
+    /// <summary>A conta a pagar gerada por uma parcela foi paga: o valor entra no acumulado.</summary>
+    public void RegistrarAportePago(decimal valor)
+    {
+        if (valor <= 0)
+            throw new ArgumentException("Valor do aporte deve ser maior que zero.", nameof(valor));
+
+        TotalAportado += decimal.Round(valor, 2, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>O pagamento da conta de uma parcela foi estornado: o valor sai do acumulado.</summary>
+    public void EstornarAportePago(decimal valor)
+    {
+        var valorArredondado = decimal.Round(valor, 2, MidpointRounding.AwayFromZero);
+        if (TotalAportado - valorArredondado < TotalRetirado)
+            throw new InvalidOperationException(
+                $"O plano \"{Nome}\" já teve retirada deste valor; o pagamento da parcela não pode ser desfeito.");
+
+        TotalAportado -= valorArredondado;
+    }
+
+    /// <summary>A conta a pagar de uma parcela foi cancelada ou excluída: a parcela volta a ficar em aberto.</summary>
+    public void ReverterParcela()
+    {
+        if (ParcelasPagas > 0)
+        {
+            ParcelasPagas--;
+        }
     }
 
     public void RetirarDinheiro(decimal valor)

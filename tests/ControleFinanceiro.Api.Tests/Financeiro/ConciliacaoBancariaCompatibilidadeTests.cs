@@ -8,6 +8,53 @@ namespace ControleFinanceiro.Api.Tests.Financeiro;
 
 public sealed class ConciliacaoBancariaCompatibilidadeTests(CustomWebApplicationFactory factory) : IClassFixture<CustomWebApplicationFactory>
 {
+    /// <summary>R2-BE-37: extrato acima do teto é recusado antes de sugerir vínculos.</summary>
+    [Fact]
+    public async Task Importar_ExtratoAcimaDoTetoDeLinhas_Retorna400()
+    {
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        var linhas = Enumerable.Range(1, ControleFinanceiro.Application.Conciliacao.ConciliacaoAppService.MaximoLinhasExtrato + 1)
+            .Select(i => $"01/09/2026;Compra {i};-{i},00;{i}");
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(fixture.ContaBancariaId.ToString()), "contaBancariaId");
+        form.Add(new StringContent("Data;Descricao;Valor;Documento\n" + string.Join('\n', linhas)), "arquivo", "grande.csv");
+
+        var resposta = await client.PostAsync("/api/v1/conciliacoes", form);
+
+        resposta.StatusCode.Should().Be(HttpStatusCode.BadRequest, await resposta.Content.ReadAsStringAsync());
+        (await resposta.Content.ReadAsStringAsync()).Should().Contain("5000");
+    }
+
+    /// <summary>R2-BE-37: a sugestão indexada por valor continua casando valor igual e data próxima.</summary>
+    [Fact]
+    public async Task Importar_SugereAMovimentacaoDeMesmoValorEData()
+    {
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        var conta = await client.CriarContaPagarAsync(ApiTestClient.NovaContaPagar(
+            fixture, 87.35m, DatasNegocio.Hoje, DatasNegocio.Hoje, "Conta do extrato"));
+        (await client.PostAsJsonAsync($"/api/v1/contas-pagar/{conta.Id}/liquidar", new
+        {
+            dataLiquidacao = DatasNegocio.Hoje,
+            contaBancariaId = fixture.ContaBancariaId,
+            valorLiquidacao = 87.35m,
+            atualizarValorConta = false
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(fixture.ContaBancariaId.ToString()), "contaBancariaId");
+        form.Add(new StringContent($"Data;Descricao;Valor;Documento\n{DatasNegocio.Hoje:dd/MM/yyyy};Pagamento;-87,35;1\n{DatasNegocio.Hoje:dd/MM/yyyy};Outro;-12,00;2"), "arquivo", "extrato.csv");
+
+        var resposta = await client.PostAsync("/api/v1/conciliacoes", form);
+
+        resposta.StatusCode.Should().Be(HttpStatusCode.Created, await resposta.Content.ReadAsStringAsync());
+        var detalhe = (await resposta.Content.ReadFromJsonAsync<ConciliacaoDetalheResponse>())!;
+        detalhe.Itens.Single(i => i.Valor == -87.35m).SugestaoMovimentacaoId.Should().NotBeNull();
+        detalhe.Itens.Single(i => i.Valor == -12m).SugestaoMovimentacaoId.Should().BeNull();
+    }
+
     [Fact]
     public async Task ListarPaginado_DevePaginarBuscarETrazerNomeDaConta()
     {

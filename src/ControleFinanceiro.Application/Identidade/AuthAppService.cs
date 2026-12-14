@@ -89,10 +89,37 @@ public sealed class AuthAppService(
     private Task<AuthTokenResponse> EntrarAsync(GoogleUserInfo googleUser, CancellationToken cancellationToken) =>
         atomico.ExecutarAsync(() => EntrarNaTransacaoAsync(googleUser, cancellationToken), cancellationToken);
 
+    /// <summary>
+    /// R2-BE-40: o e-mail é único entre usuários. Se o Google confirma o endereço para uma conta
+    /// (subject) e ele ainda está em outro cadastro, o cadastro antigo perde o e-mail — não é
+    /// fundido: quem entra agora não herda famílias nem convites da conta anterior.
+    /// </summary>
+    private async Task LiberarEmailDeOutraContaAsync(GoogleUserInfo googleUser, CancellationToken cancellationToken)
+    {
+        var email = googleUser.Email.Trim().ToLowerInvariant();
+        var outros = await dbContext.Usuarios
+            .Where(u => u.Email == email && u.GoogleSubject != googleUser.Subject)
+            .ToListAsync(cancellationToken);
+        if (outros.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var outro in outros)
+        {
+            outro.LiberarEmail();
+        }
+
+        // Grava antes do novo dono: o índice único não aceita os dois ao mesmo tempo.
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
     private async Task<AuthTokenResponse> EntrarNaTransacaoAsync(GoogleUserInfo googleUser, CancellationToken cancellationToken)
     {
         var usuario = await dbContext.Usuarios
             .SingleOrDefaultAsync(u => u.GoogleSubject == googleUser.Subject, cancellationToken);
+
+        await LiberarEmailDeOutraContaAsync(googleUser, cancellationToken);
 
         if (usuario is null)
         {

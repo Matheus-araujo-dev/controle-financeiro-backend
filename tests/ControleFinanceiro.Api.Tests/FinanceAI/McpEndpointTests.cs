@@ -35,10 +35,33 @@ public sealed class McpEndpointTests(CustomWebApplicationFactory factory) : ICla
         return JsonNode.Parse(await resposta.Content.ReadAsStringAsync())!;
     }
 
-    private async Task<string> CriarChaveAsync()
+    /// <summary>R2-BE-34: chave de leitura consulta pelo MCP, mas não grava — nem pelo MCP nem pela API.</summary>
+    [Fact]
+    public async Task ChaveDeLeitura_ConsultaMasNaoGrava()
+    {
+        await factory.ResetDatabaseAsync();
+        using (var admin = factory.CreateClient())
+            await FinancialFixtureSeed.CreateAsync(admin);
+        using var client = factory.CreateAnonymousClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", await CriarChaveAsync("Leitura"));
+
+        var leitura = await LerAsync(await client.PostAsync(Rota,
+            Json(Chamada("tools/call", new { name = "carregar_contexto", arguments = new { } }))));
+        var escrita = await LerAsync(await client.PostAsync(Rota,
+            Json(Chamada("tools/call", new { name = "criar_lancamento", arguments = new { descricao = "Mercado", valor = 50 } }))));
+        var rest = await client.PostAsJsonAsync("/api/v1/pessoas", new { nome = "Fulano" });
+        var restLeitura = await client.GetAsync("/api/v1/pessoas");
+
+        leitura["result"]!["isError"]!.GetValue<bool>().Should().BeFalse();
+        escrita["result"]!["isError"]!.GetValue<bool>().Should().BeTrue(escrita.ToJsonString());
+        rest.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        restLeitura.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private async Task<string> CriarChaveAsync(string? escopo = null)
     {
         using var admin = factory.CreateClient();
-        var resposta = await admin.PostAsJsonAsync("/api/v1/api-keys", new CriarApiKeyRequest("Agente MCP", null));
+        var resposta = await admin.PostAsJsonAsync("/api/v1/api-keys", new CriarApiKeyRequest("Agente MCP", null, escopo));
         resposta.EnsureSuccessStatusCode();
         return (await resposta.Content.ReadFromJsonAsync<ApiKeyCriadaResponse>())!.Key;
     }

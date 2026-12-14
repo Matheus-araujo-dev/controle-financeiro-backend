@@ -110,8 +110,15 @@ internal sealed class HostVariasFamilias : IAsyncDisposable
                 expira = DateTime.UtcNow.AddMinutes(5);
             }
 
+            // "token-recriada-nome": outra conta Google (subject novo) com o mesmo e-mail.
+            var subject = $"google-sub-{nome}";
+            if (nome.StartsWith("recriada-", StringComparison.Ordinal))
+            {
+                nome = nome[9..];
+            }
+
             return Task.FromResult(new GoogleUserInfo(
-                $"google-sub-{nome}", $"{nome}@example.com", nome, null, ExpiraEmUtc: expira));
+                subject, $"{nome}@example.com", nome, null, ExpiraEmUtc: expira));
         }
     }
 }

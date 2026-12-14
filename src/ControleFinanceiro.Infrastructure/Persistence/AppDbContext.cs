@@ -174,6 +174,7 @@ public sealed class AppDbContext(
     {
         GarantirCompetenciasAbertasAsync(CancellationToken.None).GetAwaiter().GetResult();
         SincronizarFaturasCartaoAsync(CancellationToken.None).GetAwaiter().GetResult();
+        SincronizarPlanosAsync(CancellationToken.None).GetAwaiter().GetResult();
         MarcarContasComRateioAlterado();
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
@@ -184,10 +185,69 @@ public sealed class AppDbContext(
     {
         await GarantirCompetenciasAbertasAsync(cancellationToken);
         await SincronizarFaturasCartaoAsync(cancellationToken);
+        await SincronizarPlanosAsync(cancellationToken);
         MarcarContasComRateioAlterado();
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
         return await base.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// R2-BE-08: a conta a pagar gerada por uma parcela de plano mantém o plano coerente em qualquer
+    /// caminho de escrita (tela, lote, agente, conciliação): pagar conta o aporte, estornar desfaz o
+    /// aporte, cancelar ou excluir devolve a parcela.
+    /// </summary>
+    private async Task SincronizarPlanosAsync(CancellationToken cancellationToken)
+    {
+        foreach (var entry in ChangeTracker.Entries<ContaPagar>().ToList())
+        {
+            if (entry.State is not (EntityState.Modified or EntityState.Deleted))
+            {
+                continue;
+            }
+
+            var planoId = entry.Property(x => x.PlanoId).OriginalValue ?? entry.Entity.PlanoId;
+            if (!planoId.HasValue)
+            {
+                continue;
+            }
+
+            var statusAntes = entry.Property(x => x.StatusContaId).OriginalValue;
+            Guid? statusDepois = entry.State == EntityState.Deleted ? null : entry.Entity.StatusContaId;
+            if (statusAntes == statusDepois)
+            {
+                continue;
+            }
+
+            var pagaAntes = statusAntes == StatusConta.LiquidadaId;
+            var pagaDepois = statusDepois == StatusConta.LiquidadaId;
+            var ativaAntes = statusAntes != StatusConta.CanceladaId;
+            var ativaDepois = statusDepois.HasValue && statusDepois != StatusConta.CanceladaId;
+            if (pagaAntes == pagaDepois && ativaAntes == ativaDepois)
+            {
+                continue;
+            }
+
+            var plano = await Planos.FindAsync([planoId.Value], cancellationToken);
+            if (plano is null)
+            {
+                continue;
+            }
+
+            if (pagaAntes && !pagaDepois)
+            {
+                plano.EstornarAportePago(entry.Property(x => x.ValorOriginal).OriginalValue);
+            }
+            else if (!pagaAntes && pagaDepois)
+            {
+                plano.RegistrarAportePago(entry.Entity.ValorOriginal);
+            }
+
+            if (ativaAntes && !ativaDepois)
+            {
+                plano.ReverterParcela();
+            }
+        }
     }
 
     private static readonly HashSet<string> PropriedadesDeItemDeFatura =
@@ -379,8 +439,15 @@ public sealed class AppDbContext(
 
             aplicarFiltro.Invoke(this, [modelBuilder]);
 
-            modelBuilder.Entity(entityType.ClrType)
-                .HasIndex(nameof(ITenantEntity.FamiliaId));
+            // R2-BE-36: um índice composto (sem filtro) que começa por FamiliaId já atende às consultas
+            // só por família; o índice isolado seria custo de escrita sem ganho.
+            var jaTemIndicePorFamilia = entityType.GetIndexes().Any(i =>
+                i.Properties[0].Name == nameof(ITenantEntity.FamiliaId) && i.GetFilter() is null);
+            if (!jaTemIndicePorFamilia)
+            {
+                modelBuilder.Entity(entityType.ClrType)
+                    .HasIndex(nameof(ITenantEntity.FamiliaId));
+            }
         }
     }
 

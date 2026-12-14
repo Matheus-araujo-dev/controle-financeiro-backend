@@ -39,10 +39,12 @@ public sealed class ContaReceberConfiguration : IEntityTypeConfiguration<ContaRe
 
         builder.Ignore(x => x.Rateios);
 
-        builder.HasIndex(x => x.DataVencimento);
-        builder.HasIndex(x => x.DataEmissao);
-        builder.HasIndex("StatusContaId", "DataVencimento");
-        builder.HasIndex("PagadorId", "StatusContaId");
+        // R2-BE-36: toda consulta filtra pela família (filtro de tenant), então os índices de data e
+        // de status começam por FamiliaId, como em contas a pagar (PERF-11).
+        builder.HasIndex("FamiliaId", "DataVencimento");
+        builder.HasIndex("FamiliaId", "DataEmissao");
+        builder.HasIndex("FamiliaId", "StatusContaId", "DataVencimento");
+        builder.HasIndex("FamiliaId", "PagadorId", "StatusContaId");
         builder.HasIndex(x => x.RegraRecorrenciaId);
         // INT-09: uma ocorrência gerada por regra e mês; gerações simultâneas não duplicam.
         builder.HasIndex(x => new { x.RegraRecorrenciaId, x.CompetenciaRecorrencia })

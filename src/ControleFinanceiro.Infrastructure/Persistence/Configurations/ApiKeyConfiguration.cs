@@ -15,6 +15,8 @@ public sealed class ApiKeyConfiguration : IEntityTypeConfiguration<ApiKey>
         builder.Property(x => x.KeyPrefix).HasMaxLength(12).IsRequired();
         builder.Property(x => x.FamiliaId).IsRequired();
         builder.Property(x => x.Papel).HasMaxLength(50).IsRequired();
+        // As chaves que já existiam ficam "Legado" (padrão da coluna); as novas gravam o escopo escolhido.
+        builder.Property(x => x.Escopo).HasMaxLength(EscopoApiKey.TamanhoMaximo).IsRequired().HasDefaultValue(EscopoApiKey.Legado);
         builder.Property(x => x.Ativo).IsRequired();
 
         builder.HasIndex(x => x.KeyHash).IsUnique();

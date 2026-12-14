@@ -22,15 +22,15 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
     IReferenciaResolver referencias) : IFinanceTool
 {
     public string Name => "confirmar_importacao_fatura";
-    public string Description => "Confirma a importação de lançamentos novos de uma fatura de cartão. Use APÓS o preview (importar_fatura_cartao) e APÓS o usuário confirmar, informando recebedor e conta gerencial. O pagador vem de pagadorNome; sem ele vale o que já foi aprendido para o estabelecimento, o pagador padrão do cartão ou o único pagador ativo. Apenas Administradores podem confirmar.";
+    public string Description => "Confirma a importação de lançamentos novos de uma fatura de cartão. Use APÓS o preview (importar_fatura_cartao) e APÓS o usuário confirmar. Cada item é categorizado como na tela: memória do estabelecimento, depois a sugestão da IA configurada (categoria, recebedor e pagador item a item). recebedorNome e contaGerencialNome são apenas padrões opcionais para itens que a IA não resolver; pagadorNome, se informado, vale para todos. Apenas Administradores podem confirmar.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
             "cartaoNome": { "type": "string", "description": "Nome do cartão (ex: 'Mercado Pago')" },
             "dataVencimentoFatura": { "type": "string", "description": "Data de vencimento da fatura DD/MM/YYYY" },
-            "recebedorNome": { "type": "string", "description": "Nome do recebedor padrão (fornecedor). Se não existir, será criado." },
-            "contaGerencialNome": { "type": "string", "description": "Nome (descrição) da conta gerencial padrão para os lançamentos." },
+            "recebedorNome": { "type": "string", "description": "Opcional: recebedor padrão (fornecedor) só para itens que memória e IA não resolverem. Se não existir, será criado." },
+            "contaGerencialNome": { "type": "string", "description": "Opcional: conta gerencial padrão só para itens que memória e IA não categorizarem." },
             "pagadorNome": { "type": "string", "description": "Nome do pagador (quem arca com as compras). Opcional: sem ele vale o pagador memorizado do estabelecimento, o pagador padrão do cartão ou o único pagador da família." },
             "itens": {
               "type": "array",
@@ -49,7 +49,7 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
               }
             }
           },
-          "required": ["cartaoNome", "dataVencimentoFatura", "recebedorNome", "contaGerencialNome", "itens"]
+          "required": ["cartaoNome", "dataVencimentoFatura", "itens"]
         }
         """;
 
@@ -67,10 +67,6 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
             return JsonSerializer.Serialize(new { erro = "cartaoNome é obrigatório." });
         if (ItensFaturaAgente.LerData(vencimentoStr) is not { } vencimento)
             return JsonSerializer.Serialize(new { erro = "dataVencimentoFatura inválida. Use DD/MM/YYYY." });
-        if (string.IsNullOrWhiteSpace(recebedorNome))
-            return JsonSerializer.Serialize(new { erro = "recebedorNome é obrigatório." });
-        if (string.IsNullOrWhiteSpace(contaGerencialNome))
-            return JsonSerializer.Serialize(new { erro = "contaGerencialNome é obrigatório." });
         if (itensNode is null || itensNode.Count == 0)
             return JsonSerializer.Serialize(new { erro = "Nenhum item informado para importar." });
 
@@ -80,10 +76,14 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
         if (cartaoResolvido.Item is not { } cartao)
             return ErroDeResolucao("Cartão", cartaoNome, cartaoResolvido);
 
-        var categoria = await referencias.ResolverAsync(TipoReferencia.CategoriaDespesa, contaGerencialNome, cancellationToken);
-        if (categoria.Item is null)
-            return ErroDeResolucao("Conta gerencial", contaGerencialNome, categoria);
-        var contaGerencialId = categoria.Item.Id;
+        Guid? contaGerencialId = null;
+        if (!string.IsNullOrWhiteSpace(contaGerencialNome))
+        {
+            var categoria = await referencias.ResolverAsync(TipoReferencia.CategoriaDespesa, contaGerencialNome, cancellationToken);
+            if (categoria.Item is null)
+                return ErroDeResolucao("Conta gerencial", contaGerencialNome, categoria);
+            contaGerencialId = categoria.Item.Id;
+        }
 
         Guid? pagadorId = null;
         if (!string.IsNullOrWhiteSpace(pagadorNome))
@@ -105,10 +105,14 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
             .Select(lido => new ItemFaturaAgente(lido.Item, lido.Chave, lido.ImportarMesmoSeDuplicata))
             .ToList();
 
-        var recebedor = await referencias.ResolverAsync(TipoReferencia.Pessoa, recebedorNome, cancellationToken);
-        if (recebedor.Status == StatusResolucao.Ambigua)
-            return ErroDeResolucao("Recebedor", recebedorNome, recebedor);
-        var recebedorId = recebedor.Item?.Id ?? await CriarRecebedorAsync(recebedorNome, cancellationToken);
+        Guid? recebedorId = null;
+        if (!string.IsNullOrWhiteSpace(recebedorNome))
+        {
+            var recebedor = await referencias.ResolverAsync(TipoReferencia.Pessoa, recebedorNome, cancellationToken);
+            if (recebedor.Status == StatusResolucao.Ambigua)
+                return ErroDeResolucao("Recebedor", recebedorNome, recebedor);
+            recebedorId = recebedor.Item?.Id ?? await CriarRecebedorAsync(recebedorNome, cancellationToken);
+        }
 
         ConfirmacaoFaturaAgente resultado;
         try

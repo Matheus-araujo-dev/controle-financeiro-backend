@@ -62,7 +62,10 @@ public sealed class ImportacaoFaturaAgenteIaTests
         var itens = new[] { new { dataTransacao = data.ToString("dd/MM/yyyy"), descricao = "UBR*TRIP 8821", valor = 35.90m } };
 
         await using var scope = factory.Services.CreateWorkspaceAsyncScope();
-        var contexto = new ToolContext(
+
+        // Contexto novo por chamada (turno novo): o código emitido num turno não confirma no mesmo
+        // turno (SEG-12), então o resumo e a confirmação precisam de contextos distintos.
+        ToolContext NovoContexto() => new(
             factory.Services.GetRequiredService<IOptions<AuthOptions>>().Value.DevelopmentFamiliaId,
             Guid.Parse("0b9a43b6-5d4e-4c39-9b2c-1f3f5d6e7a01"), PapelFamilia.Administrador, "Família Teste");
 
@@ -70,7 +73,7 @@ public sealed class ImportacaoFaturaAgenteIaTests
         {
             var tool = scope.ServiceProvider.GetServices<IFinanceTool>().Single(t => t.Name == ferramenta);
             var executor = scope.ServiceProvider.GetRequiredService<IExecutorFerramentas>();
-            var resultado = await executor.ExecutarAsync(tool, JsonSerializer.Serialize(argumentos), contexto, CancellationToken.None);
+            var resultado = await executor.ExecutarAsync(tool, JsonSerializer.Serialize(argumentos), NovoContexto(), CancellationToken.None);
             return JsonNode.Parse(resultado.Saida)!.AsObject();
         }
 

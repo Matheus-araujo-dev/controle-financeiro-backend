@@ -25,10 +25,15 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   `Origem = AgenteIA` nas criações. As ferramentas antigas `gerenciar_*` ainda
   gravam direto no domínio (migração pendente, ARQ-01), mas passam pelo mesmo
   protocolo de confirmação. `confirmar_importacao_fatura` só resolve nomes
-  (cartão, recebedor, conta gerencial) e delega ao `ImportacaoFaturaService`
-  da tela: mesma chave de importação, deduplicação contra compras já lançadas
-  no cartão (INT-07, item volta como `possivelmenteDuplicadas` e só entra com
+  (cartão, recebedor, conta gerencial, pagador) e delega ao fluxo único de
+  importação da tela (`ImportacaoFaturaAgenteAppService`): abre a mesma sessão
+  de revisão e cria pelo lote, com parcelas futuras, memória do
+  estabelecimento, deduplicação contra compras já lançadas no cartão (INT-07,
+  item volta como `possivelmenteDuplicadas` e só entra com
   `importarMesmoSeDuplicata`) e recusa de itens em fatura fechada.
+  `importar_fatura_cartao` é a prévia somente leitura dessas regras e
+  `iniciar_conciliacao_fatura` abre a revisão a partir do arquivo anexado
+  (PDF, CSV ou OFX), detectando cartão e fatura.
 * **Nenhuma escrita sem confirmação** (SEG-06): toda ferramenta fora de
   `FerramentasSomenteLeitura` que não tem protocolo próprio passa pelo
   `ConfirmacaoEscrita` no `ExecutorFerramentas`: a primeira chamada devolve

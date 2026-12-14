@@ -393,7 +393,7 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
             concluido["resultado"]!["recorrencia"]!["ativa"]!.GetValue<bool>().Should().BeTrue();
 
             var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
-            var conta = await db.ContasReceber.AsNoTracking().SingleAsync(c => c.Descricao == "Salário mensal");
+            var conta = await db.ContasReceber.AsNoTracking().SingleAsync(c => c.Descricao == "Salário mensal" && c.DataVencimento == vencimento);
             conta.RegraRecorrenciaId.Should().NotBeNull();
             var regra = await db.RegrasRecorrencia.AsNoTracking().SingleAsync(r => r.Id == conta.RegraRecorrenciaId);
             regra.DiaOrdemMensal.Should().Be(1);
@@ -438,7 +438,7 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
                 .Should().Be(dataFim.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
 
             var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
-            var conta = await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Descricao == "Plano de saúde pet");
+            var conta = await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Descricao == "Plano de saúde pet" && c.DataVencimento == vencimento);
             conta.RegraRecorrenciaId.Should().NotBeNull();
             var regra = await db.RegrasRecorrencia.AsNoTracking().SingleAsync(r => r.Id == conta.RegraRecorrenciaId);
             regra.DataFim.Should().Be(dataFim);

@@ -115,20 +115,33 @@ public sealed class CriarReceitaOperacao(
             plano.Definir("observacao", "Observação", observacao, observacao, OrigemValor.Informado);
 
         var sugestaoPorDescricao = await sugestoes.SugerirReceitaAsync(null, descricao, cancellationToken);
-        var pagador = await planejador.ResolverContraparteAsync(
-            plano, dados, "pagador", "Pagador", "pagador",
-            _ => null,
-            sugestaoPorDescricao.Ocorrencias > 0 ? sugestaoPorDescricao.PagadorId : null,
-            "Quem pagou (empresa/cliente/pessoa)? Se não estiver cadastrado, informe o nome que ele será cadastrado.",
-            descricao, cancellationToken);
+
+        // Com divisão, o pagador singular é dispensável: a base é o primeiro da divisão.
+        var divisao = await planejador.ResolverDivisaoAsync(plano, dados, valor is > 0 ? valor : null,
+            p => p.EhPagador ? null : $"'{p.Nome}' não está marcado como pagador no cadastro.",
+            cancellationToken);
+
+        Contraparte? pagador;
+        if (dados.Informado(PlanejadorLancamento.CampoDivisao) && !dados.Informado("pagador"))
+        {
+            var primeiro = divisao is null ? null : await planejador.ObterPessoaAsync(divisao.PessoaIds[0], cancellationToken);
+            pagador = primeiro is null ? null
+                : new Contraparte(primeiro.Id, primeiro.Nome, primeiro.ContaGerencialDespesaId, primeiro.ContaGerencialReceitaId);
+        }
+        else
+        {
+            pagador = await planejador.ResolverContraparteAsync(
+                plano, dados, "pagador", "Pagador", "pagador",
+                _ => null,
+                sugestaoPorDescricao.Ocorrencias > 0 ? sugestaoPorDescricao.PagadorId : null,
+                "Quem pagou (empresa/cliente/pessoa)? Se não estiver cadastrado, informe o nome que ele será cadastrado.",
+                descricao, cancellationToken);
+        }
 
         var sugestao = pagador?.Id is { } pagadorId
             ? await sugestoes.SugerirReceitaAsync(pagadorId, descricao, cancellationToken)
             : sugestaoPorDescricao;
 
-        var divisao = await planejador.ResolverDivisaoAsync(plano, dados, valor is > 0 ? valor : null,
-            p => p.EhPagador ? null : $"'{p.Nome}' não está marcado como pagador no cadastro.",
-            cancellationToken);
         if (divisao is not null && pagador is not null)
         {
             if (pagador.Nova)

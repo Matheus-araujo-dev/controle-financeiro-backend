@@ -50,8 +50,9 @@ public class ConciliacaoFaturaUploadTests
         using var verification = factory.Services.CreateScope();
         var context = verification.ServiceProvider.GetRequiredService<IAppDbContext>();
         (await context.ContasPagar.IgnoreQueryFilters().CountAsync()).Should().Be(0);
-        (await context.FaturasCartao.IgnoreQueryFilters().SingleAsync(x => x.Id == invoiceId)).ValorTotal
-            .Should().Be(100m, "o total do PDF fica em TotalDocumento; o da fatura é a soma dos itens (INT-15)");
+        var fatura = await context.FaturasCartao.IgnoreQueryFilters().SingleAsync(x => x.Id == invoiceId);
+        fatura.ValorTotal.Should().Be(99.99m, "o total impresso no PDF vale como valor da fatura desde o processamento");
+        fatura.ValorConferido.Should().Be(100m, "a soma das compras lançadas fica como conferido");
     }
 
     [Theory]

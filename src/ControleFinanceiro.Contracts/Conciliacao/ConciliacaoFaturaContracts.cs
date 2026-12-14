@@ -19,7 +19,10 @@ public sealed record ItemFaturaConciliacaoResponse(Guid Id, DateOnly Data, strin
     int NumeroParcela, int QuantidadeParcelas, string Status, Guid? ContaPagarVinculadaId,
     decimal? ValorAnteriorSistema, IReadOnlyList<CandidatoConciliacaoResponse> Candidatos, PreferenciasFaturaResponse? Preferencias = null, JsonElement? Rascunho = null, DateTime AtualizadoEmUtc = default,
     // Sugestão automática gravada no envio do arquivo para itens sem memória nem histórico (R2-IMP-01).
-    SugestaoItemConciliacaoResponse? Sugestao = null);
+    SugestaoItemConciliacaoResponse? Sugestao = null,
+    // Pagador já resolvido para o item pendente e de onde veio: "memoria", "contaGerencial" (membro
+    // padrão da conta gerencial), "sugestao" (histórico ou IA) ou "padrao" (cartão ou único pagador).
+    Guid? PagadorSugeridoId = null, string? OrigemPagador = null);
 public sealed record ConciliacaoFaturaResponse(Guid Id, Guid FaturaId, string NomeArquivo, string Status,
     IReadOnlyList<ItemFaturaConciliacaoResponse> Itens, IReadOnlyList<ContaConciliacaoResponse> ContasSistema, string? AvisoLeitura = null, decimal? TotalDocumento = null,
     Guid? CartaoId = null, Guid? PagadorPadraoId = null,
@@ -45,7 +48,8 @@ public sealed record PreferenciasFaturaResponse(string? Descricao, Guid? Pagador
 
 public sealed record RascunhoFaturaRequest(JsonElement Dados, DateTime AtualizadoEmUtc);
 public sealed record RascunhoFaturaResponse(DateTime AtualizadoEmUtc);
-public sealed record RevisaoFaturaResumoResponse(Guid Id, string NomeArquivo, string Status, DateTime CriadoEmUtc);
+// TotalItens e ItensConciliados: quantos itens o arquivo trouxe e quantos já foram vinculados, criados ou ignorados.
+public sealed record RevisaoFaturaResumoResponse(Guid Id, string NomeArquivo, string Status, DateTime CriadoEmUtc, int TotalItens = 0, int ItensConciliados = 0);
 
 public sealed record PreviaReembolsoFaturaRequest(Guid? ContaPagarId, bool ParcelarIgual, decimal ValorTotal,
     IReadOnlyList<Guid> PagadoresIds, DateOnly DataVencimento);

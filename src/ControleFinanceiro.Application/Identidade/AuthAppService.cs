@@ -242,7 +242,7 @@ public sealed class AuthAppService(
             .Include(f => f.Membros)
             .SingleOrDefaultAsync(f => f.Id == familiaPadraoId, cancellationToken);
 
-        return familiaPadrao is not null && familiaPadrao.Membros.Count == 0 ? familiaPadrao : null;
+        return familiaPadrao is not null && familiaPadrao.Ativa && familiaPadrao.Membros.Count == 0 ? familiaPadrao : null;
     }
 
     private async Task<MembroFamilia?> ObterMembroAtivoAsync(Usuario usuario, CancellationToken cancellationToken)
@@ -251,7 +251,9 @@ public sealed class AuthAppService(
         {
             var membroAtivo = await dbContext.MembrosFamilia
                 .SingleOrDefaultAsync(
-                    m => m.UsuarioId == usuario.Id && m.FamiliaId == usuario.FamiliaAtivaId.Value,
+                    m => m.UsuarioId == usuario.Id
+                        && m.FamiliaId == usuario.FamiliaAtivaId.Value
+                        && dbContext.Familias.Any(f => f.Id == m.FamiliaId && f.Ativa),
                     cancellationToken);
 
             if (membroAtivo is not null)
@@ -260,8 +262,9 @@ public sealed class AuthAppService(
             }
         }
 
+        // Família desativada (excluída) não entra em login nem em renovação de sessão.
         return await dbContext.MembrosFamilia
-            .Where(m => m.UsuarioId == usuario.Id)
+            .Where(m => m.UsuarioId == usuario.Id && dbContext.Familias.Any(f => f.Id == m.FamiliaId && f.Ativa))
             .OrderBy(m => m.CreatedAtUtc)
             .FirstOrDefaultAsync(cancellationToken);
     }

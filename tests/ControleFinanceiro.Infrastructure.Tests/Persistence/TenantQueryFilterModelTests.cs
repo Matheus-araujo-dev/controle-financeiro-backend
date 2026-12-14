@@ -27,6 +27,10 @@ public sealed class TenantQueryFilterModelTests
         // A associação usuário-família é o que define o workspace: é lida no login e na troca de família,
         // antes de haver workspace corrente, sempre filtrando pelo UsuarioId e/ou FamiliaId explícitos.
         "MembroFamilia",
+        // A trilha de auditoria não é lida por nenhum endpoint; o FamiliaId (anulável: há linhas sem família,
+        // como as de usuário) existe para a limpeza por retenção e para anonimizar a trilha de uma família
+        // expurgada (LGPD), sempre com a família explícita e sem workspace corrente.
+        "AuditTrailEntry",
     };
 
     private static IModel Modelo()

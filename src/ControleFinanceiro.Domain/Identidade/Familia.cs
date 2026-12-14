@@ -14,6 +14,9 @@ public sealed class Familia : AuditableEntity
 
     public bool Ativa { get; private set; }
 
+    /// <summary>Quando a família foi desativada; a partir daí ela aguarda o expurgo dos dados.</summary>
+    public DateTime? DesativadaEmUtc { get; private set; }
+
     /// <summary>Padrão do horizonte de recorrência (meses à frente).</summary>
     public const int HorizonteRecorrenciaMesesPadrao = 6;
 
@@ -65,9 +68,20 @@ public sealed class Familia : AuditableEntity
     }
 
     /// <summary>
-    /// Desativa a família que ficou sem membros (ex.: o único membro pediu o esquecimento).
+    /// Desativa a família que ficou sem membros (ex.: o único membro pediu o esquecimento) ou que
+    /// o administrador excluiu. Família desativada não entra em login, jobs nem integrações e tem
+    /// os dados expurgados.
     /// </summary>
-    public void Desativar() => Ativa = false;
+    public void Desativar(DateTime utcNow)
+    {
+        if (!Ativa)
+        {
+            return;
+        }
+
+        Ativa = false;
+        DesativadaEmUtc = utcNow;
+    }
 
     public MembroFamilia AdicionarMembro(Guid usuarioId, PapelFamilia papel)
     {

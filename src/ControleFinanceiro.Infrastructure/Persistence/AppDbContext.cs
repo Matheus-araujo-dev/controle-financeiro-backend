@@ -567,7 +567,29 @@ public sealed class AppDbContext(
             occurredAtUtc,
             userId,
             AuditTrailSerializer.Sanitize(entityName, beforeJson),
-            AuditTrailSerializer.Sanitize(entityName, afterJson));
+            AuditTrailSerializer.Sanitize(entityName, afterJson),
+            FamiliaDoRegistro(entry));
+    }
+
+    /// <summary>Família dona do registro auditado: a coluna FamiliaId da entidade ou a própria família.</summary>
+    private static Guid? FamiliaDoRegistro(
+        Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<AuditableEntity> entry)
+    {
+        if (entry.Entity is Familia familia)
+        {
+            return familia.Id;
+        }
+
+        var propriedade = entry.Metadata.FindProperty(nameof(ITenantEntity.FamiliaId));
+        if (propriedade is null)
+        {
+            return null;
+        }
+
+        var valor = entry.State == EntityState.Deleted
+            ? entry.OriginalValues[propriedade]
+            : entry.CurrentValues[propriedade];
+        return valor is Guid id && id != Guid.Empty ? id : null;
     }
 
     private sealed class DefaultClock : IClock

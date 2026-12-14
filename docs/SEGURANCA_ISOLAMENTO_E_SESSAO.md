@@ -49,6 +49,19 @@ Regras atuais de isolamento por workspace (família) e de sessão. O histórico 
 - WhatsApp: o cadastro do número tem limite de requisições restrito e, além do intervalo de 1 minuto por
   usuário, no máximo 2 outras contas conseguem mandar código ao mesmo número dentro desse intervalo.
 
+## Família desativada e LGPD
+
+- `Familia.Ativa = false` é respeitado em todos os pontos de entrada: login e troca de workspace ignoram a
+  família, a validação da sessão a cada requisição recusa o access token em uso, a API key da família não
+  autentica e os jobs por família (`WorkspaceJobRunner`) pulam famílias inativas.
+- Exportação e exclusão de dados (`/api/v1/privacidade`) ficam sob o limite "Strict", não aceitam API key e
+  são registradas na auditoria. As exclusões pedem confirmação digitada e, com login Google, um `id_token`
+  da mesma conta emitido há no máximo 10 minutos. Detalhes do que é apagado, anonimizado e mantido em
+  [PRIVACIDADE_E_LGPD.md](PRIVACIDADE_E_LGPD.md).
+- A limpeza diária também expurga famílias desativadas que ainda tenham dados.
+- A trilha de auditoria guarda a família de cada linha (`FamiliaId`), o que permite anonimizar a trilha de uma
+  família expurgada sem tocar as demais.
+
 ## Compatibilidade
 
 Migrations de segurança são aditivas. Fixtures de teste que chamam serviços sem contexto HTTP definem o

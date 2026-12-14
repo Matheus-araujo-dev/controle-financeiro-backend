@@ -223,7 +223,9 @@ public static class AuthenticationServiceCollectionExtensions
             {
                 u.Ativo,
                 Papel = db.MembrosFamilia
-                    .Where(m => m.UsuarioId == usuarioId && m.FamiliaId == workspaceId)
+                    .Where(m => m.UsuarioId == usuarioId
+                        && m.FamiliaId == workspaceId
+                        && db.Familias.Any(f => f.Id == workspaceId && f.Ativa))
                     .Select(m => (Domain.Identidade.PapelFamilia?)m.Papel)
                     .FirstOrDefault(),
                 Sessao = db.RefreshTokens

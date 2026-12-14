@@ -2820,6 +2820,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("DesativadaEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("GerarTodasOcorrenciasRecorrencia")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -3317,12 +3320,17 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<Guid?>("FamiliaId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("OccurredAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 
                     b.HasIndex("EntityName", "EntityId");
+
+                    b.HasIndex("FamiliaId", "OccurredAtUtc");
 
                     b.ToTable("audit_trail_entries", (string)null);
                 });

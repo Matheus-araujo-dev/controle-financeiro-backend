@@ -24,5 +24,8 @@ public sealed class AuditTrailEntryConfiguration : IEntityTypeConfiguration<Audi
             .IsRequired();
 
         builder.HasIndex(x => new { x.EntityName, x.EntityId });
+
+        // Expurgo e anonimização por família (LGPD).
+        builder.HasIndex(x => new { x.FamiliaId, x.OccurredAtUtc });
     }
 }

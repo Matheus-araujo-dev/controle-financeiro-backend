@@ -84,6 +84,12 @@ public sealed class ApiKeyAuthenticationHandler(
             return AuthenticateResult.Fail("API key is expired or revoked.");
         }
 
+        // Família desativada (excluída, aguardando o expurgo): nenhuma chave dela vale.
+        if (await dbContext.Familias.AsNoTracking().AnyAsync(f => f.Id == apiKey.FamiliaId && !f.Ativa, Context.RequestAborted))
+        {
+            return AuthenticateResult.Fail("API key is expired or revoked.");
+        }
+
         await RegistrarUsoAsync(dbContext, apiKey, agora);
 
         var claims = new[]

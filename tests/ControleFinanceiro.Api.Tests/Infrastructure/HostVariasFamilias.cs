@@ -101,8 +101,17 @@ internal sealed class HostVariasFamilias : IAsyncDisposable
                 throw new AuthenticationFailedException("Token Google inválido.");
             }
 
+            // "token-antigo-nome": mesma conta, mas emitido há 55 minutos (reautenticação vencida).
             var nome = idToken[6..];
-            return Task.FromResult(new GoogleUserInfo($"google-sub-{nome}", $"{nome}@example.com", nome, null));
+            DateTime? expira = null;
+            if (nome.StartsWith("antigo-", StringComparison.Ordinal))
+            {
+                nome = nome[7..];
+                expira = DateTime.UtcNow.AddMinutes(5);
+            }
+
+            return Task.FromResult(new GoogleUserInfo(
+                $"google-sub-{nome}", $"{nome}@example.com", nome, null, ExpiraEmUtc: expira));
         }
     }
 }

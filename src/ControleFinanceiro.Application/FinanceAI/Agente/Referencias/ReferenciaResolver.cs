@@ -32,7 +32,10 @@ public enum StatusResolucao
 {
     Resolvida = 1,
     Ambigua = 2,
-    NaoEncontrada = 3
+    NaoEncontrada = 3,
+
+    /// <summary>O termo bate exatamente com um cadastro inativo (ou o ID é de um): não resolve para uso em lançamento.</summary>
+    Inativa = 4
 }
 
 public sealed record ResolucaoReferencia(
@@ -45,8 +48,14 @@ public interface IReferenciaResolver
     /// <summary>Itens ativos do tipo, em ordem alfabética.</summary>
     Task<IReadOnlyList<ItemReferencia>> ListarAsync(TipoReferencia tipo, CancellationToken cancellationToken);
 
-    /// <summary>Resolve um ID ou um nome (tolerante a acentos, caixa e erros de digitação).</summary>
-    Task<ResolucaoReferencia> ResolverAsync(TipoReferencia tipo, string termo, CancellationToken cancellationToken);
+    /// <summary>
+    /// Resolve um ID ou um nome (tolerante a acentos, caixa e erros de digitação).
+    /// Cadastro inativo não resolve (StatusResolucao.Inativa), salvo quando
+    /// <paramref name="permitirInativo"/> é true — campo identidade do próprio cadastro
+    /// (ativar/excluir/atualizar) ou filtro de busca histórica.
+    /// </summary>
+    Task<ResolucaoReferencia> ResolverAsync(
+        TipoReferencia tipo, string termo, CancellationToken cancellationToken, bool permitirInativo = false);
 
     /// <summary>Descarta o cache do tipo (ex.: após cadastrar uma pessoa nova).</summary>
     void Invalidar(TipoReferencia tipo);
@@ -94,7 +103,8 @@ public sealed class ReferenciaResolver(IAppDbContext db) : IReferenciaResolver
         }
     }
 
-    public async Task<ResolucaoReferencia> ResolverAsync(TipoReferencia tipo, string termo, CancellationToken cancellationToken)
+    public async Task<ResolucaoReferencia> ResolverAsync(
+        TipoReferencia tipo, string termo, CancellationToken cancellationToken, bool permitirInativo = false)
     {
         var itens = await CarregarAsync(tipo, cancellationToken);
         var ativos = itens.Where(i => i.Ativo).ToList();
@@ -102,12 +112,35 @@ public sealed class ReferenciaResolver(IAppDbContext db) : IReferenciaResolver
         if (Guid.TryParse(termo, out var id))
         {
             var porId = itens.FirstOrDefault(i => i.Id == id);
-            return porId is not null
+            if (porId is null)
+                return new ResolucaoReferencia(StatusResolucao.NaoEncontrada, null, ativos.Take(MaximoCandidatos).ToList());
+            return porId.Ativo || permitirInativo
                 ? new ResolucaoReferencia(StatusResolucao.Resolvida, porId, [])
-                : new ResolucaoReferencia(StatusResolucao.NaoEncontrada, null, ativos.Take(MaximoCandidatos).ToList());
+                : new ResolucaoReferencia(StatusResolucao.Inativa, porId, ativos.Take(MaximoCandidatos).ToList());
         }
 
-        var pontuados = ativos
+        if (!permitirInativo)
+        {
+            // Nome exato de um inativo (ex.: a duplicada "Pet love" inativada, com a "Petlove" ativa):
+            // não resolve por semelhança para o ativo nem vira cadastro novo — avisa que está inativo.
+            var inativoExato = itens
+                .Where(i => !i.Ativo && Pontuar(termo, i) >= 0.999)
+                .OrderBy(i => i.Nome, StringComparer.CurrentCultureIgnoreCase)
+                .FirstOrDefault();
+            if (inativoExato is not null)
+            {
+                var sugestoesAtivas = ativos
+                    .Select(i => (Item: i, Nota: Pontuar(termo, i)))
+                    .Where(x => x.Nota >= LimiarSugestao)
+                    .OrderByDescending(x => x.Nota)
+                    .Take(MaximoCandidatos)
+                    .Select(x => x.Item)
+                    .ToList();
+                return new ResolucaoReferencia(StatusResolucao.Inativa, inativoExato, sugestoesAtivas);
+            }
+        }
+
+        var pontuados = (permitirInativo ? itens : ativos)
             .Select(i => (Item: i, Nota: Pontuar(termo, i)))
             .Where(x => x.Nota > 0)
             .OrderByDescending(x => x.Nota)

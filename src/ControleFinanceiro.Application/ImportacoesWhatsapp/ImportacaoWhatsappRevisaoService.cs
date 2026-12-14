@@ -174,10 +174,19 @@ public sealed class ImportacaoWhatsappRevisaoService(
             }
         }
 
-        if (request.PagadorId.HasValue &&
-            !await dbContext.Pessoas.AnyAsync(x => x.Id == request.PagadorId.Value, cancellationToken))
+        if (request.PagadorId.HasValue)
         {
-            throw ValidationExceptionFactory.Create("PagadorId", "Pagador não encontrado.");
+            var pagador = await dbContext.Pessoas.AsNoTracking()
+                .Where(x => x.Id == request.PagadorId.Value)
+                .Select(x => new { x.Nome, x.Ativo })
+                .SingleOrDefaultAsync(cancellationToken)
+                ?? throw ValidationExceptionFactory.Create("PagadorId", "Pagador não encontrado.");
+
+            if (!pagador.Ativo)
+            {
+                throw ValidationExceptionFactory.Create("PagadorId",
+                    $"A pessoa '{pagador.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
+            }
         }
 
         if (request.ContaGerencialId.HasValue)

@@ -104,12 +104,21 @@ internal static class ContaGerencialLancamentoValidator
 
         var contasGerenciaisEncontradas = await dbContext.ContasGerenciais
             .WhereIn(x => x.Id, contaGerencialIds)
-            .Select(x => x.Id)
+            .Select(x => new { x.Id, x.Descricao, x.Ativo })
             .ToArrayAsync(cancellationToken);
 
         if (contasGerenciaisEncontradas.Length != contaGerencialIds.Length)
         {
             throw ValidationExceptionFactory.Create(campo, mensagemNaoEncontrada);
+        }
+
+        // Categoria inativa não entra em lançamento novo/alterado (tela e MCP usam este validador):
+        // ela some das opções e o ID dela também é recusado, com o nome para o usuário entender.
+        var inativa = contasGerenciaisEncontradas.FirstOrDefault(x => !x.Ativo);
+        if (inativa is not null)
+        {
+            throw ValidationExceptionFactory.Create(campo,
+                $"A categoria '{inativa.Descricao}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra categoria.");
         }
 
         var contasPaiSelecionadas = await dbContext.ContasGerenciais

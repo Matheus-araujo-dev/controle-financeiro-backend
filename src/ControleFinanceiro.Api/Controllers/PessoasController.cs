@@ -54,6 +54,16 @@ public sealed class PessoasController(PessoaAppService service, PessoaResumoFina
         return response is null ? NotFoundResponse() : Ok(response);
     }
 
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Excluir(Guid id, CancellationToken cancellationToken)
+    {
+        var excluida = await service.ExcluirAsync(id, cancellationToken);
+        return excluida ? NoContent() : NotFoundResponse();
+    }
+
     [HttpPatch("{id:guid}/ativar")]
     [ProducesResponseType(typeof(PessoaDetalheResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]

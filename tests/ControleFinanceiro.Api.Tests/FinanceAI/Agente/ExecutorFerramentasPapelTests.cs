@@ -42,10 +42,13 @@ public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory fa
         IServiceProvider services, IFinanceTool ferramenta, PapelFamilia papel, string? escopoApiKey = null)
     {
         var executor = services.GetRequiredService<IExecutorFerramentas>();
-        var contexto = Contexto(papel) with { EscopoApiKey = escopoApiKey };
-        var resumo = await executor.ExecutarAsync(ferramenta, "{}", contexto, CancellationToken.None);
+        // Contexto novo a cada chamada: mesmo TurnoId não confirma (SEG-12).
+        var resumo = await executor.ExecutarAsync(
+            ferramenta, "{}", Contexto(papel) with { EscopoApiKey = escopoApiKey }, CancellationToken.None);
         var codigo = JsonNode.Parse(resumo.Saida)!["confirmacao"]!.GetValue<string>();
-        var resultado = await executor.ExecutarAsync(ferramenta, $$"""{"confirmacao":"{{codigo}}"}""", contexto, CancellationToken.None);
+        var resultado = await executor.ExecutarAsync(
+            ferramenta, $$"""{"confirmacao":"{{codigo}}"}""",
+            Contexto(papel) with { EscopoApiKey = escopoApiKey }, CancellationToken.None);
         return (resultado, JsonNode.Parse(resultado.Saida)!.AsObject());
     }
 

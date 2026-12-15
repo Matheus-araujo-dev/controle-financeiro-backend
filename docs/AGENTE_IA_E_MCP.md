@@ -40,6 +40,19 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   `aguardando_confirmacao` (resumo dos argumentos + código) e nada grava; só a
   chamada repetida com os mesmos argumentos e o código executa. O schema e a
   descrição enviados ao modelo/cliente MCP ganham o campo `confirmacao`.
+* **Validar antes de confirmar** (paridade MCP × telas): campo fora do
+  `inputSchema` (typo incluído, também aninhado) é recusado com erro claro e
+  sugestão do campo certo — schema enviado leva `additionalProperties: false`.
+  Nas escritas genéricas só-banco (`IFerramentaComSimulacaoPrevia`), a primeira
+  chamada simula a execução inteira com rollback (`ISimulacaoEscrita`): operação
+  inválida pelos bloqueios do AppService da tela é recusada sem código, e o
+  usuário nunca confirma um resumo que ainda vai falhar. Ferramentas com efeito
+  externo (LLM/fila, arquivo: `confirmar_importacao_fatura`,
+  `iniciar_conciliacao_*`, `gerenciar_importacao_whatsapp`) não simulam — o
+  rollback não desfaz o efeito — e validam na execução confirmada.
+  `vincular_item_conciliacao` aceita `aceitarParcelaDivergente` e
+  `gerenciar_compra_planejada` tem a ação `realizar` (gera o lançamento igual à
+  tela; `comprar` só muda o status).
 * **Confirmação guardada no servidor** (SEG-12): o código é aleatório, vale 15
   minutos e fica em `confirmacoes_agente` (só o hash), preso à ferramenta, à
   família, ao usuário e a uma impressão SHA-256 dos dados. Ele só é aceito num
@@ -66,13 +79,12 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
 
 | Ferramenta             | O que faz                                     |
 |------------------------|-----------------------------------------------|
-| `criar_lancamento`     | Despesa (à vista, parcelada, no cartão, já paga) |
-| `criar_recebimento`    | Receita (à vista, parcelada, já recebida)     |
-| `liquidar_lancamento`  | Baixa total/parcial com as opções do modal (forma, cancelar restante, meios divididos, atualizar valor/recorrência) |
+| `criar_lancamento`     | Despesa (à vista, parcelada, no cartão, já paga; desconto/juros/multa, rateio em várias categorias por valor/percentual, divisão entre pagadores, nº documento, conta vinculada de origem, baixa com data/forma próprias) |
+| `criar_recebimento`    | Receita (à vista, parcelada, já recebida; mesmos campos de paridade da despesa) |
+| `liquidar_lancamento`  | Baixa total/parcial de conta a pagar/receber  |
 | `criar_transferencia`  | Transferência entre contas bancárias          |
-| `alterar_lancamento`   | Edição completa pela regra da tela (contraparte, forma, cartão, conta, emissão, documento, desconto/juros/multa, rateio detalhado) |
-| `cancelar_lancamento`  | Cancelamento pela regra da tela (parcial, parcelas, compra planejada) |
-| `estornar_lancamento`  | Estorno de baixa pela regra da tela (liquidada/parcial volta a ficar em aberto) |
+| `alterar_lancamento`   | Edição pela regra da tela (preserva rateio múltiplo, bloqueia fatura fechada, `propagarParaVinculada` leva descrição/vencimento/valores à conta vinculada) |
+| `cancelar_lancamento`  | Cancelamento pela regra da tela (parcial, parcelas, compra planejada, `cancelarContaVinculada` cancela a vinculada junto) |
 | `gerenciar_fatura`     | Pagar/fechar/estornar/reabrir fatura (movimentação bancária e itens) |
 
 Protocolo (o mesmo para todas):
@@ -103,8 +115,11 @@ Proteções:
   parciais é bloqueado; compras no cartão são quitadas pela fatura.
 * Papel: o `ExecutorFerramentas` confere o papel antes de qualquer ferramenta.
   Visualizador não executa escrita (`PERMISSAO`); ações de administrador exigem
-  Administrador, e dentro de `gerenciar_conta_bancaria` só ele altera o saldo
-  inicial. O papel vem de `PapelAgente`,
+  Administrador, com uma exceção: `gerenciar_categoria` também aceita API key de
+  escrita (contas gerenciais são cadastro operacional do agente). Chave de
+  leitura e de worker continuam sem escrever, e membro logado sem papel de
+  administrador continua barrado. Dentro de `gerenciar_conta_bancaria` só o
+  administrador altera o saldo inicial. O papel vem de `PapelAgente`,
   o mesmo no chat, no WhatsApp e no MCP: o papel do membro na família ou, para
   API key, o papel gravado na chave (`Agente` opera como Membro).
 * Credencial sem usuário (API key) só continua conversas criadas sem usuário.

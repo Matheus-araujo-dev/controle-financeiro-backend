@@ -34,15 +34,10 @@ public sealed class DescreverOperacoesTool(IEnumerable<IOperacaoAgente> operacoe
                 opcoes: operacoes.Select(o => new OpcaoSugerida(o.Nome, o.Titulo)).ToList()));
         }
 
-        static object DescreverCampo(CampoOperacao c) => new
-        {
-            nome = c.Nome,
-            tipo = c.Tipo.ToString().ToLowerInvariant(),
-            obrigatorio = c.Obrigatorio,
-            descricao = c.Descricao,
-            valores = c.Valores,
-            itens = c.Itens?.Select(DescreverCampo)
-        };
+        // Sem filtro, a lista de todas as operações precisa caber no limite de saída
+        // do executor: vão só nome/tipo/obrigatoriedade dos campos. Com o filtro de
+        // uma operação, vão as descrições completas (inclusive dos itens de lista).
+        var detalhado = !string.IsNullOrWhiteSpace(filtro);
 
         return Task.FromResult(AgenteJson.Serializar(new
         {
@@ -53,7 +48,21 @@ public sealed class DescreverOperacoesTool(IEnumerable<IOperacaoAgente> operacoe
                 nome = o.Nome,
                 titulo = o.Titulo,
                 descricao = o.Descricao,
-                campos = o.Campos.Select(DescreverCampo)
+                campos = o.Campos.Select(c => new
+                {
+                    nome = c.Nome,
+                    tipo = c.Tipo.ToString().ToLowerInvariant(),
+                    obrigatorio = c.Obrigatorio,
+                    descricao = detalhado ? c.Descricao : null,
+                    valores = c.Valores,
+                    itens = c.Itens?.Select(i => new
+                    {
+                        nome = i.Nome,
+                        tipo = i.Tipo.ToString().ToLowerInvariant(),
+                        obrigatorio = i.Obrigatorio,
+                        descricao = detalhado ? i.Descricao : null
+                    })
+                })
             })
         }));
     }

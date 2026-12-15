@@ -115,54 +115,7 @@ public sealed class OperacaoTool(IOperacaoAgente operacao, IClock clock, IRegist
 
     public static string GerarSchema(IReadOnlyList<CampoOperacao> campos)
     {
-        var propriedades = new JsonObject();
-        foreach (var campo in campos)
-            propriedades[campo.Nome] = DefinicaoCampo(campo);
-
-        static JsonObject DefinicaoCampo(CampoOperacao campo)
-        {
-            if (campo.Tipo == TipoCampo.Lista)
-            {
-                var subcampos = campo.Itens ?? [];
-                var propriedadesItem = new JsonObject();
-                foreach (var subcampo in subcampos)
-                    propriedadesItem[subcampo.Nome] = DefinicaoCampo(subcampo);
-
-                return new JsonObject
-                {
-                    ["type"] = "array",
-                    ["description"] = campo.Descricao,
-                    ["items"] = new JsonObject
-                    {
-                        ["type"] = "object",
-                        ["properties"] = propriedadesItem,
-                        ["required"] = new JsonArray(subcampos.Where(c => c.Obrigatorio)
-                            .Select(c => (JsonNode)JsonValue.Create(c.Nome)!).ToArray())
-                    }
-                };
-            }
-
-            var (tipo, sufixo) = campo.Tipo switch
-            {
-                TipoCampo.Numero => ("number", string.Empty),
-                TipoCampo.Inteiro => ("integer", string.Empty),
-                TipoCampo.Booleano => ("boolean", string.Empty),
-                TipoCampo.Data => ("string", " Formato AAAA-MM-DD (também aceita dd/MM/aaaa, 'hoje', 'ontem')."),
-                TipoCampo.Referencia => ("string", " Aceita o nome (como o usuário falou) ou o ID."),
-                _ => ("string", string.Empty)
-            };
-
-            var definicao = new JsonObject
-            {
-                ["type"] = tipo,
-                ["description"] = campo.Descricao + sufixo
-            };
-
-            if (campo.Valores is { Count: > 0 })
-                definicao["enum"] = new JsonArray(campo.Valores.Select(v => (JsonNode)JsonValue.Create(v)!).ToArray());
-
-            return definicao;
-        }
+        var propriedades = PropriedadesSchema(campos);
 
         propriedades[CampoConfirmacao] = new JsonObject
         {
@@ -178,5 +131,48 @@ public sealed class OperacaoTool(IOperacaoAgente operacao, IClock clock, IRegist
             ["properties"] = propriedades,
             ["required"] = obrigatorios
         }.ToJsonString(AgenteJson.Opcoes);
+    }
+
+    private static JsonObject PropriedadesSchema(IReadOnlyList<CampoOperacao> campos)
+    {
+        var propriedades = new JsonObject();
+        foreach (var campo in campos)
+            propriedades[campo.Nome] = DefinicaoSchema(campo);
+        return propriedades;
+    }
+
+    private static JsonObject DefinicaoSchema(CampoOperacao campo)
+    {
+        var (tipo, sufixo) = campo.Tipo switch
+        {
+            TipoCampo.Numero => ("number", string.Empty),
+            TipoCampo.Inteiro => ("integer", string.Empty),
+            TipoCampo.Booleano => ("boolean", string.Empty),
+            TipoCampo.Data => ("string", " Formato AAAA-MM-DD (também aceita dd/MM/aaaa, 'hoje', 'ontem')."),
+            TipoCampo.Referencia => ("string", " Aceita o nome (como o usuário falou) ou o ID."),
+            TipoCampo.Lista => ("array", string.Empty),
+            _ => ("string", string.Empty)
+        };
+
+        var definicao = new JsonObject
+        {
+            ["type"] = tipo,
+            ["description"] = campo.Descricao + sufixo
+        };
+
+        if (campo.Valores is { Count: > 0 })
+            definicao["enum"] = new JsonArray(campo.Valores.Select(v => (JsonNode)JsonValue.Create(v)!).ToArray());
+
+        if (campo.Tipo == TipoCampo.Lista && campo.Itens is { Count: > 0 } itens)
+        {
+            definicao["items"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = PropriedadesSchema(itens),
+                ["required"] = new JsonArray(itens.Where(c => c.Obrigatorio).Select(c => (JsonNode)JsonValue.Create(c.Nome)!).ToArray())
+            };
+        }
+
+        return definicao;
     }
 }

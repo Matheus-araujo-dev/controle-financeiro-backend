@@ -809,6 +809,7 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
         }
 
         var entries = await dbContext.GetAuditEntriesAsync("ContaPagar", id, cancellationToken);
-        return HistoricoMapper.Mapear(entries);
+        var autores = await HistoricoAutores.ResolverAsync(dbContext, entries, cancellationToken);
+        return HistoricoMapper.Mapear(entries, autores);
     }
 }

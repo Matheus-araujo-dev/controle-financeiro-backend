@@ -466,6 +466,7 @@ public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCac
         }
 
         var entries = await dbContext.GetAuditEntriesAsync("ContaReceber", id, cancellationToken);
-        return HistoricoMapper.Mapear(entries);
+        var autores = await HistoricoAutores.ResolverAsync(dbContext, entries, cancellationToken);
+        return HistoricoMapper.Mapear(entries, autores);
     }
 }

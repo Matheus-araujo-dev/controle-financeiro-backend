@@ -50,6 +50,12 @@ public sealed class HttpCurrentUser(IHttpContextAccessor httpContextAccessor) : 
     public Guid? SessaoId =>
         Guid.TryParse(AuthenticatedUser()?.FindFirstValue(JwtTokenService.SessaoClaim), out var sessaoId) ? sessaoId : null;
 
+    public string? CanalRequisicao =>
+        httpContextAccessor.HttpContext is { } contexto
+            ? ControleFinanceiro.SharedKernel.Common.OrigemAuditoria.DaRequisicao(
+                contexto.Request.Path.Value ?? string.Empty, IsAuthenticated, AutenticadoPorApiKey)
+            : null;
+
     private ClaimsPrincipal? AuthenticatedUser()
     {
         var user = httpContextAccessor.HttpContext?.User;

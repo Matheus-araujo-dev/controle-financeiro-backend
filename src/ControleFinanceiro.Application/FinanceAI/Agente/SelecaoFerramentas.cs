@@ -62,7 +62,9 @@ public static class SelecaoFerramentas
         new(["simula", "vale a pena parcelar", "a vista ou parcelado"],
             ["simular_compra"]),
         new(["familia", "espaco", "membros", "quem participa"],
-            ["buscar_familia"])
+            ["buscar_familia"]),
+        new(["historico", "auditoria", "quem alterou", "quem mudou", "quem criou", "quem excluiu", "quem apagou", "alteracoes"],
+            ["buscar_historico", "buscar_auditoria"])
     ];
 
     private static readonly IReadOnlySet<string> Opcionais =

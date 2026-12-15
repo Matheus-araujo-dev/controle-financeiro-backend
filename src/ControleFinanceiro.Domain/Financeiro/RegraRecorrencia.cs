@@ -33,6 +33,11 @@ public sealed class RegraRecorrencia : TenantEntityExcluivel
 
     public string TemplateJson { get; private set; } = string.Empty;
 
+    /// <summary>Recorrência importante: as ocorrências entram no alerta "recorrências importantes".</summary>
+    public bool Avisar { get; private set; }
+
+    public void DefinirAviso(bool avisar) => Avisar = avisar;
+
     /// <summary>
     /// Códigos de pagamento por competência (mês "yyyy-MM" → código normalizado), em JSON. A
     /// ocorrência gerada para a competência nasce com o código; ocorrências já geradas e em aberto

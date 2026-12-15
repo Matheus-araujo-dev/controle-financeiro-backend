@@ -259,9 +259,12 @@ public sealed class PlanoAppService(IAppDbContext dbContext, IClock clock)
         {
             var recebedor = await dbContext.Pessoas.AsNoTracking()
                 .Where(x => x.Id == recebedorId.Value)
-                .Select(x => new { x.EhRecebedor })
+                .Select(x => new { x.Nome, x.Ativo, x.EhRecebedor })
                 .SingleOrDefaultAsync(cancellationToken)
                 ?? throw ValidationExceptionFactory.Create("RecebedorId", "Recebedor não encontrado.");
+            if (!recebedor.Ativo)
+                throw ValidationExceptionFactory.Create("RecebedorId",
+                    $"A pessoa '{recebedor.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
             if (!recebedor.EhRecebedor)
                 throw ValidationExceptionFactory.Create("RecebedorId", "A pessoa selecionada não está marcada como recebedor.");
         }

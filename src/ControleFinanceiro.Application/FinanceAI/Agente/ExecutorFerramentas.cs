@@ -35,6 +35,7 @@ public sealed class ExecutorFerramentas(
     IAppDbContext db,
     ResolvedorArgumentos resolvedorArgumentos,
     IRegistroConfirmacoes confirmacoes,
+    ISimulacaoEscrita simulacao,
     ILogger<ExecutorFerramentas> logger) : IExecutorFerramentas
 {
     public async Task<ResultadoFerramenta> ExecutarAsync(
@@ -90,6 +91,11 @@ public sealed class ExecutorFerramentas(
                 proximoPasso: "Chame a ferramenta novamente com um objeto JSON válido conforme o schema."));
         }
 
+        // Campo fora do schema (typo incluído) é recusado, não ignorado em silêncio —
+        // antes de resolver nomes, confirmar ou executar qualquer coisa.
+        if (ValidadorEsquemaFerramenta.Validar(ferramenta, entrada) is { } erroEsquema)
+            return Falha(erroEsquema);
+
         // Escritas sem protocolo próprio passam pelo protocolo de confirmação (SEG-06):
         // o código nunca chega à ferramenta e é calculado sobre os argumentos como vieram.
         var exigeConfirmacao = ConfirmacaoEscrita.Exige(ferramenta);
@@ -126,6 +132,17 @@ public sealed class ExecutorFerramentas(
 
             if (situacao != SituacaoConfirmacao.Confirmada)
             {
+                // Validar antes de pedir confirmação: simula a escrita inteira com
+                // rollback (mesmas regras/bloqueios do AppService da tela). Operação
+                // inválida é recusada aqui, sem código — nunca se confirma um resumo
+                // que ainda vai falhar. No mesmo turno o código já foi validado ao emitir.
+                if (situacao != SituacaoConfirmacao.MesmoTurno
+                    && ferramenta is IFerramentaComSimulacaoPrevia
+                    && await ValidarSimulandoAsync(ferramenta, entrada, contexto, cancellationToken) is { } invalida)
+                {
+                    return invalida;
+                }
+
                 // No mesmo turno o código continua o mesmo: só falta o "sim" do usuário.
                 var codigo = situacao == SituacaoConfirmacao.MesmoTurno
                     ? codigoInformado!
@@ -136,9 +153,42 @@ public sealed class ExecutorFerramentas(
             }
         }
 
+        return await ExecutarComErrosEstruturadosAsync(
+            ferramenta,
+            () => ferramenta.ExecuteAsync(entrada.ToJsonString(), contexto, cancellationToken),
+            resolvidas,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Roda a escrita em simulação (rollback) só para validar: devolve o erro estruturado
+    /// quando a operação é inválida, ou null quando ela passaria na execução de verdade.
+    /// </summary>
+    private async Task<ResultadoFerramenta?> ValidarSimulandoAsync(
+        IFinanceTool ferramenta,
+        JsonObject entrada,
+        ToolContext contexto,
+        CancellationToken cancellationToken)
+    {
+        var resultado = await ExecutarComErrosEstruturadosAsync(
+            ferramenta,
+            () => simulacao.ExecutarSemGravarAsync(
+                () => ferramenta.ExecuteAsync(entrada.ToJsonString(), contexto, cancellationToken),
+                cancellationToken),
+            resolvidas: [],
+            cancellationToken);
+        return resultado.Sucesso ? null : resultado;
+    }
+
+    private async Task<ResultadoFerramenta> ExecutarComErrosEstruturadosAsync(
+        IFinanceTool ferramenta,
+        Func<Task<string>> executar,
+        IReadOnlyList<ReferenciaResolvidaInfo> resolvidas,
+        CancellationToken cancellationToken)
+    {
         try
         {
-            var saida = await ferramenta.ExecuteAsync(entrada.ToJsonString(), contexto, cancellationToken);
+            var saida = await executar();
             saida = AnexarResolucoes(saida, resolvidas);
             if (FerramentasConteudoExterno.Contem(ferramenta.Name))
                 saida = FerramentasConteudoExterno.Marcar(saida);

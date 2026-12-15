@@ -39,6 +39,20 @@ public sealed class ArgumentosFerramenta
 
     public bool Informado(string campo) => _dados.Informado(campo);
 
+    /// <summary>O campo veio na chamada (mesmo null/vazio): ver <see cref="DadosOperacao.Presente"/>.</summary>
+    public bool Presente(string campo) => _dados.Presente(campo);
+
+    /// <summary>O campo veio explicitamente null (limpar), diferente de omitido ou de tipo errado.</summary>
+    public bool Nulo(string campo) => _json.TryGetPropertyValue(campo, out var valor) && valor is null;
+
+    /// <summary>
+    /// Atualização parcial de campo anulável, igual à tela: campo omitido mantém
+    /// <paramref name="atual"/>; campo presente com null ou "" limpa (null);
+    /// campo presente com valor usa o valor lido por <paramref name="ler"/>.
+    /// </summary>
+    public T? OuAtual<T>(string campo, T? atual, Func<T?> ler) =>
+        Presente(campo) ? ler() : atual;
+
     public string? Texto(string campo) => _dados.Texto(campo);
 
     public string TextoObrigatorio(string campo, string mensagem) =>

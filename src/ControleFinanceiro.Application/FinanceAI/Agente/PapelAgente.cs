@@ -18,6 +18,12 @@ public sealed class PapelAgente(IAppDbContext db, ICurrentUser currentUser) : IP
 {
     public async Task<PapelFamilia> ResolverAsync(Guid familiaId, Guid usuarioId, CancellationToken cancellationToken)
     {
+        // R2-BE-34: chave sem escopo de escrita opera como Visualizador — o executor recusa toda
+        // ferramenta que não seja de leitura, no MCP e no chat. O escopo é teto: vale mesmo
+        // quando a chave pertence a um administrador.
+        if (currentUser.AutenticadoPorApiKey && !EscopoApiKey.PermiteEscrita(currentUser.EscopoApiKey))
+            return PapelFamilia.Visualizador;
+
         if (usuarioId != Guid.Empty)
         {
             var papelMembro = await db.MembrosFamilia.AsNoTracking()
@@ -28,11 +34,6 @@ public sealed class PapelAgente(IAppDbContext db, ICurrentUser currentUser) : IP
             if (papelMembro is { } papel)
                 return papel;
         }
-
-        // R2-BE-34: chave sem escopo de escrita opera como Visualizador — o executor recusa toda
-        // ferramenta que não seja de leitura, no MCP e no chat.
-        if (currentUser.AutenticadoPorApiKey && !EscopoApiKey.PermiteEscrita(currentUser.EscopoApiKey))
-            return PapelFamilia.Visualizador;
 
         return PapelDaCredencial(currentUser.Papel);
     }

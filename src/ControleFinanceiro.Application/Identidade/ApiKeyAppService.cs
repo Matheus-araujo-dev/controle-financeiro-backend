@@ -26,6 +26,16 @@ public sealed class ApiKeyAppService(
     public async Task<ApiKeyCriadaResponse> CriarAsync(CriarApiKeyRequest request, CancellationToken ct)
     {
         var familiaId = ExigirFamiliaAdministrada();
+        // A chave age como quem a criou: precisa ser uma pessoa (sessão), não outra chave.
+        if (currentUser.AutenticadoPorApiKey
+            || !Guid.TryParse(currentUser.UserId, out var usuarioId) || usuarioId == Guid.Empty)
+            throw new ForbiddenException("Somente um membro autenticado pode criar API keys.");
+
+        // Dono da chave: só quando quem cria é de fato membro da família (o modo de
+        // desenvolvimento autentica usuários sem vínculo, que seguem gerando chaves sem dono).
+        var donoEhMembro = await dbContext.MembrosFamilia.AsNoTracking()
+            .AnyAsync(m => m.FamiliaId == familiaId && m.UsuarioId == usuarioId, ct);
+
         var expiraEm = ValidarExpiracao(request.ExpiraEmUtc);
         var escopo = string.IsNullOrWhiteSpace(request.Escopo)
             ? EscopoApiKey.Escrita
@@ -43,7 +53,8 @@ public sealed class ApiKeyAppService(
             keyPrefix,
             familiaId,
             expiraEmUtc: expiraEm,
-            escopo: escopo);
+            escopo: escopo,
+            usuarioId: donoEhMembro ? usuarioId : null);
 
         dbContext.ApiKeys.Add(apiKey);
         await dbContext.SaveChangesAsync(ct);
@@ -57,7 +68,8 @@ public sealed class ApiKeyAppService(
             apiKey.Papel,
             apiKey.ExpiraEmUtc,
             apiKey.CreatedAtUtc,
-            apiKey.Escopo);
+            apiKey.Escopo,
+            apiKey.UsuarioId);
     }
 
     public async Task<IReadOnlyList<ApiKeyResponse>> ListarAsync(CancellationToken ct)
@@ -77,7 +89,9 @@ public sealed class ApiKeyAppService(
                 k.ExpiraEmUtc,
                 k.UltimoUsoEmUtc,
                 k.CreatedAtUtc,
-                k.Escopo))
+                k.Escopo,
+                k.UsuarioId,
+                dbContext.Usuarios.Where(u => u.Id == k.UsuarioId).Select(u => u.Nome).FirstOrDefault()))
             .ToListAsync(ct);
     }
 

@@ -7,16 +7,16 @@ using ControleFinanceiro.Contracts.Financeiro.ContasReceber;
 namespace ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
 
 /// <summary>
-/// Cancela uma conta a pagar ou a receber pelo mesmo serviço da tela
-/// (<see cref="IContaPagarCommandService.CancelarAsync"/> e o equivalente de
-/// contas a receber): bloqueio de fatura fechada/paga, conta parcialmente paga,
-/// movimentação econômica, compra planejada de origem, recorrência e parcelas.
+/// Cancela uma conta a pagar ou a receber pelo mesmo AppService da tela:
+/// bloqueio de fatura fechada/paga, conta parcialmente paga, movimentação
+/// econômica, compra planejada de origem, recorrência, parcelas e, quando
+/// pedido, o cancelamento junto da conta vinculada (CancelarContaVinculada).
 /// </summary>
 public sealed class CancelarLancamentoOperacao(
     IContaPagarQueryService consultaPagar,
     IContaReceberQueryService consultaReceber,
-    IContaPagarCommandService cancelamentoPagar,
-    IContaReceberCommandService cancelamentoReceber) : IOperacaoAgente
+    ContaPagarAppService cancelamentoPagar,
+    ContaReceberAppService cancelamentoReceber) : IOperacaoAgente
 {
     public string Nome => "cancelar_lancamento";
 
@@ -26,7 +26,7 @@ public sealed class CancelarLancamentoOperacao(
         "Cancela uma conta a pagar ou a receber pelas mesmas regras da tela: com pagamento parcial, só o restante é cancelado " +
         "(a conta fica liquidada pelo valor já pago); compra em fatura fechada ou paga não pode ser cancelada; parcelas seguintes " +
         "do parcelamento podem ser canceladas juntas; a compra planejada de origem volta a 'planejada'. Contas liquidadas precisam " +
-        "ser estornadas antes. Apenas administradores. Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
+        "ser estornadas antes (estornar_lancamento). Apenas administradores. Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
 
     public IReadOnlyList<CampoOperacao> Campos { get; } =
     [
@@ -38,7 +38,9 @@ public sealed class CancelarLancamentoOperacao(
         new("pausarRecorrencia", TipoCampo.Booleano,
             "Lançamento recorrente: pausar a recorrência e cancelar as ocorrências futuras não pagas. Padrão: não."),
         new("cancelarPlanejamento", TipoCampo.Booleano,
-            "Conta gerada de compra planejada: cancelar também o planejamento. Padrão: não (o planejamento volta a 'planejada').")
+            "Conta gerada de compra planejada: cancelar também o planejamento. Padrão: não (o planejamento volta a 'planejada')."),
+        new("cancelarContaVinculada", TipoCampo.Booleano,
+            "Lançamento com conta vinculada (reembolso): cancelar também a conta vinculada, como na tela. Padrão: não.")
     ];
 
     public async Task<PlanoOperacao> PlanejarAsync(DadosOperacao dados, ToolContext contexto, CancellationToken cancellationToken)
@@ -58,14 +60,32 @@ public sealed class CancelarLancamentoOperacao(
 
         if (lancamento.Liquidado)
         {
-            plano.Pendente("id", "Lançamento liquidado não pode ser cancelado: estorne o pagamento/recebimento antes (pela tela).");
+            plano.Pendente("id", "Lançamento liquidado não pode ser cancelado: estorne o pagamento/recebimento antes (estornar_lancamento).");
             return plano;
+        }
+
+        bool? cancelarVinculada = null;
+        if (dados.Booleano("cancelarContaVinculada") == true && lancamento.ContaVinculada is null)
+        {
+            plano.Pendente("cancelarContaVinculada", "Esse lançamento não tem conta vinculada; não há vinculada para cancelar junto.");
+            return plano;
+        }
+
+        if (lancamento.ContaVinculada is { } vinculada)
+        {
+            cancelarVinculada = dados.Booleano("cancelarContaVinculada");
+            var origemVinculada = cancelarVinculada is null ? OrigemValor.Padrao : OrigemValor.Informado;
+            cancelarVinculada ??= false;
+            plano.Definir("cancelarContaVinculada", "Cancelar também a conta vinculada",
+                $"{Formato.SimNao(cancelarVinculada.Value)} ({vinculada.Descricao})",
+                cancelarVinculada.Value, origemVinculada);
         }
 
         if (lancamento.Parcial)
         {
             plano.Avisar($"Há {Formato.Moeda(lancamento.ValorPago ?? 0m)} já pago: só o restante é cancelado e a conta fica liquidada pelo valor pago.");
-            plano.Comando = new Cancelamento(lancamento, null, null, null);
+            plano.Comando = new Cancelamento(lancamento, null, null, null, cancelarVinculada);
+            plano.AdicionarPendencias(dados.ErrosFormato);
             return plano;
         }
 
@@ -101,7 +121,7 @@ public sealed class CancelarLancamentoOperacao(
                 plano.Avisar("A compra planejada de origem volta para 'planejada'.");
         }
 
-        plano.Comando = new Cancelamento(lancamento, parcelasFuturas, pausarRecorrencia, cancelarPlanejamento);
+        plano.Comando = new Cancelamento(lancamento, parcelasFuturas, pausarRecorrencia, cancelarPlanejamento, cancelarVinculada);
         plano.AdicionarPendencias(dados.ErrosFormato);
         return plano;
     }
@@ -114,13 +134,13 @@ public sealed class CancelarLancamentoOperacao(
         if (lancamento.Tipo == LancamentoExistente.TipoPagar)
         {
             var conta = await cancelamentoPagar.CancelarAsync(lancamento.Id,
-                new CancelarContaPagarRequest(cancelamento.CancelarPlanejamento, cancelamento.PausarRecorrencia, cancelamento.CancelarParcelasFuturas),
+                new CancelarContaPagarRequest(cancelamento.CancelarPlanejamento, cancelamento.PausarRecorrencia, cancelamento.CancelarParcelasFuturas, cancelamento.CancelarContaVinculada),
                 cancellationToken) ?? throw new InvalidOperationException("Conta a pagar não encontrada.");
             return new { id = conta.Id, tipo = lancamento.Tipo, descricao = conta.Descricao, status = conta.StatusNome, valor = conta.ValorLiquido };
         }
 
         var receber = await cancelamentoReceber.CancelarAsync(lancamento.Id,
-            new CancelarContaReceberRequest(cancelamento.PausarRecorrencia, cancelamento.CancelarParcelasFuturas),
+            new CancelarContaReceberRequest(cancelamento.PausarRecorrencia, cancelamento.CancelarParcelasFuturas, cancelamento.CancelarContaVinculada),
             cancellationToken) ?? throw new InvalidOperationException("Conta a receber não encontrada.");
         return new { id = receber.Id, tipo = lancamento.Tipo, descricao = receber.Descricao, status = receber.StatusNome, valor = receber.ValorLiquido };
     }
@@ -129,5 +149,6 @@ public sealed class CancelarLancamentoOperacao(
         LancamentoExistente Lancamento,
         bool? CancelarParcelasFuturas,
         bool? PausarRecorrencia,
-        bool? CancelarPlanejamento);
+        bool? CancelarPlanejamento,
+        bool? CancelarContaVinculada);
 }

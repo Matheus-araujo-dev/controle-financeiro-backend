@@ -275,6 +275,88 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
         return MapearDetalhe(pessoa);
     }
 
+    /// <summary>
+    /// Exclui a pessoa de verdade, mas só sem nenhum vínculo (ex.: duplicada inativada que nunca
+    /// foi usada). Com qualquer vínculo — lançamento, reembolso (conta gerada), recorrência
+    /// (ocorrência/template), plano, compra planejada, item de importação, padrão de cartão ou
+    /// de categoria, memória de estabelecimento ou rascunho de conciliação — recusa e orienta
+    /// inativar, para não apagar histórico. Chaves Pix são da própria pessoa e saem junto.
+    /// Retorna false quando a pessoa não existe no tenant.
+    /// </summary>
+    public async Task<bool> ExcluirAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var pessoa = await dbContext.Pessoas
+            .Include(x => x.ChavesPix)
+            .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+
+        if (pessoa is null)
+        {
+            return false;
+        }
+
+        var vinculos = await ContarVinculosAsync(id, cancellationToken);
+        if (vinculos.Count > 0)
+        {
+            throw ValidationExceptionFactory.Create("PessoaId",
+                $"A pessoa '{pessoa.Nome}' não pode ser excluída porque tem vínculos: {string.Join(", ", vinculos)}. " +
+                "Inative-a no cadastro para ela sair das opções sem apagar o histórico.");
+        }
+
+        if (pessoa.ChavesPix.Count > 0)
+        {
+            dbContext.PessoasChavesPix.RemoveRange(pessoa.ChavesPix);
+        }
+
+        dbContext.Pessoas.Remove(pessoa);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    private async Task<List<string>> ContarVinculosAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var vinculos = new List<string>();
+
+        async Task AdicionarAsync(string rotulo, Task<int> contagem)
+        {
+            var total = await contagem;
+            if (total > 0)
+            {
+                vinculos.Add($"{total} {rotulo}");
+            }
+        }
+
+        await AdicionarAsync("conta(s) a pagar",
+            dbContext.ContasPagar.CountAsync(x => x.RecebedorId == id || x.PagadorId == id, cancellationToken));
+        await AdicionarAsync("conta(s) a receber (inclui reembolsos gerados)",
+            dbContext.ContasReceber.CountAsync(x => x.PagadorId == id || x.RecebedorId == id, cancellationToken));
+        await AdicionarAsync("plano(s)",
+            dbContext.Planos.CountAsync(x => x.RecebedorId == id, cancellationToken));
+        await AdicionarAsync("compra(s) planejada(s)",
+            dbContext.ComprasPlanejadas.CountAsync(x => x.PagadorId == id, cancellationToken));
+        await AdicionarAsync("item(ns) de importação do WhatsApp",
+            dbContext.ItensImportadosWhatsapp.CountAsync(x => x.PagadorId == id, cancellationToken));
+        await AdicionarAsync("categoria(s) com esta pessoa como membro padrão",
+            dbContext.ContasGerenciais.CountAsync(x => x.MembroPadraoId == id, cancellationToken));
+        await AdicionarAsync("cartão(ões) com esta pessoa como padrão",
+            dbContext.Cartoes.CountAsync(
+                x => x.RecebedorPadraoFaturaId == id || x.PagadorPadraoId == id, cancellationToken));
+
+        // Vínculos guardados em JSON (sem FK): recorrência pelo template, memória de
+        // estabelecimento e rascunho/sugestão de conciliação apontando para a pessoa.
+        var idTexto = id.ToString();
+        await AdicionarAsync("regra(s) de recorrência",
+            dbContext.RegrasRecorrencia.CountAsync(x => x.TemplateJson.Contains(idTexto), cancellationToken));
+        await AdicionarAsync("memória(s) de estabelecimento",
+            dbContext.MemoriasEstabelecimento.CountAsync(x => x.PreferenciasJson.Contains(idTexto), cancellationToken));
+        await AdicionarAsync("item(ns) de conciliação em revisão",
+            dbContext.ItensConciliacao.CountAsync(
+                x => (x.RascunhoJson != null && x.RascunhoJson.Contains(idTexto)) ||
+                     (x.SugestaoJson != null && x.SugestaoJson.Contains(idTexto)),
+                cancellationToken));
+
+        return vinculos;
+    }
+
     /// <summary>LOG-30: a conta padrão é sugerida depois como rateio; precisa existir no tenant, ser filha e do tipo certo.</summary>
     private async Task ValidarContasGerenciaisPadraoAsync(Guid? despesaId, Guid? receitaId, CancellationToken cancellationToken)
     {

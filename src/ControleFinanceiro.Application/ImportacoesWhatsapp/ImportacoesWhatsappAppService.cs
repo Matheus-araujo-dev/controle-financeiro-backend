@@ -68,6 +68,11 @@ public sealed class ImportacoesWhatsappAppService(
         return commandService.ConfirmarItemAsync(itemId, request, cancellationToken);
     }
 
+    public Task<bool> ExcluirAsync(Guid id, CancellationToken cancellationToken)
+    {
+        return commandService.ExcluirAsync(id, cancellationToken);
+    }
+
     public Task<ImportacaoWhatsappDetalheResponse?> RejeitarItemAsync(
         Guid itemId,
         RevisarItemImportadoWhatsappRequest request,

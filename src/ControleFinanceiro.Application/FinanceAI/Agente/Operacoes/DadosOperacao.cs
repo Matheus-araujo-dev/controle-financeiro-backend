@@ -19,7 +19,47 @@ public sealed partial class DadosOperacao(JsonObject json, DateOnly hoje)
 
     public IReadOnlyList<PendenciaCampo> ErrosFormato => _errosFormato;
 
-    public bool Informado(string campo) => Bruto(campo) is { } v && v.Trim().Length > 0;
+    public bool Informado(string campo) => json[campo] switch
+    {
+        JsonArray lista => lista.Count > 0,
+        _ => Bruto(campo) is { } v && v.Trim().Length > 0
+    };
+
+    /// <summary>
+    /// Itens de um campo lista (rateios, meios de pagamento), cada um lido com as
+    /// mesmas regras tolerantes dos campos escalares. Campo ausente ou lista vazia
+    /// devolve lista vazia; valor que não é lista de objetos vira pendência de formato.
+    /// </summary>
+    public IReadOnlyList<DadosOperacao> Itens(string campo)
+    {
+        switch (json[campo])
+        {
+            case null:
+                return [];
+            case JsonValue v when v.GetValueKind() == JsonValueKind.Null:
+                return [];
+            case JsonArray lista:
+                var itens = new List<DadosOperacao>();
+                foreach (var item in lista)
+                {
+                    if (item is JsonObject objeto)
+                        itens.Add(new DadosOperacao(objeto, Hoje));
+                    else
+                        Invalido(campo, $"Cada item de '{campo}' deve ser um objeto com os campos do item.");
+                }
+                return itens;
+            default:
+                Invalido(campo, $"'{campo}' deve ser uma lista de objetos.");
+                return [];
+        }
+    }
+
+    /// <summary>
+    /// O campo veio na chamada, mesmo com valor null ou vazio. É o que distingue
+    /// "não informado" (manter o cadastro atual) de "limpar" (null/"" volta o
+    /// campo anulável para vazio, como apagar o campo na tela).
+    /// </summary>
+    public bool Presente(string campo) => json.ContainsKey(campo);
 
     public string? Texto(string campo)
     {
@@ -136,6 +176,37 @@ public sealed partial class DadosOperacao(JsonObject json, DateOnly hoje)
 
         Invalido(campo, $"'{texto}' não é uma data válida. Use AAAA-MM-DD ou dd/MM/aaaa.");
         return null;
+    }
+
+    /// <summary>
+    /// Lista de objetos (rateios, divisão): null se o campo não veio; lista vazia
+    /// com erro de formato registrado se veio em formato inválido.
+    /// </summary>
+    public IReadOnlyList<DadosOperacao>? Lista(string campo)
+    {
+        var no = json[campo];
+        if (no is null || no.GetValueKind() == JsonValueKind.Null)
+            return null;
+
+        if (no is not JsonArray lista)
+        {
+            Invalido(campo, $"'{campo}' deve ser uma lista de objetos.");
+            return [];
+        }
+
+        var itens = new List<DadosOperacao>(lista.Count);
+        foreach (var item in lista)
+        {
+            if (item is JsonObject objeto)
+                itens.Add(new DadosOperacao(objeto, Hoje));
+            else
+            {
+                Invalido(campo, $"'{campo}' deve ser uma lista de objetos.");
+                return [];
+            }
+        }
+
+        return itens;
     }
 
     private string? Bruto(string campo) => json[campo] switch

@@ -46,6 +46,19 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   `aguardando_confirmacao` (resumo dos argumentos + código) e nada grava; só a
   chamada repetida com os mesmos argumentos e o código executa. O schema e a
   descrição enviados ao modelo/cliente MCP ganham o campo `confirmacao`.
+* **Validar antes de confirmar** (paridade MCP × telas): campo fora do
+  `inputSchema` (typo incluído, também aninhado) é recusado com erro claro e
+  sugestão do campo certo — schema enviado leva `additionalProperties: false`.
+  Nas escritas genéricas só-banco (`IFerramentaComSimulacaoPrevia`), a primeira
+  chamada simula a execução inteira com rollback (`ISimulacaoEscrita`): operação
+  inválida pelos bloqueios do AppService da tela é recusada sem código, e o
+  usuário nunca confirma um resumo que ainda vai falhar. Ferramentas com efeito
+  externo (LLM/fila, arquivo: `confirmar_importacao_fatura`,
+  `iniciar_conciliacao_*`, `gerenciar_importacao_whatsapp`) não simulam — o
+  rollback não desfaz o efeito — e validam na execução confirmada.
+  `vincular_item_conciliacao` aceita `aceitarParcelaDivergente` e
+  `gerenciar_compra_planejada` tem a ação `realizar` (gera o lançamento igual à
+  tela; `comprar` só muda o status).
 * **Confirmação guardada no servidor** (SEG-12): o código é aleatório, vale 15
   minutos e fica em `confirmacoes_agente` (só o hash), preso à ferramenta, à
   família, ao usuário e a uma impressão SHA-256 dos dados. Ele só é aceito num
@@ -72,13 +85,20 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
 
 | Ferramenta             | O que faz                                     |
 |------------------------|-----------------------------------------------|
-| `criar_lancamento`     | Despesa (à vista, parcelada, no cartão, já paga) |
-| `criar_recebimento`    | Receita (à vista, parcelada, já recebida)     |
-| `liquidar_lancamento`  | Baixa total/parcial de conta a pagar/receber  |
+| `criar_lancamento`     | Despesa (à vista, parcelada, no cartão, já paga; desconto/juros/multa, rateio em várias categorias por valor/percentual, divisão entre pagadores, nº documento, conta vinculada de origem, baixa com data/forma próprias) |
+| `criar_recebimento`    | Receita (à vista, parcelada, já recebida; mesmos campos de paridade da despesa) |
+| `liquidar_lancamento`  | Baixa total/parcial com as opções do modal (forma, cancelar restante, meios divididos, atualizar valor/recorrência) |
 | `criar_transferencia`  | Transferência entre contas bancárias          |
-| `alterar_lancamento`   | Edição pela regra da tela (preserva rateio múltiplo, bloqueia fatura fechada) |
-| `cancelar_lancamento`  | Cancelamento pela regra da tela (parcial, parcelas, compra planejada) |
+| `alterar_lancamento`   | Edição completa pela regra da tela (contraparte, forma, cartão, conta, emissão, documento, desconto/juros/multa, rateio detalhado; preserva rateio múltiplo, bloqueia fatura fechada, `propagarParaVinculada` leva descrição/vencimento/valores à conta vinculada, recorrência) |
+| `cancelar_lancamento`  | Cancelamento pela regra da tela (parcial, parcelas, compra planejada, `cancelarContaVinculada` cancela a vinculada junto) |
+| `estornar_lancamento`  | Estorno de baixa pela regra da tela (liquidada/parcial volta a ficar em aberto) |
 | `gerenciar_fatura`     | Pagar/fechar/estornar/reabrir fatura (movimentação bancária e itens) |
+| `duplicar_lancamento`  | Cópia em aberto do lançamento (mesmos dados, sem recorrência/vínculos) |
+| `cancelar_reembolso`   | Cancela as contas geradas do reembolso e libera a origem (só Admin) |
+
+`descrever_operacoes` lista **todas** as operações guiadas registradas (a lista
+vem do DI, sem catálogo paralelo), com campos, tipos, obrigatoriedade e o campo
+`confirmacao` do protocolo.
 
 Protocolo (o mesmo para todas):
 
@@ -113,9 +133,42 @@ Proteções:
   leitura e de worker continuam sem escrever, e membro logado sem papel de
   administrador continua barrado. Dentro de `gerenciar_conta_bancaria` só o
   administrador altera o saldo inicial. O papel vem de `PapelAgente`,
-  o mesmo no chat, no WhatsApp e no MCP: o papel do membro na família ou, para
-  API key, o papel gravado na chave (`Agente` opera como Membro).
+  o mesmo no chat, no WhatsApp e no MCP: o papel do membro na família. API key
+  ligada a um membro (`api_keys.UsuarioId`) age como esse membro, com o papel
+  atual dele; chave antiga sem dono usa o papel gravado na chave (`Agente`
+  opera como Membro). O escopo da chave é sempre o teto (chave de leitura atua
+  como Visualizador mesmo sendo de um administrador).
 * Credencial sem usuário (API key) só continua conversas criadas sem usuário.
+
+## Paridade de cadastros e demais áreas (MCP × telas)
+
+As ferramentas `gerenciar_*` expõem os mesmos campos dos formulários, delegando
+aos AppServices da tela:
+
+* **Pessoa**: `chavesPix` (tipo `cpfCnpj`/`email`/`telefone`/`aleatoria` + chave)
+  na criação e na atualização — presente substitui a lista inteira, `[]`/`null`
+  remove todas, omitido mantém. `listar_pessoas` mostra o cadastro completo,
+  inclusive as chaves.
+* **Limpar campo anulável**: em toda atualização parcial, campo omitido mantém o
+  valor atual e `null` (ou `""`) limpa, como apagar o campo na tela. O resumo de
+  confirmação mostra `(limpar)` e a impressão do código distingue omitir de limpar.
+* **Cartão/conta bancária/categoria**: ícone e cor; cartão também expõe os
+  padrões da fatura (`recebedorPadraoFaturaId`, `formaPagamentoPadraoFaturaId`,
+  `pagadorPadraoId`) e categoria a conta de reembolso
+  (`contaGerencialContrariaId`) — todos aceitam nome ou ID.
+* **Plano**: ação `atualizar` e `formaPagamentoId`/`recebedorId`/
+  `contaGerencialId` na criação e na atualização (conta a pagar ao adiantar).
+  **Investimento**: ação `atualizar` do cadastro (nome, emissor, tipo, liquidez,
+  vencimento, taxa), além de atualizar valor e encerrar.
+* **Recorrência** (`gerenciar_recorrencia`, só Admin): `encerrar` aceita
+  `dataFim` escolhida (ocorrências não liquidadas depois dela são canceladas;
+  sem `dataFim`, pausa e encerra hoje); `gerar_ocorrencias` gera uma regra até
+  `ateData` (teto de geração manual) ou todas até o horizonte da família;
+  `configurar_horizonte` altera meses à frente/`gerarTodas` como na tela
+  (aumentar gera o que falta). O horizonte atual vem em `listar_recorrencias`.
+* **Importação WhatsApp**: ação `excluir` apaga importação, itens e arquivo
+  (também `DELETE /api/v1/importacoes-whatsapp/{id}`); recusado se já gerou
+  lançamentos financeiros.
 
 ## Limites de custo (SEG-08)
 
@@ -143,7 +196,12 @@ Proteções:
 * **Autenticação**: JWT do app **ou** API key (criada em *Configurações → API keys*):
   * `Authorization: Bearer cfk_...` (formato padrão de clientes MCP), ou
   * `X-Api-Key: cfk_...`.
-  A chave opera no workspace dela; o papel padrão `Agente` atua como Membro.
+  A chave opera no workspace dela. Chaves novas ficam ligadas a quem as criou
+  (`UsuarioId`): o `sub` é o id do membro (autoria dos lançamentos), o papel é
+  o papel atual dele na família e a claim `api_key_id` identifica a chave. Se o
+  dono sai da família, a chave passa a responder 401. Chave sem dono (anterior
+  a essa mudança) mantém o comportamento antigo: o papel padrão `Agente` atua
+  como Membro.
 * **Segurança**: header `Origin` só é aceito se estiver em `Cors:AllowedOrigins`
   (proteção contra DNS rebinding), `MCP-Protocol-Version` inválido → 400,
   corpo limitado a 1 MB, lote com no máximo 20 mensagens, política de rate

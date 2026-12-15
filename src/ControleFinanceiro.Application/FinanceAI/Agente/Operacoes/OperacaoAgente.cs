@@ -11,16 +11,20 @@ public enum TipoCampo
     Inteiro = 3,
     Booleano = 4,
     Data = 5,
-    Referencia = 6
+    Referencia = 6,
+    /// <summary>Lista de objetos (ex.: rateios, divisão entre pagadores, meios de pagamento divididos); os subcampos vão em <see cref="CampoOperacao.Itens"/>.</summary>
+    Lista = 7
 }
 
 /// <summary>Contrato de um campo da operação (registro de schemas consultável pela LLM).</summary>
+/// <param name="Itens">Subcampos de cada item, quando <paramref name="Tipo"/> é <see cref="TipoCampo.Lista"/>.</param>
 public sealed record CampoOperacao(
     string Nome,
     TipoCampo Tipo,
     string Descricao,
     bool Obrigatorio = false,
-    IReadOnlyList<string>? Valores = null);
+    IReadOnlyList<string>? Valores = null,
+    IReadOnlyList<CampoOperacao>? Itens = null);
 
 public enum OrigemValor
 {

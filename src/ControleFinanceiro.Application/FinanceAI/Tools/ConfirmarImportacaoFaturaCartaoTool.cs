@@ -75,14 +75,14 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
         // INT-39: nomes resolvidos pelo mesmo resolvedor das outras ferramentas (determinístico, só
         // contas lançáveis de despesa); nome ambíguo devolve as candidatas em vez de escolher uma.
         var cartaoResolvido = await referencias.ResolverAsync(TipoReferencia.Cartao, cartaoNome, cancellationToken);
-        if (cartaoResolvido.Item is not { } cartao)
+        if (cartaoResolvido.Status != StatusResolucao.Resolvida || cartaoResolvido.Item is not { } cartao)
             return ErroDeResolucao("Cartão", cartaoNome, cartaoResolvido);
 
         Guid? contaGerencialId = null;
         if (!string.IsNullOrWhiteSpace(contaGerencialNome))
         {
             var categoria = await referencias.ResolverAsync(TipoReferencia.CategoriaDespesa, contaGerencialNome, cancellationToken);
-            if (categoria.Item is null)
+            if (categoria.Status != StatusResolucao.Resolvida || categoria.Item is null)
                 return ErroDeResolucao("Conta gerencial", contaGerencialNome, categoria);
             contaGerencialId = categoria.Item.Id;
         }
@@ -91,7 +91,7 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
         if (!string.IsNullOrWhiteSpace(pagadorNome))
         {
             var pagador = await referencias.ResolverAsync(TipoReferencia.Pessoa, pagadorNome, cancellationToken);
-            if (pagador.Item is null)
+            if (pagador.Status != StatusResolucao.Resolvida || pagador.Item is null)
                 return ErroDeResolucao("Pagador", pagadorNome, pagador);
             pagadorId = pagador.Item.Id;
         }
@@ -132,7 +132,7 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
         if (!string.IsNullOrWhiteSpace(recebedorNome))
         {
             var recebedor = await referencias.ResolverAsync(TipoReferencia.Pessoa, recebedorNome, cancellationToken);
-            if (recebedor.Status == StatusResolucao.Ambigua)
+            if (recebedor.Status is StatusResolucao.Ambigua or StatusResolucao.Inativa)
                 return ErroDeResolucao("Recebedor", recebedorNome, recebedor);
             recebedorId = recebedor.Item?.Id ?? await CriarRecebedorAsync(recebedorNome, cancellationToken);
         }
@@ -178,7 +178,9 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
         {
             erro = resolucao.Status == StatusResolucao.Ambigua
                 ? $"{tipo} '{termo}' é ambíguo. Pergunte ao usuário qual das opções usar."
-                : $"{tipo} '{termo}' não encontrado.",
+                : resolucao.Status == StatusResolucao.Inativa
+                    ? $"{tipo} '{resolucao.Item?.Nome ?? termo}' está inativo e não pode ser usado em lançamentos. Reative no cadastro ou escolha outra opção ativa."
+                    : $"{tipo} '{termo}' não encontrado.",
             candidatos = resolucao.Candidatos.Select(c => c.Nome).ToArray()
         });
 

@@ -35,6 +35,8 @@ public interface IImportacaoWhatsappCommandService
         Guid itemId,
         RevisarItemImportadoWhatsappRequest request,
         CancellationToken cancellationToken);
+
+    Task<bool> ExcluirAsync(Guid id, CancellationToken cancellationToken);
 }
 
 /// <summary>Thin facade kept for stability; delegates to focused processing, review and approval services.</summary>
@@ -81,4 +83,7 @@ public sealed class ImportacaoWhatsappCommandService(
         RevisarItemImportadoWhatsappRequest request,
         CancellationToken cancellationToken) =>
         revisaoService.RejeitarItemAsync(itemId, request, cancellationToken);
+
+    public Task<bool> ExcluirAsync(Guid id, CancellationToken cancellationToken) =>
+        processamentoService.ExcluirAsync(id, cancellationToken);
 }

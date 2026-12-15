@@ -7,7 +7,7 @@ using ControleFinanceiro.SharedKernel.Abstractions;
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 /// <summary>Adaptador do agente para categorias: delega ao <see cref="ContaGerencialAppService"/> (ARQ-01).</summary>
-public sealed class GerenciarCategoriaTool(ContaGerencialAppService categorias, IClock clock) : IFinanceTool
+public sealed class GerenciarCategoriaTool(ContaGerencialAppService categorias, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_categoria";
     public string Description => "Gerencia categorias financeiras (contas gerenciais): criar nova ou atualizar existente. Administradores ou chave de API de escrita. Para ver a árvore de categorias, use listar_categorias.";
@@ -15,7 +15,7 @@ public sealed class GerenciarCategoriaTool(ContaGerencialAppService categorias, 
         {
           "type": "object",
           "properties": {
-            "acao":                            { "type": "string",  "enum": ["criar", "atualizar"], "description": "Ação a executar" },
+            "acao":                            { "type": "string",  "enum": ["criar", "atualizar"], "description": "Ação a executar. Na atualização, campo omitido mantém o atual e null ou \"\" limpa campo anulável (codigo, contaPaiId, membroPadraoId, contaGerencialContrariaId)" },
             "categoriaId":                     { "type": "string",  "description": "ID da categoria (obrigatório para atualizar)" },
             "codigo":                          { "type": "string",  "description": "Código da categoria (opcional)" },
             "descricao":                       { "type": "string",  "description": "Descrição/nome da categoria" },
@@ -23,7 +23,8 @@ public sealed class GerenciarCategoriaTool(ContaGerencialAppService categorias, 
             "contaPaiId":                      { "type": "string",  "description": "ID da categoria pai (opcional, para subcategorias)" },
             "membroPadraoId":             { "type": "string",  "description": "ID do membro padrão (opcional)" },
             "ativo":                           { "type": "boolean", "description": "Se está ativa (padrão: true)" },
-            "ehPadraoRecebimentoFaturaCartao": { "type": "boolean", "description": "Se é padrão para recebimento de fatura (apenas receita)" }
+            "ehPadraoRecebimentoFaturaCartao": { "type": "boolean", "description": "Se é padrão para recebimento de fatura (apenas receita)" },
+            "contaGerencialContrariaId":       { "type": "string",  "description": "Conta de reembolso/contrária, do tipo oposto (opcional; nome ou ID; null limpa na atualização)" }
           },
           "required": ["acao"]
         }
@@ -53,7 +54,8 @@ public sealed class GerenciarCategoriaTool(ContaGerencialAppService categorias, 
             args.Id("contaPaiId"),
             args.Id("membroPadraoId"),
             args.Booleano("ativo") ?? true,
-            args.Booleano("ehPadraoRecebimentoFaturaCartao") ?? false), ct);
+            args.Booleano("ehPadraoRecebimentoFaturaCartao") ?? false,
+            args.Id("contaGerencialContrariaId")), ct);
 
         return RespostaFerramenta.Sucesso($"Categoria '{categoria.Descricao}' ({categoria.Tipo}) criada com sucesso.", new { categoriaId = categoria.Id });
     }
@@ -66,14 +68,14 @@ public sealed class GerenciarCategoriaTool(ContaGerencialAppService categorias, 
             return RespostaFerramenta.NaoEncontrado("categoriaId", "Categoria não encontrada.");
 
         var categoria = await categorias.AtualizarAsync(id, new AtualizarContaGerencialRequest(
-            args.Texto("codigo") ?? atual.Codigo,
+            args.OuAtual("codigo", atual.Codigo, () => args.Texto("codigo")),
             args.Texto("descricao") ?? atual.Descricao,
             args.Opcao<ContaGerencialTipo>("tipo") ?? atual.Tipo,
-            args.Id("contaPaiId") ?? atual.ContaPaiId,
-            args.Id("membroPadraoId") ?? atual.MembroPadraoId,
+            args.OuAtual("contaPaiId", atual.ContaPaiId, () => args.Id("contaPaiId")),
+            args.OuAtual("membroPadraoId", atual.MembroPadraoId, () => args.Id("membroPadraoId")),
             args.Booleano("ativo") ?? atual.Ativo,
             args.Booleano("ehPadraoRecebimentoFaturaCartao") ?? atual.EhPadraoRecebimentoFaturaCartao,
-            atual.ContaGerencialContrariaId), ct);
+            args.OuAtual("contaGerencialContrariaId", atual.ContaGerencialContrariaId, () => args.Id("contaGerencialContrariaId"))), ct);
 
         return categoria is null
             ? RespostaFerramenta.NaoEncontrado("categoriaId", "Categoria não encontrada.")

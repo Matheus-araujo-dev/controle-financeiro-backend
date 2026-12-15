@@ -886,14 +886,28 @@ public sealed class ImportacaoWhatsappAprovacaoService(
             throw ValidationExceptionFactory.Create("CartaoIds", "Informe ao menos um cartão vinculado à fatura.");
         }
 
-        if (!await dbContext.Pessoas.AnyAsync(x => x.Id == request.RecebedorFaturaId.Value, cancellationToken))
+        var recebedorFatura = await dbContext.Pessoas.AsNoTracking()
+            .Where(x => x.Id == request.RecebedorFaturaId.Value)
+            .Select(x => new { x.Nome, x.Ativo })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw ValidationExceptionFactory.Create("RecebedorFaturaId", "Recebedor da fatura não encontrado.");
+
+        if (!recebedorFatura.Ativo)
         {
-            throw ValidationExceptionFactory.Create("RecebedorFaturaId", "Recebedor da fatura não encontrado.");
+            throw ValidationExceptionFactory.Create("RecebedorFaturaId",
+                $"A pessoa '{recebedorFatura.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
         }
 
-        if (!await dbContext.Pessoas.AnyAsync(x => x.Id == request.PagadorFaturaId.Value, cancellationToken))
+        var pagadorFatura = await dbContext.Pessoas.AsNoTracking()
+            .Where(x => x.Id == request.PagadorFaturaId.Value)
+            .Select(x => new { x.Nome, x.Ativo })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw ValidationExceptionFactory.Create("PagadorFaturaId", "Pagador da fatura não encontrado.");
+
+        if (!pagadorFatura.Ativo)
         {
-            throw ValidationExceptionFactory.Create("PagadorFaturaId", "Pagador da fatura não encontrado.");
+            throw ValidationExceptionFactory.Create("PagadorFaturaId",
+                $"A pessoa '{pagadorFatura.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
         }
 
         var cartoes = await dbContext.Cartoes

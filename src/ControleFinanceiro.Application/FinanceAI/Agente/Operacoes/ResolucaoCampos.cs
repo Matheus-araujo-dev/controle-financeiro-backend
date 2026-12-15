@@ -83,6 +83,13 @@ public sealed class ResolucaoCampos(IReferenciaResolver resolver)
                 plano.Pendente(campo, $"'{termo}' corresponde a mais de uma {descricao}. Qual delas?", Opcoes(resultado.Candidatos));
                 return null;
 
+            case StatusResolucao.Inativa:
+                plano.Pendente(campo,
+                    $"A {descricao} '{resultado.Item?.Nome ?? termo}' está inativa e não pode ser usada em lançamentos. " +
+                    "Reative-a no cadastro ou escolha uma opção ativa.",
+                    Opcoes(resultado.Candidatos));
+                return null;
+
             default:
                 var opcoes = resultado.Candidatos.Count > 0
                     ? resultado.Candidatos

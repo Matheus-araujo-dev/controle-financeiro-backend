@@ -39,6 +39,11 @@ public sealed class OperacaoToolTests
         props["conta"]!["description"]!.GetValue<string>().Should().Contain("nome");
         props["tipo"]!["enum"]!.AsArray().Should().HaveCount(2);
         props.ContainsKey(OperacaoTool.CampoConfirmacao).Should().BeTrue();
+        props["rateios"]!["type"]!.GetValue<string>().Should().Be("array");
+        var itens = props["rateios"]!["items"]!.AsObject();
+        itens["type"]!.GetValue<string>().Should().Be("object");
+        itens["required"]!.AsArray().Select(n => n!.GetValue<string>()).Should().Equal("categoria", "valor");
+        itens["properties"]!["valor"]!["type"]!.GetValue<string>().Should().Be("number");
     }
 
     [Fact]
@@ -185,7 +190,12 @@ public sealed class OperacaoToolTests
             new("pago", TipoCampo.Booleano, "Pago"),
             new("data", TipoCampo.Data, "Data"),
             new("conta", TipoCampo.Referencia, "Conta"),
-            new("tipo", TipoCampo.Texto, "Tipo", Valores: ["a", "b"])
+            new("tipo", TipoCampo.Texto, "Tipo", Valores: ["a", "b"]),
+            new("rateios", TipoCampo.Lista, "Rateios", Itens:
+            [
+                new("categoria", TipoCampo.Referencia, "Categoria", Obrigatorio: true),
+                new("valor", TipoCampo.Numero, "Valor", Obrigatorio: true)
+            ])
         ];
 
         public Task<PlanoOperacao> PlanejarAsync(DadosOperacao dados, ToolContext contexto, CancellationToken cancellationToken)

@@ -33,20 +33,39 @@ public sealed class ConfiguracaoRecorrenciaAppService(
     RecorrenciaAppService recorrenciaAppService,
     IClock clock)
 {
-    public async Task<ConfiguracaoRecorrenciaResponse> ObterAsync(CancellationToken cancellationToken)
+    public Task<ConfiguracaoRecorrenciaResponse> ObterAsync(CancellationToken cancellationToken) =>
+        ObterAsync(ExigirFamilia(), cancellationToken);
+
+    /// <summary>
+    /// Mesma leitura para quem já resolveu a família (ferramentas do agente/MCP).
+    /// Família sem cadastro (ex.: família de desenvolvimento) vale o padrão,
+    /// como em <see cref="HorizonteRecorrencia.ObterConfiguracaoAsync"/>.
+    /// </summary>
+    public async Task<ConfiguracaoRecorrenciaResponse> ObterAsync(Guid familiaId, CancellationToken cancellationToken)
     {
-        var familiaId = ExigirFamilia();
         var familia = await dbContext.Familias.AsNoTracking()
-            .SingleOrDefaultAsync(f => f.Id == familiaId, cancellationToken)
-            ?? throw new KeyNotFoundException("Família não encontrada.");
-        return Mapear(familia, ocorrenciasGeradas: null);
+            .SingleOrDefaultAsync(f => f.Id == familiaId, cancellationToken);
+        return familia is null
+            ? Mapear(ConfiguracaoHorizonteRecorrencia.Padrao, ocorrenciasGeradas: null)
+            : Mapear(familia, ocorrenciasGeradas: null);
     }
 
+    public Task<ConfiguracaoRecorrenciaResponse> AtualizarAsync(
+        AtualizarConfiguracaoRecorrenciaRequest request, CancellationToken cancellationToken) =>
+        AtualizarAsync(
+            ExigirFamilia(),
+            string.Equals(currentUser.Papel, PapelFamilia.Administrador.ToString(), StringComparison.OrdinalIgnoreCase),
+            request, cancellationToken);
+
+    /// <summary>
+    /// Mesma alteração para quem já resolveu família e papel (ferramentas do agente/MCP,
+    /// onde o papel é conferido no despacho e a família vem do contexto da ferramenta).
+    /// </summary>
     public async Task<ConfiguracaoRecorrenciaResponse> AtualizarAsync(
+        Guid familiaId, bool ehAdministrador,
         AtualizarConfiguracaoRecorrenciaRequest request, CancellationToken cancellationToken)
     {
-        var familiaId = ExigirFamilia();
-        if (!string.Equals(currentUser.Papel, PapelFamilia.Administrador.ToString(), StringComparison.OrdinalIgnoreCase))
+        if (!ehAdministrador)
         {
             throw new ForbiddenException("Apenas administradores do workspace podem executar esta ação.");
         }
@@ -60,7 +79,7 @@ public sealed class ConfiguracaoRecorrenciaAppService(
 
         var familia = await dbContext.Familias
             .SingleOrDefaultAsync(f => f.Id == familiaId, cancellationToken)
-            ?? throw new KeyNotFoundException("Família não encontrada.");
+            ?? CriarFamiliaSemCadastro(familiaId);
 
         var anterior = new ConfiguracaoHorizonteRecorrencia(
             familia.HorizonteRecorrenciaMeses, familia.GerarTodasOcorrenciasRecorrencia);
@@ -82,14 +101,29 @@ public sealed class ConfiguracaoRecorrenciaAppService(
         return Mapear(familia, geradas);
     }
 
-    private ConfiguracaoRecorrenciaResponse Mapear(Familia familia, int? ocorrenciasGeradas)
+    /// <summary>
+    /// Família sem cadastro (ex.: família de desenvolvimento): cria a linha com o
+    /// ID já usado como workspace para a configuração ter onde gravar.
+    /// </summary>
+    private Familia CriarFamiliaSemCadastro(Guid familiaId)
     {
-        var configuracao = new ConfiguracaoHorizonteRecorrencia(
-            familia.HorizonteRecorrenciaMeses, familia.GerarTodasOcorrenciasRecorrencia);
+        var familia = Familia.Criar("Família");
+        dbContext.Familias.Add(familia);
+        dbContext.Familias.Entry(familia).Property(f => f.Id).CurrentValue = familiaId;
+        return familia;
+    }
+
+    private ConfiguracaoRecorrenciaResponse Mapear(Familia familia, int? ocorrenciasGeradas) =>
+        Mapear(new ConfiguracaoHorizonteRecorrencia(
+            familia.HorizonteRecorrenciaMeses, familia.GerarTodasOcorrenciasRecorrencia), ocorrenciasGeradas);
+
+    private ConfiguracaoRecorrenciaResponse Mapear(
+        ConfiguracaoHorizonteRecorrencia configuracao, int? ocorrenciasGeradas)
+    {
         var hoje = DataReferencia.Hoje(clock);
         return new ConfiguracaoRecorrenciaResponse(
-            familia.HorizonteRecorrenciaMeses,
-            familia.GerarTodasOcorrenciasRecorrencia,
+            configuracao.Meses,
+            configuracao.GerarTodas,
             Familia.HorizonteRecorrenciaMesesPadrao,
             Familia.HorizonteRecorrenciaMesesMinimo,
             Familia.HorizonteRecorrenciaMesesMaximo,

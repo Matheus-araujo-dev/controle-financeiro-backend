@@ -37,6 +37,15 @@ public sealed class FerramentasCadastroDelegadasTests(CustomWebApplicationFactor
     private static void DeveFalharCom(JsonObject saida, string codigo) =>
         saida["codigo"]?.GetValue<string>().Should().Be(codigo, saida.ToJsonString());
 
+    /// <summary>Operação inválida é recusada na primeira chamada, sem código de confirmação.</summary>
+    private async Task<JsonObject> RecusadaAntesDeConfirmarAsync(IServiceProvider services, string ferramenta, object argumentos)
+    {
+        var saida = await ChamarAsync(services, ferramenta, argumentos);
+        Status(saida).Should().NotBe("aguardando_confirmacao", saida.ToJsonString());
+        saida.ContainsKey("confirmacao").Should().BeFalse(saida.ToJsonString());
+        return saida;
+    }
+
     [Fact]
     public async Task GerenciarFechamento_FecharEReabrir_GravaUsuarioDoContexto()
     {
@@ -67,7 +76,7 @@ public sealed class FerramentasCadastroDelegadasTests(CustomWebApplicationFactor
         var (scope, _) = await PrepararAsync();
         await using (scope)
         {
-            var saida = await ExecutarConfirmadoAsync(scope.ServiceProvider, "gerenciar_fechamento",
+            var saida = await RecusadaAntesDeConfirmarAsync(scope.ServiceProvider, "gerenciar_fechamento",
                 new { acao = "reabrir", competencia = "setembro", justificativa = "x" });
             DeveFalharCom(saida, CodigoErroFerramenta.Validacao);
         }
@@ -79,7 +88,7 @@ public sealed class FerramentasCadastroDelegadasTests(CustomWebApplicationFactor
         var (scope, f) = await PrepararAsync();
         await using (scope)
         {
-            var saida = await ExecutarConfirmadoAsync(scope.ServiceProvider, "gerenciar_meta_orcamento",
+            var saida = await RecusadaAntesDeConfirmarAsync(scope.ServiceProvider, "gerenciar_meta_orcamento",
                 new { acao = "criar", contaGerencialId = f.ContaGerencialReceitaId, competencia = "2031-01", valorMeta = 500m });
             DeveFalharCom(saida, CodigoErroFerramenta.Validacao);
 
@@ -114,7 +123,7 @@ public sealed class FerramentasCadastroDelegadasTests(CustomWebApplicationFactor
         var (scope, f) = await PrepararAsync();
         await using (scope)
         {
-            var saida = await ExecutarConfirmadoAsync(scope.ServiceProvider, "gerenciar_compra_planejada", new
+            var saida = await RecusadaAntesDeConfirmarAsync(scope.ServiceProvider, "gerenciar_compra_planejada", new
             {
                 acao = "criar",
                 titulo = "Notebook",
@@ -192,7 +201,7 @@ public sealed class FerramentasCadastroDelegadasTests(CustomWebApplicationFactor
         var (scope, f) = await PrepararAsync();
         await using (scope)
         {
-            var saida = await ExecutarConfirmadoAsync(scope.ServiceProvider, "gerenciar_investimento", new
+            var saida = await RecusadaAntesDeConfirmarAsync(scope.ServiceProvider, "gerenciar_investimento", new
             {
                 acao = "criar",
                 nome = "Ação X",

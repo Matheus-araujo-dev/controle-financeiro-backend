@@ -1,6 +1,7 @@
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
 using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.Domain.Cadastros.Pessoas;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
@@ -10,7 +11,8 @@ public sealed record Contraparte(
     Guid? Id,
     string Nome,
     Guid? ContaGerencialDespesaId,
-    Guid? ContaGerencialReceitaId)
+    Guid? ContaGerencialReceitaId,
+    bool Avulsa = false)
 {
     public bool Nova => Id is null;
 }
@@ -43,7 +45,8 @@ public sealed partial class PlanejadorLancamento(ResolucaoCampos campos, IAppDbC
         string? termoAlternativo,
         CancellationToken cancellationToken)
     {
-        var termo = dados.Texto(campo);
+        // "recebedorNome"/"pagadorNome": o nome como texto livre (vira avulsa se não existir).
+        var termo = dados.Texto(campo) ?? dados.Texto(campo + "Nome");
         if (termo is null)
         {
             // "Netflix 55,90": a própria descrição costuma ser o nome do fornecedor.
@@ -78,7 +81,7 @@ public sealed partial class PlanejadorLancamento(ResolucaoCampos campos, IAppDbC
                     return null;
                 }
 
-                if (ehValida(pessoa) is { } motivo)
+                if (!pessoa.Avulsa && ehValida(pessoa) is { } motivo)
                 {
                     plano.Pendente(campo, motivo);
                     return null;
@@ -110,8 +113,9 @@ public sealed partial class PlanejadorLancamento(ResolucaoCampos campos, IAppDbC
         }
 
         var nome = NormalizarNomeNovo(termo);
-        plano.Definir(campo, rotulo, $"{nome} (novo cadastro)", "novo:" + CorrespondenciaTexto.Normalizar(nome), OrigemValor.Informado);
-        plano.Avisar($"'{nome}' não está cadastrado e será cadastrado como {papel}.");
+        plano.Definir(campo, rotulo, $"{nome} (avulsa)", "novo:" + CorrespondenciaTexto.Normalizar(nome), OrigemValor.Informado);
+        plano.Avisar($"'{nome}' não está cadastrado e será registrado como pessoa avulsa ({papel}): fica fora das opções do cadastro, " +
+                     "mas aparece na busca e pode ser promovida ou mesclada depois (gerenciar_pessoa).");
         return new Contraparte(null, nome, null, null);
     }
 
@@ -125,9 +129,9 @@ public sealed partial class PlanejadorLancamento(ResolucaoCampos campos, IAppDbC
         params Padrao[] padroes)
     {
         var membros = await db.Pessoas.AsNoTracking()
-            .Where(p => p.Ativo && p.EhPagador && p.EhRecebedor)
+            .Where(p => p.Ativo && p.EhPagador && p.EhRecebedor && p.Status != StatusPessoa.Avulsa)
             .OrderBy(p => p.Nome)
-            .Select(p => new PessoaResumo(p.Id, p.Nome, p.Ativo, p.EhPagador, p.EhRecebedor, p.ContaGerencialDespesaId, p.ContaGerencialReceitaId))
+            .Select(p => new PessoaResumo(p.Id, p.Nome, p.Ativo, p.EhPagador, p.EhRecebedor, p.ContaGerencialDespesaId, p.ContaGerencialReceitaId, p.Status == StatusPessoa.Avulsa))
             .ToListAsync(cancellationToken);
         var opcoes = membros.Select(m => new OpcaoSugerida(m.Id.ToString(), m.Nome)).Take(ResolucaoCampos.MaximoOpcoes).ToList();
 
@@ -282,14 +286,14 @@ public sealed partial class PlanejadorLancamento(ResolucaoCampos campos, IAppDbC
 
     public Task<PessoaResumo?> ObterPessoaAsync(Guid id, CancellationToken cancellationToken) =>
         db.Pessoas.AsNoTracking().Where(p => p.Id == id)
-            .Select(p => new PessoaResumo(p.Id, p.Nome, p.Ativo, p.EhPagador, p.EhRecebedor, p.ContaGerencialDespesaId, p.ContaGerencialReceitaId))
+            .Select(p => new PessoaResumo(p.Id, p.Nome, p.Ativo, p.EhPagador, p.EhRecebedor, p.ContaGerencialDespesaId, p.ContaGerencialReceitaId, p.Status == StatusPessoa.Avulsa))
             .FirstOrDefaultAsync(cancellationToken);
 
     public static string CampoCadastrar(string campo) =>
         "cadastrar" + char.ToUpperInvariant(campo[0]) + campo[1..];
 
     private static Contraparte Converter(PessoaResumo pessoa) =>
-        new(pessoa.Id, pessoa.Nome, pessoa.ContaGerencialDespesaId, pessoa.ContaGerencialReceitaId);
+        new(pessoa.Id, pessoa.Nome, pessoa.ContaGerencialDespesaId, pessoa.ContaGerencialReceitaId, pessoa.Avulsa);
 
     private static string NormalizarNomeNovo(string termo)
     {
@@ -305,7 +309,8 @@ public sealed record PessoaResumo(
     bool EhPagador,
     bool EhRecebedor,
     Guid? ContaGerencialDespesaId,
-    Guid? ContaGerencialReceitaId)
+    Guid? ContaGerencialReceitaId,
+    bool Avulsa = false)
 {
     public bool EhMembro => EhPagador && EhRecebedor;
 }

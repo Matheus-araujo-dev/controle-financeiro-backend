@@ -129,6 +129,9 @@ public sealed class ContaPagarCriacaoService(
         {
             regra = helper.CriarRegraRecorrencia(request, request.Recorrencia);
             dbContext.RegrasRecorrencia.Add(regra);
+            // Recorrência precisa de cadastro fixo: a avulsa usada vira cadastrada (aviso na tela/MCP).
+            await Cadastros.Pessoas.PessoaAvulsaAppService.PromoverParaRecorrenciaAsync(
+                dbContext, [request.RecebedorId, pagadorId], cancellationToken);
         }
 
         var rateios = helper.ConverterRateios(request.Rateios);

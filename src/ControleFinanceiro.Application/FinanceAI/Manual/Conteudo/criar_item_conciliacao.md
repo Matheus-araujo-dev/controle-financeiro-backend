@@ -15,6 +15,7 @@ Não use para:
 
 ## Regras de negócio {#regras}
 
+- `recebedorNome` que não existe vira **pessoa avulsa** (reaproveitada pelo nome); nunca cria cadastrada.
 - Com `pagadoresAdicionaisNomes`, informe `modoDivisao`: `"unica"` (uma conta com cotas; aceita recorrência) para compra compartilhada; `"cada"` só se cada pessoa tem a própria cobrança.
 
 ## Receitas {#receitas}

@@ -127,7 +127,7 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
             var args = new { descricao = "Pão", valor = 12, recebedor = "Padaria do Zé", categoria = "Administrativo", formaPagamento = "Pix manual" };
 
             var resumo = await ChamarAsync(scope.ServiceProvider, "criar_lancamento", args);
-            resumo["avisos"]!.AsArray().Select(a => a!.GetValue<string>()).Should().Contain(a => a.Contains("será cadastrado como fornecedor"));
+            resumo["avisos"]!.AsArray().Select(a => a!.GetValue<string>()).Should().Contain(a => a.Contains("será registrado como pessoa avulsa (fornecedor)"));
 
             var concluido = await ConfirmarAsync(scope.ServiceProvider, "criar_lancamento", args);
             concluido["resultado"]!["recebedorCadastrado"]!.GetValue<bool>().Should().BeTrue();
@@ -137,7 +137,11 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
             pessoa.EhRecebedor.Should().BeTrue();
             pessoa.EhPagador.Should().BeFalse();
             pessoa.TipoPessoa.Should().Be(TipoPessoa.Juridica);
-            pessoa.ContaGerencialDespesaId.Should().Be(fixture.ContaGerencialAdministrativaId);
+            // Nome novo num lançamento vira avulsa (nunca cadastrada); a categoria fica no histórico da conta.
+            pessoa.Status.Should().Be(StatusPessoa.Avulsa);
+            var contaId = (await db.ContasPagar.AsNoTracking().SingleAsync(c => c.RecebedorId == pessoa.Id)).Id;
+            (await db.RateiosContaGerencial.AsNoTracking().Where(r => r.ContaPagarId == contaId).Select(r => r.ContaGerencialId).ToListAsync())
+                .Should().ContainSingle().Which.Should().Be(fixture.ContaGerencialAdministrativaId);
         }
     }
 
@@ -159,7 +163,7 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
             var confirmado = await ChamarAsync(scope.ServiceProvider, "criar_lancamento",
                 new { args.descricao, args.valor, args.recebedor, args.categoria, args.formaPagamento, cadastrarRecebedor = true });
             confirmado["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao");
-            Preenchido(confirmado, "recebedor").Should().Be("Fornecedor Fase 4 (novo cadastro)");
+            Preenchido(confirmado, "recebedor").Should().Be("Fornecedor Fase 4 (avulsa)");
         }
     }
 

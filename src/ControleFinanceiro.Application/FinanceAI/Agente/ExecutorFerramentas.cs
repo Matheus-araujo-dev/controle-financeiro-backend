@@ -141,11 +141,13 @@ public sealed class ExecutorFerramentas(
                 // rollback (mesmas regras/bloqueios do AppService da tela). Operação
                 // inválida é recusada aqui, sem código — nunca se confirma um resumo
                 // que ainda vai falhar. No mesmo turno o código já foi validado ao emitir.
-                if (situacao != SituacaoConfirmacao.MesmoTurno
-                    && ferramenta is IFerramentaComSimulacaoPrevia
-                    && await ValidarSimulandoAsync(ferramenta, entrada, contexto, cancellationToken) is { } invalida)
+                string? previa = null;
+                if (situacao != SituacaoConfirmacao.MesmoTurno && ferramenta is IFerramentaComSimulacaoPrevia)
                 {
-                    return invalida;
+                    var simulado = await ValidarSimulandoAsync(ferramenta, entrada, contexto, cancellationToken);
+                    if (!simulado.Sucesso)
+                        return simulado;
+                    previa = ConfirmacaoEscrita.ExtrairPrevia(simulado.Saida);
                 }
 
                 // No mesmo turno o código continua o mesmo: só falta o "sim" do usuário.
@@ -153,7 +155,7 @@ public sealed class ExecutorFerramentas(
                     ? codigoInformado!
                     : await confirmacoes.EmitirAsync(ferramenta.Name, contexto, impressao, cancellationToken);
                 return new ResultadoFerramenta(
-                    ConfirmacaoEscrita.AguardandoConfirmacao(ferramenta, argumentosOriginais!, codigo, MensagensConfirmacao.Aviso(situacao), resolvidas),
+                    ConfirmacaoEscrita.AguardandoConfirmacao(ferramenta, argumentosOriginais!, codigo, MensagensConfirmacao.Aviso(situacao), resolvidas, previa),
                     true);
             }
         }
@@ -366,7 +368,8 @@ public sealed class ExecutorFerramentas(
     /// Roda a escrita em simulação (rollback) só para validar: devolve o erro estruturado
     /// quando a operação é inválida, ou null quando ela passaria na execução de verdade.
     /// </summary>
-    private async Task<ResultadoFerramenta?> ValidarSimulandoAsync(
+    /// <summary>Simula a escrita com rollback; a saída de sucesso pode trazer a prévia (contagens) para o resumo.</summary>
+    private async Task<ResultadoFerramenta> ValidarSimulandoAsync(
         IFinanceTool ferramenta,
         JsonObject entrada,
         ToolContext contexto,
@@ -379,7 +382,7 @@ public sealed class ExecutorFerramentas(
                 cancellationToken),
             resolvidas: [],
             cancellationToken);
-        return resultado.Sucesso ? null : resultado;
+        return resultado;
     }
 
     private async Task<ResultadoFerramenta> ExecutarComErrosEstruturadosAsync(

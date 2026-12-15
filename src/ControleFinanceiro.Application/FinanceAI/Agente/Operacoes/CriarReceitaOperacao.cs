@@ -20,9 +20,9 @@ namespace ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
 public sealed class CriarReceitaOperacao(
     PlanejadorLancamento planejador,
     ISugestaoLancamentoService sugestoes,
-    IAppDbContext db,
     IContaReceberCriacaoService criacao,
-    IAtomicOperation atomico) : IOperacaoAgente
+    IAtomicOperation atomico,
+    Cadastros.Pessoas.PessoaAvulsaAppService avulsas) : IOperacaoAgente
 {
     public string Nome => "criar_recebimento";
 
@@ -39,7 +39,8 @@ public sealed class CriarReceitaOperacao(
         new("descricao", TipoCampo.Texto, "Do que se trata a receita (ex.: 'Salário', 'Venda bicicleta').", Obrigatorio: true),
         new("valor", TipoCampo.Numero, "Valor original total em reais (ex.: 3500.00). Com desconto/juros/multa, o líquido é calculado.", Obrigatorio: true),
         .. PlanejadorLancamento.CamposComponentes,
-        new("pagador", TipoCampo.Referencia, "Quem pagou/vai pagar (empresa, cliente, pessoa). Se não existir, é cadastrado (confirme com cadastrarPagador=true quando houver nomes parecidos). Para dividir entre vários pagadores use 'divisaoEntrePagadores'."),
+        new("pagador", TipoCampo.Referencia, "Quem pagou/vai pagar (empresa, cliente, pessoa). Se não existir, vira pessoa avulsa (reaproveitada pelo nome nas próximas vezes; confirme com cadastrarPagador=true quando houver nomes parecidos). Para dividir entre vários pagadores use 'divisaoEntrePagadores'."),
+        new("pagadorNome", TipoCampo.Texto, "Alternativa a 'pagador': nome livre de quem pagou. Se não existir pessoa com esse nome (sem diferença de maiúsculas/acentos), vira pessoa avulsa."),
         new(PlanejadorLancamento.CampoDivisao, TipoCampo.Lista,
             "Divisão da receita entre pagadores: lista de {pagador, valor} somando o valor total, {pagador, percentual} somando 100%, ou só {pagador} para dividir igualmente. Com modoDivisao \"cada\" cria uma conta a receber por pagador; com \"unica\" uma conta a receber só (no pagador informado ou no primeiro) com a cota de cada pagador.",
             Itens: PlanejadorLancamento.ItensDivisao("Quem paga")),
@@ -59,7 +60,7 @@ public sealed class CriarReceitaOperacao(
         new("formaRecebimentoBaixa", TipoCampo.Referencia, "Forma usada na baixa/recebimento, se diferente da forma do título. Como na tela, o lançamento guarda uma forma só: a da baixa."),
         new("contaVinculadaOrigemId", TipoCampo.Texto, "ID da conta a pagar de origem à qual esta receita fica vinculada (conta vinculada/reembolso). Use buscar_contas_a_pagar para localizar."),
         new("observacao", TipoCampo.Texto, "Observação livre."),
-        new(PlanejadorLancamento.CampoCadastrar("pagador"), TipoCampo.Booleano, "true para cadastrar o pagador informado como nova pessoa."),
+        new(PlanejadorLancamento.CampoCadastrar("pagador"), TipoCampo.Booleano, "true para registrar o pagador informado como nova pessoa avulsa mesmo havendo nomes parecidos."),
         .. RecorrenciaOperacao.Campos
     ];
 
@@ -264,7 +265,11 @@ public sealed class CriarReceitaOperacao(
             ValoresPorPagador: divisao?.Valores,
             ModoDivisao: divisao is null ? null : modoDivisao);
 
-        plano.Comando = new ComandoReceita(request, pagador.Nova ? pagador.Nome : null);
+        var promover = recorrencia is not null && (pagador.Nova || pagador.Avulsa);
+        if (promover)
+            plano.Avisar($"'{pagador.Nome}' é pessoa avulsa e será promovida a cadastrada, porque recorrência precisa de cadastro fixo.");
+        plano.Comando = new ComandoReceita(request, pagador.Nova ? pagador.Nome : null,
+            pagador.Avulsa ? pagador.Id : null, promover ? pagador.Nome : null);
         return plano;
     }
 
@@ -277,14 +282,15 @@ public sealed class CriarReceitaOperacao(
             var request = comando.Request;
             if (comando.NovoPagador is { } nome)
             {
-                var pessoa = Pessoa.Criar(nome, TipoPessoa.Fisica, null, null, null,
-                    "Cadastrado pelo assistente financeiro", [], ativo: true,
-                    ehPagador: true, ehRecebedor: false,
-                    contaGerencialReceitaId: request.Rateios.First().ContaGerencialId);
-                db.Pessoas.Add(pessoa);
-                await db.SaveChangesAsync(cancellationToken);
+                // Nunca cria cadastrada: reaproveita a de mesmo nome ou registra uma avulsa.
+                var pessoa = await avulsas.ObterOuCriarAsync(nome, comoPagador: true, comoRecebedor: false,
+                    TipoPessoa.Fisica, "Registrada pelo assistente financeiro", cancellationToken);
                 planejador.Campos.Resolver.Invalidar(TipoReferencia.Pessoa);
                 request = request with { PagadorId = pessoa.Id };
+            }
+            else if (comando.AvulsaExistenteId is { } avulsaId)
+            {
+                await avulsas.GarantirPapelAsync(avulsaId, comoPagador: true, comoRecebedor: false, cancellationToken);
             }
 
             return await criacao.CriarAsync(request, OrigemLancamento.AgenteIA, cancellationToken);
@@ -296,6 +302,11 @@ public sealed class CriarReceitaOperacao(
             descricao = conta.Descricao,
             pagador = conta.PagadorNome,
             pagadorCadastrado = comando.NovoPagador is not null,
+            pagadorAvulsa = comando.NovoPagador is not null || comando.AvulsaExistenteId is not null,
+            pessoaPromovida = comando.PessoaPromovida,
+            aviso = comando.PessoaPromovida is { } promovida
+                ? $"'{promovida}' era pessoa avulsa e foi promovida a cadastrada por causa da recorrência."
+                : null,
             valorTotal = comando.Request.ValorOriginal,
             valorDesconto = conta.ValorDesconto,
             valorJuros = conta.ValorJuros,
@@ -326,5 +337,9 @@ public sealed class CriarReceitaOperacao(
         };
     }
 
-    internal sealed record ComandoReceita(CriarContaReceberRequest Request, string? NovoPagador);
+    internal sealed record ComandoReceita(
+        CriarContaReceberRequest Request,
+        string? NovoPagador,
+        Guid? AvulsaExistenteId = null,
+        string? PessoaPromovida = null);
 }

@@ -138,7 +138,8 @@ public static class ConfirmacaoEscrita
         JsonObject argumentos,
         string codigo,
         string? aviso,
-        IReadOnlyList<ReferenciaResolvidaInfo> resolvidas)
+        IReadOnlyList<ReferenciaResolvidaInfo> resolvidas,
+        string? previa = null)
     {
         var avisos = new List<string>();
         if (aviso is not null)
@@ -149,6 +150,7 @@ public static class ConfirmacaoEscrita
             status = "aguardando_confirmacao",
             operacao = ferramenta.Name,
             resumo = Resumo(argumentos, resolvidas),
+            previa,
             avisos = avisos.Count > 0 ? avisos : null,
             confirmacao = codigo,
             proximoPasso = "Nada foi gravado. Mostre o resumo ao usuário (em linguagem simples, com os nomes) e pergunte se pode confirmar. " +
@@ -156,6 +158,16 @@ public static class ConfirmacaoEscrita
                 "Se o usuário alterar algo, chame sem o código para gerar um novo resumo."
         });
     }
+
+    /// <summary>Campo de dados que a ferramenta devolve para aparecer no resumo da confirmação.</summary>
+    public const string CampoPrevia = "previaConfirmacao";
+
+    /// <summary>Texto de prévia (ex.: o que a mesclagem vai mover) da saída simulada, se houver.</summary>
+    public static string? ExtrairPrevia(string saida) =>
+        AgenteJson.TentarObjeto(saida)?["dados"] is JsonObject dados && dados[CampoPrevia] is JsonValue v &&
+        v.TryGetValue<string>(out var texto) && !string.IsNullOrWhiteSpace(texto)
+            ? texto
+            : null;
 
     internal static string Resumo(JsonObject argumentos, IReadOnlyList<ReferenciaResolvidaInfo> resolvidas)
     {

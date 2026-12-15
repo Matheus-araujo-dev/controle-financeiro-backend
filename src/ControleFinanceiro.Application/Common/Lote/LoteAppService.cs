@@ -33,6 +33,7 @@ public static class RecursosLote
 public sealed class LoteAppService(
     ExecutorLote executor,
     PessoaAppService pessoas,
+    PessoaAvulsaAppService avulsas,
     ContaGerencialAppService categorias,
     RecorrenciaAppService recorrencias,
     ContaPagarAppService contasPagar,
@@ -51,7 +52,7 @@ public sealed class LoteAppService(
 
     private static readonly Dictionary<string, string[]> Acoes = new(StringComparer.Ordinal)
     {
-        [RecursosLote.Pessoas] = ["criar", "editar", "excluir", "arquivar", "ativar"],
+        [RecursosLote.Pessoas] = ["criar", "editar", "excluir", "arquivar", "ativar", "promover"],
         [RecursosLote.ContasGerenciais] = ["criar", "editar", "excluir", "arquivar", "ativar"],
         [RecursosLote.Recorrencias] = ["pausar", "retomar", "encerrar", "excluir"],
         [RecursosLote.ContasPagar] = ["criar", "editar", "excluir", "liquidar", "cancelar", "estornar", "alterar_categoria", "remover_da_fatura"],
@@ -153,6 +154,8 @@ public sealed class LoteAppService(
                     : ResultadoItem.Recusado("Registro não encontrado.", Id(item));
             case "arquivar":
                 return Encontrado(await pessoas.DefinirAtivacaoAsync(Id(item), false, ct), Id(item));
+            case "promover":
+                return Encontrado(await avulsas.PromoverAsync(Id(item), ct), Id(item));
             default:
                 return Encontrado(await pessoas.DefinirAtivacaoAsync(Id(item), true, ct), Id(item));
         }

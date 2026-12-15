@@ -87,6 +87,7 @@ public static class DependencyInjection
         services.AddScoped<IContaPagarRepository, ContaPagarRepository>();
         services.AddScoped<IContaReceberRepository, ContaReceberRepository>();
         services.AddScoped<IPessoaRepository, PessoaRepository>();
+        services.AddScoped<IMesclagemPessoas, Persistence.Pessoas.MesclagemPessoas>();
         services.AddScoped<IContaGerencialRepository, ContaGerencialRepository>();
         services.AddScoped<IStatusDbContext>(serviceProvider => serviceProvider.GetRequiredService<AppDbContext>());
         services.AddScoped<ICadastrosDbContext>(serviceProvider => serviceProvider.GetRequiredService<AppDbContext>());

@@ -102,8 +102,11 @@ Proteções:
   parciais é bloqueado; compras no cartão são quitadas pela fatura.
 * Papel: o `ExecutorFerramentas` confere o papel antes de qualquer ferramenta.
   Visualizador não executa escrita (`PERMISSAO`); ações de administrador exigem
-  Administrador, e dentro de `gerenciar_conta_bancaria` só ele altera o saldo
-  inicial. O papel vem de `PapelAgente`,
+  Administrador, com uma exceção: `gerenciar_categoria` também aceita API key de
+  escrita (contas gerenciais são cadastro operacional do agente). Chave de
+  leitura e de worker continuam sem escrever, e membro logado sem papel de
+  administrador continua barrado. Dentro de `gerenciar_conta_bancaria` só o
+  administrador altera o saldo inicial. O papel vem de `PapelAgente`,
   o mesmo no chat, no WhatsApp e no MCP: o papel do membro na família ou, para
   API key, o papel gravado na chave (`Agente` opera como Membro).
 * Credencial sem usuário (API key) só continua conversas criadas sem usuário.

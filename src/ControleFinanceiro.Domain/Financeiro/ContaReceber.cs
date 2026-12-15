@@ -283,7 +283,24 @@ public sealed class ContaReceber : TenantEntity
     public void VincularRecorrencia(Guid regraRecorrenciaId)
     {
         ContaFinanceiraRegras.GarantirEditavel(StatusContaId);
+        DefinirVinculoRecorrencia(regraRecorrenciaId);
+    }
 
+    /// <summary>
+    /// Vincula a regra a um lançamento já liquidado sem editar nenhum campo dele
+    /// (ex.: salário/Petlove de dez/2026): a conta liquidada fica como está e a
+    /// regra gera as ocorrências futuras. Conta cancelada continua barrada.
+    /// </summary>
+    public void VincularRecorrenciaSemEditar(Guid regraRecorrenciaId)
+    {
+        if (StatusContaId == StatusConta.CanceladaId)
+            throw new InvalidOperationException("Não é permitido vincular recorrência a contas canceladas.");
+
+        DefinirVinculoRecorrencia(regraRecorrenciaId);
+    }
+
+    private void DefinirVinculoRecorrencia(Guid regraRecorrenciaId)
+    {
         if (regraRecorrenciaId == Guid.Empty)
         {
             throw new ArgumentException("Regra de recorrência é obrigatória.", nameof(regraRecorrenciaId));

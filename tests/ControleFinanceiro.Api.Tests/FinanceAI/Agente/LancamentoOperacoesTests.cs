@@ -547,4 +547,45 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
 
         (termos.Count == 0 ? null : string.Join(' ', termos)).Should().Be(esperado);
     }
+
+    private static async Task AtivarBaixaAutomaticaAsync(IServiceProvider sp, Guid formaId)
+    {
+        var db = sp.GetRequiredService<IAppDbContext>();
+        var forma = await db.FormasPagamento.SingleAsync(f => f.Id == formaId);
+        forma.Atualizar(forma.Nome, forma.Tipo, forma.EhCartao, baixarAutomaticamente: true, forma.Ativo);
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Despesa_FormaComBaixaAutomatica_DeveAvisarNoResumoQueNasceraPaga()
+    {
+        var (scope, fixture) = await PrepararAsync();
+        await using (scope)
+        {
+            var args = new { descricao = "Aluguel", valor = 900, recebedor = "Fornecedor Fase 3", categoria = "Administrativo", formaPagamento = "pix" };
+            var semBaixa = await ChamarAsync(scope.ServiceProvider, "criar_lancamento", args);
+            semBaixa["avisos"]?.AsArray().Select(a => a!.GetValue<string>()).Should().NotContain(a => a.Contains("baixa automática"));
+
+            await AtivarBaixaAutomaticaAsync(scope.ServiceProvider, fixture.FormaPagamentoManualId);
+            var resumo = await ChamarAsync(scope.ServiceProvider, "criar_lancamento", args);
+            resumo["avisos"]!.AsArray().Select(a => a!.GetValue<string>())
+                .Should().Contain(a => a.Contains("baixa automática") && a.Contains("PAGO"), resumo.ToJsonString());
+            resumo["resumo"]!.GetValue<string>().Should().Contain("Já pago: Sim (baixa automática da forma)");
+        }
+    }
+
+    [Fact]
+    public async Task Receita_FormaComBaixaAutomatica_DeveAvisarNoResumoQueNasceraRecebida()
+    {
+        var (scope, fixture) = await PrepararAsync();
+        await using (scope)
+        {
+            await AtivarBaixaAutomaticaAsync(scope.ServiceProvider, fixture.FormaPagamentoManualId);
+            var args = new { descricao = "Consultoria", valor = 300, pagador = "Cliente Fase 3", formaPagamento = "pix" };
+            var resumo = await ChamarAsync(scope.ServiceProvider, "criar_recebimento", args);
+            resumo["avisos"]!.AsArray().Select(a => a!.GetValue<string>())
+                .Should().Contain(a => a.Contains("baixa automática") && a.Contains("RECEBIDO"), resumo.ToJsonString());
+            resumo["resumo"]!.GetValue<string>().Should().Contain("Já recebido: Sim (baixa automática da forma)");
+        }
+    }
 }

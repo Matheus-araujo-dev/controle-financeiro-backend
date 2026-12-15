@@ -25,7 +25,7 @@ public sealed record CartaoInfo(Guid Id, string Nome, int DiaFechamentoFatura, i
 /// e conta bancária, sempre consultando o cadastro e o histórico antes de
 /// perguntar.
 /// </summary>
-public sealed class PlanejadorLancamento(ResolucaoCampos campos, IAppDbContext db)
+public sealed partial class PlanejadorLancamento(ResolucaoCampos campos, IAppDbContext db)
 {
     public ResolucaoCampos Campos => campos;
 

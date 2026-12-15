@@ -66,12 +66,12 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
 
 | Ferramenta             | O que faz                                     |
 |------------------------|-----------------------------------------------|
-| `criar_lancamento`     | Despesa (à vista, parcelada, no cartão, já paga) |
-| `criar_recebimento`    | Receita (à vista, parcelada, já recebida)     |
+| `criar_lancamento`     | Despesa (à vista, parcelada, no cartão, já paga; desconto/juros/multa, rateio em várias categorias por valor/percentual, divisão entre pagadores, nº documento, conta vinculada de origem, baixa com data/forma próprias) |
+| `criar_recebimento`    | Receita (à vista, parcelada, já recebida; mesmos campos de paridade da despesa) |
 | `liquidar_lancamento`  | Baixa total/parcial de conta a pagar/receber  |
 | `criar_transferencia`  | Transferência entre contas bancárias          |
-| `alterar_lancamento`   | Edição pela regra da tela (preserva rateio múltiplo, bloqueia fatura fechada) |
-| `cancelar_lancamento`  | Cancelamento pela regra da tela (parcial, parcelas, compra planejada) |
+| `alterar_lancamento`   | Edição pela regra da tela (preserva rateio múltiplo, bloqueia fatura fechada, `propagarParaVinculada` leva descrição/vencimento/valores à conta vinculada) |
+| `cancelar_lancamento`  | Cancelamento pela regra da tela (parcial, parcelas, compra planejada, `cancelarContaVinculada` cancela a vinculada junto) |
 | `gerenciar_fatura`     | Pagar/fechar/estornar/reabrir fatura (movimentação bancária e itens) |
 
 Protocolo (o mesmo para todas):

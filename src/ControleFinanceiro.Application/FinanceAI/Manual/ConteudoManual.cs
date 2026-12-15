@@ -199,6 +199,7 @@ public static class GruposManual
         ("conciliacao_importacao", "Conciliação bancária e importação do WhatsApp"),
         ("planejamento", "Planejamento: planos, metas, compras, investimentos, fechamento"),
         ("arquivos_anexos", "Arquivos e anexos"),
+        ("alertas", "Alertas e notificações"),
         (Outros, "Outras ferramentas")
     ];
 

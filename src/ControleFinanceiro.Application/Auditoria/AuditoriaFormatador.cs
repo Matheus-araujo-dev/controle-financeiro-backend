@@ -132,6 +132,15 @@ public static class AuditoriaFormatador
         if (string.IsNullOrEmpty(antesLiq) && !string.IsNullOrEmpty(depoisLiq)) return "Liquidação";
         if (!string.IsNullOrEmpty(antesLiq) && string.IsNullOrEmpty(depoisLiq)) return "Estorno";
 
+        // Lixeira (exclusão lógica): ExcluidoEmUtc preenchido manda para a lixeira; limpo, restaura.
+        var antesExcluido = Texto(antes.Value, "ExcluidoEmUtc");
+        var depoisExcluido = Texto(depois.Value, "ExcluidoEmUtc");
+        if (antes.Value.ValueKind == JsonValueKind.Object && antes.Value.TryGetProperty("ExcluidoEmUtc", out _))
+        {
+            if (string.IsNullOrEmpty(antesExcluido) && !string.IsNullOrEmpty(depoisExcluido)) return "Envio à lixeira";
+            if (!string.IsNullOrEmpty(antesExcluido) && string.IsNullOrEmpty(depoisExcluido)) return "Restauração";
+        }
+
         if (Texto(depois.Value, "Cancelada") == "True" && Texto(antes.Value, "Cancelada") == "False") return "Cancelamento";
 
         foreach (var ativo in new[] { "Ativo", "Ativa" })

@@ -77,6 +77,15 @@ public sealed class AuditoriaFormatadorTests
     }
 
     [Theory]
+    [InlineData(null, "2026-03-10T12:00:00Z", "Envio à lixeira")]
+    [InlineData("2026-03-10T12:00:00Z", null, "Restauração")]
+    public void Lixeira_InfereAcao(string? antes, string? depois, string esperado)
+    {
+        static string Json(string? v) => v is null ? "{\"ExcluidoEmUtc\":null}" : $"{{\"ExcluidoEmUtc\":\"{v}\"}}";
+        AuditoriaFormatador.Mapear(Entrada("ContaPagar", "Updated", Json(antes), Json(depois)), Nomes()).Acao.Should().Be(esperado);
+    }
+
+    [Theory]
     [InlineData(OrigemAuditoria.Recorrencia, "Recorrência automática")]
     [InlineData(OrigemAuditoria.ImportacaoFatura, "Importação de fatura")]
     [InlineData(OrigemAuditoria.ImportacaoWhatsapp, "Importação do WhatsApp")]

@@ -21,6 +21,9 @@ public sealed class ApiKeyAuthenticationHandler(
     public const string SchemeName = "ApiKey";
     public const string HeaderName = "X-Api-Key";
 
+    /// <summary>Id da chave usada na requisição (o "sub" é o do membro dono, quando houver).</summary>
+    public const string ApiKeyIdClaim = "api_key_id";
+
     /// <summary>Prefixo das chaves geradas pelo sistema (permite enviá-las como Bearer, padrão de clientes MCP).</summary>
     public const string PrefixoChave = "cfk_";
 
@@ -90,18 +93,41 @@ public sealed class ApiKeyAuthenticationHandler(
             return AuthenticateResult.Fail("API key is expired or revoked.");
         }
 
+        // Chave ligada a um membro: age como essa pessoa, com o papel ATUAL dela na família
+        // (resolvido a cada requisição). Quem saiu da família perde o acesso pela chave também.
+        var sujeito = apiKey.Id.ToString();
+        var nome = apiKey.Nome;
+        var papel = apiKey.Papel;
+        if (apiKey.UsuarioId is { } usuarioId)
+        {
+            var membro = await dbContext.MembrosFamilia.AsNoTracking()
+                .Where(m => m.FamiliaId == apiKey.FamiliaId && m.UsuarioId == usuarioId)
+                .Select(m => new { m.Papel, Nome = m.Usuario != null ? m.Usuario.Nome : null })
+                .FirstOrDefaultAsync(Context.RequestAborted);
+
+            if (membro is null)
+            {
+                return AuthenticateResult.Fail("API key owner is no longer a member of the family.");
+            }
+
+            sujeito = usuarioId.ToString();
+            nome = string.IsNullOrWhiteSpace(membro.Nome) ? apiKey.Nome : membro.Nome;
+            papel = membro.Papel.ToString();
+        }
+
         await RegistrarUsoAsync(dbContext, apiKey, agora);
 
         var claims = new[]
         {
-            new Claim(ClaimTypes.NameIdentifier, apiKey.Id.ToString()),
-            new Claim("sub", apiKey.Id.ToString()),
-            new Claim(ClaimTypes.Name, apiKey.Nome),
+            new Claim(ClaimTypes.NameIdentifier, sujeito),
+            new Claim("sub", sujeito),
+            new Claim(ClaimTypes.Name, nome),
             new Claim(JwtTokenService.WorkspaceClaim, apiKey.FamiliaId.ToString()),
             new Claim(JwtTokenService.FamiliaClaim, apiKey.FamiliaId.ToString()),
-            new Claim(JwtTokenService.PapelClaim, apiKey.Papel),
+            new Claim(JwtTokenService.PapelClaim, papel),
             new Claim("auth_method", "api_key"),
-            new Claim("api_key_scope", apiKey.Escopo)
+            new Claim("api_key_scope", apiKey.Escopo),
+            new Claim(ApiKeyIdClaim, apiKey.Id.ToString())
         };
 
         var identity = new ClaimsIdentity(claims, Scheme.Name);

@@ -20,6 +20,7 @@ public sealed class TenantLoggingMiddleware(RequestDelegate next)
 
             using (LogContext.PushProperty("UserId", userId ?? string.Empty))
             using (LogContext.PushProperty("TenantId", workspaceId ?? string.Empty))
+            using (LogContext.PushProperty("ApiKeyId", context.User.FindFirstValue("api_key_id") ?? string.Empty))
             {
                 await next(context);
                 return;

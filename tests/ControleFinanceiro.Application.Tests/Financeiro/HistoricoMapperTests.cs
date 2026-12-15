@@ -219,7 +219,7 @@ public sealed class HistoricoMapperTests
     }
 
     [Fact]
-    public void Mapear_Lista_DeveOrdenarPorOcorrencia()
+    public void Mapear_Lista_DeveOrdenarPorOcorrenciaDecrescente()
     {
         var e1 = new AuditEntryDto(Guid.NewGuid(), "ContaPagar", Guid.NewGuid(), "Created",
             "u@u.com", new DateTime(2026, 1, 1), null, """{"Descricao":"A"}""");
@@ -230,6 +230,37 @@ public sealed class HistoricoMapperTests
         var result = HistoricoMapper.Mapear([e1, e2]);
 
         result.Should().HaveCount(2);
-        result[0].OcorreuEmUtc.Should().BeBefore(result[1].OcorreuEmUtc);
+        result[0].OcorreuEmUtc.Should().BeAfter(result[1].OcorreuEmUtc);
+    }
+
+    [Fact]
+    public void Mapear_ComNomeResolvido_DeveUsarNomeDoAutor()
+    {
+        var id = Guid.NewGuid().ToString();
+        var entry = MakeEntry("Created", afterJson: """{"Descricao":"Compra"}""", executedBy: id);
+        var nomes = new Dictionary<string, string> { [id] = "Maria" };
+
+        HistoricoMapper.Mapear([entry], nomes)[0].RealizadoPor.Should().Be("Maria");
+    }
+
+    [Fact]
+    public void Mapear_AutorWorkerComRegra_DeveRetornarRecorrenciaAutomatica()
+    {
+        var id = Guid.NewGuid().ToString();
+        var after = $$"""{"Descricao":"Aluguel","RegraRecorrenciaId":"{{Guid.NewGuid()}}"}""";
+        var entry = MakeEntry("Created", afterJson: after, executedBy: id);
+        var nomes = new Dictionary<string, string> { [id] = HistoricoMapper.AutorSistema };
+
+        HistoricoMapper.Mapear([entry], nomes)[0].RealizadoPor.Should().Be("Recorrência automática");
+    }
+
+    [Fact]
+    public void Mapear_Lista_DeveOrdenarMaisRecentePrimeiro()
+    {
+        var antiga = MakeEntry("Created", afterJson: """{"Descricao":"A"}""") with { OccurredAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) };
+        var nova = MakeEntry("Updated", """{"Descricao":"A"}""", """{"Descricao":"B"}""") with { OccurredAtUtc = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc) };
+
+        var result = HistoricoMapper.Mapear([antiga, nova]);
+        result[0].Id.Should().Be(nova.Id);
     }
 }

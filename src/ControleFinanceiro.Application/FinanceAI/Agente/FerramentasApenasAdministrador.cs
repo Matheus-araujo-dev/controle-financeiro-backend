@@ -18,6 +18,7 @@ public static class FerramentasApenasAdministrador
         "cancelar_lancamento",
         "confirmar_importacao_fatura",
         "criar_reembolso",
+        "criar_reembolso_conta_receber",
         "gerenciar_categoria",
         "gerenciar_fatura",
         "gerenciar_fechamento",

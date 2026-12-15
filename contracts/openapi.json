@@ -15519,6 +15519,81 @@
             "ApiKey": []
           }
         ]
+      },
+      "delete": {
+        "tags": [
+          "Pessoas"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
       }
     },
     "/api/v1/pessoas/{id}/ativar": {
@@ -17552,6 +17627,88 @@
         ]
       }
     },
+    "/api/v1/reembolsos/contas-receber": {
+      "post": {
+        "tags": [
+          "Reembolsos"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CriarReembolsoContaReceberRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CriarReembolsoContaReceberRequest"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/CriarReembolsoContaReceberRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CriarReembolsoContaReceberResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CriarReembolsoContaReceberResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CriarReembolsoContaReceberResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
     "/api/v1/reembolsos/{grupoReembolsoId}/cancelar": {
       "post": {
         "tags": [
@@ -18510,6 +18667,11 @@
           "escopo": {
             "type": "string",
             "nullable": true
+          },
+          "usuarioId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -18555,6 +18717,15 @@
             "format": "date-time"
           },
           "escopo": {
+            "type": "string",
+            "nullable": true
+          },
+          "usuarioId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "usuarioNome": {
             "type": "string",
             "nullable": true
           }
@@ -19324,6 +19495,14 @@
             "format": "int32"
           },
           "contasPagarLiberadas": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "contasPagarCanceladas": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "contasReceberLiberadas": {
             "type": "integer",
             "format": "int32"
           }
@@ -22237,6 +22416,71 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ReembolsoContaResumo"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "CriarReembolsoContaReceberRequest": {
+        "type": "object",
+        "properties": {
+          "contaOrigemId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "parcelarIgual": {
+            "type": "boolean"
+          },
+          "valorTotal": {
+            "type": "number",
+            "format": "double"
+          },
+          "recebedoresIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "nullable": true
+          },
+          "formaPagamentoId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dataVencimento": {
+            "type": "string",
+            "format": "date"
+          },
+          "descricao": {
+            "type": "string",
+            "nullable": true
+          },
+          "observacao": {
+            "type": "string",
+            "nullable": true
+          },
+          "rateios": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RateioRequest"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "CriarReembolsoContaReceberResponse": {
+        "type": "object",
+        "properties": {
+          "grupoReembolsoId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "contasPagar": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReembolsoContaPagarResumo"
             },
             "nullable": true
           }
@@ -26315,6 +26559,44 @@
         },
         "additionalProperties": false
       },
+      "ReembolsoContaPagarResumo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recebedorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recebedorNome": {
+            "type": "string",
+            "nullable": true
+          },
+          "numeroParcela": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantidadeParcelas": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "valorLiquido": {
+            "type": "number",
+            "format": "double"
+          },
+          "dataVencimento": {
+            "type": "string",
+            "format": "date"
+          },
+          "descricao": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "ReembolsoContaResumo": {
         "type": "object",
         "properties": {
@@ -27170,7 +27452,7 @@
       },
       "ApiKey": {
         "type": "apiKey",
-        "description": "API Key para agentes de servi\u00E7o (WhatsApp, automa\u00E7\u00F5es).",
+        "description": "API Key para agentes de serviço (WhatsApp, automações).",
         "name": "X-Api-Key",
         "in": "header"
       }

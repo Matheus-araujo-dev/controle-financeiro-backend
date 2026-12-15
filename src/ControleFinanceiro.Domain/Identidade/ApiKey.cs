@@ -16,6 +16,13 @@ public sealed class ApiKey : AuditableEntity
 
     public Guid FamiliaId { get; private set; }
 
+    /// <summary>
+    /// Membro da família dono da chave: a chave age como essa pessoa, com o papel atual dela
+    /// na família (o escopo continua sendo o teto). Nulo nas chaves antigas, que seguem
+    /// operando com o papel gravado em <see cref="Papel"/>.
+    /// </summary>
+    public Guid? UsuarioId { get; private set; }
+
     public string Papel { get; private set; } = "Agente";
 
     public string Escopo { get; private set; } = EscopoApiKey.Escrita;
@@ -26,7 +33,7 @@ public sealed class ApiKey : AuditableEntity
 
     public DateTime? UltimoUsoEmUtc { get; private set; }
 
-    public static ApiKey Criar(string nome, string keyHash, string keyPrefix, Guid familiaId, string papel = "Agente", DateTime? expiraEmUtc = null, string escopo = EscopoApiKey.Escrita)
+    public static ApiKey Criar(string nome, string keyHash, string keyPrefix, Guid familiaId, string papel = "Agente", DateTime? expiraEmUtc = null, string escopo = EscopoApiKey.Escrita, Guid? usuarioId = null)
     {
         if (string.IsNullOrWhiteSpace(nome))
             throw new ArgumentException("Nome é obrigatório.", nameof(nome));
@@ -40,6 +47,9 @@ public sealed class ApiKey : AuditableEntity
         if (familiaId == Guid.Empty)
             throw new ArgumentException("FamiliaId é obrigatório.", nameof(familiaId));
 
+        if (usuarioId == Guid.Empty)
+            throw new ArgumentException("UsuarioId inválido.", nameof(usuarioId));
+
         var escopoNormalizado = EscopoApiKey.Normalizar(escopo)
             ?? throw new ArgumentException("Escopo inválido. Use Leitura, Escrita ou Worker.", nameof(escopo));
 
@@ -50,6 +60,7 @@ public sealed class ApiKey : AuditableEntity
             KeyHash = keyHash,
             KeyPrefix = keyPrefix,
             FamiliaId = familiaId,
+            UsuarioId = usuarioId,
             Papel = string.IsNullOrWhiteSpace(papel) ? "Agente" : papel.Trim(),
             Ativo = true,
             ExpiraEmUtc = expiraEmUtc

@@ -7,7 +7,7 @@ using ControleFinanceiro.SharedKernel.Abstractions;
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 /// <summary>Adaptador do agente para formas de pagamento: delega ao <see cref="FormaPagamentoAppService"/> (ARQ-01).</summary>
-public sealed class GerenciarFormaPagamentoTool(FormaPagamentoAppService formas, IClock clock) : IFinanceTool
+public sealed class GerenciarFormaPagamentoTool(FormaPagamentoAppService formas, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_forma_pagamento";
     public string Description => "Gerencia formas de pagamento: criar nova ou atualizar existente. Apenas administradores. As formas cadastradas vêm em carregar_contexto.";

@@ -40,6 +40,19 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   `aguardando_confirmacao` (resumo dos argumentos + código) e nada grava; só a
   chamada repetida com os mesmos argumentos e o código executa. O schema e a
   descrição enviados ao modelo/cliente MCP ganham o campo `confirmacao`.
+* **Validar antes de confirmar** (paridade MCP × telas): campo fora do
+  `inputSchema` (typo incluído, também aninhado) é recusado com erro claro e
+  sugestão do campo certo — schema enviado leva `additionalProperties: false`.
+  Nas escritas genéricas só-banco (`IFerramentaComSimulacaoPrevia`), a primeira
+  chamada simula a execução inteira com rollback (`ISimulacaoEscrita`): operação
+  inválida pelos bloqueios do AppService da tela é recusada sem código, e o
+  usuário nunca confirma um resumo que ainda vai falhar. Ferramentas com efeito
+  externo (LLM/fila, arquivo: `confirmar_importacao_fatura`,
+  `iniciar_conciliacao_*`, `gerenciar_importacao_whatsapp`) não simulam — o
+  rollback não desfaz o efeito — e validam na execução confirmada.
+  `vincular_item_conciliacao` aceita `aceitarParcelaDivergente` e
+  `gerenciar_compra_planejada` tem a ação `realizar` (gera o lançamento igual à
+  tela; `comprar` só muda o status).
 * **Confirmação guardada no servidor** (SEG-12): o código é aleatório, vale 15
   minutos e fica em `confirmacoes_agente` (só o hash), preso à ferramenta, à
   família, ao usuário e a uma impressão SHA-256 dos dados. Ele só é aceito num
@@ -66,12 +79,12 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
 
 | Ferramenta             | O que faz                                     |
 |------------------------|-----------------------------------------------|
-| `criar_lancamento`     | Despesa (à vista, parcelada, no cartão, já paga) |
-| `criar_recebimento`    | Receita (à vista, parcelada, já recebida)     |
+| `criar_lancamento`     | Despesa (à vista, parcelada, no cartão, já paga; desconto/juros/multa, rateio em várias categorias por valor/percentual, divisão entre pagadores, nº documento, conta vinculada de origem, baixa com data/forma próprias) |
+| `criar_recebimento`    | Receita (à vista, parcelada, já recebida; mesmos campos de paridade da despesa) |
 | `liquidar_lancamento`  | Baixa total/parcial de conta a pagar/receber  |
 | `criar_transferencia`  | Transferência entre contas bancárias          |
-| `alterar_lancamento`   | Edição pela regra da tela (preserva rateio múltiplo, bloqueia fatura fechada) |
-| `cancelar_lancamento`  | Cancelamento pela regra da tela (parcial, parcelas, compra planejada) |
+| `alterar_lancamento`   | Edição pela regra da tela (preserva rateio múltiplo, bloqueia fatura fechada, `propagarParaVinculada` leva descrição/vencimento/valores à conta vinculada) |
+| `cancelar_lancamento`  | Cancelamento pela regra da tela (parcial, parcelas, compra planejada, `cancelarContaVinculada` cancela a vinculada junto) |
 | `gerenciar_fatura`     | Pagar/fechar/estornar/reabrir fatura (movimentação bancária e itens) |
 
 Protocolo (o mesmo para todas):
@@ -107,8 +120,11 @@ Proteções:
   leitura e de worker continuam sem escrever, e membro logado sem papel de
   administrador continua barrado. Dentro de `gerenciar_conta_bancaria` só o
   administrador altera o saldo inicial. O papel vem de `PapelAgente`,
-  o mesmo no chat, no WhatsApp e no MCP: o papel do membro na família ou, para
-  API key, o papel gravado na chave (`Agente` opera como Membro).
+  o mesmo no chat, no WhatsApp e no MCP: o papel do membro na família. API key
+  ligada a um membro (`api_keys.UsuarioId`) age como esse membro, com o papel
+  atual dele; chave antiga sem dono usa o papel gravado na chave (`Agente`
+  opera como Membro). O escopo da chave é sempre o teto (chave de leitura atua
+  como Visualizador mesmo sendo de um administrador).
 * Credencial sem usuário (API key) só continua conversas criadas sem usuário.
 
 ## Limites de custo (SEG-08)
@@ -137,7 +153,12 @@ Proteções:
 * **Autenticação**: JWT do app **ou** API key (criada em *Configurações → API keys*):
   * `Authorization: Bearer cfk_...` (formato padrão de clientes MCP), ou
   * `X-Api-Key: cfk_...`.
-  A chave opera no workspace dela; o papel padrão `Agente` atua como Membro.
+  A chave opera no workspace dela. Chaves novas ficam ligadas a quem as criou
+  (`UsuarioId`): o `sub` é o id do membro (autoria dos lançamentos), o papel é
+  o papel atual dele na família e a claim `api_key_id` identifica a chave. Se o
+  dono sai da família, a chave passa a responder 401. Chave sem dono (anterior
+  a essa mudança) mantém o comportamento antigo: o papel padrão `Agente` atua
+  como Membro.
 * **Segurança**: header `Origin` só é aceito se estiver em `Cors:AllowedOrigins`
   (proteção contra DNS rebinding), `MCP-Protocol-Version` inválido → 400,
   corpo limitado a 1 MB, lote com no máximo 20 mensagens, política de rate

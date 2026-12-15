@@ -126,4 +126,20 @@ public sealed class ApiKeyTests
         var key = CriarApiKey(UtcNow);
         key.EstaValida(UtcNow).Should().BeFalse();
     }
+
+    [Fact]
+    public void Criar_ComDono_DeveGravarUsuarioId()
+    {
+        var dono = Guid.NewGuid();
+        var key = ApiKey.Criar("Bot", "hash", "cfk_abcd", Guid.NewGuid(), usuarioId: dono);
+        key.UsuarioId.Should().Be(dono);
+        ApiKey.Criar("Bot", "hash", "cfk_abcd", Guid.NewGuid()).UsuarioId.Should().BeNull();
+    }
+
+    [Fact]
+    public void Criar_ComDonoVazio_DeveLancar()
+    {
+        var act = () => ApiKey.Criar("Bot", "hash", "cfk_abcd", Guid.NewGuid(), usuarioId: Guid.Empty);
+        act.Should().Throw<ArgumentException>();
+    }
 }

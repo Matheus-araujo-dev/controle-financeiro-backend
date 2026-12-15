@@ -103,12 +103,11 @@ public sealed class ConfirmacaoNoServidorTests(CustomWebApplicationFactory facto
                 saldoInicial = 999_999m
             });
 
-            var resumo = await ChamarAsync(scope.ServiceProvider, "gerenciar_conta_bancaria", argumentos, PapelFamilia.Membro);
-            var comCodigo = JsonNode.Parse(argumentos)!.AsObject();
-            comCodigo["confirmacao"] = resumo["confirmacao"]!.GetValue<string>();
-            var resposta = await ChamarAsync(scope.ServiceProvider, "gerenciar_conta_bancaria", comCodigo.ToJsonString(), PapelFamilia.Membro);
+            // Validado antes de confirmar: nem código é emitido para operação proibida.
+            var resposta = await ChamarAsync(scope.ServiceProvider, "gerenciar_conta_bancaria", argumentos, PapelFamilia.Membro);
 
             resposta.ToJsonString().Should().Contain(CodigoErroFerramenta.Permissao);
+            resposta.ContainsKey("confirmacao").Should().BeFalse(resposta.ToJsonString());
         }
     }
 }

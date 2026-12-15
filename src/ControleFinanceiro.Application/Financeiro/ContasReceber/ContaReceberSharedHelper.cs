@@ -37,9 +37,13 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
         // pagador e quem recebe, como recebedor.
         var pagador = await dbContext.Pessoas.AsNoTracking()
             .Where(x => x.Id == pagadorId)
-            .Select(x => new { x.EhPagador })
+            .Select(x => new { x.Nome, x.Ativo, x.EhPagador })
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw ValidationExceptionFactory.Create("PagadorId", "Pagador não encontrado.");
+
+        if (!pagador.Ativo)
+            throw ValidationExceptionFactory.Create("PagadorId",
+                $"A pessoa '{pagador.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
 
         if (!pagador.EhPagador)
             throw ValidationExceptionFactory.Create("PagadorId", "A pessoa selecionada não está marcada como pagador.");
@@ -48,9 +52,13 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
         {
             var recebedor = await dbContext.Pessoas.AsNoTracking()
                 .Where(x => x.Id == recebedorId.Value)
-                .Select(x => new { x.EhRecebedor })
+                .Select(x => new { x.Nome, x.Ativo, x.EhRecebedor })
                 .SingleOrDefaultAsync(cancellationToken)
                 ?? throw ValidationExceptionFactory.Create("RecebedorId", "Recebedor não encontrado.");
+
+            if (!recebedor.Ativo)
+                throw ValidationExceptionFactory.Create("RecebedorId",
+                    $"A pessoa '{recebedor.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
 
             if (!recebedor.EhRecebedor)
                 throw ValidationExceptionFactory.Create("RecebedorId", "A pessoa selecionada não está marcada como recebedor.");

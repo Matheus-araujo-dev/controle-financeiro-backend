@@ -127,7 +127,10 @@ static string GetPartitionKey(HttpContext httpContext)
 {
     if (httpContext.User.Identity?.IsAuthenticated == true)
     {
-        var userId = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+        // API key ligada a um membro usa o id do membro como "sub": a cota segue por chave.
+        var apiKeyId = httpContext.User.FindFirstValue("api_key_id");
+        var userId = (apiKeyId is null ? null : $"apikey:{apiKeyId}")
+                     ?? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
                      ?? httpContext.User.FindFirstValue("sub")
                      ?? httpContext.User.FindFirstValue("userId");
         var workspaceId = httpContext.User.FindFirstValue("workspaceId") ?? httpContext.User.FindFirstValue("familiaId");
@@ -273,6 +276,7 @@ app.UseSerilogRequestLogging(options =>
 
             if (userId is not null) diagnosticContext.Set("UserId", userId);
             if (workspaceId is not null) diagnosticContext.Set("TenantId", workspaceId);
+            if (httpContext.User.FindFirstValue("api_key_id") is { } apiKeyId) diagnosticContext.Set("ApiKeyId", apiKeyId);
         }
     };
 });

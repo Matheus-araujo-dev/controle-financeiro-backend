@@ -1,11 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.ImportacoesWhatsapp;
+using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Contracts.ImportacoesWhatsapp;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class GerenciarItemImportacaoWhatsappTool(ImportacoesWhatsappAppService service) : IFinanceTool
+public sealed class GerenciarItemImportacaoWhatsappTool(ImportacoesWhatsappAppService service) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_item_importacao_whatsapp";
     public string Description => "Confirma ou rejeita um item individual de uma importação WhatsApp. Permite ajustar descrição, conta gerencial, pagador e configurações antes de confirmar.";

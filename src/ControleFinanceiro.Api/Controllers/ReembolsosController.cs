@@ -24,8 +24,20 @@ public sealed class ReembolsosController(IReembolsoAppService service) : ApiCont
         return StatusCode(StatusCodes.Status201Created, response);
     }
 
+    /// <summary>Sentido inverso: gera contas a pagar (reembolso/repasse) a partir de uma conta a receber existente.</summary>
+    [HttpPost("contas-receber")]
+    [ProducesResponseType(typeof(CriarReembolsoContaReceberResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<CriarReembolsoContaReceberResponse>> CriarReembolsoContaReceber(
+        [FromBody] CriarReembolsoContaReceberRequest request,
+        CancellationToken cancellationToken)
+    {
+        var response = await service.CriarReembolsoContaReceberAsync(request, cancellationToken);
+        return StatusCode(StatusCodes.Status201Created, response);
+    }
+
     /// <summary>
-    /// Cancela o reembolso (PRD-02): cancela as contas a receber do grupo e desvincula as contas a pagar de origem,
+    /// Cancela o reembolso (PRD-02): cancela as contas geradas do grupo e desvincula a conta de origem,
     /// que podem receber um novo reembolso. Recusa (400) se algum recebimento já foi registrado.
     /// </summary>
     [HttpPost("{grupoReembolsoId:guid}/cancelar")]

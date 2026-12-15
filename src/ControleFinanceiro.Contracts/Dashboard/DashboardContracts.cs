@@ -123,8 +123,40 @@ public sealed record DashboardResumoResponse(
     bool RiscoSaldoNegativo,
     IReadOnlyCollection<DashboardContaResumoResponse> ContasVencidas,
     IReadOnlyCollection<DashboardContaResumoResponse> ContasAVencer,
-    IReadOnlyCollection<DashboardMovimentacaoResumoResponse> MovimentacoesRecentes);
+    IReadOnlyCollection<DashboardMovimentacaoResumoResponse> MovimentacoesRecentes)
+{
+    /// <summary>
+    /// Quantas obrigações compõem <see cref="TotalAPagar"/>: contas a pagar em aberto (compras no
+    /// cartão não contam sozinhas) e faturas não pagas que ainda não têm conta consolidada.
+    /// </summary>
+    public int QuantidadeAPagar { get; init; }
 
+    /// <summary>Quantas contas a receber em aberto compõem <see cref="TotalAReceber"/>.</summary>
+    public int QuantidadeAReceber { get; init; }
+
+    /// <summary>Parte de <see cref="TotalAPagar"/> já vencida (vencimento antes de hoje).</summary>
+    public decimal TotalAPagarVencido { get; init; }
+
+    /// <summary>Parte de <see cref="TotalAReceber"/> já vencida (vencimento antes de hoje).</summary>
+    public decimal TotalAReceberVencido { get; init; }
+
+    /// <summary>Quantos itens a pagar estão vencidos (compõem <see cref="TotalAPagarVencido"/>).</summary>
+    public int QuantidadeAPagarVencidas { get; init; }
+
+    /// <summary>Quantos itens a receber estão vencidos (compõem <see cref="TotalAReceberVencido"/>).</summary>
+    public int QuantidadeAReceberVencidas { get; init; }
+
+    /// <summary>Total de itens vencidos (a lista <see cref="ContasVencidas"/> traz só os 5 primeiros).</summary>
+    public int QuantidadeVencidas { get; init; }
+
+    /// <summary>Total de itens a vencer (a lista <see cref="ContasAVencer"/> traz só os 10 primeiros).</summary>
+    public int QuantidadeAVencer { get; init; }
+}
+
+/// <summary>
+/// Item de pendência do dashboard. <c>TipoLancamento</c> é "ContaPagar", "ContaReceber" ou
+/// "FaturaCartao" (fatura sem conta consolidada; <c>Id</c> é o da fatura). <c>Valor</c> é o saldo em aberto.
+/// </summary>
 public sealed record DashboardContaResumoResponse(
     Guid Id,
     string TipoLancamento,

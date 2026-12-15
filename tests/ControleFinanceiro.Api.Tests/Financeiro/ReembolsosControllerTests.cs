@@ -445,6 +445,161 @@ public sealed class ReembolsosControllerTests(CustomWebApplicationFactory factor
         resp.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    // ── Reembolso a partir de conta paga e de conta a receber (paridade MCP × tela) ──
+
+    [Fact]
+    public async Task CriarReembolso_ContaPagarJaLiquidada_DeveGerarContaReceber()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        var conta = await CriarDespesaParceladaAsync(client, fixture, 1, 300m);
+
+        var liquidar = await client.PostAsJsonAsync($"/api/v1/contas-pagar/{conta}/liquidar", new
+        {
+            dataLiquidacao = "2026-01-15", contaBancariaId = fixture.ContaBancariaId, valorLiquidacao = 300m
+        });
+        liquidar.StatusCode.Should().Be(HttpStatusCode.OK, await liquidar.Content.ReadAsStringAsync());
+
+        var resp = await client.PostAsJsonAsync("/api/v1/reembolsos/contas-pagar", CorpoReembolso(fixture, conta, false, 300m));
+
+        resp.StatusCode.Should().Be(HttpStatusCode.Created, await resp.Content.ReadAsStringAsync());
+        var reembolso = (await resp.Content.ReadFromJsonAsync<ReembolsoResponse>())!;
+        reembolso.ContasReceber.Should().HaveCount(1);
+        reembolso.ContasReceber[0].ValorLiquido.Should().Be(300m);
+    }
+
+    private static async Task<Guid> CriarReceitaParceladaAsync(HttpClient client, FinancialFixtureSeed.FixtureIds fixture, int parcelas, decimal valor)
+    {
+        var resp = await client.PostAsJsonAsync("/api/v1/contas-receber", new
+        {
+            dataEmissao = "2026-01-10", pagadorId = fixture.PagadorId,
+            dataVencimento = "2026-02-10", formaPagamentoId = fixture.FormaPagamentoManualId,
+            valorOriginal = valor, quantidadeParcelas = parcelas, descricao = "Receita para reembolso",
+            rateios = new[] { new { contaGerencialId = fixture.ContaGerencialReceitaId, valor } }
+        });
+        resp.EnsureSuccessStatusCode();
+        return (await resp.Content.ReadFromJsonAsync<IdPayload>())!.Id;
+    }
+
+    private static object CorpoReembolsoReceber(FinancialFixtureSeed.FixtureIds fixture, Guid origem, bool parcelarIgual, decimal valor, params Guid[] recebedores) => new
+    {
+        contaOrigemId = origem, parcelarIgual, valorTotal = valor,
+        recebedoresIds = recebedores.Length > 0 ? recebedores : new[] { fixture.RecebedorId },
+        formaPagamentoId = fixture.FormaPagamentoManualId, dataVencimento = "2026-02-10",
+        descricao = "Reembolso da receita",
+        rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor } }
+    };
+
+    [Fact]
+    public async Task CriarReembolsoContaReceber_DoisRecebedoresParcelarIgual_DeveGerarContasPagar()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        var outroRecebedor = await CreatePessoaAsync(client, "Recebedor 2");
+        var receita = await CriarReceitaParceladaAsync(client, fixture, 2, 400m);
+
+        var resp = await client.PostAsJsonAsync("/api/v1/reembolsos/contas-receber",
+            CorpoReembolsoReceber(fixture, receita, true, 400m, fixture.RecebedorId, outroRecebedor));
+
+        resp.StatusCode.Should().Be(HttpStatusCode.Created, await resp.Content.ReadAsStringAsync());
+        var reembolso = (await resp.Content.ReadFromJsonAsync<ReembolsoReceberResponse>())!;
+        // 2 recebedores × 2 parcelas = 4 contas a pagar, somando o total.
+        reembolso.ContasPagar.Should().HaveCount(4);
+        reembolso.ContasPagar.Sum(c => c.ValorLiquido).Should().Be(400m);
+
+        // Detalhe da origem exibe o grupo com as contas a pagar geradas.
+        var detalhe = await client.GetFromJsonAsync<ContaReceberDetalheResponse>($"/api/v1/contas-receber/{receita}");
+        detalhe!.GrupoReembolsoId.Should().Be(reembolso.GrupoReembolsoId);
+        detalhe.GrupoReembolso!.Contas.Should().HaveCount(4);
+    }
+
+    [Fact]
+    public async Task CriarReembolsoContaReceber_JaTemReembolsoAtivo_DeveRetornar400()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        var receita = await CriarReceitaParceladaAsync(client, fixture, 1, 200m);
+        var corpo = CorpoReembolsoReceber(fixture, receita, false, 200m);
+
+        (await client.PostAsJsonAsync("/api/v1/reembolsos/contas-receber", corpo)).StatusCode
+            .Should().Be(HttpStatusCode.Created);
+        (await client.PostAsJsonAsync("/api/v1/reembolsos/contas-receber", corpo)).StatusCode
+            .Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task CriarReembolsoContaReceber_RateioDeReceita_DeveRetornar400()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        var receita = await CriarReceitaParceladaAsync(client, fixture, 1, 200m);
+
+        var resp = await client.PostAsJsonAsync("/api/v1/reembolsos/contas-receber", new
+        {
+            contaOrigemId = receita, parcelarIgual = false, valorTotal = 200m,
+            recebedoresIds = new[] { fixture.RecebedorId },
+            formaPagamentoId = fixture.FormaPagamentoManualId, dataVencimento = "2026-02-10",
+            descricao = "Reembolso com rateio errado",
+            rateios = new[] { new { contaGerencialId = fixture.ContaGerencialReceitaId, valor = 200m } }
+        });
+
+        resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task CancelarReembolsoContaReceber_DeveCancelarAsContasPagarELiberarNovoReembolso()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        var receita = await CriarReceitaParceladaAsync(client, fixture, 1, 300m);
+        var primeiro = (await (await client.PostAsJsonAsync("/api/v1/reembolsos/contas-receber",
+            CorpoReembolsoReceber(fixture, receita, false, 300m)))
+            .Content.ReadFromJsonAsync<ReembolsoReceberResponse>())!;
+
+        var cancelar = await client.PostAsync($"/api/v1/reembolsos/{primeiro.GrupoReembolsoId}/cancelar", null);
+
+        cancelar.StatusCode.Should().Be(HttpStatusCode.OK, await cancelar.Content.ReadAsStringAsync());
+        var detalhe = await client.GetFromJsonAsync<ContaReceberDetalheResponse>($"/api/v1/contas-receber/{receita}");
+        detalhe!.GrupoReembolsoId.Should().BeNull();
+        using (var scope = _factory.Services.CreateWorkspaceScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasPagar.Where(c => c.GrupoReembolsoId == primeiro.GrupoReembolsoId).Select(c => c.StatusContaId).ToListAsync())
+                .Should().OnlyContain(s => s == StatusConta.CanceladaId);
+        }
+
+        var novo = await client.PostAsJsonAsync("/api/v1/reembolsos/contas-receber",
+            CorpoReembolsoReceber(fixture, receita, false, 250m));
+        novo.StatusCode.Should().Be(HttpStatusCode.Created, await novo.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task CancelarReembolsoContaReceber_ComContaPagarLiquidada_DeveRetornar400()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+        var receita = await CriarReceitaParceladaAsync(client, fixture, 1, 300m);
+        var reembolso = (await (await client.PostAsJsonAsync("/api/v1/reembolsos/contas-receber",
+            CorpoReembolsoReceber(fixture, receita, false, 300m)))
+            .Content.ReadFromJsonAsync<ReembolsoReceberResponse>())!;
+
+        var liquidar = await client.PostAsJsonAsync($"/api/v1/contas-pagar/{reembolso.ContasPagar[0].Id}/liquidar", new
+        {
+            dataLiquidacao = "2026-02-10", contaBancariaId = fixture.ContaBancariaId, valorLiquidacao = 300m
+        });
+        liquidar.StatusCode.Should().Be(HttpStatusCode.OK, await liquidar.Content.ReadAsStringAsync());
+
+        var cancelar = await client.PostAsync($"/api/v1/reembolsos/{reembolso.GrupoReembolsoId}/cancelar", null);
+        cancelar.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+
     private sealed record RateiosDetalhe(RateioDetalhe[] Rateios);
     private sealed record RateioDetalhe(Guid ContaGerencialId, decimal Valor);
 
@@ -470,6 +625,8 @@ public sealed class ReembolsosControllerTests(CustomWebApplicationFactory factor
     private sealed record GrupoPagadoresInfo(Guid GrupoPagadoresId, ContaVinculadaItem[] Contas);
     private sealed record ContaVinculadaItem(Guid Id, decimal ValorLiquido);
     private sealed record ReembolsoResponse(Guid GrupoReembolsoId, ReembolsoContaItem[] ContasReceber);
+    private sealed record ReembolsoReceberResponse(Guid GrupoReembolsoId, ReembolsoContaPagarItem[] ContasPagar);
+    private sealed record ReembolsoContaPagarItem(Guid Id, Guid RecebedorId, int NumeroParcela, int QuantidadeParcelas, decimal ValorLiquido, string Descricao);
     private sealed record ReembolsoContaItem(Guid Id, Guid PagadorId, int NumeroParcela, int QuantidadeParcelas, decimal ValorLiquido, string Descricao);
     private sealed record IdPayload(Guid Id);
     private sealed record ContaListResponse(ContaResumoItem[] Items);

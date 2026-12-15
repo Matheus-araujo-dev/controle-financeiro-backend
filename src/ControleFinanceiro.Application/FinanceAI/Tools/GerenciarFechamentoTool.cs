@@ -11,7 +11,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// (ARQ-01), passando o usuário do contexto da ferramenta — no WhatsApp não há usuário de requisição.
 /// Fechar usa o mesmo diagnóstico de bloqueios da tela.
 /// </summary>
-public sealed class GerenciarFechamentoTool(FechamentoMensalAppService fechamentos, IClock clock) : IFinanceTool
+public sealed class GerenciarFechamentoTool(FechamentoMensalAppService fechamentos, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_fechamento";
     public string Description => "Gerencia fechamentos mensais: fechar um mês (só quando não há bloqueios) ou reabrir um mês fechado (requer justificativa). Para consultar, use buscar_fechamentos_mensais.";

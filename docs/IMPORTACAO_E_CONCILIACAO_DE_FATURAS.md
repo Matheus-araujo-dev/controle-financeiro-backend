@@ -67,10 +67,29 @@ O pagador padrão do cartão (`Cartao.PagadorPadraoId`, opcional) vai na sessão
 ele, vai o único pagador ativo da família, quando há só um (mesma regra da confirmação pelo agente). Com
 vários pagadores e nenhum padrão no cartão o campo vem nulo e a tela pede o pagador item a item.
 
+Cada item pendente também traz o pagador já resolvido (`pagadorSugeridoId`) e a origem dele
+(`origemPagador`), calculados por `PagadorSugeridoFatura` na mesma ordem para a tela e para o agente:
+
+1. `memoria` — o pagador gravado na memória do estabelecimento;
+2. `contaGerencial` — o **membro padrão** da conta gerencial do item (a dos rateios da memória/histórico ou,
+   sem eles, a sugerida). Com rateio, só quando todas as partes têm o mesmo membro padrão; membro inativo ou
+   que não é pagador não conta;
+3. `sugestao` — o pagador do histórico do estabelecimento ou da sugestão automática;
+4. `padrao` — o pagador padrão do cartão ou o único pagador ativo (`pagadorPadraoId`).
+
+Sem nenhum deles o campo vem nulo.
+
 Só os itens que memória e histórico não resolvem recebem `sugestao`: `cadastro` quando o nome do
 estabelecimento casa com um recebedor cadastrado, `ia` quando vem do modelo de linguagem. A chamada ao modelo
 tem tempo limitado no envio (`ConciliacaoSugestaoOptions.LimiteNoEnvio`, 8 segundos) e lentidão ou falha nunca
 impedem a abertura da revisão; `POST .../conciliacoes/{id}/sugerir` pede de novo sob demanda.
+
+Quando o recebedor é reconhecido (pelo cadastro ou pelo modelo) e nenhuma conta gerencial foi sugerida — o caso
+típico é o modelo demorar mais que o limite no envio e só o casamento por nome responder (`cadastro`) — a conta
+vem da conta de despesa padrão do recebedor (`Pessoa.ContaGerencialDespesaId`) ou, sem ela, da conta mais usada
+nas contas a pagar desse recebedor.
+
+`GET .../faturas/{faturaId}/conciliacoes` traz, para cada revisão, `totalItens` e `itensConciliados`.
 
 O modelo recebe o plano de contas com código, caminho completo e tipo de cada conta lançável (ex.:
 `"2.04.01 Veículo > Manutenção" (tipo:Despesa; id:…)`), os recebedores e os pagadores cadastrados. O prompt
@@ -85,9 +104,10 @@ pista nenhuma continua sem conta sugerida.
 
 `importar_fatura_cartao` (prévia, somente leitura), `confirmar_importacao_fatura` e
 `iniciar_conciliacao_fatura` usam o mesmo fluxo: detecção de cartão e fatura, sessão de revisão, criação pelo
-lote, parcelas futuras, memória e deduplicação. Na confirmação pelo agente o pagador vem do argumento
-`pagadorNome`, da memória do estabelecimento, do pagador padrão do cartão ou do único pagador ativo; sem
-nenhum deles o item volta com erro pedindo o pagador.
+lote, parcelas futuras, memória e deduplicação. Na confirmação pelo agente (inclusive pelo WhatsApp) o
+pagador vem do argumento `pagadorNome`; sem ele, da mesma ordem da tela: memória do estabelecimento, membro
+padrão da conta gerencial usada no item (a sugerida ou a `contaGerencialNome` da conversa), sugestão, pagador
+padrão do cartão ou único pagador ativo. Sem nenhum deles o item volta com erro pedindo o pagador.
 
 ## Casamento com contas já lançadas (DE-PARA)
 
@@ -134,6 +154,31 @@ A leitura do arquivo não usa IA nem serviço externo (a IA só entra, depois, n
 
 Em todos: pagamentos e saldo anterior entram na conferência do total, mas não viram contas; compras repetidas
 continuam independentes; estornos continuam negativos.
+
+## Valor da fatura: total do documento e conferido
+
+Assim que o envio é processado (a revisão é criada ou reaberta e ligada à fatura), o total lido do documento
+(`TotalDocumento` — o total impresso, também na leitura parcial, nunca a soma parcial lida) vai para
+`FaturaCartao.ValorDocumento` e passa a ser o valor da fatura (`ValorTotal`), sem esperar a revisão dos itens.
+A soma das compras e estornos lançados continua sendo calculada e fica em `FaturaCartao.ValorConferido`.
+
+- `GET /api/v1/faturas` e `GET /api/v1/faturas/{id}` trazem `valorTotal`, `valorConferido` e `valorDocumento`
+  (nulo sem documento). A tela mostra o total do PDF e "conferido R$ X de R$ Y" quando os dois diferem.
+- A conta a pagar consolidada da fatura (`EhContaDaFatura`) de uma fatura fechada, ainda não paga, acompanha o
+  valor do documento (mesma regra das compras alteradas depois do fechamento). O pagamento usa esse valor e
+  é permitido mesmo antes de haver itens lançados quando há total do documento.
+- Uma nova importação da mesma fatura (PDF novo ou corrigido) substitui o valor do documento; reabrir o mesmo
+  arquivo reaplica o mesmo total. Arquivo sem total (CSV/OFX sem resumo, confirmação pelo agente) não muda o
+  valor: a fatura continua valendo a soma dos itens.
+- Compras lançadas manualmente depois mudam só o conferido.
+- Fatura paga não muda (nem por importação, nem por recálculo): o valor pago fica preservado.
+- Cancelar um envio só é possível antes de a revisão existir, então nenhum valor foi gravado e não há o que
+  reverter. Não há exclusão de revisão; uma revisão com status `Cancelada` (legado) é ignorada no backfill.
+- Vários cartões: cada fatura (cartão + competência) recebe o total do próprio documento.
+
+A migration `FaturaValorDocumento` é aditiva (`ValorConferido`, `ValorDocumento`) e faz o backfill: o conferido
+recebe o total atual; faturas não pagas com revisão já processada recebem o `TotalDocumento` da revisão mais
+recente (não cancelada) que o tenha, e a conta da fatura fechada, ainda não paga, acompanha.
 
 ## Conferência de totais e leitura parcial
 

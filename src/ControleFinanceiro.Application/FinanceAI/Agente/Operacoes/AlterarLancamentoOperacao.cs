@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
 using ControleFinanceiro.Application.FinanceAI.Tools;
 using ControleFinanceiro.Application.Financeiro.ContasPagar;
@@ -6,36 +7,57 @@ using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
 using ControleFinanceiro.Contracts.Financeiro.ContasReceber;
 using ControleFinanceiro.Domain.Financeiro;
+using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
 
 /// <summary>
-/// Altera descrição, valor, vencimento, categoria ou observação de uma conta a
-/// pagar/receber pelo mesmo serviço de edição da tela (<c>AtualizarAsync</c>):
-/// o restante do lançamento é reenviado como está, o rateio em várias categorias
-/// é preservado (ou redistribuído na proporção, se o valor mudar) e o bloqueio de
-/// fatura fechada/paga continua valendo.
+/// Altera uma conta a pagar/receber pelo mesmo serviço de edição da tela
+/// (<c>AtualizarAsync</c>), com todos os campos do formulário: descrição, valor,
+/// desconto/juros/multa, vencimento, emissão, data da compra, documento,
+/// recebedor/pagador, forma de pagamento, cartão, conta bancária, categoria,
+/// rateio detalhado e observação. Só os campos informados mudam; o restante é
+/// reenviado como está. O rateio em várias categorias é preservado (ou
+/// redistribuído na proporção, se o líquido mudar) e os bloqueios da tela
+/// continuam valendo (liquidado/cancelado/parcial, fatura fechada/paga,
+/// parcelamento imutável na edição). Com conta vinculada, a alteração pode ser
+/// propagada para ela (PropagarParaVinculada), pelo mesmo AppService da tela.
+/// Recorrência: vincular regra automática a lançamento sem regra (inclusive
+/// liquidado, só com os campos de recorrência); sem esses campos, a regra
+/// existente é mantida como está.
 /// </summary>
 public sealed class AlterarLancamentoOperacao(
     ResolucaoCampos campos,
+    IAppDbContext db,
     IContaPagarQueryService consultaPagar,
     IContaReceberQueryService consultaReceber,
-    IContaPagarCommandService comandosPagar,
-    IContaReceberCommandService comandosReceber,
+    ContaPagarAppService comandosPagar,
+    ContaReceberAppService comandosReceber,
     ContaPagarSharedHelper auxiliarPagar,
     ContaReceberSharedHelper auxiliarReceber) : IOperacaoAgente
 {
-    private static readonly string[] CamposAlteraveis = ["descricao", "valor", "dataVencimento", "categoria", "observacao"];
+    private static readonly string[] CamposAlteraveis =
+    [
+        "descricao", "valor", "desconto", "juros", "multa", "dataVencimento", "dataEmissao", "dataCompra",
+        "numeroDocumento", "recebedor", "pagador", "formaPagamento", "cartao", "removerCartao",
+        "contaBancaria", "removerContaBancaria", "categoria", "rateios", "parcelas", "observacao",
+        "propagarParaVinculada"
+    ];
+    private static readonly string[] CamposRecorrencia = ["recorrente", "recorrenciaDiaVencimento", "recorrenciaTipoDia", "recorrenciaDataFim"];
 
     public string Nome => "alterar_lancamento";
 
     public string Titulo => "Alterar lançamento";
 
     public string Descricao =>
-        "Altera uma conta a pagar ou a receber pelas mesmas regras da tela. Envie o ID e SOMENTE os campos que mudam; " +
-        "o resto é mantido (inclusive o rateio em várias categorias, redistribuído na proporção se o valor mudar). " +
-        "Contas liquidadas, canceladas, com pagamento parcial ou compras de fatura fechada/paga não podem ser alteradas. " +
-        "Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
+        "Altera uma conta a pagar ou a receber pelas mesmas regras da tela, com todos os campos do formulário. " +
+        "Envie o ID e SOMENTE os campos que mudam; o resto é mantido (inclusive o rateio em várias categorias, " +
+        "redistribuído na proporção se o valor líquido mudar). Dá para trocar recebedor/pagador, forma de pagamento, " +
+        "cartão (removerCartao=true tira do cartão), conta bancária (removerContaBancaria=true limpa), emissão, " +
+        "data da compra, número do documento, desconto/juros/multa e o rateio detalhado (rateios). " +
+        "Contas liquidadas, canceladas, com pagamento parcial ou compras de fatura fechada/paga não podem ser alteradas, " +
+        "exceto para vincular recorrência automática (recorrente=true) a um lançamento liquidado sem regra; " +
+        "a quantidade de parcelas não muda na edição (regra da tela). Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
 
     public IReadOnlyList<CampoOperacao> Campos { get; } =
     [
@@ -43,12 +65,36 @@ public sealed class AlterarLancamentoOperacao(
         new("tipo", TipoCampo.Texto, "'pagar' ou 'receber' (opcional: sem ele, o ID é procurado nos dois).",
             Valores: [LancamentoExistente.TipoPagar, LancamentoExistente.TipoReceber]),
         new("descricao", TipoCampo.Texto, "Nova descrição."),
-        new("valor", TipoCampo.Numero, "Novo valor original em reais."),
+        new("valor", TipoCampo.Numero, "Novo valor original em reais (antes de desconto/juros/multa)."),
+        new("desconto", TipoCampo.Numero, "Novo valor de desconto em reais (0 limpa). Líquido = original − desconto + juros + multa."),
+        new("juros", TipoCampo.Numero, "Novo valor de juros em reais (0 limpa)."),
+        new("multa", TipoCampo.Numero, "Novo valor de multa em reais (0 limpa)."),
         new("dataVencimento", TipoCampo.Data, "Nova data de vencimento (não vale para compras no cartão: o vencimento é o da fatura)."),
-        new("categoria", TipoCampo.Referencia, "Nova categoria (substitui o rateio por 100% nela)."),
-        new("observacao", TipoCampo.Texto, "Nova observação."),
+        new("dataEmissao", TipoCampo.Data, "Nova data de emissão."),
+        new("dataCompra", TipoCampo.Data, "Nova data da compra no cartão (muda a fatura de destino, como na tela). Só conta a pagar no cartão."),
+        new("numeroDocumento", TipoCampo.Texto, "Novo número do documento. Envie \"-\" para limpar."),
+        new("recebedor", TipoCampo.Referencia, "Novo recebedor: o fornecedor (conta a pagar) ou o membro da família que recebe (conta a receber)."),
+        new("pagador", TipoCampo.Referencia, "Novo pagador: o membro da família responsável (conta a pagar) ou quem paga (conta a receber)."),
+        new("formaPagamento", TipoCampo.Referencia, "Nova forma de pagamento (Pix, débito, cartão de crédito...)."),
+        new("cartao", TipoCampo.Referencia, "Novo cartão de crédito (exige forma de pagamento de cartão; a compra vai para a fatura dele)."),
+        new("removerCartao", TipoCampo.Booleano, "true para tirar a compra do cartão (informe também uma forma de pagamento que não seja cartão)."),
+        new("contaBancaria", TipoCampo.Referencia, "Nova conta bancária do lançamento."),
+        new("removerContaBancaria", TipoCampo.Booleano, "true para limpar a conta bancária do lançamento."),
+        new("categoria", TipoCampo.Referencia, "Nova categoria (substitui o rateio por 100% nela). Não combine com rateios."),
+        new("rateios", TipoCampo.Lista,
+            "Rateio detalhado por categoria: a soma dos valores deve fechar exatamente o valor líquido. Substitui o rateio atual.",
+            Itens:
+            [
+                new("categoria", TipoCampo.Referencia, "Categoria de despesa/receita deste item do rateio.", Obrigatorio: true),
+                new("valor", TipoCampo.Numero, "Valor deste item em reais (maior que zero).", Obrigatorio: true)
+            ]),
+        new("parcelas", TipoCampo.Inteiro, "Quantidade de parcelas. Na edição ela não pode mudar (regra da tela); informe só para conferir."),
+        new("observacao", TipoCampo.Texto, "Nova observação. Envie \"-\" para limpar."),
         new("atualizarParcelasFuturas", TipoCampo.Booleano,
-            "Conta a pagar parcelada: aplicar também às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece).")
+            "Lançamento parcelado: aplicar também às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece)."),
+        new("propagarParaVinculada", TipoCampo.Booleano,
+            "Conta com vinculada (reembolso): levar descrição, vencimento e valores para a conta vinculada, na mesma transação. Padrão: não."),
+        .. RecorrenciaOperacao.Campos
     ];
 
     public async Task<PlanoOperacao> PlanejarAsync(DadosOperacao dados, ToolContext contexto, CancellationToken cancellationToken)
@@ -60,11 +106,15 @@ public sealed class AlterarLancamentoOperacao(
 
         plano.Definir("id", lancamento.Rotulo, lancamento.Exibicao, lancamento.Id, OrigemValor.Informado);
 
+        // Vincular recorrência a lançamento já criado (inclusive liquidado, ex.: salário
+        // recebido dia 1º) é a única alteração permitida em conta liquidada: o restante
+        // é reenviado como está e a regra gera as ocorrências futuras.
+        var somenteRecorrencia = CamposRecorrencia.Any(dados.Informado) && !CamposAlteraveis.Any(dados.Informado);
         var motivo = lancamento switch
         {
             { Cancelado: true } => "Lançamento cancelado não pode ser alterado.",
-            { Liquidado: true } => "Lançamento liquidado não pode ser alterado: estorne o pagamento/recebimento antes (pela tela).",
-            { Parcial: true } => "Lançamento com pagamento parcial não pode ser alterado pelo assistente; use a tela.",
+            { Liquidado: true } when !somenteRecorrencia => "Lançamento liquidado não pode ser alterado: estorne o pagamento/recebimento antes (estornar_lancamento). Para só vincular recorrência, envie apenas os campos de recorrência.",
+            { Parcial: true } => "Lançamento com pagamento parcial não pode ser alterado; estorne a baixa antes (estornar_lancamento) ou use a tela.",
             _ => null
         };
         if (motivo is not null)
@@ -73,34 +123,109 @@ public sealed class AlterarLancamentoOperacao(
             return plano;
         }
 
-        if (!CamposAlteraveis.Any(dados.Informado))
+        if (!CamposAlteraveis.Any(dados.Informado) && !CamposRecorrencia.Any(dados.Informado))
         {
-            plano.Pendente("descricao", "O que deve ser alterado? Informe descrição, valor, dataVencimento, categoria ou observação.");
+            plano.Pendente("descricao",
+                "O que deve ser alterado? Informe descrição, valor, desconto/juros/multa, vencimento, emissão, documento, " +
+                "recebedor/pagador, forma de pagamento, cartão, conta bancária, categoria, rateios, observação " +
+                "ou recorrente=true para vincular recorrência automática.");
             return plano;
         }
+
+        var ehPagar = lancamento.Tipo == LancamentoExistente.TipoPagar;
+        var atual = ValoresAtuais.De(lancamento);
 
         var descricao = dados.Texto("descricao");
         if (descricao is not null)
             plano.Definir("descricao", "Descrição", $"{lancamento.Descricao} → {descricao}", descricao, OrigemValor.Informado);
 
-        var valor = dados.Decimal("valor");
-        if (valor is <= 0)
-            plano.Pendente("valor", "O valor deve ser maior que zero.");
-        else if (valor is { } novoValor)
-            plano.Definir("valor", "Valor original", $"{Formato.Moeda(lancamento.ValorOriginal)} → {Formato.Moeda(novoValor)}", novoValor, OrigemValor.Informado);
+        var valor = ComponenteValor(plano, dados, "valor", "Valor original", atual.ValorOriginal, maiorQueZero: true);
+        var desconto = ComponenteValor(plano, dados, "desconto", "Desconto", atual.ValorDesconto, maiorQueZero: false);
+        var juros = ComponenteValor(plano, dados, "juros", "Juros", atual.ValorJuros, maiorQueZero: false);
+        var multa = ComponenteValor(plano, dados, "multa", "Multa", atual.ValorMulta, maiorQueZero: false);
+
+        var novoLiquido = CalculoFinanceiro.ValorLiquido(
+            valor ?? atual.ValorOriginal, desconto ?? atual.ValorDesconto,
+            juros ?? atual.ValorJuros, multa ?? atual.ValorMulta);
+        if ((valor is not null || desconto is not null || juros is not null || multa is not null) && novoLiquido <= 0)
+            plano.Pendente("valor",
+                $"Com esses valores o líquido fica {Formato.Moeda(novoLiquido)}; ele precisa ser maior que zero (líquido = original − desconto + juros + multa).");
+
+        var recebedorId = await ReferenciaAsync(plano, dados, "recebedor", "Recebedor", atual.RecebedorNome, cancellationToken);
+        var pagadorId = await ReferenciaAsync(plano, dados, "pagador", "Pagador", atual.PagadorNome, cancellationToken);
+        var formaId = await ReferenciaAsync(plano, dados, "formaPagamento", "Forma de pagamento", atual.FormaPagamentoNome,
+            cancellationToken, TipoReferencia.FormaPagamento);
+        var cartaoId = await ReferenciaAsync(plano, dados, "cartao", "Cartão", atual.CartaoNome,
+            cancellationToken, TipoReferencia.Cartao);
+        var contaBancariaId = await ReferenciaAsync(plano, dados, "contaBancaria", "Conta bancária", atual.ContaBancariaNome,
+            cancellationToken, TipoReferencia.ContaBancaria);
+
+        var removerCartao = dados.Booleano("removerCartao") == true;
+        var removerContaBancaria = dados.Booleano("removerContaBancaria") == true;
+        if (removerCartao && dados.Informado("cartao"))
+            plano.Pendente("cartao", "Informe o novo cartão OU removerCartao=true, não os dois.");
+        if (removerContaBancaria && dados.Informado("contaBancaria"))
+            plano.Pendente("contaBancaria", "Informe a nova conta bancária OU removerContaBancaria=true, não os dois.");
+        if (removerCartao)
+            plano.Definir("removerCartao", "Cartão", $"{atual.CartaoNome ?? "—"} → sem cartão", true, OrigemValor.Informado);
+        if (removerContaBancaria)
+            plano.Definir("removerContaBancaria", "Conta bancária", $"{atual.ContaBancariaNome ?? "—"} → sem conta", true, OrigemValor.Informado);
+
+        // Combinação forma × cartão × conta: mesma regra do serviço da tela, conferida
+        // no planejamento para virar pendência (e não erro depois da confirmação).
+        var formaEfetivaEhCartao = formaId is null
+            ? atual.FormaPagamentoEhCartao
+            : await db.FormasPagamento.AsNoTracking()
+                .Where(f => f.Id == formaId.Value).Select(f => (bool?)f.EhCartao)
+                .SingleOrDefaultAsync(cancellationToken) ?? false;
+        var cartaoEfetivoId = removerCartao ? null : cartaoId ?? atual.CartaoId;
+        var contaEfetivaId = removerContaBancaria ? null : contaBancariaId ?? atual.ContaBancariaId;
+
+        if (ehPagar && formaEfetivaEhCartao && cartaoEfetivoId is null)
+            plano.Pendente("cartao", "A forma de pagamento é de cartão: informe o cartão da compra.");
+        if (ehPagar && formaEfetivaEhCartao && contaEfetivaId is not null)
+            plano.Pendente("contaBancaria",
+                "Compra no cartão não tem conta bancária (a saída é pelo pagamento da fatura). Use removerContaBancaria=true para limpar a conta atual.");
+        if (cartaoId is not null && !formaEfetivaEhCartao)
+            plano.Pendente("formaPagamento",
+                "Para lançar no cartão, a forma de pagamento precisa ser de cartão de crédito. Informe também a formaPagamento de cartão.");
+        if (removerCartao && formaEfetivaEhCartao)
+            plano.Pendente("formaPagamento",
+                "Para tirar do cartão, informe também uma forma de pagamento que não seja cartão (Pix, débito...).");
 
         var vencimento = dados.Data("dataVencimento");
-        if (vencimento is not null && lancamento.CartaoId is not null)
+        if (vencimento is not null && cartaoEfetivoId is not null)
             plano.Pendente("dataVencimento",
-                "Em compras no cartão o vencimento é o da fatura e não pode ser alterado aqui. Para mudar de fatura, use a tela.");
+                "Em compras no cartão o vencimento é o da fatura e não pode ser alterado aqui. Para mudar de fatura, altere a dataCompra ou o cartão.");
         else if (vencimento is { } novoVencimento)
             plano.Definir("dataVencimento", "Vencimento", $"{Formato.Data(lancamento.DataVencimento)} → {Formato.Data(novoVencimento)}",
                 novoVencimento, OrigemValor.Informado);
 
+        var emissao = dados.Data("dataEmissao");
+        if (emissao is { } novaEmissao)
+            plano.Definir("dataEmissao", "Emissão", $"{Formato.Data(atual.DataEmissao)} → {Formato.Data(novaEmissao)}",
+                novaEmissao, OrigemValor.Informado);
+
+        var dataCompra = dados.Data("dataCompra");
+        if (dataCompra is not null && (!ehPagar || cartaoEfetivoId is null))
+            plano.Pendente("dataCompra", "Data da compra só vale para conta a pagar no cartão.");
+        else if (dataCompra is { } novaDataCompra)
+            plano.Definir("dataCompra", "Data da compra",
+                $"{(atual.DataCompra is { } compraAtual ? Formato.Data(compraAtual) : "—")} → {Formato.Data(novaDataCompra)}",
+                novaDataCompra, OrigemValor.Informado);
+
+        var numeroDocumento = TextoAnulavel(plano, dados, "numeroDocumento", "Número do documento", atual.NumeroDocumento);
+        var observacao = TextoAnulavel(plano, dados, "observacao", "Observação", lancamento.Observacao);
+
+        var tipoCategoria = ehPagar ? TipoReferencia.CategoriaDespesa : TipoReferencia.CategoriaReceita;
         Guid? categoriaId = null;
-        if (dados.Texto("categoria") is { } termoCategoria)
+        IReadOnlyList<RateioRequest>? rateiosInformados = null;
+        if (dados.Informado("categoria") && dados.Informado("rateios"))
         {
-            var tipoCategoria = lancamento.Tipo == LancamentoExistente.TipoPagar ? TipoReferencia.CategoriaDespesa : TipoReferencia.CategoriaReceita;
+            plano.Pendente("rateios", "Informe categoria (100% nela) OU rateios (detalhado), não os dois.");
+        }
+        else if (dados.Texto("categoria") is { } termoCategoria)
+        {
             var categoria = await campos.ResolverInformadoAsync(plano, "categoria", tipoCategoria, termoCategoria, cancellationToken);
             if (categoria is not null)
             {
@@ -110,28 +235,59 @@ public sealed class AlterarLancamentoOperacao(
                     plano.Avisar($"O rateio atual em {Rateios(lancamento).Count} categorias será substituído por 100% em {categoria.Nome}.");
             }
         }
-        else if (valor is > 0 && Rateios(lancamento).Count > 1)
+        else if (dados.Informado("rateios"))
         {
-            plano.Avisar($"O rateio em {Rateios(lancamento).Count} categorias será redistribuído na mesma proporção para o novo valor.");
+            rateiosInformados = await RateiosInformadosAsync(plano, dados, tipoCategoria, novoLiquido, cancellationToken);
+        }
+        else if (novoLiquido != atual.ValorLiquido && Rateios(lancamento).Count > 1)
+        {
+            plano.Avisar($"O rateio em {Rateios(lancamento).Count} categorias será redistribuído na mesma proporção para o novo valor líquido.");
         }
 
-        var observacao = dados.Texto("observacao");
-        if (observacao is not null)
-            plano.Definir("observacao", "Observação", observacao, observacao, OrigemValor.Informado);
+        var parcelas = dados.Inteiro("parcelas");
+        if (parcelas is not null && parcelas != lancamento.QuantidadeParcelas)
+            plano.Pendente("parcelas",
+                $"Não é permitido alterar o parcelamento na edição (regra da tela): este lançamento tem {lancamento.QuantidadeParcelas} parcela(s). " +
+                "Para mudar a quantidade, cancele e lance de novo.");
+        else if (parcelas is not null)
+            plano.Definir("parcelas", "Parcelas", $"{parcelas} (sem mudança)", parcelas.Value, OrigemValor.Informado);
 
         var parcelasFuturas = false;
-        if (lancamento.Pagar is { GrupoParcelamentoId: not null } pagar)
+        if (lancamento.GrupoParcelamentoId is not null && lancamento.QuantidadeParcelas > 1)
         {
-            parcelasFuturas = pagar.NumeroParcela == 1 || dados.Booleano("atualizarParcelasFuturas") == true;
+            parcelasFuturas = lancamento.NumeroParcela == 1 || dados.Booleano("atualizarParcelasFuturas") == true;
             if (parcelasFuturas)
             {
                 plano.Definir("atualizarParcelasFuturas", "Aplicar às parcelas seguintes em aberto",
-                    pagar.NumeroParcela == 1 ? "sim (1ª parcela: regra da tela)" : "sim", true,
-                    pagar.NumeroParcela == 1 ? OrigemValor.Padrao : OrigemValor.Informado);
+                    lancamento.NumeroParcela == 1 ? "sim (1ª parcela: regra da tela)" : "sim", true,
+                    lancamento.NumeroParcela == 1 ? OrigemValor.Padrao : OrigemValor.Informado);
             }
         }
 
-        plano.Comando = new Alteracao(lancamento, descricao, valor is > 0 ? valor : null, vencimento, categoriaId, observacao, parcelasFuturas);
+        var propagar = dados.Booleano("propagarParaVinculada") ?? false;
+        if (propagar && lancamento.ContaVinculada is null)
+            plano.Pendente("propagarParaVinculada", "Esse lançamento não tem conta vinculada; não há para onde propagar a alteração.");
+        else if (lancamento.ContaVinculada is { } vinculada)
+        {
+            plano.Definir("propagarParaVinculada", "Propagar para a conta vinculada",
+                propagar ? $"sim ({vinculada.Descricao})" : $"não ({vinculada.Descricao} fica como está)",
+                propagar, dados.Informado("propagarParaVinculada") ? OrigemValor.Informado : OrigemValor.Padrao);
+        }
+
+        RecorrenciaConfigRequest? recorrencia = null;
+        if (CamposRecorrencia.Any(dados.Informado))
+        {
+            if (lancamento.EhRecorrente)
+                plano.Pendente("recorrente", "Este lançamento já tem regra de recorrência. Para pausar, retomar ou encerrar, use gerenciar_recorrencia.");
+            else
+                recorrencia = RecorrenciaOperacao.Planejar(plano, dados, vencimento ?? lancamento.DataVencimento, lancamento.QuantidadeParcelas);
+        }
+
+        plano.Comando = new Alteracao(
+            lancamento, descricao, valor, desconto, juros, multa, vencimento, emissao, dataCompra,
+            numeroDocumento, recebedorId, pagadorId, formaId, cartaoId, removerCartao,
+            contaBancariaId, removerContaBancaria, categoriaId, rateiosInformados, observacao,
+            parcelasFuturas, propagar, recorrencia);
         plano.AdicionarPendencias(dados.ErrosFormato);
         return plano;
     }
@@ -144,56 +300,203 @@ public sealed class AlterarLancamentoOperacao(
         if (lancamento.Pagar is { } p)
         {
             var valorOriginal = alteracao.Valor ?? p.ValorOriginal;
-            var rateios = await RateiosAsync(alteracao, p.Rateios,
-                CalculoFinanceiro.ValorLiquido(valorOriginal, p.ValorDesconto, p.ValorJuros, p.ValorMulta),
+            var desconto = alteracao.Desconto ?? p.ValorDesconto;
+            var juros = alteracao.Juros ?? p.ValorJuros;
+            var multa = alteracao.Multa ?? p.ValorMulta;
+            var novoLiquido = CalculoFinanceiro.ValorLiquido(valorOriginal, desconto, juros, multa);
+            var rateios = await RateiosAsync(alteracao, p.Rateios, novoLiquido, p.ValorLiquido,
                 async (total, ct) => await auxiliarPagar.RecalcularRateiosAsync(p.Id, total, ct), cancellationToken);
 
+            var cartaoId = alteracao.RemoverCartao ? null : alteracao.CartaoId ?? p.CartaoId;
             var request = new AtualizarContaPagarRequest(
-                p.Id, p.NumeroDocumento, p.DataEmissao, p.PagadorId, p.RecebedorId,
-                alteracao.Vencimento ?? p.DataVencimento, p.FormaPagamentoId, p.CartaoId, p.ContaBancariaId, p.DataLiquidacao,
-                valorOriginal, p.ValorDesconto, p.ValorJuros, p.ValorMulta, p.QuantidadeParcelas,
-                alteracao.Descricao ?? p.Descricao, alteracao.Observacao ?? p.Observacao, rateios, Recorrencia: null,
-                AtualizarParcelasFuturas: alteracao.ParcelasFuturas, DataCompra: p.DataCompra);
+                p.Id,
+                alteracao.NumeroDocumento.Manter ? p.NumeroDocumento : alteracao.NumeroDocumento.Valor,
+                alteracao.Emissao ?? p.DataEmissao,
+                alteracao.PagadorId ?? p.PagadorId,
+                alteracao.RecebedorId ?? p.RecebedorId,
+                alteracao.Vencimento ?? p.DataVencimento,
+                alteracao.FormaPagamentoId ?? p.FormaPagamentoId,
+                cartaoId,
+                alteracao.RemoverContaBancaria ? null : alteracao.ContaBancariaId ?? p.ContaBancariaId,
+                p.DataLiquidacao,
+                valorOriginal, desconto, juros, multa, p.QuantidadeParcelas,
+                alteracao.Descricao ?? p.Descricao,
+                alteracao.Observacao.Manter ? p.Observacao : alteracao.Observacao.Valor,
+                rateios, Recorrencia: alteracao.Recorrencia,
+                AtualizarParcelasFuturas: alteracao.ParcelasFuturas,
+                DataCompra: cartaoId is null ? null : alteracao.DataCompra ?? p.DataCompra,
+                PropagarParaVinculada: alteracao.PropagarParaVinculada);
 
             var conta = await comandosPagar.AtualizarAsync(p.Id, request, cancellationToken)
                 ?? throw new InvalidOperationException("Conta a pagar não encontrada.");
             return Resultado(conta.Id, lancamento.Tipo, conta.Descricao, conta.ValorLiquido, conta.DataVencimento, conta.StatusNome,
-                conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }));
+                conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }), conta.Recorrencia);
         }
 
         var r = lancamento.Receber!;
         var valorReceber = alteracao.Valor ?? r.ValorOriginal;
-        var rateiosReceber = await RateiosAsync(alteracao, r.Rateios,
-            CalculoFinanceiro.ValorLiquido(valorReceber, r.ValorDesconto, r.ValorJuros, r.ValorMulta),
+        var descontoReceber = alteracao.Desconto ?? r.ValorDesconto;
+        var jurosReceber = alteracao.Juros ?? r.ValorJuros;
+        var multaReceber = alteracao.Multa ?? r.ValorMulta;
+        var liquidoReceber = CalculoFinanceiro.ValorLiquido(valorReceber, descontoReceber, jurosReceber, multaReceber);
+        var rateiosReceber = await RateiosAsync(alteracao, r.Rateios, liquidoReceber, r.ValorLiquido,
             async (total, ct) => await auxiliarReceber.RecalcularRateiosAsync(r.Id, total, ct), cancellationToken);
 
         var requestReceber = new AtualizarContaReceberRequest(
-            r.Id, r.NumeroDocumento, r.DataEmissao, r.RecebedorId, r.PagadorId,
-            alteracao.Vencimento ?? r.DataVencimento, r.FormaPagamentoId, r.CartaoId, r.ContaBancariaId, r.DataLiquidacao,
-            valorReceber, r.ValorDesconto, r.ValorJuros, r.ValorMulta, r.QuantidadeParcelas,
-            alteracao.Descricao ?? r.Descricao, alteracao.Observacao ?? r.Observacao, rateiosReceber, Recorrencia: null);
+            r.Id,
+            alteracao.NumeroDocumento.Manter ? r.NumeroDocumento : alteracao.NumeroDocumento.Valor,
+            alteracao.Emissao ?? r.DataEmissao,
+            alteracao.RecebedorId ?? r.RecebedorId,
+            alteracao.PagadorId ?? r.PagadorId,
+            alteracao.Vencimento ?? r.DataVencimento,
+            alteracao.FormaPagamentoId ?? r.FormaPagamentoId,
+            alteracao.RemoverCartao ? null : alteracao.CartaoId ?? r.CartaoId,
+            alteracao.RemoverContaBancaria ? null : alteracao.ContaBancariaId ?? r.ContaBancariaId,
+            r.DataLiquidacao,
+            valorReceber, descontoReceber, jurosReceber, multaReceber, r.QuantidadeParcelas,
+            alteracao.Descricao ?? r.Descricao,
+            alteracao.Observacao.Manter ? r.Observacao : alteracao.Observacao.Valor,
+            rateiosReceber, Recorrencia: alteracao.Recorrencia,
+            AtualizarParcelasFuturas: alteracao.ParcelasFuturas,
+            PropagarParaVinculada: alteracao.PropagarParaVinculada);
 
         var receber = await comandosReceber.AtualizarAsync(r.Id, requestReceber, cancellationToken)
             ?? throw new InvalidOperationException("Conta a receber não encontrada.");
         return Resultado(receber.Id, lancamento.Tipo, receber.Descricao, receber.ValorLiquido, receber.DataVencimento, receber.StatusNome,
-            receber.Rateios.Select(x => new { categoria = x.ContaGerencialDescricao, valor = x.Valor }));
+            receber.Rateios.Select(x => new { categoria = x.ContaGerencialDescricao, valor = x.Valor }), receber.Recorrencia);
+    }
+
+    private static decimal? ComponenteValor(
+        PlanoOperacao plano, DadosOperacao dados, string campo, string rotulo, decimal atual, bool maiorQueZero)
+    {
+        var valor = dados.Decimal(campo);
+        if (valor is null)
+            return null;
+        if (maiorQueZero ? valor <= 0 : valor < 0)
+        {
+            plano.Pendente(campo, maiorQueZero ? "O valor deve ser maior que zero." : $"{rotulo} não pode ser negativo (0 limpa).");
+            return null;
+        }
+
+        plano.Definir(campo, rotulo, $"{Formato.Moeda(atual)} → {Formato.Moeda(valor.Value)}", valor.Value, OrigemValor.Informado);
+        return valor;
+    }
+
+    private async Task<Guid?> ReferenciaAsync(
+        PlanoOperacao plano, DadosOperacao dados, string campo, string rotulo, string? nomeAtual,
+        CancellationToken cancellationToken, TipoReferencia tipo = TipoReferencia.Pessoa)
+    {
+        if (dados.Texto(campo) is not { } termo)
+            return null;
+
+        var item = await campos.ResolverInformadoAsync(plano, campo, tipo, termo, cancellationToken);
+        if (item is null)
+            return null;
+
+        plano.Definir(campo, rotulo, $"{nomeAtual ?? "—"} → {item.Nome}", item.Id, OrigemValor.Informado);
+        return item.Id;
+    }
+
+    /// <summary>Texto que pode ser limpo com "-": ausente mantém, "-" limpa, outro valor substitui.</summary>
+    private static TextoAlteracao TextoAnulavel(
+        PlanoOperacao plano, DadosOperacao dados, string campo, string rotulo, string? atual)
+    {
+        var texto = dados.Texto(campo);
+        if (texto is null)
+            return TextoAlteracao.ManterAtual;
+        if (texto == "-")
+        {
+            plano.Definir(campo, rotulo, $"{atual ?? "—"} → (limpo)", string.Empty, OrigemValor.Informado);
+            return new TextoAlteracao(false, null);
+        }
+
+        plano.Definir(campo, rotulo, $"{atual ?? "—"} → {texto}", texto, OrigemValor.Informado);
+        return new TextoAlteracao(false, texto);
+    }
+
+    private async Task<IReadOnlyList<RateioRequest>?> RateiosInformadosAsync(
+        PlanoOperacao plano, DadosOperacao dados, TipoReferencia tipoCategoria, decimal novoLiquido,
+        CancellationToken cancellationToken)
+    {
+        var itens = dados.Itens("rateios");
+        plano.AdicionarPendencias(dados.ErrosFormato);
+        if (itens.Count == 0)
+        {
+            if (!plano.PossuiPendencia("rateios"))
+                plano.Pendente("rateios", "Informe ao menos um item de rateio (categoria e valor).");
+            return null;
+        }
+
+        var rateios = new List<RateioRequest>();
+        var exibicao = new List<string>();
+        var impressao = new List<string>();
+        foreach (var item in itens)
+        {
+            var termo = item.Texto("categoria");
+            var valorItem = item.Decimal("valor");
+            plano.AdicionarPendencias(item.ErrosFormato.Select(e => new PendenciaCampo("rateios", e.Mensagem)));
+
+            if (termo is null)
+            {
+                plano.Pendente("rateios", "Cada item do rateio precisa da categoria.");
+                continue;
+            }
+            if (valorItem is null or <= 0)
+            {
+                plano.Pendente("rateios", "Cada item do rateio precisa de um valor maior que zero.");
+                continue;
+            }
+
+            var categoria = await campos.ResolverInformadoAsync(plano, "rateios", tipoCategoria, termo, cancellationToken);
+            if (categoria is null)
+                continue;
+
+            rateios.Add(new RateioRequest(categoria.Id, valorItem.Value));
+            exibicao.Add($"{categoria.Nome}: {Formato.Moeda(valorItem.Value)}");
+            impressao.Add($"{categoria.Id}:{valorItem.Value.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}");
+        }
+
+        if (rateios.Count != itens.Count)
+            return null;
+
+        if (rateios.Select(r => r.ContaGerencialId).Distinct().Count() != rateios.Count)
+        {
+            plano.Pendente("rateios", "O rateio tem categoria repetida; junte os valores em um item só por categoria.");
+            return null;
+        }
+
+        var soma = rateios.Sum(r => r.Valor);
+        if (soma != novoLiquido)
+        {
+            plano.Pendente("rateios",
+                $"A soma do rateio ({Formato.Moeda(soma)}) deve fechar exatamente o valor líquido ({Formato.Moeda(novoLiquido)}).");
+            return null;
+        }
+
+        plano.Definir("rateios", "Rateio", string.Join("; ", exibicao), string.Join(",", impressao), OrigemValor.Informado);
+        return rateios;
     }
 
     /// <summary>
-    /// Categoria nova → 100% nela; valor igual → rateio atual intacto; valor novo →
-    /// redistribuição proporcional pela mesma regra da liquidação com valor diferente.
+    /// Rateio informado → como veio; categoria nova → 100% nela; líquido igual →
+    /// rateio atual intacto; líquido novo → redistribuição proporcional pela mesma
+    /// regra da liquidação com valor diferente.
     /// </summary>
     private static async Task<IReadOnlyCollection<RateioRequest>> RateiosAsync(
         Alteracao alteracao,
         IReadOnlyCollection<RateioResponse> atuais,
         decimal novoValorLiquido,
+        decimal liquidoAtual,
         Func<decimal, CancellationToken, Task<IReadOnlyCollection<RateioPlano>>> recalcular,
         CancellationToken cancellationToken)
     {
+        if (alteracao.Rateios is { } informados)
+            return informados;
+
         if (alteracao.CategoriaId is { } categoriaId)
             return [new RateioRequest(categoriaId, novoValorLiquido)];
 
-        if (alteracao.Valor is null)
+        if (novoValorLiquido == liquidoAtual)
             return atuais.Select(x => new RateioRequest(x.ContaGerencialId, x.Valor)).ToList();
 
         var recalculados = await recalcular(novoValorLiquido, cancellationToken);
@@ -203,7 +506,8 @@ public sealed class AlterarLancamentoOperacao(
     private static IReadOnlyCollection<RateioResponse> Rateios(LancamentoExistente lancamento) =>
         lancamento.Pagar?.Rateios ?? lancamento.Receber!.Rateios;
 
-    private static object Resultado(Guid id, string tipo, string descricao, decimal valor, DateOnly vencimento, string status, object rateios) => new
+    private static object Resultado(Guid id, string tipo, string descricao, decimal valor, DateOnly vencimento, string status, object rateios,
+        RecorrenciaResponse? regra) => new
     {
         id,
         tipo,
@@ -211,15 +515,75 @@ public sealed class AlterarLancamentoOperacao(
         valor,
         vencimento,
         status,
-        rateios
+        rateios,
+        recorrencia = regra is null
+            ? null
+            : (object)new { id = regra.Id, diaVencimento = regra.DiaOrdemMensal, dataInicio = regra.DataInicio, dataFim = regra.DataFim, ativa = regra.Ativa }
     };
+
+    private sealed record TextoAlteracao(bool Manter, string? Valor)
+    {
+        public static TextoAlteracao ManterAtual => new(true, null);
+    }
 
     private sealed record Alteracao(
         LancamentoExistente Lancamento,
         string? Descricao,
         decimal? Valor,
+        decimal? Desconto,
+        decimal? Juros,
+        decimal? Multa,
         DateOnly? Vencimento,
+        DateOnly? Emissao,
+        DateOnly? DataCompra,
+        TextoAlteracao NumeroDocumento,
+        Guid? RecebedorId,
+        Guid? PagadorId,
+        Guid? FormaPagamentoId,
+        Guid? CartaoId,
+        bool RemoverCartao,
+        Guid? ContaBancariaId,
+        bool RemoverContaBancaria,
         Guid? CategoriaId,
-        string? Observacao,
-        bool ParcelasFuturas);
+        IReadOnlyList<RateioRequest>? Rateios,
+        TextoAlteracao Observacao,
+        bool ParcelasFuturas,
+        bool PropagarParaVinculada,
+        RecorrenciaConfigRequest? Recorrencia);
+
+    /// <summary>Valores atuais uniformizados de pagar/receber, para o resumo "de → para".</summary>
+    private sealed record ValoresAtuais(
+        string? NumeroDocumento,
+        DateOnly DataEmissao,
+        DateOnly? DataCompra,
+        string? PagadorNome,
+        string? RecebedorNome,
+        Guid FormaPagamentoId,
+        string FormaPagamentoNome,
+        bool FormaPagamentoEhCartao,
+        Guid? CartaoId,
+        string? CartaoNome,
+        Guid? ContaBancariaId,
+        string? ContaBancariaNome,
+        decimal ValorOriginal,
+        decimal ValorDesconto,
+        decimal ValorJuros,
+        decimal ValorMulta,
+        decimal ValorLiquido,
+        object? ContaVinculada)
+    {
+        public static ValoresAtuais De(LancamentoExistente lancamento) =>
+            lancamento.Pagar is { } p
+                ? new ValoresAtuais(p.NumeroDocumento, p.DataEmissao, p.DataCompra, p.PagadorNome, p.RecebedorNome,
+                    p.FormaPagamentoId, p.FormaPagamentoNome, p.FormaPagamentoEhCartao, p.CartaoId, p.CartaoNome,
+                    p.ContaBancariaId, p.ContaBancariaNome, p.ValorOriginal, p.ValorDesconto, p.ValorJuros,
+                    p.ValorMulta, p.ValorLiquido, p.ContaVinculada)
+                : DeReceber(lancamento.Receber!);
+
+        private static ValoresAtuais DeReceber(ContaReceberDetalheResponse r) =>
+            new(r.NumeroDocumento, r.DataEmissao, null, r.PagadorNome, r.RecebedorNome,
+                r.FormaPagamentoId, r.FormaPagamentoNome, r.FormaPagamentoEhCartao, r.CartaoId, r.CartaoNome,
+                r.ContaBancariaId, r.ContaBancariaNome, r.ValorOriginal, r.ValorDesconto, r.ValorJuros,
+                r.ValorMulta, r.ValorLiquido, r.ContaVinculada);
+    }
 }

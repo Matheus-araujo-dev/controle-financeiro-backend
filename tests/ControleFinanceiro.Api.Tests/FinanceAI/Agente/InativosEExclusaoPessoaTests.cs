@@ -233,7 +233,8 @@ public sealed class InativosEExclusaoPessoaTests(CustomWebApplicationFactory fac
                 pessoaId = fixture.RecebedorId.ToString(),
                 confirmacao = resumo["confirmacao"]!.GetValue<string>()
             });
-            confirmado.ToJsonString().Should().Contain("vínculos");
+            confirmado["sucesso"]!.GetValue<bool>().Should().BeFalse(confirmado.ToJsonString());
+            confirmado["erro"]!.GetValue<string>().Should().Contain("vínculos").And.Contain("Inative");
 
             await using var novo = NovoEscopo();
             var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();

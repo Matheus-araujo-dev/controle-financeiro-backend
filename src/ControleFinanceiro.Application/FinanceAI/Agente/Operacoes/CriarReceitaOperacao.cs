@@ -43,7 +43,7 @@ public sealed class CriarReceitaOperacao(
         new(PlanejadorLancamento.CampoDivisao, TipoCampo.Lista,
             "Divisão da receita entre pagadores: lista de {pagador, valor} somando o valor total, {pagador, percentual} somando 100%, ou só {pagador} para dividir igualmente. Com modoDivisao \"cada\" cria uma conta a receber por pagador; com \"unica\" uma conta a receber só (no pagador informado ou no primeiro) com a cota de cada pagador.",
             Itens: PlanejadorLancamento.ItensDivisao("Quem paga")),
-        PlanejadorLancamento.CampoModo("pagador"),
+        PlanejadorLancamento.CampoModo("pagador", "criar_recebimento"),
         new("recebedor", TipoCampo.Referencia, "Membro da família que recebe o dinheiro."),
         new("categoria", TipoCampo.Referencia, "Categoria de receita (conta gerencial) única. Padrão: categoria do pagador ou do histórico. Para várias categorias use 'rateios'."),
         new(PlanejadorLancamento.CampoRateios, TipoCampo.Lista,
@@ -230,6 +230,8 @@ public sealed class CriarReceitaOperacao(
         if (contaVinculadaOrigemId is not null && divisao is not null && !contaUnica)
             plano.Avisar("Com divisão entre pagadores, o vínculo com a conta de origem fica na conta do primeiro pagador, como na tela.");
         var recorrencia = RecorrenciaOperacao.Planejar(plano, dados, vencimento, parcelas);
+        PlanejadorLancamento.ValidarRecorrenciaComDivisao(plano, dados, modoDivisao,
+            recorrencia is not null || dados.Booleano("recorrente") == true, "criar_recebimento");
 
         plano.AdicionarPendencias(dados.ErrosFormato);
         if (!plano.Pronto || pagador is null || forma is null || valor is null || descricao is null

@@ -15308,6 +15308,122 @@
         ]
       }
     },
+    "/api/v1/mcp/manual": {
+      "get": {
+        "tags": [
+          "McpManual"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndiceManual"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndiceManual"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndiceManual"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mcp/manual/{ferramenta}": {
+      "get": {
+        "tags": [
+          "McpManual"
+        ],
+        "parameters": [
+          {
+            "name": "ferramenta",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualFerramenta"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualFerramenta"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualFerramenta"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
     "/api/v1/movimentacoes": {
       "get": {
         "tags": [
@@ -20915,6 +21031,45 @@
         },
         "additionalProperties": false
       },
+      "CampoManual": {
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "nullable": true
+          },
+          "tipo": {
+            "type": "string",
+            "nullable": true
+          },
+          "obrigatorio": {
+            "type": "boolean"
+          },
+          "valores": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "descricao": {
+            "type": "string",
+            "nullable": true
+          },
+          "padrao": {
+            "type": "string",
+            "nullable": true
+          },
+          "itens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampoManual"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "CancelarContaPagarRequest": {
         "type": "object",
         "properties": {
@@ -25081,6 +25236,26 @@
         },
         "additionalProperties": false
       },
+      "EntradaIndiceManual": {
+        "type": "object",
+        "properties": {
+          "ferramenta": {
+            "type": "string",
+            "nullable": true
+          },
+          "resumo": {
+            "type": "string",
+            "nullable": true
+          },
+          "somenteLeitura": {
+            "type": "boolean"
+          },
+          "aceitaLote": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "ErroImportacaoFaturaResponse": {
         "type": "object",
         "properties": {
@@ -25783,6 +25958,27 @@
         },
         "additionalProperties": false
       },
+      "GrupoIndiceManual": {
+        "type": "object",
+        "properties": {
+          "chave": {
+            "type": "string",
+            "nullable": true
+          },
+          "titulo": {
+            "type": "string",
+            "nullable": true
+          },
+          "ferramentas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntradaIndiceManual"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "GrupoPagadoresInfo": {
         "type": "object",
         "properties": {
@@ -26139,6 +26335,30 @@
           "atualizadoEm": {
             "type": "string",
             "format": "date-time",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "IndiceManual": {
+        "type": "object",
+        "properties": {
+          "instrucoes": {
+            "type": "string",
+            "nullable": true
+          },
+          "visaoGeral": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecaoIndiceManual"
+            },
+            "nullable": true
+          },
+          "grupos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrupoIndiceManual"
+            },
             "nullable": true
           }
         },
@@ -26855,6 +27075,55 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ItemLoteResponse"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "ManualFerramenta": {
+        "type": "object",
+        "properties": {
+          "ferramenta": {
+            "type": "string",
+            "nullable": true
+          },
+          "grupo": {
+            "type": "string",
+            "nullable": true
+          },
+          "grupoTitulo": {
+            "type": "string",
+            "nullable": true
+          },
+          "resumo": {
+            "type": "string",
+            "nullable": true
+          },
+          "somenteLeitura": {
+            "type": "boolean"
+          },
+          "aceitaLote": {
+            "type": "boolean"
+          },
+          "secoes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecaoManual"
+            },
+            "nullable": true
+          },
+          "campos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampoManual"
+            },
+            "nullable": true
+          },
+          "receitas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceitaManual"
             },
             "nullable": true
           }
@@ -28351,6 +28620,24 @@
         },
         "additionalProperties": false
       },
+      "ReceitaManual": {
+        "type": "object",
+        "properties": {
+          "titulo": {
+            "type": "string",
+            "nullable": true
+          },
+          "ferramenta": {
+            "type": "string",
+            "nullable": true
+          },
+          "json": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "RecorrenciaConfigRequest": {
         "type": "object",
         "properties": {
@@ -28962,6 +29249,38 @@
             "items": {
               "$ref": "#/components/schemas/ResultadoRascunhoLoteResponse"
             },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "SecaoIndiceManual": {
+        "type": "object",
+        "properties": {
+          "chave": {
+            "type": "string",
+            "nullable": true
+          },
+          "titulo": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "SecaoManual": {
+        "type": "object",
+        "properties": {
+          "chave": {
+            "type": "string",
+            "nullable": true
+          },
+          "titulo": {
+            "type": "string",
+            "nullable": true
+          },
+          "markdown": {
+            "type": "string",
             "nullable": true
           }
         },

@@ -51,7 +51,10 @@ public sealed class McpServidor(
         "Nomes são aceitos no lugar de IDs em todas as ferramentas. TODA ferramenta que grava funciona em duas etapas: chame só com o " +
         "que o usuário informou; se o status for 'incompleto', pergunte o que está em 'faltando'; se for 'aguardando_confirmacao' " +
         "(nada foi gravado), mostre o resumo ao usuário e, após o 'sim', chame de novo com os mesmos dados e o código em 'confirmacao'. " +
-        "Erros trazem 'codigo', 'opcoes' e 'proximoPasso'.";
+        "Erros trazem 'codigo', 'opcoes' e 'proximoPasso'. MANUAL: antes de usar pela primeira vez nesta conversa uma ferramenta que grava, " +
+        "chame consultar_manual com 'ferramenta' (quando usar, campos, regras, receitas JSON e erros comuns); em dúvida sobre conceitos " +
+        "(membros × recebedores, fatura, parcelas, recorrência, divisão \"unica\" × \"cada\", lote, lixeira, desfazer), consulte " +
+        "consultar_manual com ferramenta 'visao_geral'. Não presuma opções: o que o usuário não disse e o manual não resolve, pergunte.";
 
     /// <summary>Processa o corpo de um POST. Retorna null quando não há resposta (só notificações).</summary>
     public async Task<JsonNode?> ProcessarAsync(JsonNode? corpo, McpContextoRequisicao requisicao, CancellationToken cancellationToken)

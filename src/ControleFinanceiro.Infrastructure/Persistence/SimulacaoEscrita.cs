@@ -15,15 +15,19 @@ public sealed class SimulacaoEscrita(AppDbContext db) : ISimulacaoEscrita
         if (db.Database.CurrentTransaction is not null)
             return await operation();
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        try
+        // Com NpgsqlRetryingExecutionStrategy, transação manual só é aceita dentro da estratégia.
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            return await operation();
-        }
-        finally
-        {
-            await transaction.RollbackAsync(CancellationToken.None);
-            db.ChangeTracker.Clear();
-        }
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            try
+            {
+                return await operation();
+            }
+            finally
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                db.ChangeTracker.Clear();
+            }
+        });
     }
 }

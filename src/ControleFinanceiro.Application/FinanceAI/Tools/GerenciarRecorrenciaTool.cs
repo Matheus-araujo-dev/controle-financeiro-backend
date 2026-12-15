@@ -16,16 +16,17 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class GerenciarRecorrenciaTool(
     RecorrenciaAppService recorrencias,
     ConfiguracaoRecorrenciaAppService configuracao,
-    IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
+    IClock clock,
+    ControleFinanceiro.Application.Common.Lixeira.ExclusaoLancamentoService? exclusoes = null) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_recorrencia";
-    public string Description => "Gerencia regras de recorrência: pausar, retomar, encerrar (com dataFim escolhível; sem dataFim encerra hoje), gerar_ocorrencias (de uma regra até ateData, ou de todas as regras até o horizonte da família quando recorrenciaId é omitido) configurar_horizonte (mesesAFrente 1-24 ou gerarTodas, como na tela; aumentar gera as ocorrências que faltam) e definir_codigos_pagamento (recorrência a pagar: códigos Pix/boleto por competência aaaa-mm; a ocorrência em aberto já gerada do mês recebe o código e as próximas nascem com ele; código vazio remove). Apenas administradores. O horizonte atual vem em listar_recorrencias.";
+    public string Description => "Gerencia regras de recorrência: pausar, retomar, encerrar (com dataFim escolhível; sem dataFim encerra hoje), gerar_ocorrencias (de uma regra até ateData, ou de todas as regras até o horizonte da família quando recorrenciaId é omitido) configurar_horizonte (mesesAFrente 1-24 ou gerarTodas, como na tela; aumentar gera as ocorrências que faltam) excluir (regra e ocorrências futuras em aberto vão para a lixeira, restauráveis por 30 dias; as pagas ficam) e definir_codigos_pagamento (recorrência a pagar: códigos Pix/boleto por competência aaaa-mm; a ocorrência em aberto já gerada do mês recebe o código e as próximas nascem com ele; código vazio remove). Apenas administradores. O horizonte atual vem em listar_recorrencias.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
-            "acao":          { "type": "string", "enum": ["pausar", "retomar", "encerrar", "gerar_ocorrencias", "configurar_horizonte", "definir_codigos_pagamento"], "description": "Ação a executar" },
-            "recorrenciaId": { "type": "string", "description": "ID da regra de recorrência (obrigatório para pausar/retomar/encerrar/definir_codigos_pagamento; opcional em gerar_ocorrencias)" },
+            "acao":          { "type": "string", "enum": ["pausar", "retomar", "encerrar", "gerar_ocorrencias", "configurar_horizonte", "definir_codigos_pagamento", "excluir"], "description": "Ação a executar" },
+            "recorrenciaId": { "type": "string", "description": "ID da regra de recorrência (obrigatório para pausar/retomar/encerrar/excluir/definir_codigos_pagamento; opcional em gerar_ocorrencias)" },
             "codigosPorCompetencia": { "type": "array", "items": { "type": "object", "properties": { "competencia": { "type": "string", "description": "Mês aaaa-mm" }, "codigo": { "type": "string", "description": "Pix copia e cola, chave Pix ou linha digitável; vazio remove" } }, "required": ["competencia"] }, "description": "definir_codigos_pagamento: códigos por competência" },
             "dataFim":       { "type": "string", "description": "Encerrar: última data da regra YYYY-MM-DD (opcional; omitido encerra hoje). Ocorrências não liquidadas depois dela são canceladas." },
             "ateData":       { "type": "string", "description": "Gerar ocorrências: gerar até esta data YYYY-MM-DD (obrigatório com recorrenciaId; sem recorrenciaId vale o horizonte da família)" },
@@ -47,8 +48,19 @@ public sealed class GerenciarRecorrenciaTool(
             "gerar_ocorrencias" => await GerarOcorrenciasAsync(args, cancellationToken),
             "configurar_horizonte" => await ConfigurarHorizonteAsync(args, context, cancellationToken),
             "definir_codigos_pagamento" => await DefinirCodigosPagamentoAsync(args, cancellationToken),
-            _ => RespostaFerramenta.AcaoInvalida("pausar", "retomar", "encerrar", "gerar_ocorrencias", "configurar_horizonte", "definir_codigos_pagamento")
+            "excluir" when exclusoes is not null => await ExcluirAsync(args, exclusoes, cancellationToken),
+            _ => RespostaFerramenta.AcaoInvalida("pausar", "retomar", "encerrar", "gerar_ocorrencias", "configurar_horizonte", "definir_codigos_pagamento", "excluir")
         };
+    }
+
+    private static async Task<string> ExcluirAsync(
+        ArgumentosFerramenta args, ControleFinanceiro.Application.Common.Lixeira.ExclusaoLancamentoService exclusoes, CancellationToken ct)
+    {
+        var id = args.IdObrigatorio("recorrenciaId");
+        var ocorrencias = await exclusoes.ExcluirRecorrenciaAsync(id, ct);
+        return ocorrencias is null
+            ? RespostaFerramenta.NaoEncontrado("recorrenciaId", "Recorrência não encontrada.")
+            : RespostaFerramenta.Sucesso($"Recorrência movida para a lixeira com {ocorrencias} ocorrência(s) futura(s).", new { recorrenciaId = id });
     }
 
     private async Task<string> PausarAsync(ArgumentosFerramenta args, CancellationToken ct)

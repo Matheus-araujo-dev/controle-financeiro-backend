@@ -27,8 +27,12 @@ namespace ControleFinanceiro.Infrastructure.Persistence;
 public sealed class AppDbContext(
     DbContextOptions<AppDbContext> options,
     IClock? clock = null,
-    ICurrentUser? currentUser = null) : DbContext(options), IAppDbContext, IDataProtectionKeyContext
+    ICurrentUser? currentUser = null,
+    IOperacaoCorrente? operacaoCorrente = null) : DbContext(options), IAppDbContext, IDataProtectionKeyContext
 {
+    private readonly IOperacaoCorrente? _operacao = operacaoCorrente;
+    private long _ordemDesfazer;
+
     /// <summary>Chaves do ASP.NET Data Protection (persistidas no banco para sobreviver a deploys).</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
@@ -57,6 +61,8 @@ public sealed class AppDbContext(
     public DbSet<MemoriaEstabelecimento> MemoriasEstabelecimento => Set<MemoriaEstabelecimento>();
 
     public DbSet<AuditTrailEntry> AuditTrailEntries => Set<AuditTrailEntry>();
+
+    public DbSet<RegistroDesfazer> RegistrosDesfazer => Set<RegistroDesfazer>();
 
     public async Task<IReadOnlyList<AuditEntryDto>> GetAuditEntriesAsync(
         string entityName,
@@ -181,6 +187,7 @@ public sealed class AppDbContext(
         AjustarCotasDeParticipantesAsync(CancellationToken.None).GetAwaiter().GetResult();
         MarcarContasComRateioAlterado();
         PrepareAuditableEntities();
+        RegistrarParaDesfazer();
         RenovarConcurrencyStamps();
         return base.SaveChanges();
     }
@@ -193,6 +200,7 @@ public sealed class AppDbContext(
         await AjustarCotasDeParticipantesAsync(cancellationToken);
         MarcarContasComRateioAlterado();
         PrepareAuditableEntities();
+        RegistrarParaDesfazer();
         RenovarConcurrencyStamps();
         return await base.SaveChangesAsync(cancellationToken);
     }
@@ -260,7 +268,9 @@ public sealed class AppDbContext(
         nameof(ContaPagar.CartaoId),
         nameof(ContaPagar.DataVencimento),
         nameof(ContaPagar.ValorLiquido),
-        nameof(ContaPagar.StatusContaId)
+        nameof(ContaPagar.StatusContaId),
+        // Ir para a lixeira ou voltar dela tira/devolve a compra da fatura.
+        nameof(ContaPagar.ExcluidoEmUtc)
     ];
 
     private bool _sincronizandoFaturas;
@@ -353,7 +363,7 @@ public sealed class AppDbContext(
                 entry.Entity.StatusContaId,
                 entry.Entity.DataVencimento,
                 entry.Entity.ValorLiquido,
-                entry.State == EntityState.Deleted,
+                entry.State == EntityState.Deleted || entry.Entity.ExcluidoEmUtc.HasValue,
                 cartaoAnterior,
                 entry.State == EntityState.Added ? null : entry.Property(x => x.DataVencimento).OriginalValue));
         }
@@ -444,6 +454,14 @@ public sealed class AppDbContext(
 
             aplicarFiltro.Invoke(this, [modelBuilder]);
 
+            if (typeof(TenantEntityExcluivel).IsAssignableFrom(entityType.ClrType))
+            {
+                typeof(AppDbContext)
+                    .GetMethod(nameof(AplicarFiltroDeLixeira), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+                    .MakeGenericMethod(entityType.ClrType)
+                    .Invoke(null, [modelBuilder]);
+            }
+
             // R2-BE-36: um índice composto (sem filtro) que começa por FamiliaId já atende às consultas
             // só por família; o índice isolado seria custo de escrita sem ganho.
             var jaTemIndicePorFamilia = entityType.GetIndexes().Any(i =>
@@ -460,7 +478,16 @@ public sealed class AppDbContext(
         where TEntity : class, ITenantEntity
     {
         modelBuilder.Entity<TEntity>()
-            .HasQueryFilter(entity => _workspaceCorrente != null && _workspaceCorrente != Guid.Empty && (Guid?)entity.FamiliaId == _workspaceCorrente);
+            .HasQueryFilter(FiltrosConsulta.Tenant, entity => _workspaceCorrente != null && _workspaceCorrente != Guid.Empty && (Guid?)entity.FamiliaId == _workspaceCorrente);
+    }
+
+    /// <summary>Lixeira: o que foi excluído some das consultas até ser restaurado ou expurgado.</summary>
+    private static void AplicarFiltroDeLixeira<TEntity>(ModelBuilder modelBuilder)
+        where TEntity : TenantEntityExcluivel
+    {
+        modelBuilder.Entity<TEntity>()
+            .HasQueryFilter(FiltrosConsulta.Lixeira, entity => entity.ExcluidoEmUtc == null);
+        modelBuilder.Entity<TEntity>().HasIndex(nameof(ITenantEntity.FamiliaId), nameof(TenantEntityExcluivel.ExcluidoEmUtc));
     }
 
     /// <summary>
@@ -599,6 +626,75 @@ public sealed class AppDbContext(
             {
                 AuditTrailEntries.Add(CriarAuditTrail(entry, utcNow, userId));
             }
+        }
+    }
+
+    private static readonly HashSet<string> PropriedadesVolateis = new(StringComparer.Ordinal)
+    {
+        nameof(AuditableEntity.CreatedAtUtc),
+        nameof(AuditableEntity.CreatedBy),
+        nameof(AuditableEntity.UpdatedAtUtc),
+        nameof(AuditableEntity.UpdatedBy),
+        ConcurrencyStampProperty
+    };
+
+    internal static bool PropriedadeVolatil(string nome) => PropriedadesVolateis.Contains(nome);
+
+    /// <summary>
+    /// Com uma operação aberta (<see cref="IOperacaoCorrente"/>), guarda o antes/depois de tudo o que
+    /// esta gravação muda, para o "Desfazer". Sem mascaramento, mas expurgado em minutos.
+    /// </summary>
+    private void RegistrarParaDesfazer()
+    {
+        if (_operacao?.Id is not { } operacaoId)
+        {
+            return;
+        }
+
+        var agora = _clock.UtcNow;
+        var entradas = ChangeTracker.Entries()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Where(e => e.Entity is not (RegistroDesfazer or AuditTrailEntry or DataProtectionKey or ChaveIdempotencia)
+                        && !EntidadesSemAuditoria.Contains(e.Entity.GetType().Name))
+            .ToList();
+
+        foreach (var entry in entradas)
+        {
+            var chave = entry.Metadata.FindPrimaryKey();
+            if (chave is not { Properties.Count: 1 } || chave.Properties[0].ClrType != typeof(Guid))
+            {
+                continue;
+            }
+
+            var propriedades = entry.State == EntityState.Modified
+                ? entry.Properties.Where(p => p.IsModified).Select(p => p.Metadata).ToList()
+                : entry.Metadata.GetProperties().ToList();
+            if (propriedades.Count == 0)
+            {
+                continue;
+            }
+
+            string? antes = entry.State is EntityState.Modified or EntityState.Deleted
+                ? JsonSerializer.Serialize(propriedades.ToDictionary(p => p.Name, p => entry.OriginalValues[p]))
+                : null;
+            string? depois = entry.State is EntityState.Added or EntityState.Modified
+                ? JsonSerializer.Serialize(propriedades.ToDictionary(p => p.Name, p => entry.CurrentValues[p]))
+                : null;
+            var familia = entry.Entity is ITenantEntity tenant && tenant.FamiliaId != Guid.Empty
+                ? tenant.FamiliaId
+                : _workspaceCorrente;
+
+            RegistrosDesfazer.Add(RegistroDesfazer.Criar(
+                operacaoId,
+                familia,
+                ++_ordemDesfazer,
+                entry.Metadata.Name,
+                (Guid)entry.Property(chave.Properties[0].Name).CurrentValue!,
+                entry.State switch { EntityState.Added => "Created", EntityState.Deleted => "Deleted", _ => "Updated" },
+                antes,
+                depois,
+                agora));
+            _operacao.MarcarRegistro();
         }
     }
 

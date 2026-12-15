@@ -81,6 +81,9 @@ public static class DependencyInjection
         services.AddScoped<Common.Persistence.ExecucaoIdempotente>();
         // Usado pelo LimpezaSegurancaWorker; sem o registro a limpeza diária falhava ao resolver.
         services.AddScoped<Common.LimpezaPeriodicaService>();
+        services.AddScoped<Common.Persistence.IOperacaoCorrente, Common.Persistence.OperacaoCorrente>();
+        services.AddScoped<Common.Lote.ExecutorLote>();
+        services.AddScoped<Common.Lixeira.ExclusaoLancamentoService>();
         return services;
     }
 

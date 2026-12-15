@@ -36,7 +36,9 @@ public sealed class ExecutorFerramentas(
     ResolvedorArgumentos resolvedorArgumentos,
     IRegistroConfirmacoes confirmacoes,
     ISimulacaoEscrita simulacao,
-    ILogger<ExecutorFerramentas> logger) : IExecutorFerramentas
+    ILogger<ExecutorFerramentas> logger,
+    Common.Lote.ExecutorLote? executorLote = null,
+    IOperacaoCorrente? operacaoCorrente = null) : IExecutorFerramentas
 {
     public async Task<ResultadoFerramenta> ExecutarAsync(
         IFinanceTool ferramenta,
@@ -90,6 +92,9 @@ public sealed class ExecutorFerramentas(
                 "Os argumentos da ferramenta não são um JSON válido.",
                 proximoPasso: "Chame a ferramenta novamente com um objeto JSON válido conforme o schema."));
         }
+
+        if (FerramentasComLote.Contem(ferramenta.Name) && entrada.ContainsKey(FerramentasComLote.CampoItens) && executorLote is not null)
+            return await ExecutarLoteAsync(ferramenta, entrada, contexto, executorLote, cancellationToken);
 
         // Campo fora do schema (typo incluído) é recusado, não ignorado em silêncio —
         // antes de resolver nomes, confirmar ou executar qualquer coisa.
@@ -153,11 +158,208 @@ public sealed class ExecutorFerramentas(
             }
         }
 
-        return await ExecutarComErrosEstruturadosAsync(
+        // Escrita: tudo o que ela gravar fica numa operação desfazível (desfazer_operacao).
+        var escrita = !FerramentasSomenteLeitura.Contem(ferramenta.Name) && operacaoCorrente is not null;
+        if (escrita)
+            operacaoCorrente!.Iniciar();
+        try
+        {
+            var resultado = await ExecutarComErrosEstruturadosAsync(
+                ferramenta,
+                () => ferramenta.ExecuteAsync(entrada.ToJsonString(), contexto, cancellationToken),
+                resolvidas,
+                cancellationToken);
+            return escrita && operacaoCorrente!.Registrou && resultado.Sucesso
+                ? resultado with { Saida = AnexarOperacao(resultado.Saida, operacaoCorrente.Id!.Value) }
+                : resultado;
+        }
+        finally
+        {
+            if (escrita)
+                operacaoCorrente!.Encerrar();
+        }
+    }
+
+    private static string AnexarOperacao(string saida, Guid operacaoId)
+    {
+        var obj = AgenteJson.TentarObjeto(saida);
+        if (obj is null)
+            return saida;
+        obj["operacaoId"] = operacaoId.ToString();
+        obj["desfazer"] = "Para desfazer esta escrita (até 60 segundos), chame desfazer_operacao com este operacaoId.";
+        return obj.ToJsonString(AgenteJson.Opcoes);
+    }
+
+    /// <summary>
+    /// Lote numa ferramenta de escrita: valida cada item pelo schema da chamada individual, simula
+    /// todos (savepoint por item, nada gravado) e emite UM código para o lote inteiro; com o código,
+    /// executa os itens que passaram na prévia e devolve o relatório por item e o operacaoId.
+    /// </summary>
+    private async Task<ResultadoFerramenta> ExecutarLoteAsync(
+        IFinanceTool ferramenta,
+        JsonObject entrada,
+        ToolContext contexto,
+        Common.Lote.ExecutorLote lote,
+        CancellationToken cancellationToken)
+    {
+        var codigoInformado = ConfirmacaoEscrita.ExtrairCodigo(entrada);
+        var argumentosOriginais = (JsonObject)entrada.DeepClone();
+        var extras = entrada.Select(p => p.Key)
+            .Where(k => k is not (FerramentasComLote.CampoItens or FerramentasComLote.CampoAtomico))
+            .ToList();
+        if (extras.Count > 0)
+            return Falha(ErroFerramenta.Criar(CodigoErroFerramenta.EntradaInvalida,
+                $"Com \"itens\", os campos de item vão dentro de cada item (fora do lote: {string.Join(", ", extras)}).",
+                campo: extras[0],
+                proximoPasso: "Mova esses campos para dentro de cada item de \"itens\" e chame de novo."));
+
+        if (entrada[FerramentasComLote.CampoItens] is not JsonArray lista)
+            return Falha(ErroFerramenta.Criar(CodigoErroFerramenta.EntradaInvalida, "\"itens\" deve ser uma lista de objetos.",
+                campo: FerramentasComLote.CampoItens));
+        var atomico = entrada[FerramentasComLote.CampoAtomico] is JsonValue v && v.TryGetValue<bool>(out var a) && a;
+
+        var itens = new List<JsonObject>(lista.Count);
+        for (var i = 0; i < lista.Count; i++)
+        {
+            if (lista[i] is not JsonObject item)
+                return Falha(ErroFerramenta.Criar(CodigoErroFerramenta.EntradaInvalida, $"itens[{i}] deve ser um objeto.", campo: $"itens[{i}]"));
+            if (ValidadorEsquemaFerramenta.Validar(ferramenta, item) is { } erroItem)
+                return Falha(erroItem);
+            itens.Add(item);
+        }
+
+        try
+        {
+            Common.Lote.ExecutorLote.ValidarQuantidade(itens.Count);
+        }
+        catch (ApplicationValidationException ex)
+        {
+            return Falha(ErroFerramenta.Criar(CodigoErroFerramenta.Validacao, ex.Errors.SelectMany(e => e.Value).First(), campo: FerramentasComLote.CampoItens));
+        }
+
+        var impressao = ConfirmacaoEscrita.CalcularImpressao(ferramenta.Name, contexto, argumentosOriginais);
+        SituacaoConfirmacao? situacao = codigoInformado is null
+            ? null
+            : await confirmacoes.ConsumirAsync(codigoInformado, ferramenta.Name, contexto, impressao, cancellationToken);
+        if (situacao == SituacaoConfirmacao.JaUtilizada)
+            return new ResultadoFerramenta(MensagensConfirmacao.JaExecutada(ferramenta.Name), false);
+
+        Func<JsonObject, CancellationToken, Task<Common.Lote.ResultadoItem>> executarItem =
+            (item, ct) => ExecutarItemDeLoteAsync(ferramenta, item, contexto, ct);
+
+        if (situacao != SituacaoConfirmacao.Confirmada)
+        {
+            var previa = await lote.SimularAsync(itens, executarItem, atomico, cancellationToken);
+            var resumo = Relatorio(previa);
+            if (previa.Ok == 0 || (atomico && previa.Recusados + previa.Erros > 0))
+            {
+                return Falha(AgenteJson.Serializar(new
+                {
+                    sucesso = false,
+                    codigo = CodigoErroFerramenta.Validacao,
+                    erro = previa.Ok == 0
+                        ? "Todos os itens do lote seriam recusados; nada a confirmar."
+                        : "Lote atômico com item recusado: nada seria gravado.",
+                    resumo = resumo.Resumo,
+                    itens = resumo.Itens,
+                    proximoPasso = "Mostre os motivos ao usuário, corrija os itens recusados e chame de novo sem código."
+                }));
+            }
+
+            var codigo = situacao == SituacaoConfirmacao.MesmoTurno
+                ? codigoInformado!
+                : await confirmacoes.EmitirAsync(ferramenta.Name, contexto, impressao, cancellationToken);
+            return new ResultadoFerramenta(AgenteJson.Serializar(new
+            {
+                status = "aguardando_confirmacao",
+                operacao = ferramenta.Name,
+                lote = true,
+                atomico,
+                resumo = resumo.Resumo,
+                itens = resumo.Itens,
+                avisos = MensagensConfirmacao.Aviso(situacao) is { } aviso ? new[] { aviso } : null,
+                confirmacao = codigo,
+                proximoPasso = "Nada foi gravado. Mostre ao usuário o resumo (quantos ok e quantos recusados, com os motivos) e peça um \"sim\". " +
+                    $"Depois chame {ferramenta.Name} de novo com os MESMOS itens e \"confirmacao\": \"{codigo}\". Itens recusados na prévia serão pulados."
+            }), true);
+        }
+
+        var operacaoId = operacaoCorrente?.Iniciar();
+        try
+        {
+            var resultado = await lote.ExecutarAsync(itens, executarItem, atomico, cancellationToken);
+            var relatorio = Relatorio(resultado);
+            return new ResultadoFerramenta(AgenteJson.Serializar(new
+            {
+                status = "concluido",
+                sucesso = resultado.Ok > 0,
+                operacao = ferramenta.Name,
+                lote = true,
+                atomico,
+                resumo = relatorio.Resumo,
+                itens = relatorio.Itens,
+                operacaoId = resultado.OperacaoId ?? (resultado.Ok > 0 ? operacaoId : null),
+                desfazer = resultado.Ok > 0 ? "Para desfazer o lote inteiro (até 60 segundos), chame desfazer_operacao com o operacaoId." : null
+            }), resultado.Ok > 0);
+        }
+        finally
+        {
+            operacaoCorrente?.Encerrar();
+        }
+    }
+
+    private static (object Resumo, object Itens) Relatorio(Common.Lote.ResultadoLote r) =>
+        (new { total = r.Total, ok = r.Ok, recusados = r.Recusados, erros = r.Erros },
+         r.Itens.Select(i => new { indice = i.Indice, status = i.Status, id = i.Id, motivo = i.Motivo, detalhe = i.Detalhe }).ToList());
+
+    private async Task<Common.Lote.ResultadoItem> ExecutarItemDeLoteAsync(
+        IFinanceTool ferramenta, JsonObject itemOriginal, ToolContext contexto, CancellationToken cancellationToken)
+    {
+        var item = (JsonObject)itemOriginal.DeepClone();
+        if (ferramenta is not IFerramentaComResolucaoPropria)
+        {
+            var resolucao = await resolvedorArgumentos.ResolverAsync(item, cancellationToken);
+            if (resolucao.Pendencias.Count > 0)
+                return Common.Lote.ResultadoItem.Recusado(resolucao.Pendencias[0].Mensagem);
+        }
+
+        var resultado = await ExecutarComErrosEstruturadosAsync(
             ferramenta,
-            () => ferramenta.ExecuteAsync(entrada.ToJsonString(), contexto, cancellationToken),
-            resolvidas,
+            () => ferramenta is Operacoes.OperacaoTool operacaoTool
+                ? operacaoTool.ExecutarItemDeLoteAsync(item.ToJsonString(), contexto, cancellationToken)
+                : ferramenta.ExecuteAsync(item.ToJsonString(), contexto, cancellationToken),
+            [],
             cancellationToken);
+        var saida = AgenteJson.TentarObjeto(resultado.Saida);
+        if (!resultado.Sucesso)
+        {
+            var motivo = saida?["erro"]?.ToString() ?? saida?["mensagem"]?.ToString() ?? "Item recusado.";
+            return new Common.Lote.ResultadoItem(false, null, motivo,
+                Erro: saida?["codigo"]?.ToString() == CodigoErroFerramenta.ErroInterno);
+        }
+
+        return Common.Lote.ResultadoItem.Sucesso(PrimeiroId(saida), saida?["mensagem"]?.ToString());
+    }
+
+    /// <summary>Id do registro afetado na saída da ferramenta ("id" ou "xxxId", no topo ou um nível abaixo).</summary>
+    private static Guid? PrimeiroId(JsonObject? obj, int profundidade = 0)
+    {
+        if (obj is null || profundidade > 2)
+            return null;
+        foreach (var (chave, valor) in obj)
+        {
+            if (valor is JsonValue jv && (chave == "id" || chave.EndsWith("Id", StringComparison.Ordinal))
+                && chave != "operacaoId" && Guid.TryParse(jv.ToString(), out var id))
+                return id;
+        }
+
+        foreach (var (_, valor) in obj)
+        {
+            if (valor is JsonObject filho && PrimeiroId(filho, profundidade + 1) is { } id)
+                return id;
+        }
+
+        return null;
     }
 
     /// <summary>

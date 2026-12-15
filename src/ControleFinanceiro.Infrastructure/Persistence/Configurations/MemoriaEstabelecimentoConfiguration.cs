@@ -13,7 +13,7 @@ public sealed class MemoriaEstabelecimentoConfiguration : IEntityTypeConfigurati
         builder.Property(x => x.Chave).HasMaxLength(500).IsRequired();
         builder.Property(x => x.PreferenciasJson).IsRequired();
         builder.Property(x => x.UpdatedAtUtc).IsConcurrencyToken();
-        builder.HasIndex(x => new { x.FamiliaId, x.CartaoId, x.Chave }).IsUnique();
+        builder.HasIndex(x => new { x.FamiliaId, x.CartaoId, x.Chave }).IsUnique().HasFilter("\"ExcluidoEmUtc\" IS NULL");
         builder.HasOne<ControleFinanceiro.Domain.Cadastros.Cartoes.Cartao>().WithMany().HasForeignKey(x => x.CartaoId).OnDelete(DeleteBehavior.Restrict);
     }
 }

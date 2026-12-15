@@ -3,7 +3,7 @@ using ControleFinanceiro.SharedKernel.Common;
 
 namespace ControleFinanceiro.Domain.Financeiro;
 
-public sealed class RegraRecorrencia : TenantEntity
+public sealed class RegraRecorrencia : TenantEntityExcluivel
 {
     private RegraRecorrencia()
     {

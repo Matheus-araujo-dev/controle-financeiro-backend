@@ -95,4 +95,30 @@ public sealed class RecorrenciasController(
             DataReferencia.Hoje(clock), cancellationToken);
         return Ok(resultado);
     }
+
+    /// <summary>
+    /// Códigos de pagamento por competência (aaaa-mm) da recorrência de conta a pagar, com a
+    /// ocorrência já gerada de cada mês.
+    /// </summary>
+    [HttpGet("{id:guid}/codigos-pagamento")]
+    [ProducesResponseType(typeof(CodigosPagamentoRecorrenciaResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ControleFinanceiro.Contracts.Errors.ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CodigosPagamentoRecorrenciaResponse>> ObterCodigosPagamento(Guid id, CancellationToken cancellationToken) =>
+        Ok(await service.ObterCodigosPagamentoAsync(id, cancellationToken));
+
+    /// <summary>
+    /// Define os códigos das competências enviadas (código vazio remove). A ocorrência em aberto
+    /// já gerada do mês recebe o código; as geradas depois nascem com ele.
+    /// </summary>
+    [HttpPut("{id:guid}/codigos-pagamento")]
+    [EnableRateLimiting(RateLimitPolicies.StandardPolicy)]
+    [ProducesResponseType(typeof(CodigosPagamentoRecorrenciaResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ControleFinanceiro.Contracts.Errors.ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CodigosPagamentoRecorrenciaResponse>> DefinirCodigosPagamento(
+        Guid id,
+        [FromBody] DefinirCodigosPagamentoRecorrenciaRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await service.DefinirCodigosPagamentoAsync(id, request, cancellationToken));
 }

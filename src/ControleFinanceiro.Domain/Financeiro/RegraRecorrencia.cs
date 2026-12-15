@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ControleFinanceiro.SharedKernel.Common;
 
 namespace ControleFinanceiro.Domain.Financeiro;
@@ -31,6 +32,35 @@ public sealed class RegraRecorrencia : TenantEntity
     public string? Observacao { get; private set; }
 
     public string TemplateJson { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Códigos de pagamento por competência (mês "yyyy-MM" → código normalizado), em JSON. A
+    /// ocorrência gerada para a competência nasce com o código; ocorrências já geradas e em aberto
+    /// são atualizadas pela aplicação ao salvar.
+    /// </summary>
+    public string? CodigosPagamentoJson { get; private set; }
+
+    public IReadOnlyDictionary<string, string> CodigosPagamento =>
+        string.IsNullOrWhiteSpace(CodigosPagamentoJson)
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : JsonSerializer.Deserialize<Dictionary<string, string>>(CodigosPagamentoJson)
+              ?? new Dictionary<string, string>(StringComparer.Ordinal);
+
+    public static string ChaveCompetencia(DateOnly data) => $"{data.Year:D4}-{data.Month:D2}";
+
+    public string? ObterCodigoPagamento(DateOnly competencia) =>
+        CodigosPagamento.TryGetValue(ChaveCompetencia(competencia), out var codigo) ? codigo : null;
+
+    /// <summary>Define (ou remove, com nulo) o código de pagamento de uma competência.</summary>
+    public void DefinirCodigoPagamento(DateOnly competencia, CodigoPagamento? codigo)
+    {
+        var atuais = new SortedDictionary<string, string>(
+            CodigosPagamento.ToDictionary(x => x.Key, x => x.Value), StringComparer.Ordinal);
+        var chave = ChaveCompetencia(competencia);
+        if (codigo is null) atuais.Remove(chave);
+        else atuais[chave] = codigo.Valor;
+        CodigosPagamentoJson = atuais.Count == 0 ? null : JsonSerializer.Serialize(atuais);
+    }
 
     public static RegraRecorrencia Criar(
         TipoLancamentoRecorrencia tipoLancamento,

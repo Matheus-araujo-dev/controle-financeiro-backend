@@ -63,6 +63,9 @@ public class CreateContaPagarValidator : DomainValidator<CriarContaPagarRequest>
             .MaximumLength(500)
             .WithMessage("Observação deve ter no máximo 500 caracteres.");
 
+        RuleFor(x => x.CodigoPagamento)
+            .Custom(ContaPagarRegrasDeRequest.ValidarCodigoPagamento);
+
         RuleFor(x => x.Rateios)
             .NotEmpty()
             .WithMessage("Ao menos um rateio é obrigatório.");
@@ -80,6 +83,18 @@ public class CreateContaPagarValidator : DomainValidator<CriarContaPagarRequest>
 internal static class ContaPagarRegrasDeRequest
 {
     public const string MensagemSomaRateios = "A soma dos rateios deve fechar exatamente o valor líquido.";
+
+    public static void ValidarCodigoPagamento(string? codigo, ValidationContext<CriarContaPagarRequest> contexto) =>
+        AdicionarErroCodigo(codigo, contexto.AddFailure);
+
+    public static void ValidarCodigoPagamento(string? codigo, ValidationContext<AtualizarContaPagarRequest> contexto) =>
+        AdicionarErroCodigo(codigo, contexto.AddFailure);
+
+    private static void AdicionarErroCodigo(string? codigo, Action<string, string> adicionar)
+    {
+        if (!string.IsNullOrWhiteSpace(codigo) && !CodigoPagamento.TentarAnalisar(codigo, out _, out var erro))
+            adicionar("CodigoPagamento", erro!);
+    }
 
     public static bool RateiosFechamValorLiquido(
         IReadOnlyCollection<RateioRequest>? rateios, decimal valorOriginal, decimal valorDesconto, decimal valorJuros, decimal valorMulta)
@@ -165,6 +180,9 @@ public class UpdateContaPagarValidator : DomainValidator<AtualizarContaPagarRequ
         RuleFor(x => x.Observacao)
             .MaximumLength(500)
             .WithMessage("Observação deve ter no máximo 500 caracteres.");
+
+        RuleFor(x => x.CodigoPagamento)
+            .Custom(ContaPagarRegrasDeRequest.ValidarCodigoPagamento);
 
         RuleFor(x => x.Rateios)
             .NotEmpty()

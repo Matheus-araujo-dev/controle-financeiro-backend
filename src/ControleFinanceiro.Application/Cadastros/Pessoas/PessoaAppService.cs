@@ -465,7 +465,7 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
             pessoa.ChavesPix
                 .OrderBy(x => x.Tipo)
                 .ThenBy(x => x.Chave)
-                .Select(x => new PessoaChavePixResponse(MapearTipoChavePix(x.Tipo), x.Chave))
+                .Select(x => new PessoaChavePixResponse(MapearTipoChavePix(x.Tipo), x.Chave, x.Padrao))
                 .ToArray(),
             pessoa.Ativo,
             pessoa.CreatedAtUtc,
@@ -479,7 +479,7 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
     private static IReadOnlyCollection<ChavePixPlano> MapearChavesPix(IReadOnlyCollection<PessoaChavePixRequest>? chavesPix)
     {
         return (chavesPix ?? [])
-            .Select(item => ChavePixPlano.Create(MapearTipoChavePix(item.Tipo), item.Chave))
+            .Select(item => ChavePixPlano.Create(MapearTipoChavePix(item.Tipo), item.Chave, item.Padrao))
             .ToArray();
     }
 

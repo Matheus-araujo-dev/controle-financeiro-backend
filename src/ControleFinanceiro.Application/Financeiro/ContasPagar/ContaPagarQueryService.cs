@@ -22,7 +22,7 @@ using TipoDiaRecorrenciaDomain = ControleFinanceiro.Domain.Financeiro.TipoDiaRec
 
 namespace ControleFinanceiro.Application.Financeiro.ContasPagar;
 
-public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCacheService lookupCache, IClock clock, ParticipantesContaHelper participantes) : IContaPagarQueryService
+public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCacheService lookupCache, IClock clock, ParticipantesContaHelper participantes, CodigoPagamentoContaHelper codigosPagamento) : IContaPagarQueryService
 {
     private readonly ILookupCacheService _lookupCache = lookupCache;
 
@@ -292,7 +292,8 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
             .ToArray();
 
         var participantesPorConta = await participantes.CarregarContasPagarAsync(items.Select(x => x.Id).ToArray(), cancellationToken);
-        items = items.Select(x => x with { Participantes = participantesPorConta.GetValueOrDefault(x.Id) ?? [] }).ToArray();
+        var codigosPorConta = await codigosPagamento.CarregarAsync(items.Select(x => x.Id).ToArray(), cancellationToken);
+        items = items.Select(x => x with { Participantes = participantesPorConta.GetValueOrDefault(x.Id) ?? [], Pagamento = codigosPorConta.GetValueOrDefault(x.Id) }).ToArray();
         var paged = PagedResult<ContaPagarResumoResponse>.Create(items, query.Page, query.PageSize, totalItems);
         return new ContaPagarListResponse(
             paged.Items,
@@ -501,7 +502,12 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
             conta.GrupoReembolsoId,
             conta.GrupoPagadoresId,
             grupoReembolso,
-            grupoPagadores)
+            grupoPagadores,
+            Pagamento: CodigoPagamentoContaHelper.Montar(
+                conta.CodigoPagamento, conta.TipoCodigoPagamento,
+                conta.CodigoPagamento is null
+                    ? (await codigosPagamento.ChavesPadraoAsync([conta.RecebedorId], cancellationToken)).GetValueOrDefault(conta.RecebedorId)
+                    : null))
         {
             Participantes = (await participantes.CarregarContasPagarAsync([conta.Id], cancellationToken)).GetValueOrDefault(conta.Id) ?? []
         };
@@ -780,7 +786,8 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
             par.x.FaturaCartaoId,
             par.x.PlanoId)).ToList();
         var participantesPorConta = await participantes.CarregarContasPagarAsync(items.Select(x => x.Id).ToArray(), cancellationToken);
-        items = items.Select(x => x with { Participantes = participantesPorConta.GetValueOrDefault(x.Id) ?? [] }).ToList();
+        var codigosPorConta = await codigosPagamento.CarregarAsync(items.Select(x => x.Id).ToArray(), cancellationToken);
+        items = items.Select(x => x with { Participantes = participantesPorConta.GetValueOrDefault(x.Id) ?? [], Pagamento = codigosPorConta.GetValueOrDefault(x.Id) }).ToList();
 
         return CursorPaginationHelper.FromList(
             items,

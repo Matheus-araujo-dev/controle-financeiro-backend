@@ -159,6 +159,13 @@ public sealed class Pessoa : TenantEntity
         return string.IsNullOrWhiteSpace(digitos) ? null : digitos;
     }
 
+    /// <summary>
+    /// Chave Pix padrão: a marcada como padrão ou, sem marcação, a única chave cadastrada.
+    /// Com várias chaves e nenhuma marcada, não há padrão.
+    /// </summary>
+    public PessoaChavePix? ChavePixPadrao =>
+        _chavesPix.FirstOrDefault(x => x.Padrao) ?? (_chavesPix.Count == 1 ? _chavesPix[0] : null);
+
     public void SubstituirChavesPix(IReadOnlyCollection<ChavePixPlano> chavesPix)
     {
         var itens = (chavesPix ?? []).ToArray();
@@ -169,6 +176,11 @@ public sealed class Pessoa : TenantEntity
         if (duplicada is not null)
         {
             throw new ArgumentException("Chave Pix duplicada para a mesma pessoa.", nameof(chavesPix));
+        }
+
+        if (itens.Count(item => item.Padrao) > 1)
+        {
+            throw new ArgumentException("Só uma chave Pix pode ser a padrão.", nameof(chavesPix));
         }
 
         var quantidadeComum = Math.Min(_chavesPix.Count, itens.Length);

@@ -10,7 +10,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class ListarRecorrenciasTool(IAppDbContext db, ConfiguracaoRecorrenciaAppService configuracao) : IFinanceTool
 {
     public string Name => "listar_recorrencias";
-    public string Description => "Lista as regras de recorrência (contas que se repetem todo mês). Mostra descrição, valor, tipo (pagar/receber), dia do vencimento, status (ativa/pausada/encerrada) e o horizonte de geração da família (meses à frente ou gerar todas). Pode filtrar por ativas ou tipo.";
+    public string Description => "Lista as regras de recorrência (contas que se repetem todo mês). Mostra descrição, valor, tipo (pagar/receber), dia do vencimento, status (ativa/pausada/encerrada) e o horizonte de geração da família (meses à frente ou gerar todas). Inclui os códigos de pagamento por competência (aaaa-mm → Pix/boleto) das recorrências a pagar. Pode filtrar por ativas ou tipo.";
     public string InputSchema => """
         {
           "type": "object",
@@ -56,7 +56,8 @@ public sealed class ListarRecorrenciasTool(IAppDbContext db, ConfiguracaoRecorre
                 dataInicio = r.DataInicio.ToString("dd/MM/yyyy"),
                 dataFim = r.DataFim?.ToString("dd/MM/yyyy"),
                 status = r.Encerrada ? "Encerrada" : r.Ativa ? "Ativa" : "Pausada",
-                observacao = r.Observacao
+                observacao = r.Observacao,
+                codigosPagamentoPorCompetencia = r.CodigosPagamento.Count == 0 ? null : r.CodigosPagamento
             };
         }).ToList();
 

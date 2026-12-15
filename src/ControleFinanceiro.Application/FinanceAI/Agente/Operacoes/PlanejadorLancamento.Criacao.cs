@@ -27,10 +27,25 @@ public sealed partial class PlanejadorLancamento
     public const string ModoCada = "cada";
     public const string ModoUnica = "unica";
 
-    /// <summary>Campo do schema: como gravar a divisão (uma conta por pessoa ou conta única).</summary>
-    public static CampoOperacao CampoModo(string principal) => new(CampoModoDivisao, TipoCampo.Texto,
-        $"Obrigatório com '{CampoDivisao}': \"{ModoCada}\" cria uma conta para cada pessoa; \"{ModoUnica}\" cria UMA conta (no {principal}, ou no primeiro da divisão) com a cota de cada participante.",
-        Valores: [ModoCada, ModoUnica]);
+    /// <summary>
+    /// Campo do schema: como gravar a divisão (conta única com cotas ou uma conta por pessoa). Não há
+    /// padrão — a descrição diz quando usar cada modo e a operação pergunta quando o modo falta.
+    /// </summary>
+    public static CampoOperacao CampoModo(string principal, string ferramenta = "criar_lancamento") => new(CampoModoDivisao, TipoCampo.Texto,
+        $"Obrigatório com '{CampoDivisao}' (sem padrão: escolha pelo caso). \"{ModoUnica}\" = UMA conta (no {principal} informado, ou no primeiro da divisão) " +
+        "com a cota de cada participante: use para valor compartilhado que é UMA cobrança/um título só (mercado, aluguel, internet, assinatura, " +
+        "conta de luz dividida); é baixada uma vez, aceita parcelas e recorrência, e os relatórios por pessoa contam a cota de cada um. " +
+        $"\"{ModoCada}\" = uma conta separada para cada pessoa: use SÓ quando cada pessoa tem de fato a sua própria conta/cobrança, " +
+        "baixada separadamente; não aceita recorrência. " +
+        $"Detalhes: consultar_manual('{ferramenta}', 'divisao').",
+        Valores: [ModoUnica, ModoCada]);
+
+    /// <summary>Pergunta feita quando a divisão vem sem modo: "unica" primeiro, com a explicação de cada um.</summary>
+    public const string PerguntaModoDivisao =
+        "Como registrar a divisão? \"unica\": UMA conta com a cota de cada participante — o caso comum de valor compartilhado " +
+        "pago/recebido como uma cobrança só (baixa uma vez; aceita parcelas e recorrência). \"cada\": uma conta separada para cada pessoa — " +
+        "só quando cada um tem de fato a sua própria conta/cobrança (não aceita recorrência). Se o usuário não disse, pergunte a ele.";
+
     public const int TamanhoMaximoNumeroDocumento = 50;
 
     /// <summary>Subcampos do rateio, compartilhados pelo schema de despesa e receita.</summary>
@@ -190,7 +205,7 @@ public sealed partial class PlanejadorLancamento
         var comDivisao = dados.Informado(CampoDivisao);
         if (texto is not null && modo is null)
         {
-            plano.Pendente(CampoModoDivisao, $"Modo de divisão inválido: use \"{ModoCada}\" (uma conta para cada pessoa) ou \"{ModoUnica}\" (uma conta só com a cota de cada um).");
+            plano.Pendente(CampoModoDivisao, $"Modo de divisão inválido: use \"{ModoUnica}\" (uma conta só com a cota de cada um) ou \"{ModoCada}\" (uma conta para cada pessoa).");
             return null;
         }
 
@@ -203,9 +218,13 @@ public sealed partial class PlanejadorLancamento
 
         if (modo is null)
         {
-            plano.Pendente(CampoModoDivisao,
-                "Como registrar a divisão? Uma conta para cada pessoa (\"cada\") ou uma conta única com a cota de cada um (\"unica\")?",
-                [new OpcaoSugerida(ModoCada, "Uma conta para cada pessoa"), new OpcaoSugerida(ModoUnica, "Uma conta única com cotas")]);
+            plano.Pendente(CampoModoDivisao, PerguntaModoDivisao,
+                [
+                    new OpcaoSugerida(ModoUnica, "Conta única com a cota de cada participante",
+                        "Valor compartilhado que é uma cobrança só; baixa uma vez; aceita parcelas e recorrência."),
+                    new OpcaoSugerida(ModoCada, "Uma conta separada para cada pessoa",
+                        "Só quando cada pessoa tem a própria conta/cobrança; não aceita recorrência.")
+                ]);
             return null;
         }
 
@@ -213,6 +232,23 @@ public sealed partial class PlanejadorLancamento
             modo == ModoDivisaoConta.ContaUnica ? "Conta única com a cota de cada participante" : "Uma conta para cada pessoa",
             modo == ModoDivisaoConta.ContaUnica ? ModoUnica : ModoCada, OrigemValor.Informado);
         return modo;
+    }
+
+    /// <summary>
+    /// Recorrência só existe na conta única: com "cada" o serviço recusaria ao gravar. A operação
+    /// recusa antes, dizendo como reenviar — sem trocar o modo por conta própria.
+    /// </summary>
+    public static void ValidarRecorrenciaComDivisao(
+        PlanoOperacao plano, DadosOperacao dados, ModoDivisaoConta? modo, bool recorrente, string ferramenta)
+    {
+        if (modo != ModoDivisaoConta.ContaPorPessoa || !recorrente || !dados.Informado(CampoDivisao))
+            return;
+
+        plano.Pendente(CampoModoDivisao,
+            $"Recorrência não é suportada com modoDivisao \"{ModoCada}\" (uma conta separada por pessoa). Para valor compartilhado que se " +
+            $"repete todo mês, reenvie com modoDivisao \"{ModoUnica}\": uma conta só com a cota de cada participante, e as ocorrências " +
+            $"copiam as cotas. Se cada pessoa tem mesmo uma cobrança própria, tire a recorrência. Veja consultar_manual('{ferramenta}', 'divisao').",
+            [new OpcaoSugerida(ModoUnica, "Conta única com cotas (aceita recorrência)")]);
     }
 
     /// <summary>

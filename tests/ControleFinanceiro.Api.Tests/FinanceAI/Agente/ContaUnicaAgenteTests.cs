@@ -168,4 +168,71 @@ public sealed class ContaUnicaAgenteTests(CustomWebApplicationFactory factory) :
             }
         }
     }
+
+    [Fact]
+    public async Task Despesa_DivisaoSemModo_DeveOferecerUnicaPrimeiroComExplicacao()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            await CriarMembrosAsync(scope.ServiceProvider);
+
+            var resumo = await ChamarAsync(scope.ServiceProvider, "criar_lancamento", new
+            {
+                descricao = "Internet dividida",
+                valor = 120m,
+                recebedor = "Fornecedor Fase 3",
+                categoria = "Administrativo",
+                formaPagamento = "Pix manual",
+                divisaoEntrePagadores = Divisao()
+            });
+
+            var pendencia = resumo["faltando"]!.AsArray().Single(p => p!["campo"]!.GetValue<string>() == "modoDivisao")!;
+            pendencia["opcoes"]![0]!["valor"]!.GetValue<string>().Should().Be("unica");
+            pendencia["opcoes"]![1]!["valor"]!.GetValue<string>().Should().Be("cada");
+            pendencia["mensagem"]!.GetValue<string>().Should().Contain("não aceita recorrência");
+        }
+    }
+
+    [Theory]
+    [InlineData("criar_lancamento")]
+    [InlineData("criar_recebimento")]
+    public async Task RecorrenteComModoCada_DeveOrientarReenviarComUnicaECitarOManual(string ferramenta)
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            await CriarMembrosAsync(scope.ServiceProvider);
+
+            var resumo = await ChamarAsync(scope.ServiceProvider, ferramenta, new
+            {
+                descricao = "Internet mensal",
+                valor = 120m,
+                formaPagamento = "Pix manual",
+                modoDivisao = "cada",
+                recorrente = true,
+                divisaoEntrePagadores = Divisao()
+            });
+
+            Status(resumo).Should().Be("incompleto", resumo.ToJsonString());
+            var pendencia = resumo["faltando"]!.AsArray().Single(p => p!["campo"]!.GetValue<string>() == "modoDivisao")!;
+            pendencia["mensagem"]!.GetValue<string>().Should()
+                .Contain("modoDivisao \"unica\"")
+                .And.Contain($"consultar_manual('{ferramenta}', 'divisao')");
+        }
+    }
+
+    [Fact]
+    public async Task Schema_ModoDivisao_DeveExplicarQuandoUsarCadaModoSemPadrao()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var tool = scope.ServiceProvider.GetServices<IFinanceTool>().Single(t => t.Name == "criar_lancamento");
+            var descricao = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema)!["properties"]!["modoDivisao"]!["description"]!.GetValue<string>();
+
+            descricao.Should().Contain("sem padrão").And.Contain("UMA cobrança").And.Contain("não aceita recorrência")
+                .And.Contain("consultar_manual('criar_lancamento', 'divisao')");
+        }
+    }
 }

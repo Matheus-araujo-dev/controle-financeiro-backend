@@ -30,6 +30,10 @@ public sealed record PagarFaturaRequest(
     Guid ContaBancariaPagamentoId,
     string? Observacao);
 
+/// <summary>
+/// <c>ValorTotal</c> é o valor da fatura: o total do documento importado (<c>ValorDocumento</c>) quando
+/// há um, senão a soma dos itens. <c>ValorConferido</c> é sempre a soma dos itens lançados.
+/// </summary>
 public sealed record FaturaResumoResponse(
     Guid Id,
     Guid CartaoId,
@@ -41,7 +45,9 @@ public sealed record FaturaResumoResponse(
     DateOnly? DataPagamento,
     string StatusCodigo,
     string StatusNome,
-    int QuantidadeItens);
+    int QuantidadeItens,
+    decimal ValorConferido,
+    decimal? ValorDocumento);
 
 public sealed record FaturaAgrupamentoResumoResponse(
     string Chave,
@@ -103,4 +109,6 @@ public sealed record FaturaDetalheResponse(
     string? Observacao,
     IReadOnlyCollection<FaturaItemResponse> Itens,
     DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc);
+    DateTime UpdatedAtUtc,
+    decimal ValorConferido,
+    decimal? ValorDocumento);

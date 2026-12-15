@@ -45,6 +45,8 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                 fatura.DataFechamento,
                 fatura.DataVencimento,
                 fatura.ValorTotal,
+                fatura.ValorConferido,
+                fatura.ValorDocumento,
                 fatura.DataPagamento,
                 fatura.Status
             };
@@ -234,7 +236,9 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                     x.DataPagamento,
                     status.Codigo,
                     status.Nome,
-                    contagemItens.GetValueOrDefault(new FaturaLookupKey(x.CartaoId, x.Competencia)));
+                    contagemItens.GetValueOrDefault(new FaturaLookupKey(x.CartaoId, x.Competencia)),
+                    x.ValorConferido,
+                    x.ValorDocumento);
             })
             .ToArray();
 
@@ -269,6 +273,8 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                 fatura.DataFechamento,
                 fatura.DataVencimento,
                 fatura.ValorTotal,
+                fatura.ValorConferido,
+                fatura.ValorDocumento,
                 fatura.DataPagamento,
                 fatura.ContaBancariaPagamentoId,
                 ContaBancariaPagamentoNome = contaBancaria != null ? contaBancaria.Nome : null,
@@ -303,7 +309,9 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             item.Observacao,
             itens,
             item.CreatedAtUtc,
-            item.UpdatedAtUtc);
+            item.UpdatedAtUtc,
+            item.ValorConferido,
+            item.ValorDocumento);
     }
 
     public async Task<FaturaDetalheResponse?> PagarAsync(
@@ -346,7 +354,8 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                 x => x.FaturaCartaoId == fatura.Id && !x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId,
                 cancellationToken);
 
-        if (itensDaFatura.Count == 0)
+        // Fatura com o total do documento importado pode ser paga antes da revisão dos itens.
+        if (itensDaFatura.Count == 0 && !fatura.ValorDocumento.HasValue)
         {
             throw ValidationExceptionFactory.Create("Fatura", "Não há itens para pagamento nesta fatura.");
         }

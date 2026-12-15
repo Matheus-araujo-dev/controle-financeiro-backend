@@ -26,6 +26,13 @@ public sealed record ToolContext(
     /// modelo cliente confirme a própria escrita logo em seguida (R2-BE-34).
     /// </summary>
     public TimeSpan EsperaMinimaConfirmacao { get; init; } = TimeSpan.Zero;
+
+    /// <summary>
+    /// Escopo da API key que autenticou a chamada (null quando é usuário logado).
+    /// Permite liberar uma ferramenta de administrador só para chave de escrita,
+    /// sem promover o papel do membro (ex.: gerenciar_categoria).
+    /// </summary>
+    public string? EscopoApiKey { get; init; }
 }
 
 public interface IFinanceTool

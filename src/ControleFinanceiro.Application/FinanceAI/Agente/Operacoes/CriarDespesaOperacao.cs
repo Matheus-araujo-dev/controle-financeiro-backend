@@ -50,7 +50,8 @@ public sealed class CriarDespesaOperacao(
         new("pago", TipoCampo.Booleano, "true se já foi pago (fora do cartão)."),
         new("observacao", TipoCampo.Texto, "Observação livre."),
         new("forcarProximaFatura", TipoCampo.Booleano, "true para lançar na próxima fatura quando a da data da compra já estiver paga/fechada."),
-        new(PlanejadorLancamento.CampoCadastrar("recebedor"), TipoCampo.Booleano, "true para cadastrar o recebedor informado como novo fornecedor.")
+        new(PlanejadorLancamento.CampoCadastrar("recebedor"), TipoCampo.Booleano, "true para cadastrar o recebedor informado como novo fornecedor."),
+        .. RecorrenciaOperacao.Campos
     ];
 
     public async Task<PlanoOperacao> PlanejarAsync(DadosOperacao dados, ToolContext contexto, CancellationToken cancellationToken)
@@ -156,6 +157,8 @@ public sealed class CriarDespesaOperacao(
             new Padrao(membroPadrao, OrigemValor.Cadastro),
             new Padrao(sugestao.PagadorId, OrigemValor.Historico));
 
+        var recorrencia = RecorrenciaOperacao.Planejar(plano, dados, forma is { EhCartao: true } ? data : vencimento, parcelas);
+
         plano.AdicionarPendencias(dados.ErrosFormato);
         if (!plano.Pronto || recebedor is null || categoria is null || forma is null || valor is null || descricao is null || forcarProximaFatura is null)
             return plano;
@@ -182,7 +185,7 @@ public sealed class CriarDespesaOperacao(
             Descricao: descricao,
             Observacao: observacao,
             Rateios: [new RateioRequest(categoria.Id, valor.Value)],
-            Recorrencia: null,
+            Recorrencia: recorrencia,
             DataCompra: forma.EhCartao ? data : null,
             ForcarProximaFatura: forcarProximaFatura.Value);
 
@@ -226,7 +229,10 @@ public sealed class CriarDespesaOperacao(
             cartao = conta.CartaoNome,
             faturaCompetencia = conta.CompetenciaFaturaCartao,
             contaBancaria = conta.ContaBancariaNome,
-            liquidada = conta.DataLiquidacao.HasValue
+            liquidada = conta.DataLiquidacao.HasValue,
+            recorrencia = conta.Recorrencia is { } regra
+                ? (object)new { id = regra.Id, diaVencimento = regra.DiaOrdemMensal, dataInicio = regra.DataInicio, dataFim = regra.DataFim, ativa = regra.Ativa }
+                : null
         };
     }
 

@@ -231,7 +231,8 @@ public sealed class McpServidor(
         return new ToolContext(familiaId, usuarioId, papel, nomeFamilia, FileService: fileService)
         {
             TurnoId = requisicao.TurnoId,
-            EsperaMinimaConfirmacao = EsperaMinimaConfirmacao
+            EsperaMinimaConfirmacao = EsperaMinimaConfirmacao,
+            EscopoApiKey = currentUser.AutenticadoPorApiKey ? currentUser.EscopoApiKey : null
         };
     }
 

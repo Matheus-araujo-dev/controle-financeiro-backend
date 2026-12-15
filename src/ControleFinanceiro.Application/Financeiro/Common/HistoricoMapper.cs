@@ -40,18 +40,43 @@ public static class HistoricoMapper
         "ValorOriginal", "ValorDesconto", "ValorJuros", "ValorMulta", "ValorLiquido", "ValorPago",
     };
 
-    public static IReadOnlyList<HistoricoEntradaResponse> Mapear(IReadOnlyList<AuditEntryDto> entries)
-        => entries.Select(Mapear).ToList();
+    /// <summary>Marcador usado quando o autor é um processo automático (ex.: API key de escopo Worker).</summary>
+    public const string AutorSistema = "system";
+
+    /// <summary>
+    /// Mapeia as entradas da trilha (mais recentes primeiro). <paramref name="nomesAutores"/> traduz o
+    /// identificador gravado em ExecutedBy (e-mail ou Id de usuário/API key) para um nome legível.
+    /// </summary>
+    public static IReadOnlyList<HistoricoEntradaResponse> Mapear(
+        IReadOnlyList<AuditEntryDto> entries,
+        IReadOnlyDictionary<string, string>? nomesAutores = null)
+        => entries
+            .OrderByDescending(e => e.OccurredAtUtc)
+            .Select(e => Mapear(e, nomesAutores))
+            .ToList();
 
     public static HistoricoEntradaResponse Mapear(AuditEntryDto entry)
+        => Mapear(entry, null);
+
+    public static HistoricoEntradaResponse Mapear(
+        AuditEntryDto entry,
+        IReadOnlyDictionary<string, string>? nomesAutores)
     {
         var acao = InferirAcao(entry);
         var alteracoes = ExtrairAlteracoes(entry);
         var regraId = ExtrairRegraRecorrenciaId(entry);
 
-        var realizadoPor = string.IsNullOrWhiteSpace(entry.ExecutedBy) || entry.ExecutedBy == "system"
+        var autor = entry.ExecutedBy?.Trim();
+        if (!string.IsNullOrWhiteSpace(autor)
+            && nomesAutores != null
+            && nomesAutores.TryGetValue(autor, out var nome))
+        {
+            autor = nome;
+        }
+
+        var realizadoPor = string.IsNullOrWhiteSpace(autor) || autor == AutorSistema
             ? (regraId.HasValue ? "Recorrência automática" : "Sistema")
-            : entry.ExecutedBy;
+            : autor;
 
         return new HistoricoEntradaResponse(
             entry.Id,

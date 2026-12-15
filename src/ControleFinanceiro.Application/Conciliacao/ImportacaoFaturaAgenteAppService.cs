@@ -12,25 +12,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Conciliacao;
 
-/// <summary>
-/// Opções por item informadas pelo usuário/agente na importação, espelhando a tela de revisão:
-/// quando presentes, sobrepõem sugestão da IA, memória do estabelecimento e padrões da conversa.
-/// </summary>
-public sealed record OpcoesItemFaturaAgente(
-    Guid? RecebedorId = null,
-    Guid? PagadorId = null,
-    IReadOnlyList<RateioRequest>? Rateios = null,
-    RecorrenciaConfigRequest? Recorrencia = null,
-    ReembolsoFaturaConfig? Reembolso = null,
-    bool? Aprender = null,
-    IReadOnlyList<string>? CamposParaAprender = null,
-    string? Descricao = null,
-    string? Observacao = null,
-    IReadOnlyList<Guid>? PagadoresAdicionaisIds = null,
-    IReadOnlyList<decimal>? ValoresPorPagador = null);
-
-public sealed record ItemFaturaAgente(CsvFaturaItem Item, string Chave, bool ImportarMesmoSeDuplicata = false,
-    OpcoesItemFaturaAgente? Opcoes = null);
+public sealed record ItemFaturaAgente(CsvFaturaItem Item, string Chave, bool ImportarMesmoSeDuplicata = false);
 
 public sealed record SugestaoPreviaFaturaAgente(string? Descricao, string? Categoria, string? Recebedor,
     string? Pagador, double Confianca, string Origem,
@@ -182,7 +164,6 @@ public sealed class ImportacaoFaturaAgenteAppService(
         var pagadorPadraoId = cartao.PagadorPadraoId ?? await PagadorUnicoAsync(ct);
         var membros = await PagadorSugeridoFatura.CarregarMembrosPadraoAsync(db,
             itensSessao.Values.SelectMany(x => PagadorSugeridoFatura.ContasDoItem(x.Preferencias, x.Sugestao))
-                .Concat(itens.SelectMany(x => x.Opcoes?.Rateios?.Select(r => r.ContaGerencialId) ?? []))
                 .Concat(contaGerencialPadraoId.HasValue ? [contaGerencialPadraoId.Value] : []), ct);
 
         int duplicadas = 0, possiveis = 0, fechada = 0;
@@ -222,8 +203,6 @@ public sealed class ImportacaoFaturaAgenteAppService(
             var sugestao = sugestaoBruta is { BaixaConfianca: true }
                 ? sugestaoBruta with { RecebedorId = null, PagadorId = null, ContaGerencialId = null }
                 : sugestaoBruta;
-            var opcoes = item.Opcoes;
-            var rateiosInformados = opcoes?.Rateios is { Count: > 0 } ? opcoes.Rateios : null;
             var contaPadrao = sugestao?.ContaGerencialId ?? contaGerencialPadraoId;
             // Rateio memorizado só vale se a IA não escolheu outra categoria única para o item.
             var rateiosMemoria = sugestao?.ContaGerencialId is { } categoriaIa
@@ -232,46 +211,39 @@ public sealed class ImportacaoFaturaAgenteAppService(
                 ? null : preferencias?.Rateios;
             // Pagador: o da conversa; senão a mesma ordem da tela (memória, membro padrão da conta
             // gerencial usada, sugestão, padrão do cartão ou único pagador).
-            IReadOnlyCollection<Guid> contasDoItem = rateiosInformados is not null
-                ? rateiosInformados.Select(x => x.ContaGerencialId).Distinct().ToArray()
-                : rateiosMemoria is { Count: > 0 } rateiosUsados
-                    ? rateiosUsados.Select(x => x.ContaGerencialId).Distinct().ToArray()
-                    : contaPadrao.HasValue ? [contaPadrao.Value] : [];
-            var pagador = opcoes?.PagadorId ?? pagadorId ?? PagadorSugeridoFatura.Resolver(preferencias?.PagadorId,
+            IReadOnlyCollection<Guid> contasDoItem = rateiosMemoria is { Count: > 0 } rateiosUsados
+                ? rateiosUsados.Select(x => x.ContaGerencialId).Distinct().ToArray()
+                : contaPadrao.HasValue ? [contaPadrao.Value] : [];
+            var pagador = pagadorId ?? PagadorSugeridoFatura.Resolver(preferencias?.PagadorId,
                 PagadorSugeridoFatura.MembroComum(contasDoItem, membros), sugestao?.PagadorId, pagadorPadraoId).PagadorId;
             if (pagador is null)
             {
                 erros.Add($"\"{item.Item.Descricao}\": informe o pagador (pagadorNome) ou defina o pagador padrão do cartão.");
                 continue;
             }
-            var recebedor = opcoes?.RecebedorId ?? sugestao?.RecebedorId ?? preferencias?.RecebedorId ?? recebedorPadraoId;
+            var recebedor = sugestao?.RecebedorId ?? preferencias?.RecebedorId ?? recebedorPadraoId;
             if (recebedor is null)
             {
                 erros.Add($"\"{item.Item.Descricao}\": a IA não identificou o recebedor; informe recebedorNome.");
                 continue;
             }
-            if (rateiosInformados is null && rateiosMemoria is not { Count: > 0 } && contaPadrao is null)
+            if (rateiosMemoria is not { Count: > 0 } && contaPadrao is null)
             {
                 erros.Add($"\"{item.Item.Descricao}\": a IA não identificou a categoria; informe contaGerencialNome.");
                 continue;
             }
 
-            var descricao = opcoes?.Descricao ?? sugestao?.Descricao ?? preferencias?.Descricao ?? naSessao.DescricaoOriginal;
+            var descricao = sugestao?.Descricao ?? preferencias?.Descricao ?? naSessao.DescricaoOriginal;
             criar.Add(new ItemLoteFaturaRequest(itemId, AcaoLoteFatura.Criar, Criar: new CriarItemFaturaRequest(
                 descricao.Length > 200 ? descricao[..200] : descricao,
                 recebedor.Value,
                 pagador,
                 formaPagamentoId,
-                rateiosInformados ?? Ratear(rateiosMemoria, contaPadrao ?? rateiosMemoria![0].ContaGerencialId, naSessao.Valor),
-                Recorrencia: opcoes?.Recorrencia,
-                Reembolso: opcoes?.Reembolso,
-                Observacao: opcoes?.Observacao ?? "Importação de fatura",
-                // Sem pedido explícito, a importação pelo agente não aprende (a decisão foi da IA);
-                // com aprender/campos informados, vale o mesmo aprendizado da tela.
-                Aprender: opcoes?.Aprender ?? (opcoes?.CamposParaAprender is not null),
-                CamposParaAprender: opcoes?.CamposParaAprender,
-                PagadoresAdicionaisIds: opcoes?.PagadoresAdicionaisIds,
-                ValoresPorPagador: opcoes?.ValoresPorPagador)));
+                Ratear(rateiosMemoria, contaPadrao ?? rateiosMemoria![0].ContaGerencialId, naSessao.Valor),
+                Recorrencia: null,
+                Reembolso: null,
+                Observacao: "Importação de fatura",
+                Aprender: false)));
         }
 
         var criadas = 0;

@@ -39,12 +39,18 @@ public sealed class ResolvedorArgumentos(IReferenciaResolver resolver)
             ["contaBancariaPagamentoPadraoId"] = TipoReferencia.ContaBancaria,
             ["cartaoId"] = TipoReferencia.Cartao,
             ["cartaoIds"] = TipoReferencia.Cartao,
-            ["formaPagamentoId"] = TipoReferencia.FormaPagamento,
-            ["contaGerencialContrariaId"] = TipoReferencia.Categoria,
-            ["recebedorPadraoFaturaId"] = TipoReferencia.Pessoa,
-            ["pagadorPadraoId"] = TipoReferencia.Pessoa,
-            ["formaPagamentoPadraoFaturaId"] = TipoReferencia.FormaPagamento
+            ["formaPagamentoId"] = TipoReferencia.FormaPagamento
         };
+
+    /// <summary>
+    /// Campos que identificam o próprio cadastro (gerenciar/ativar/excluir) ou filtram busca
+    /// histórica: neles o inativo resolve pelo nome. Nos campos de lançamento
+    /// (pagadorId, recebedorId, contaGerencialId etc.) o inativo é recusado.
+    /// </summary>
+    private static readonly HashSet<string> CamposIdentidade = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "pessoaId", "categoriaId", "contaBancariaId", "cartaoId", "formaPagamentoId"
+    };
 
     public async Task<ResultadoResolucaoArgumentos> ResolverAsync(JsonObject entrada, CancellationToken cancellationToken)
     {
@@ -52,12 +58,12 @@ public sealed class ResolvedorArgumentos(IReferenciaResolver resolver)
         var pendencias = new List<PendenciaCampo>();
         var ambiguo = false;
 
-        async Task<string?> ResolverTermoAsync(string caminho, TipoReferencia tipo, string termo)
+        async Task<string?> ResolverTermoAsync(string caminho, TipoReferencia tipo, string termo, bool permitirInativo)
         {
             if (string.IsNullOrWhiteSpace(termo) || Guid.TryParse(termo, out _))
                 return null;
 
-            var resultado = await resolver.ResolverAsync(tipo, termo, cancellationToken);
+            var resultado = await resolver.ResolverAsync(tipo, termo, cancellationToken, permitirInativo);
             if (resultado is { Status: StatusResolucao.Resolvida, Item: not null })
             {
                 resolvidas.Add(new ReferenciaResolvidaInfo(caminho, termo, resultado.Item.Id.ToString(), resultado.Item.Nome));
@@ -70,9 +76,12 @@ public sealed class ResolvedorArgumentos(IReferenciaResolver resolver)
                 caminho,
                 resultado.Status == StatusResolucao.Ambigua
                     ? $"'{termo}' corresponde a mais de uma {descricao}. Pergunte ao usuário qual delas."
-                    : resultado.Candidatos.Count > 0
-                        ? $"Nenhuma {descricao} chamada '{termo}'. Talvez seja uma destas."
-                        : $"Nenhuma {descricao} chamada '{termo}'. Consulte carregar_contexto para ver as opções.",
+                    : resultado.Status == StatusResolucao.Inativa
+                        ? $"A {descricao} '{resultado.Item?.Nome ?? termo}' está inativa e não pode ser usada em lançamentos. " +
+                          "Pergunte ao usuário se quer reativá-la no cadastro ou usar outra opção ativa."
+                        : resultado.Candidatos.Count > 0
+                            ? $"Nenhuma {descricao} chamada '{termo}'. Talvez seja uma destas."
+                            : $"Nenhuma {descricao} chamada '{termo}'. Consulte carregar_contexto para ver as opções.",
                 resultado.Candidatos.Select(c => c.ComoOpcao()).ToList()));
             return null;
         }
@@ -89,7 +98,7 @@ public sealed class ResolvedorArgumentos(IReferenciaResolver resolver)
                         {
                             if (valor is JsonValue v && v.TryGetValue<string>(out var termo))
                             {
-                                var id = await ResolverTermoAsync(caminhoFilho, tipo, termo);
+                                var id = await ResolverTermoAsync(caminhoFilho, tipo, termo, CamposIdentidade.Contains(chave));
                                 if (id is not null) obj[chave] = id;
                             }
                             else if (valor is JsonArray lista)
@@ -98,7 +107,7 @@ public sealed class ResolvedorArgumentos(IReferenciaResolver resolver)
                                 {
                                     if (lista[i] is JsonValue item && item.TryGetValue<string>(out var termoItem))
                                     {
-                                        var id = await ResolverTermoAsync($"{caminhoFilho}[{i}]", tipo, termoItem);
+                                        var id = await ResolverTermoAsync($"{caminhoFilho}[{i}]", tipo, termoItem, CamposIdentidade.Contains(chave));
                                         if (id is not null) lista[i] = id;
                                     }
                                 }

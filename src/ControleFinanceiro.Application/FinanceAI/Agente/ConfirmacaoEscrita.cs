@@ -14,6 +14,17 @@ namespace ControleFinanceiro.Application.FinanceAI.Agente;
 public interface IFerramentaComConfirmacaoPropria;
 
 /// <summary>
+/// Ferramenta de escrita genérica cujos efeitos são todos no banco: antes de emitir o
+/// código de confirmação, o executor simula a execução inteira com rollback
+/// (<see cref="Common.Persistence.ISimulacaoEscrita"/>), de modo que operação inválida
+/// (validação/bloqueio do AppService da tela) é recusada na primeira chamada — o usuário
+/// nunca confirma um resumo que ainda vai falhar. Ferramenta com efeito externo
+/// (LLM/fila, arquivo, envio) NÃO implementa: o rollback não desfaz o efeito, e a
+/// validação completa dela continua na execução confirmada.
+/// </summary>
+public interface IFerramentaComSimulacaoPrevia;
+
+/// <summary>
 /// Protocolo de confirmação garantido por código para toda ferramenta que grava
 /// (tudo o que não está em <see cref="FerramentasSomenteLeitura"/>): a primeira
 /// chamada nunca grava, devolve "aguardando_confirmacao" com o resumo dos
@@ -31,7 +42,7 @@ public static class ConfirmacaoEscrita
     private const string Protocolo =
         " ESCRITA COM CONFIRMAÇÃO: a primeira chamada não grava nada e devolve \"aguardando_confirmacao\" com um resumo " +
         "e o código em \"confirmacao\". Mostre o resumo ao usuário, peça um \"sim\" explícito e só então chame de novo " +
-        "com os MESMOS argumentos e o código.";
+        "com os MESMOS argumentos e o código. Argumentos inválidos são recusados já na primeira chamada, sem código.";
 
     private const int MaximoValorResumo = 200;
 
@@ -42,12 +53,13 @@ public static class ConfirmacaoEscrita
     public static string Descricao(IFinanceTool ferramenta) =>
         Exige(ferramenta) ? ferramenta.Description + Protocolo : ferramenta.Description;
 
-    /// <summary>Schema enviado ao modelo/cliente MCP (com o campo "confirmacao", se a ferramenta grava).</summary>
+    /// <summary>
+    /// Schema enviado ao modelo/cliente MCP: com o campo "confirmacao" (se a ferramenta
+    /// grava) e "additionalProperties": false em todo objeto com campos declarados —
+    /// campo fora do schema é recusado pelo servidor, não ignorado em silêncio.
+    /// </summary>
     public static string Schema(IFinanceTool ferramenta)
     {
-        if (!Exige(ferramenta))
-            return ferramenta.InputSchema;
-
         JsonObject esquema;
         try
         {
@@ -55,6 +67,8 @@ public static class ConfirmacaoEscrita
         }
         catch (JsonException)
         {
+            if (!Exige(ferramenta))
+                return ferramenta.InputSchema;
             esquema = new JsonObject();
         }
 
@@ -65,13 +79,34 @@ public static class ConfirmacaoEscrita
             esquema["properties"] = propriedades;
         }
 
-        propriedades[CampoConfirmacao] = new JsonObject
+        if (Exige(ferramenta))
         {
-            ["type"] = "string",
-            ["description"] = "Código devolvido em \"aguardando_confirmacao\". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo."
-        };
+            propriedades[CampoConfirmacao] = new JsonObject
+            {
+                ["type"] = "string",
+                ["description"] = "Código devolvido em \"aguardando_confirmacao\". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo."
+            };
+        }
 
+        FecharObjetos(esquema);
         return esquema.ToJsonString(AgenteJson.Opcoes);
+    }
+
+    private static void FecharObjetos(JsonNode? no)
+    {
+        switch (no)
+        {
+            case JsonObject objeto:
+                if (objeto["properties"] is JsonObject)
+                    objeto["additionalProperties"] = false;
+                foreach (var (_, valor) in objeto)
+                    FecharObjetos(valor);
+                break;
+            case JsonArray lista:
+                foreach (var item in lista)
+                    FecharObjetos(item);
+                break;
+        }
     }
 
     /// <summary>Retira o código de confirmação dos argumentos (a ferramenta nunca o recebe).</summary>
@@ -119,11 +154,10 @@ public static class ConfirmacaoEscrita
         var sb = new StringBuilder();
         foreach (var (campo, valor) in argumentos.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
-            // Null explícito é "limpar o campo" (paridade com apagar na tela): o resumo
-            // precisa mostrar, senão o usuário confirma sem ver o que será apagado.
-            var exibicao = valor is null
-                ? "(limpar)"
-                : resolvidas.FirstOrDefault(r => r.Campo == campo)?.Nome ?? Exibir(valor);
+            if (valor is null)
+                continue;
+
+            var exibicao = resolvidas.FirstOrDefault(r => r.Campo == campo)?.Nome ?? Exibir(valor);
             sb.Append("• ").Append(campo).Append(": ").Append(exibicao).AppendLine();
         }
 
@@ -135,8 +169,6 @@ public static class ConfirmacaoEscrita
         var texto = valor is JsonValue v && v.GetValueKind() == JsonValueKind.String
             ? v.GetValue<string>()
             : valor.ToJsonString(AgenteJson.Opcoes);
-        if (string.IsNullOrWhiteSpace(texto))
-            return "(limpar)";
         return texto.Length > MaximoValorResumo ? texto[..MaximoValorResumo] + "…" : texto;
     }
 
@@ -144,9 +176,8 @@ public static class ConfirmacaoEscrita
     internal static string Canonizar(JsonNode? no) => no switch
     {
         null => "null",
-        // Null explícito (limpar campo) entra na impressão: omitir o campo e limpar
-        // são intenções diferentes e não podem compartilhar o mesmo código.
         JsonObject obj => "{" + string.Join(",", obj
+            .Where(p => p.Value is not null)
             .OrderBy(p => p.Key, StringComparer.Ordinal)
             .Select(p => JsonSerializer.Serialize(p.Key) + ":" + Canonizar(p.Value))) + "}",
         JsonArray arr => "[" + string.Join(",", arr.Select(Canonizar)) + "]",

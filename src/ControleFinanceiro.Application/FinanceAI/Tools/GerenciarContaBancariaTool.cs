@@ -7,10 +7,10 @@ using ControleFinanceiro.SharedKernel.Abstractions;
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 /// <summary>Adaptador do agente para contas bancárias: delega ao <see cref="ContaBancariaAppService"/> (ARQ-01).</summary>
-public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, IClock clock) : IFinanceTool
+public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_conta_bancaria";
-    public string Description => "Gerencia contas bancárias: criar nova ou atualizar existente, inclusive ícone e cor, como na tela. Na atualização, campo omitido mantém o atual e null ou \"\" limpa campo anulável. As contas cadastradas vêm em carregar_contexto.";
+    public string Description => "Gerencia contas bancárias: criar nova ou atualizar existente. As contas cadastradas vêm em carregar_contexto.";
     public string InputSchema => """
         {
           "type": "object",
@@ -25,9 +25,7 @@ public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, I
             "saldoInicial":                { "type": "number",  "description": "Saldo inicial em reais" },
             "dataSaldoInicial":            { "type": "string",  "description": "Data do saldo inicial YYYY-MM-DD (padrão: hoje)" },
             "limiteCartoesCompartilhado":  { "type": "number",  "description": "Limite compartilhado de cartões (opcional)" },
-            "ativo":                       { "type": "boolean", "description": "Se a conta está ativa (padrão: true)" },
-            "icone":                       { "type": "string",  "description": "Ícone do banco (opcional; null limpa na atualização)" },
-            "cor":                         { "type": "string",  "description": "Cor da conta (opcional; null limpa na atualização)" }
+            "ativo":                       { "type": "boolean", "description": "Se a conta está ativa (padrão: true)" }
           },
           "required": ["acao"]
         }
@@ -55,9 +53,7 @@ public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, I
             args.Decimal("saldoInicial") ?? 0m,
             args.Data("dataSaldoInicial") ?? DataReferencia.Hoje(clock),
             args.Decimal("limiteCartoesCompartilhado", 0),
-            args.Booleano("ativo") ?? true,
-            args.Texto("icone"),
-            args.Texto("cor")), ct);
+            args.Booleano("ativo") ?? true), ct);
 
         return RespostaFerramenta.Sucesso($"Conta bancária '{conta.Nome}' criada com sucesso.", new { contaBancariaId = conta.Id });
     }
@@ -85,15 +81,15 @@ public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, I
         var conta = await contas.AtualizarAsync(id, new AtualizarContaBancariaRequest(
             args.Texto("nome") ?? atual.Nome,
             args.Texto("banco") ?? atual.Banco,
-            args.OuAtual("agencia", atual.Agencia, () => args.Texto("agencia")),
-            args.OuAtual("numeroConta", atual.NumeroConta, () => args.Texto("numeroConta")),
-            args.OuAtual("tipoConta", atual.TipoConta, () => args.Texto("tipoConta")),
+            args.Texto("agencia") ?? atual.Agencia,
+            args.Texto("numeroConta") ?? atual.NumeroConta,
+            args.Texto("tipoConta") ?? atual.TipoConta,
             saldoInicial,
             dataSaldoInicial,
-            args.OuAtual("limiteCartoesCompartilhado", atual.LimiteCartoesCompartilhado, () => args.Decimal("limiteCartoesCompartilhado", 0)),
+            args.Decimal("limiteCartoesCompartilhado", 0) ?? atual.LimiteCartoesCompartilhado,
             args.Booleano("ativo") ?? atual.Ativo,
-            args.OuAtual("icone", atual.Icone, () => args.Texto("icone")),
-            args.OuAtual("cor", atual.Cor, () => args.Texto("cor"))), ct);
+            atual.Icone,
+            atual.Cor), ct);
 
         return conta is null
             ? RespostaFerramenta.NaoEncontrado("contaBancariaId", "Conta bancária não encontrada.")

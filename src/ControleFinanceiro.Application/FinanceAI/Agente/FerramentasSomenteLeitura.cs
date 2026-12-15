@@ -13,6 +13,7 @@ public static class FerramentasSomenteLeitura
     {
         "carregar_contexto",
         "descrever_operacoes",
+        "consultar_manual",
         "buscar_agenda",
         "buscar_alertas",
         "buscar_configuracao_alertas",

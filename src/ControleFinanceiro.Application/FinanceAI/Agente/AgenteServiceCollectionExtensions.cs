@@ -26,6 +26,7 @@ public static class AgenteServiceCollectionExtensions
 
         services.AddScoped<IFinanceTool, CarregarContextoTool>();
         services.AddScoped<IFinanceTool, DescreverOperacoesTool>();
+        services.AddScoped<IFinanceTool, ConsultarManualTool>();
         AdicionarOperacaoComoFerramenta<CriarDespesaOperacao>(services);
         AdicionarOperacaoComoFerramenta<CriarReceitaOperacao>(services);
         AdicionarOperacaoComoFerramenta<LiquidarLancamentoOperacao>(services);

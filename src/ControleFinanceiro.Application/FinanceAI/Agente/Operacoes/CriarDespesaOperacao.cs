@@ -55,7 +55,7 @@ public sealed class CriarDespesaOperacao(
         new("contaBancaria", TipoCampo.Referencia, "Conta bancária de onde saiu/sairá o dinheiro (necessária se já foi pago fora do cartão)."),
         new("pagador", TipoCampo.Referencia, "Membro da família responsável pelo gasto (um só; para dividir use 'divisaoEntrePagadores')."),
         new(PlanejadorLancamento.CampoDivisao, TipoCampo.Lista,
-            "Divisão do gasto entre pagadores (membros da família): lista de {pagador, valor} somando o valor total, {pagador, percentual} somando 100%, ou só {pagador} para dividir igualmente. Informe também 'modoDivisao'.",
+            "Divisão do gasto entre pagadores (membros da família): lista de {pagador, valor} somando o valor total, {pagador, percentual} somando 100%, ou só {pagador} para dividir igualmente. Informe também 'modoDivisao' (\"unica\" para gasto compartilhado que é uma conta só; \"cada\" só se cada um tem a própria conta).",
             Itens: PlanejadorLancamento.ItensDivisao("Membro da família responsável")),
         PlanejadorLancamento.CampoModo("pagador"),
         new("data", TipoCampo.Data, "Data da compra/emissão (padrão: hoje). Aceita 'hoje', 'ontem', dd/MM/aaaa."),
@@ -250,6 +250,8 @@ public sealed class CriarDespesaOperacao(
             plano.Avisar("Com divisão entre pagadores, o vínculo com a conta de origem fica na conta do primeiro pagador, como na tela.");
 
         var recorrencia = RecorrenciaOperacao.Planejar(plano, dados, forma is { EhCartao: true } ? data : vencimento, parcelas);
+        PlanejadorLancamento.ValidarRecorrenciaComDivisao(plano, dados, modoDivisao,
+            recorrencia is not null || dados.Booleano("recorrente") == true, "criar_lancamento");
         var codigoPagamento = CodigoPagamentoOperacao.Planejar(plano, dados);
         var codigosPorCompetencia = CodigoPagamentoOperacao.PlanejarCompetencias(plano, dados, recorrencia is not null);
 

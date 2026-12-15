@@ -11,6 +11,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="FinanceAI/Manual/Conteudo/*.md" LogicalName="ControleFinanceiro.Application.FinanceAI.Manual.Conteudo.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="ControleFinanceiro.Application.Tests" />
   </ItemGroup>
 

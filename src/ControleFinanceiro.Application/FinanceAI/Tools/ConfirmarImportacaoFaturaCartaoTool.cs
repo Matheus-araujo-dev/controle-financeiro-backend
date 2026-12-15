@@ -18,7 +18,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// </summary>
 public sealed class ConfirmarImportacaoFaturaCartaoTool(
     ImportacaoFaturaAgenteAppService importacao,
-    PessoaAppService pessoas,
+    PessoaAvulsaAppService avulsas,
     IReferenciaResolver referencias) : IFinanceTool
 {
     public string Name => "confirmar_importacao_fatura";
@@ -29,7 +29,7 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
           "properties": {
             "cartaoNome": { "type": "string", "description": "Nome do cartão (ex: 'Mercado Pago')" },
             "dataVencimentoFatura": { "type": "string", "description": "Data de vencimento da fatura DD/MM/YYYY" },
-            "recebedorNome": { "type": "string", "description": "Opcional: recebedor padrão (fornecedor) só para itens que memória e IA não resolverem. Se não existir, será criado." },
+            "recebedorNome": { "type": "string", "description": "Opcional: recebedor padrão (fornecedor) só para itens que memória e IA não resolverem. Se não existir, vira pessoa avulsa." },
             "contaGerencialNome": { "type": "string", "description": "Opcional: conta gerencial padrão só para itens que memória e IA não categorizarem." },
             "pagadorNome": { "type": "string", "description": "Nome do pagador (quem arca com as compras). Opcional: sem ele vale o pagador memorizado do estabelecimento, o pagador padrão do cartão ou o único pagador da família." },
             "itens": {
@@ -184,15 +184,13 @@ public sealed class ConfirmarImportacaoFaturaCartaoTool(
             candidatos = resolucao.Candidatos.Select(c => c.Nome).ToArray()
         });
 
+    /// <summary>Recebedor desconhecido vira pessoa AVULSA (nunca cadastrada), reaproveitada pelo nome.</summary>
     private async Task<Guid> CriarRecebedorAsync(string nome, CancellationToken ct)
     {
-        var nova = await pessoas.CriarAsync(
-            new CriarPessoaRequest(
-                nome.Trim(), PessoaTipo.Juridica, null, null, null,
-                "Criado automaticamente pela importação via agente IA", [],
-                EhPagador: false, EhRecebedor: true),
-            ct);
+        var avulsa = await avulsas.ObterOuCriarAsync(
+            nome.Trim(), comoPagador: false, comoRecebedor: true, Domain.Cadastros.Pessoas.TipoPessoa.Juridica,
+            "Registrada pela importação de fatura via agente IA", ct);
         referencias.Invalidar(TipoReferencia.Pessoa);
-        return nova.Id;
+        return avulsa.Id;
     }
 }

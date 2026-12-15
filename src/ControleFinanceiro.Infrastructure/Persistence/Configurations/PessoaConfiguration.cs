@@ -34,6 +34,16 @@ public sealed class PessoaConfiguration : IEntityTypeConfiguration<Pessoa>
         builder.Property(x => x.Observacao)
             .HasMaxLength(1000);
 
+        // Situação (Cadastrada/Avulsa/Arquivada); a migration preenche a partir de Ativo.
+        builder.Property(x => x.Status)
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .IsRequired()
+            .HasDefaultValue(StatusPessoa.Cadastrada)
+            .HasSentinel(StatusPessoa.Cadastrada);
+        builder.Ignore(x => x.EhAvulsa);
+        builder.HasIndex("FamiliaId", "Status");
+
         builder.Property(x => x.EhPagador).IsRequired().HasDefaultValue(true);
         builder.Property(x => x.EhRecebedor).IsRequired().HasDefaultValue(true);
 

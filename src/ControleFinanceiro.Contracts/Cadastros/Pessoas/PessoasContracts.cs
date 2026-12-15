@@ -8,6 +8,14 @@ public enum PessoaTipo
     Juridica = 2
 }
 
+/// <summary>Situação da pessoa: Cadastrada (permanente), Avulsa (criada por nome num lançamento) ou Arquivada.</summary>
+public enum PessoaStatus
+{
+    Cadastrada = 1,
+    Avulsa = 2,
+    Arquivada = 3
+}
+
 public enum PessoaChavePixTipo
 {
     CpfCnpj = 1,
@@ -25,6 +33,15 @@ public sealed record PessoaListQueryRequest : ListQueryRequest
     public IReadOnlyList<PessoaTipo>? TiposPessoa { get; init; }
 
     public bool? Ativo { get; init; }
+
+    /// <summary>Filtro multi-select por situação (Cadastrada, Avulsa, Arquivada).</summary>
+    public IReadOnlyList<PessoaStatus>? Status { get; init; }
+
+    /// <summary>
+    /// false esconde as avulsas (lista do cadastro); omitido mantém o comportamento antigo (todas).
+    /// Filtrar por Status=Avulsa sempre as inclui.
+    /// </summary>
+    public bool? IncluirAvulsas { get; init; }
 
     public bool? EhPagador { get; init; }
 
@@ -45,7 +62,8 @@ public sealed record PessoaListSummaryResponse(
     int Ativos,
     int Inativos,
     int Fisicas,
-    int Juridicas);
+    int Juridicas,
+    int Avulsas = 0);
 
 public sealed record PessoaListResponse(
     IReadOnlyCollection<PessoaResumoResponse> Items,
@@ -103,7 +121,8 @@ public sealed record PessoaResumoResponse(
     bool EhPagador = true,
     bool EhRecebedor = true,
     Guid? ContaGerencialDespesaId = null,
-    Guid? ContaGerencialReceitaId = null);
+    Guid? ContaGerencialReceitaId = null,
+    PessoaStatus Status = PessoaStatus.Cadastrada);
 
 public sealed record PessoaDetalheResponse(
     Guid Id,
@@ -120,7 +139,59 @@ public sealed record PessoaDetalheResponse(
     bool EhPagador = true,
     bool EhRecebedor = true,
     Guid? ContaGerencialDespesaId = null,
-    Guid? ContaGerencialReceitaId = null);
+    Guid? ContaGerencialReceitaId = null,
+    PessoaStatus Status = PessoaStatus.Cadastrada);
+
+/// <summary>Usar um nome como pessoa avulsa: reaproveita a pessoa de mesmo nome (sem diferença de maiúsculas/acentos/espaços) ou cria uma avulsa.</summary>
+public sealed record UsarPessoaAvulsaRequest(
+    string Nome,
+    bool ComoPagador = false,
+    bool ComoRecebedor = true,
+    PessoaTipo? TipoPessoa = null);
+
+public sealed record PessoaAvulsaResponse(
+    Guid Id,
+    string Nome,
+    PessoaStatus Status,
+    bool Criada);
+
+public sealed record MesclarPessoaRequest(Guid DestinoId);
+
+/// <summary>O que a mesclagem move da avulsa (origem) para a pessoa de destino.</summary>
+public sealed record MesclagemPessoaResponse(
+    Guid OrigemId,
+    string OrigemNome,
+    Guid DestinoId,
+    string DestinoNome,
+    bool Simulado,
+    int ContasPagar,
+    int ContasReceber,
+    int Participacoes,
+    int Recorrencias,
+    int Planos,
+    int ComprasPlanejadas,
+    int ItensWhatsapp,
+    int CategoriasMembroPadrao,
+    int CartoesPadrao,
+    int ItensConciliacao,
+    int MemoriasEstabelecimento,
+    int ChavesPix,
+    int Total);
+
+/// <summary>Avulsa usada com frequência (3+ contas em 90 dias) e ainda não promovida.</summary>
+public sealed record SugestaoPromocaoPessoaResponse(
+    Guid Id,
+    string Nome,
+    int ContasUltimos90Dias,
+    int TotalContas);
+
+/// <summary>Pessoa sem uso recente que pode ser arquivada (revisão em lote).</summary>
+public sealed record PessoaInativaCandidataResponse(
+    Guid Id,
+    string Nome,
+    PessoaStatus Status,
+    DateOnly? UltimaContaEm,
+    int TotalContas);
 
 public sealed record PessoaResumoFinanceiroResponse(
     Guid PessoaId,

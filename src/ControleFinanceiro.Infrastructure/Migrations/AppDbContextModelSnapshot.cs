@@ -420,6 +420,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<Guid?>("ContaGerencialReceitaId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("ContasNaDispensaSugestao")
+                        .HasColumnType("integer");
+
                     b.Property<string>("CpfCnpj")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
@@ -462,6 +465,16 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Cadastrada");
+
+                    b.Property<DateTime?>("SugestaoPromocaoDispensadaEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Telefone")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
@@ -490,6 +503,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasIndex("FamiliaId", "ExcluidoEmUtc");
 
                     b.HasIndex("FamiliaId", "Nome");
+
+                    b.HasIndex("FamiliaId", "Status");
 
                     b.HasIndex("FamiliaId", "Ativo", "Nome");
 

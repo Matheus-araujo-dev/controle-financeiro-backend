@@ -40,6 +40,17 @@ public sealed class PessoaAppService(IAppDbContext dbContext, ControleFinanceiro
             consulta = consulta.Where(x => x.Ativo == query.Ativo.Value);
         }
 
+        var statusFiltro = (query.Status ?? []).Select(PessoaAvulsaAppService.MapearStatus).Distinct().ToArray();
+        if (statusFiltro.Length > 0)
+        {
+            consulta = consulta.Where(x => statusFiltro.Contains(x.Status));
+        }
+        else if (query.IncluirAvulsas == false)
+        {
+            // Lista do cadastro: avulsas ficam fora (aparecem na busca dos combos e no filtro por situação).
+            consulta = consulta.Where(x => x.Status != StatusPessoa.Avulsa);
+        }
+
         if (query.EhPagador.HasValue)
         {
             consulta = consulta.Where(x => x.EhPagador == query.EhPagador.Value);
@@ -76,7 +87,8 @@ public sealed class PessoaAppService(IAppDbContext dbContext, ControleFinanceiro
                 Total = g.Count(),
                 Ativos = g.Count(x => x.Ativo),
                 Fisicas = g.Count(x => x.TipoPessoa == TipoPessoa.Fisica),
-                Juridicas = g.Count(x => x.TipoPessoa == TipoPessoa.Juridica)
+                Juridicas = g.Count(x => x.TipoPessoa == TipoPessoa.Juridica),
+                Avulsas = g.Count(x => x.Status == StatusPessoa.Avulsa)
             })
             .SingleOrDefaultAsync(cancellationToken);
 
@@ -85,7 +97,8 @@ public sealed class PessoaAppService(IAppDbContext dbContext, ControleFinanceiro
             summaryRaw?.Ativos ?? 0,
             (summaryRaw?.Total ?? 0) - (summaryRaw?.Ativos ?? 0),
             summaryRaw?.Fisicas ?? 0,
-            summaryRaw?.Juridicas ?? 0);
+            summaryRaw?.Juridicas ?? 0,
+            summaryRaw?.Avulsas ?? 0);
 
         var totalItems = summary.Total;
 
@@ -103,6 +116,9 @@ public sealed class PessoaAppService(IAppDbContext dbContext, ControleFinanceiro
             "telefone" => query.SortDirection == SortDirection.Desc
                 ? consulta.OrderByDescending(x => x.Telefone).ThenByDescending(x => x.Nome)
                 : consulta.OrderBy(x => x.Telefone).ThenBy(x => x.Nome),
+            "status" => query.SortDirection == SortDirection.Desc
+                ? consulta.OrderByDescending(x => x.Status).ThenByDescending(x => x.Nome)
+                : consulta.OrderBy(x => x.Status).ThenBy(x => x.Nome),
             "ativo" => query.SortDirection == SortDirection.Desc
                 ? consulta.OrderByDescending(x => x.Ativo).ThenByDescending(x => x.Nome)
                 : consulta.OrderBy(x => x.Ativo).ThenBy(x => x.Nome),
@@ -127,7 +143,8 @@ public sealed class PessoaAppService(IAppDbContext dbContext, ControleFinanceiro
                 x.EhPagador,
                 x.EhRecebedor,
                 x.ContaGerencialDespesaId,
-                x.ContaGerencialReceitaId))
+                x.ContaGerencialReceitaId,
+                PessoaAvulsaAppService.MapearStatus(x.Status)))
             .ToArray();
 
         var paged = PagedResult<PessoaResumoResponse>.Create(items, query.Page, query.PageSize, totalItems);
@@ -484,7 +501,8 @@ public sealed class PessoaAppService(IAppDbContext dbContext, ControleFinanceiro
             pessoa.EhPagador,
             pessoa.EhRecebedor,
             pessoa.ContaGerencialDespesaId,
-            pessoa.ContaGerencialReceitaId);
+            pessoa.ContaGerencialReceitaId,
+            PessoaAvulsaAppService.MapearStatus(pessoa.Status));
     }
 
     private static IReadOnlyCollection<ChavePixPlano> MapearChavesPix(IReadOnlyCollection<PessoaChavePixRequest>? chavesPix)

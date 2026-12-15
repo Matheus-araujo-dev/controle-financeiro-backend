@@ -12,16 +12,17 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// Adaptador do agente para o cadastro de pessoas: converte os argumentos e delega ao
 /// <see cref="PessoaAppService"/> (mesmas regras da tela, sem cópia no agente — ARQ-01).
 /// </summary>
-public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
+public sealed class GerenciarPessoaTool(PessoaAppService pessoas, PessoaAvulsaAppService avulsas, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_pessoa";
-    public string Description => "Gerencia pessoas (fornecedores, clientes, responsáveis): criar, atualizar, ativar, inativar ou excluir (só sem nenhum vínculo; com vínculo, inative), inclusive as chaves Pix (chavesPix substitui a lista inteira; [] ou null remove todas). Na atualização, campo omitido mantém o atual e null ou \"\" limpa campo anulável (cpfCnpj, email, telefone, observacao, categorias padrão). Para buscar pessoas, use listar_pessoas.";
+    public string Description => "Gerencia pessoas (fornecedores, clientes, responsáveis): criar, atualizar, ativar, arquivar (= inativar) ou excluir (só sem nenhum vínculo; com vínculo, arquive); promover uma pessoa avulsa a cadastrada; mesclar uma avulsa noutra pessoa (move contas, recorrências, memórias e chaves; a confirmação mostra as contagens); dispensar a sugestão de promover uma avulsa. Inclui as chaves Pix (chavesPix substitui a lista inteira; [] ou null remove todas). Na atualização, campo omitido mantém o atual e null ou \"\" limpa campo anulável (cpfCnpj, email, telefone, observacao, categorias padrão). Para buscar pessoas, use listar_pessoas.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
-            "acao":                      { "type": "string",  "enum": ["criar", "atualizar", "ativar", "inativar", "excluir"], "description": "Ação a executar. Excluir só funciona sem nenhum vínculo (lançamentos etc.); com vínculo, use inativar." },
-            "pessoaId":                  { "type": "string",  "description": "ID ou nome exato da pessoa (obrigatório para atualizar/ativar/inativar/excluir)" },
+            "acao":                      { "type": "string",  "enum": ["criar", "atualizar", "ativar", "inativar", "arquivar", "excluir", "promover", "mesclar", "dispensar_sugestao"], "description": "Ação a executar. Excluir só funciona sem nenhum vínculo (lançamentos etc.); com vínculo, use arquivar. promover: avulsa vira cadastrada. mesclar: junta a avulsa (pessoaId) na pessoa destinoPessoaId. dispensar_sugestao: não sugerir promover esta avulsa por 90 dias e 3 novas contas." },
+            "pessoaId":                  { "type": "string",  "description": "ID ou nome exato da pessoa (obrigatório para todas as ações, menos criar). Em mesclar, é a avulsa que deixa de existir." },
+            "destinoPessoaId":           { "type": "string",  "description": "Só em mesclar: ID ou nome da pessoa que recebe os vínculos da avulsa." },
             "nome":                      { "type": "string",  "description": "Nome da pessoa" },
             "tipoPessoa":                { "type": "string",  "enum": ["fisica", "juridica"], "description": "Tipo: fisica ou juridica (padrão: fisica)" },
             "cpfCnpj":                   { "type": "string",  "description": "CPF ou CNPJ (opcional)" },
@@ -47,9 +48,12 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
             "criar" => await CriarAsync(args, cancellationToken),
             "atualizar" => await AtualizarAsync(args, cancellationToken),
             "ativar" => await DefinirAtivacaoAsync(args, true, cancellationToken),
-            "inativar" => await DefinirAtivacaoAsync(args, false, cancellationToken),
+            "inativar" or "arquivar" => await DefinirAtivacaoAsync(args, false, cancellationToken),
             "excluir" => await ExcluirAsync(args, cancellationToken),
-            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar", "ativar", "inativar", "excluir")
+            "promover" => await PromoverAsync(args, cancellationToken),
+            "mesclar" => await MesclarAsync(args, cancellationToken),
+            "dispensar_sugestao" => await DispensarSugestaoAsync(args, cancellationToken),
+            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar", "ativar", "inativar", "arquivar", "excluir", "promover", "mesclar", "dispensar_sugestao")
         };
     }
 
@@ -106,6 +110,51 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
             ? RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.")
             : RespostaFerramenta.Sucesso($"Pessoa '{pessoa.Nome}' atualizada com sucesso.",
                 new { pessoaId = pessoa.Id, chavesPix = DescreverChavesPix(pessoa) });
+    }
+
+    private async Task<string> PromoverAsync(ArgumentosFerramenta args, CancellationToken ct)
+    {
+        var pessoa = await avulsas.PromoverAsync(args.IdObrigatorio("pessoaId"), ct);
+        return pessoa is null
+            ? RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.")
+            : RespostaFerramenta.Sucesso($"Pessoa '{pessoa.Nome}' agora é cadastrada (todos os lançamentos continuam ligados a ela).",
+                new { pessoaId = pessoa.Id, status = pessoa.Status.ToString() });
+    }
+
+    /// <summary>
+    /// Mesclagem: a primeira chamada (simulada pelo protocolo de confirmação) já traz em
+    /// "previa" o que vai ser movido; a chamada confirmada move e manda a avulsa para a lixeira.
+    /// </summary>
+    private async Task<string> MesclarAsync(ArgumentosFerramenta args, CancellationToken ct)
+    {
+        var origemId = args.IdObrigatorio("pessoaId");
+        var destinoId = args.IdObrigatorio("destinoPessoaId");
+        var resultado = await avulsas.MesclarAsync(origemId, destinoId, ct);
+        if (resultado is null)
+            return RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.");
+
+        var movidos = DescreverMesclagem(resultado);
+        return RespostaFerramenta.Sucesso(
+            $"'{resultado.OrigemNome}' foi mesclada em '{resultado.DestinoNome}': {movidos}. A avulsa foi para a lixeira (restaurável por 30 dias, sem os vínculos movidos).",
+            new
+            {
+                origemId = resultado.OrigemId,
+                destinoId = resultado.DestinoId,
+                movidos = resultado,
+                previaConfirmacao = $"Mesclar '{resultado.OrigemNome}' (avulsa) em '{resultado.DestinoNome}' vai mover: {movidos}. Depois, '{resultado.OrigemNome}' vai para a lixeira."
+            });
+    }
+
+    internal static string DescreverMesclagem(MesclagemPessoaResponse r) =>
+        new ContagemVinculosPessoa(r.ContasPagar, r.ContasReceber, r.Participacoes, r.Recorrencias, r.Planos, r.ComprasPlanejadas,
+            r.ItensWhatsapp, r.CategoriasMembroPadrao, r.CartoesPadrao, r.ItensConciliacao, r.MemoriasEstabelecimento, r.ChavesPix).Descrever();
+
+    private async Task<string> DispensarSugestaoAsync(ArgumentosFerramenta args, CancellationToken ct)
+    {
+        var id = args.IdObrigatorio("pessoaId");
+        return await avulsas.DispensarSugestaoAsync(id, ct)
+            ? RespostaFerramenta.Sucesso("Sugestão dispensada: só volta depois de 90 dias e de 3 novas contas com esta pessoa.", new { pessoaId = id })
+            : RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.");
     }
 
     private async Task<string> ExcluirAsync(ArgumentosFerramenta args, CancellationToken ct)
@@ -177,6 +226,6 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
         var pessoa = await pessoas.DefinirAtivacaoAsync(args.IdObrigatorio("pessoaId"), ativo, ct);
         return pessoa is null
             ? RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.")
-            : RespostaFerramenta.Sucesso($"Pessoa '{pessoa.Nome}' {(ativo ? "ativada" : "inativada")} com sucesso.", new { pessoaId = pessoa.Id });
+            : RespostaFerramenta.Sucesso($"Pessoa '{pessoa.Nome}' {(ativo ? "ativada" : "arquivada")} com sucesso.", new { pessoaId = pessoa.Id });
     }
 }

@@ -108,6 +108,9 @@ public sealed class ContaReceberCriacaoService(
         {
             regra = ContaReceberSharedHelper.CriarRegraRecorrencia(request, request.Recorrencia);
             dbContext.RegrasRecorrencia.Add(regra);
+            // Recorrência precisa de cadastro fixo: a avulsa usada vira cadastrada (aviso na tela/MCP).
+            await Cadastros.Pessoas.PessoaAvulsaAppService.PromoverParaRecorrenciaAsync(
+                dbContext, [pagadorId, request.RecebedorId], cancellationToken);
         }
 
         var contas = ContaReceber.CriarParcelas(

@@ -15,6 +15,7 @@ Não use para:
 
 ## Regras de negócio {#regras}
 
+- Recebedor que não existe (`recebedorNome` no item ou padrão) vira **pessoa avulsa**, reaproveitada pelo nome (sem diferença de maiúsculas/acentos) nos próximos itens e importações. A importação nunca cria pessoa cadastrada; promova depois com `gerenciar_pessoa` se o fornecedor for fixo.
 - Pagadores adicionais num item exigem `modoDivisao`: `"unica"` para compra compartilhada (uma cobrança só), `"cada"` só quando cada pessoa tem a própria cobrança — ver `visao_geral`, seção `divisao`.
 
 ## Receitas {#receitas}

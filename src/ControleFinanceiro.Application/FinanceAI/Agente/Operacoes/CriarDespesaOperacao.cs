@@ -24,7 +24,8 @@ public sealed class CriarDespesaOperacao(
     IAppDbContext db,
     IContaPagarCriacaoService criacao,
     IAtomicOperation atomico,
-    Financeiro.Recorrencias.RecorrenciaAppService recorrencias) : IOperacaoAgente
+    Financeiro.Recorrencias.RecorrenciaAppService recorrencias,
+    Cadastros.Pessoas.PessoaAvulsaAppService avulsas) : IOperacaoAgente
 {
     internal const int TamanhoMaximoDescricao = 200;
     internal const int TamanhoMaximoObservacao = 1000;
@@ -45,7 +46,8 @@ public sealed class CriarDespesaOperacao(
         new("descricao", TipoCampo.Texto, "O que foi comprado/pago (ex.: 'Mercado', 'Conta de luz').", Obrigatorio: true),
         new("valor", TipoCampo.Numero, "Valor original total em reais (ex.: 45.90). Se parcelado, o total da compra. Com desconto/juros/multa, o líquido é calculado.", Obrigatorio: true),
         .. PlanejadorLancamento.CamposComponentes,
-        new("recebedor", TipoCampo.Referencia, "Fornecedor/quem recebeu o dinheiro. Se não existir, é cadastrado (confirme com cadastrarRecebedor=true quando houver nomes parecidos)."),
+        new("recebedor", TipoCampo.Referencia, "Fornecedor/quem recebeu o dinheiro. Se não existir, vira pessoa avulsa (reaproveitada pelo nome nas próximas vezes; confirme com cadastrarRecebedor=true quando houver nomes parecidos)."),
+        new("recebedorNome", TipoCampo.Texto, "Alternativa a 'recebedor': nome livre do fornecedor. Se não existir pessoa com esse nome (sem diferença de maiúsculas/acentos), vira pessoa avulsa."),
         new("categoria", TipoCampo.Referencia, "Categoria de despesa (conta gerencial) única. Padrão: categoria do fornecedor ou do histórico. Para várias categorias use 'rateios'."),
         new(PlanejadorLancamento.CampoRateios, TipoCampo.Lista,
             "Rateio do valor líquido em várias categorias: lista de {categoria, valor} somando o líquido, ou {categoria, percentual} somando 100%.",
@@ -68,7 +70,7 @@ public sealed class CriarDespesaOperacao(
         new("observacao", TipoCampo.Texto, "Observação livre."),
         new(CodigoPagamentoOperacao.Campo, TipoCampo.Texto, CodigoPagamentoOperacao.DescricaoCampo),
         new("forcarProximaFatura", TipoCampo.Booleano, "true para lançar na próxima fatura quando a da data da compra já estiver paga/fechada."),
-        new(PlanejadorLancamento.CampoCadastrar("recebedor"), TipoCampo.Booleano, "true para cadastrar o recebedor informado como novo fornecedor."),
+        new(PlanejadorLancamento.CampoCadastrar("recebedor"), TipoCampo.Booleano, "true para registrar o recebedor informado como nova pessoa avulsa mesmo havendo nomes parecidos."),
         .. RecorrenciaOperacao.Campos,
         CodigoPagamentoOperacao.CampoCodigosPorCompetencia
     ];
@@ -292,7 +294,11 @@ public sealed class CriarDespesaOperacao(
             ModoDivisao: divisao is null ? null : modoDivisao,
             CodigoPagamento: codigoPagamento);
 
-        plano.Comando = new ComandoDespesa(request, recebedor.Nova ? recebedor.Nome : null, codigosPorCompetencia);
+        var promover = recorrencia is not null && (recebedor.Nova || recebedor.Avulsa);
+        if (promover)
+            plano.Avisar($"'{recebedor.Nome}' é pessoa avulsa e será promovida a cadastrada, porque recorrência precisa de cadastro fixo.");
+        plano.Comando = new ComandoDespesa(request, recebedor.Nova ? recebedor.Nome : null, codigosPorCompetencia,
+            recebedor.Avulsa ? recebedor.Id : null, promover ? recebedor.Nome : null);
         return plano;
     }
 
@@ -305,14 +311,15 @@ public sealed class CriarDespesaOperacao(
             var request = comando.Request;
             if (comando.NovoRecebedor is { } nome)
             {
-                var pessoa = Pessoa.Criar(nome, TipoPessoa.Juridica, null, null, null,
-                    "Cadastrado pelo assistente financeiro", [], ativo: true,
-                    ehPagador: false, ehRecebedor: true,
-                    contaGerencialDespesaId: request.Rateios.First().ContaGerencialId);
-                db.Pessoas.Add(pessoa);
-                await db.SaveChangesAsync(cancellationToken);
+                // Nunca cria cadastrada: reaproveita a de mesmo nome ou registra uma avulsa.
+                var pessoa = await avulsas.ObterOuCriarAsync(nome, comoPagador: false, comoRecebedor: true,
+                    TipoPessoa.Juridica, "Registrada pelo assistente financeiro", cancellationToken);
                 planejador.Campos.Resolver.Invalidar(TipoReferencia.Pessoa);
                 request = request with { RecebedorId = pessoa.Id };
+            }
+            else if (comando.AvulsaExistenteId is { } avulsaId)
+            {
+                await avulsas.GarantirPapelAsync(avulsaId, comoPagador: false, comoRecebedor: true, cancellationToken);
             }
 
             var criada = await criacao.CriarAsync(request, OrigemLancamento.AgenteIA, cancellationToken);
@@ -330,6 +337,11 @@ public sealed class CriarDespesaOperacao(
             descricao = conta.Descricao,
             recebedor = conta.RecebedorNome,
             recebedorCadastrado = comando.NovoRecebedor is not null,
+            recebedorAvulsa = comando.NovoRecebedor is not null || comando.AvulsaExistenteId is not null,
+            pessoaPromovida = comando.PessoaPromovida,
+            aviso = comando.PessoaPromovida is { } promovida
+                ? $"'{promovida}' era pessoa avulsa e foi promovida a cadastrada por causa da recorrência."
+                : null,
             valorTotal = comando.Request.ValorOriginal,
             valorDesconto = conta.ValorDesconto,
             valorJuros = conta.ValorJuros,
@@ -366,5 +378,7 @@ public sealed class CriarDespesaOperacao(
     internal sealed record ComandoDespesa(
         CriarContaPagarRequest Request,
         string? NovoRecebedor,
-        IReadOnlyList<CodigoPagamentoCompetenciaRequest>? CodigosPorCompetencia = null);
+        IReadOnlyList<CodigoPagamentoCompetenciaRequest>? CodigosPorCompetencia = null,
+        Guid? AvulsaExistenteId = null,
+        string? PessoaPromovida = null);
 }

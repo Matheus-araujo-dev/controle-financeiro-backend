@@ -155,6 +155,9 @@ public sealed class ContaPagarCriacaoService(
             var resp = await dbContext.Pessoas.AsNoTracking()
                 .SingleOrDefaultAsync(x => x.Id == responsaveisIds[i], cancellationToken)
                 ?? throw ValidationExceptionFactory.Create("PagadoresAdicionaisIds", $"Pagador {i + 1} não encontrado.");
+            if (!resp.Ativo)
+                throw ValidationExceptionFactory.Create("PagadoresAdicionaisIds",
+                    $"A pessoa '{resp.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
             if (!resp.EhPagador)
                 throw ValidationExceptionFactory.Create("PagadoresAdicionaisIds", $"A pessoa '{resp.Nome}' não está marcada como pagador.");
         }

@@ -47,11 +47,16 @@ public sealed class ReembolsoAppService(
         var pagadorIds = request.PagadoresIds.Distinct().ToArray();
         var pagadoresExistentes = await dbContext.Pessoas
             .Where(x => pagadorIds.Contains(x.Id))
-            .Select(x => new { x.Id, x.Nome })
+            .Select(x => new { x.Id, x.Nome, x.Ativo })
             .ToArrayAsync(cancellationToken);
 
         if (pagadoresExistentes.Length != pagadorIds.Length)
             throw ValidationExceptionFactory.Create("PagadoresIds", "Um ou mais responsáveis não foram encontrados.");
+
+        var pagadorInativo = pagadoresExistentes.FirstOrDefault(x => !x.Ativo);
+        if (pagadorInativo is not null)
+            throw ValidationExceptionFactory.Create("PagadoresIds",
+                $"A pessoa '{pagadorInativo.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
 
         var nomePorPagador = pagadoresExistentes.ToDictionary(x => x.Id, x => x.Nome);
 

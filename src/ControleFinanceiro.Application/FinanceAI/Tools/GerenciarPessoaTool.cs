@@ -12,13 +12,13 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_pessoa";
-    public string Description => "Gerencia pessoas (fornecedores, clientes, responsáveis): criar, atualizar, ativar ou inativar. Para buscar pessoas, use listar_pessoas.";
+    public string Description => "Gerencia pessoas (fornecedores, clientes, responsáveis): criar, atualizar, ativar, inativar ou excluir (só sem nenhum vínculo; com vínculo, inative). Para buscar pessoas, use listar_pessoas.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
-            "acao":                      { "type": "string",  "enum": ["criar", "atualizar", "ativar", "inativar"], "description": "Ação a executar" },
-            "pessoaId":                  { "type": "string",  "description": "ID da pessoa (obrigatório para atualizar/ativar/inativar)" },
+            "acao":                      { "type": "string",  "enum": ["criar", "atualizar", "ativar", "inativar", "excluir"], "description": "Ação a executar. Excluir só funciona sem nenhum vínculo (lançamentos etc.); com vínculo, use inativar." },
+            "pessoaId":                  { "type": "string",  "description": "ID ou nome exato da pessoa (obrigatório para atualizar/ativar/inativar/excluir)" },
             "nome":                      { "type": "string",  "description": "Nome da pessoa" },
             "tipoPessoa":                { "type": "string",  "enum": ["fisica", "juridica"], "description": "Tipo: fisica ou juridica (padrão: fisica)" },
             "cpfCnpj":                   { "type": "string",  "description": "CPF ou CNPJ (opcional)" },
@@ -44,7 +44,8 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
             "atualizar" => await AtualizarAsync(args, cancellationToken),
             "ativar" => await DefinirAtivacaoAsync(args, true, cancellationToken),
             "inativar" => await DefinirAtivacaoAsync(args, false, cancellationToken),
-            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar", "ativar", "inativar")
+            "excluir" => await ExcluirAsync(args, cancellationToken),
+            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar", "ativar", "inativar", "excluir")
         };
     }
 
@@ -98,6 +99,18 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
         return pessoa is null
             ? RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.")
             : RespostaFerramenta.Sucesso($"Pessoa '{pessoa.Nome}' atualizada com sucesso.", new { pessoaId = pessoa.Id });
+    }
+
+    private async Task<string> ExcluirAsync(ArgumentosFerramenta args, CancellationToken ct)
+    {
+        var id = args.IdObrigatorio("pessoaId");
+        var atual = await pessoas.ObterPorIdAsync(id, ct);
+        if (atual is null)
+            return RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.");
+
+        // Mesma trava da tela: o serviço recusa com a lista de vínculos quando há algum.
+        await pessoas.ExcluirAsync(id, ct);
+        return RespostaFerramenta.Sucesso($"Pessoa '{atual.Nome}' excluída com sucesso.", new { pessoaId = id });
     }
 
     private async Task<string> DefinirAtivacaoAsync(ArgumentosFerramenta args, bool ativo, CancellationToken ct)

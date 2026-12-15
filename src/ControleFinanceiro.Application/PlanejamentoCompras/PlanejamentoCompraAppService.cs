@@ -405,9 +405,16 @@ public sealed class PlanejamentoCompraAppService(IAppDbContext dbContext, IConta
             "Compras planejadas aceitam apenas contas gerenciais de despesa.",
             cancellationToken);
 
-        if (!await dbContext.Pessoas.AnyAsync(x => x.Id == pagadorId, cancellationToken))
+        var pagador = await dbContext.Pessoas.AsNoTracking()
+            .Where(x => x.Id == pagadorId)
+            .Select(x => new { x.Nome, x.Ativo })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw ValidationExceptionFactory.Create("PagadorId", "Pagador não encontrado.");
+
+        if (!pagador.Ativo)
         {
-            throw ValidationExceptionFactory.Create("PagadorId", "Pagador não encontrado.");
+            throw ValidationExceptionFactory.Create("PagadorId",
+                $"A pessoa '{pagador.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
         }
     }
 

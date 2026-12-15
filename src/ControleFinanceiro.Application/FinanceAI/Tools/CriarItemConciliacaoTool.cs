@@ -79,7 +79,7 @@ public sealed class CriarItemConciliacaoTool(
         }
 
         var recebedor = await referencias.ResolverAsync(TipoReferencia.Pessoa, recebedorNome, cancellationToken);
-        if (recebedor.Status == StatusResolucao.Ambigua)
+        if (recebedor.Status is StatusResolucao.Ambigua or StatusResolucao.Inativa)
             return Pendencia(recebedor, "recebedorNome", recebedorNome)!;
 
         var item = await db.ItensConciliacao.AsNoTracking()
@@ -160,6 +160,12 @@ public sealed class CriarItemConciliacaoTool(
     private static string? Pendencia(ResolucaoReferencia resolucao, string campo, string termo) => resolucao.Status switch
     {
         StatusResolucao.Resolvida => null,
+        StatusResolucao.Inativa => ErroFerramenta.Criar(
+            CodigoErroFerramenta.ReferenciaNaoEncontrada,
+            $"O cadastro '{resolucao.Item?.Nome ?? termo}' está inativo e não pode ser usado em lançamentos.",
+            campo: campo,
+            opcoes: resolucao.Candidatos.Select(c => c.ComoOpcao()).ToList(),
+            proximoPasso: "Pergunte ao usuário se quer reativar o cadastro ou usar uma opção ativa, e chame de novo com o nome correto."),
         StatusResolucao.Ambigua => ErroFerramenta.Criar(
             CodigoErroFerramenta.ReferenciaAmbigua,
             $"'{termo}' corresponde a mais de um cadastro. Pergunte ao usuário qual deles.",

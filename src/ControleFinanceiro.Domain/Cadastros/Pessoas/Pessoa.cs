@@ -8,7 +8,7 @@ public enum TipoPessoa
     Juridica = 2
 }
 
-public sealed class Pessoa : TenantEntity
+public sealed class Pessoa : TenantEntityExcluivel
 {
     private readonly List<PessoaChavePix> _chavesPix = [];
 

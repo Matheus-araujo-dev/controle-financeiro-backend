@@ -106,6 +106,29 @@ public sealed class OperacaoTool(IOperacaoAgente operacao, IClock clock, IRegist
         });
     }
 
+    /// <summary>
+    /// Execução de um item de lote: a confirmação é a do lote inteiro (dada no executor), então aqui
+    /// só planeja e executa. Plano incompleto vira recusa com o que falta.
+    /// </summary>
+    public async Task<string> ExecutarItemDeLoteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
+    {
+        var entrada = AgenteJson.TentarObjeto(inputJson) ?? new JsonObject();
+        var dados = new DadosOperacao(entrada, DataReferencia.Hoje(clock));
+        var plano = await operacao.PlanejarAsync(dados, context, cancellationToken);
+        plano.AdicionarPendencias(dados.ErrosFormato);
+        if (!plano.Pronto)
+        {
+            return ErroFerramenta.Criar(
+                CodigoErroFerramenta.Validacao,
+                "Faltam dados: " + string.Join(" ", plano.Pendencias.Select(p => $"{p.Campo}: {p.Mensagem}")),
+                campo: plano.Pendencias[0].Campo,
+                pendencias: plano.Pendencias);
+        }
+
+        var resultado = await operacao.ExecutarAsync(plano, context, cancellationToken);
+        return AgenteJson.Serializar(new { status = "concluido", sucesso = true, operacao = operacao.Nome, resultado });
+    }
+
     /// <summary>Impressão da intenção: operação, família, usuário e dados resolvidos.</summary>
     public static string CalcularImpressao(string nomeOperacao, ToolContext contexto, PlanoOperacao plano)
     {

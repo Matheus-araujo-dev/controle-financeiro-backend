@@ -40,7 +40,7 @@ public sealed class PessoaConfiguration : IEntityTypeConfiguration<Pessoa>
         // Único por família: o mesmo CNPJ (concessionária, escola) existe em várias famílias.
         builder.HasIndex(x => new { x.FamiliaId, x.CpfCnpj })
             .IsUnique()
-            .HasFilter("\"CpfCnpj\" IS NOT NULL");
+            .HasFilter("\"CpfCnpj\" IS NOT NULL AND \"ExcluidoEmUtc\" IS NULL");
 
         // R2-BE-36: listagem e busca por nome sempre dentro da família.
         builder.HasIndex("FamiliaId", "Nome");

@@ -316,6 +316,12 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<bool>("EhPadraoRecebimentoFaturaCartao")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTime?>("ExcluidoEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ExclusaoId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("FamiliaId")
                         .HasColumnType("uuid");
 
@@ -339,13 +345,13 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("ContaPaiId");
 
-                    b.HasIndex("FamiliaId");
-
                     b.HasIndex("MembroPadraoId");
 
                     b.HasIndex("FamiliaId", "Codigo")
                         .IsUnique()
-                        .HasFilter("\"Codigo\" IS NOT NULL");
+                        .HasFilter("\"Codigo\" IS NOT NULL AND \"ExcluidoEmUtc\" IS NULL");
+
+                    b.HasIndex("FamiliaId", "ExcluidoEmUtc");
 
                     b.HasIndex("Tipo", "Ativo");
 
@@ -438,6 +444,12 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<DateTime?>("ExcluidoEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ExclusaoId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("FamiliaId")
                         .HasColumnType("uuid");
 
@@ -473,7 +485,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("FamiliaId", "CpfCnpj")
                         .IsUnique()
-                        .HasFilter("\"CpfCnpj\" IS NOT NULL");
+                        .HasFilter("\"CpfCnpj\" IS NOT NULL AND \"ExcluidoEmUtc\" IS NULL");
+
+                    b.HasIndex("FamiliaId", "ExcluidoEmUtc");
 
                     b.HasIndex("FamiliaId", "Nome");
 
@@ -866,6 +880,12 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("ExcluidoEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ExclusaoId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("FamiliaId")
                         .HasColumnType("uuid");
 
@@ -884,8 +904,11 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("CartaoId");
 
+                    b.HasIndex("FamiliaId", "ExcluidoEmUtc");
+
                     b.HasIndex("FamiliaId", "CartaoId", "Chave")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"ExcluidoEmUtc\" IS NULL");
 
                     b.ToTable("memorias_estabelecimento", (string)null);
                 });
@@ -1647,6 +1670,12 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<bool>("EhRecorrente")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTime?>("ExcluidoEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ExclusaoId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("FamiliaId")
                         .HasColumnType("uuid");
 
@@ -1782,6 +1811,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.HasIndex("FamiliaId", "DataVencimento");
 
+                    b.HasIndex("FamiliaId", "ExcluidoEmUtc");
+
                     b.HasIndex("RecebedorId", "StatusContaId");
 
                     b.HasIndex("RegraRecorrenciaId", "CompetenciaRecorrencia")
@@ -1793,7 +1824,7 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasIndex("CartaoId", "ChaveSerieImportacaoCartao", "NumeroParcela", "QuantidadeParcelas", "DataVencimento")
                         .IsUnique()
                         .HasDatabaseName("UX_contas_pagar_chave_importacao_cartao")
-                        .HasFilter("\"CartaoId\" IS NOT NULL AND \"ChaveSerieImportacaoCartao\" IS NOT NULL");
+                        .HasFilter("\"CartaoId\" IS NOT NULL AND \"ChaveSerieImportacaoCartao\" IS NOT NULL AND \"ExcluidoEmUtc\" IS NULL");
 
                     b.ToTable("contas_pagar", (string)null);
                 });
@@ -1845,6 +1876,12 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<bool>("EhRecorrente")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ExcluidoEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ExclusaoId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid>("FamiliaId")
                         .HasColumnType("uuid");
@@ -1949,6 +1986,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasIndex("FamiliaId", "DataEmissao");
 
                     b.HasIndex("FamiliaId", "DataVencimento");
+
+                    b.HasIndex("FamiliaId", "ExcluidoEmUtc");
 
                     b.HasIndex("RegraRecorrenciaId", "CompetenciaRecorrencia")
                         .IsUnique()
@@ -2548,6 +2587,12 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<bool>("Encerrada")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTime?>("ExcluidoEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ExclusaoId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("FamiliaId")
                         .HasColumnType("uuid");
 
@@ -2587,6 +2632,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("FamiliaId", "ExcluidoEmUtc");
 
                     b.HasIndex("FamiliaId", "TipoLancamento", "Ativa");
 
@@ -3421,6 +3468,55 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasIndex("FamiliaId", "OccurredAtUtc");
 
                     b.ToTable("audit_trail_entries", (string)null);
+                });
+
+            modelBuilder.Entity("ControleFinanceiro.Infrastructure.Persistence.RegistroDesfazer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Acao")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("AntesJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("DepoisJson")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("DesfeitoEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Entidade")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<Guid>("EntidadeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("FamiliaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("OcorridoEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OperacaoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Ordem")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OcorridoEmUtc");
+
+                    b.HasIndex("OperacaoId", "Ordem");
+
+                    b.ToTable("registros_desfazer", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>

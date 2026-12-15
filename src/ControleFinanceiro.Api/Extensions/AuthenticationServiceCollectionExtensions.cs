@@ -73,7 +73,7 @@ public static class AuthenticationServiceCollectionExtensions
                     .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                     // Downloads (anexos, documento original da importação) levam o nome do arquivo
                     // neste cabeçalho; sem expô-lo, o navegador o esconde do frontend em outro domínio.
-                    .WithExposedHeaders("Content-Disposition")
+                    .WithExposedHeaders("Content-Disposition", "X-Operacao-Id")
                     .AllowCredentials();
             });
         });

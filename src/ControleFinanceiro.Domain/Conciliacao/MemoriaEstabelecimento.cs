@@ -3,7 +3,7 @@ using ControleFinanceiro.SharedKernel.Common;
 
 namespace ControleFinanceiro.Domain.Conciliacao;
 
-public sealed class MemoriaEstabelecimento : TenantEntity
+public sealed class MemoriaEstabelecimento : TenantEntityExcluivel
 {
     private MemoriaEstabelecimento() { }
     public Guid CartaoId { get; private set; }

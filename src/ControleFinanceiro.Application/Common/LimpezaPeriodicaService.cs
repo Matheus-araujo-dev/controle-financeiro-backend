@@ -26,8 +26,13 @@ public sealed class LimpezaPeriodicaService(
     IClock clock,
     ILogger<LimpezaPeriodicaService> logger,
     Privacidade.PrivacidadeAppService privacidade,
-    Conciliacao.ImportacaoFaturaAppService? importacoesFatura = null)
+    Conciliacao.ImportacaoFaturaAppService? importacoesFatura = null,
+    Lixeira.LixeiraAppService? lixeira = null,
+    IDesfazerOperacao? desfazer = null)
 {
+    /// <summary>Por quanto tempo o retrato para "Desfazer" é guardado (o prazo de desfazer é bem menor).</summary>
+    public static readonly TimeSpan RetencaoRegistrosDesfazer = TimeSpan.FromHours(1);
+
     /// <summary>Dias que uma chave de idempotência fica guardada antes do expurgo.</summary>
     public const int RetencaoChavesIdempotenciaDias = 7;
 
@@ -55,6 +60,17 @@ public sealed class LimpezaPeriodicaService(
             .ExecuteDeleteAsync(cancellationToken);
 
         var anexosOrfaos = await RemoverAnexosOrfaosAsync(cancellationToken);
+
+        // Lixeira: o que passou de 30 dias sai de vez; retratos de desfazer vencidos também.
+        if (lixeira is not null)
+        {
+            var expurgados = await lixeira.ExpurgarAsync(cancellationToken);
+            if (expurgados > 0)
+                logger.LogInformation("Limpeza periódica: {Total} registro(s) expurgado(s) da lixeira.", expurgados);
+        }
+
+        if (desfazer is not null)
+            await desfazer.RemoverAnterioresAsync(agora - RetencaoRegistrosDesfazer, cancellationToken);
 
         // LGPD: família excluída pelo fluxo com confirmação que ainda tem dados (falha no expurgo
         // imediato). Família desativada antes de o expurgo existir não entra.

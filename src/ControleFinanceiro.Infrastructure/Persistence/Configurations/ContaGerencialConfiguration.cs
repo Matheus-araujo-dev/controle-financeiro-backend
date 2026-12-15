@@ -31,7 +31,7 @@ public sealed class ContaGerencialConfiguration : IEntityTypeConfiguration<Conta
         builder.HasIndex(x => x.MembroPadraoId);
         builder.HasIndex(nameof(ContaGerencial.FamiliaId), nameof(ContaGerencial.Codigo))
             .IsUnique()
-            .HasFilter($"\"{nameof(ContaGerencial.Codigo)}\" IS NOT NULL");
+            .HasFilter($"\"{nameof(ContaGerencial.Codigo)}\" IS NOT NULL AND \"ExcluidoEmUtc\" IS NULL");
         builder.HasIndex("Tipo", "Ativo");
         builder.HasIndex(x => x.ContaPaiId);
 

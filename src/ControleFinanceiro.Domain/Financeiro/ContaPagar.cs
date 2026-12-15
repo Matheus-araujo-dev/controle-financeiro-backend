@@ -2,7 +2,7 @@ using ControleFinanceiro.SharedKernel.Common;
 
 namespace ControleFinanceiro.Domain.Financeiro;
 
-public sealed class ContaPagar : TenantEntity
+public sealed class ContaPagar : TenantEntityExcluivel
 {
     private readonly List<RateioContaGerencial> _rateios = [];
 

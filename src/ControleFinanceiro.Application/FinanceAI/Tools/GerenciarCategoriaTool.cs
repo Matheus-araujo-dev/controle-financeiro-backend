@@ -7,16 +7,16 @@ using ControleFinanceiro.SharedKernel.Abstractions;
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 /// <summary>Adaptador do agente para categorias: delega ao <see cref="ContaGerencialAppService"/> (ARQ-01).</summary>
-public sealed class GerenciarCategoriaTool(ContaGerencialAppService categorias, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
+public sealed class GerenciarCategoriaTool(ContaGerencialAppService categorias, IClock clock, ControleFinanceiro.Application.Common.Lixeira.ExclusaoLancamentoService? exclusoes = null) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_categoria";
-    public string Description => "Gerencia categorias financeiras (contas gerenciais): criar nova ou atualizar existente. Administradores ou chave de API de escrita. Para ver a árvore de categorias, use listar_categorias.";
+    public string Description => "Gerencia categorias financeiras (contas gerenciais): criar nova, atualizar existente ou excluir (para a lixeira, só sem nenhum vínculo; com vínculo, inative com atualizar ativo=false). Administradores ou chave de API de escrita. Para ver a árvore de categorias, use listar_categorias.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
-            "acao":                            { "type": "string",  "enum": ["criar", "atualizar"], "description": "Ação a executar. Na atualização, campo omitido mantém o atual e null ou \"\" limpa campo anulável (codigo, contaPaiId, membroPadraoId, contaGerencialContrariaId)" },
-            "categoriaId":                     { "type": "string",  "description": "ID da categoria (obrigatório para atualizar)" },
+            "acao":                            { "type": "string",  "enum": ["criar", "atualizar", "excluir"], "description": "Ação a executar. Na atualização, campo omitido mantém o atual e null ou \"\" limpa campo anulável (codigo, contaPaiId, membroPadraoId, contaGerencialContrariaId)" },
+            "categoriaId":                     { "type": "string",  "description": "ID da categoria (obrigatório para atualizar/excluir)" },
             "codigo":                          { "type": "string",  "description": "Código da categoria (opcional)" },
             "descricao":                       { "type": "string",  "description": "Descrição/nome da categoria" },
             "tipo":                            { "type": "string",  "enum": ["receita", "despesa"], "description": "Tipo: receita ou despesa" },
@@ -37,8 +37,18 @@ public sealed class GerenciarCategoriaTool(ContaGerencialAppService categorias, 
         {
             "criar" => await CriarAsync(args, cancellationToken),
             "atualizar" => await AtualizarAsync(args, cancellationToken),
-            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar")
+            "excluir" when exclusoes is not null => await ExcluirAsync(args, exclusoes, cancellationToken),
+            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar", "excluir")
         };
+    }
+
+    private static async Task<string> ExcluirAsync(
+        ArgumentosFerramenta args, ControleFinanceiro.Application.Common.Lixeira.ExclusaoLancamentoService exclusoes, CancellationToken ct)
+    {
+        var id = args.IdObrigatorio("categoriaId");
+        return await exclusoes.ExcluirCategoriaAsync(id, ct)
+            ? RespostaFerramenta.Sucesso("Categoria movida para a lixeira (restaurável por 30 dias).", new { categoriaId = id })
+            : RespostaFerramenta.NaoEncontrado("categoriaId", "Categoria não encontrada.");
     }
 
     private async Task<string> CriarAsync(ArgumentosFerramenta args, CancellationToken ct)

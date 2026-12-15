@@ -18667,6 +18667,11 @@
           "escopo": {
             "type": "string",
             "nullable": true
+          },
+          "usuarioId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -18712,6 +18717,15 @@
             "format": "date-time"
           },
           "escopo": {
+            "type": "string",
+            "nullable": true
+          },
+          "usuarioId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "usuarioNome": {
             "type": "string",
             "nullable": true
           }

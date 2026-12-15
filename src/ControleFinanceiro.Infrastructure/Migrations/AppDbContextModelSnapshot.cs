@@ -2744,12 +2744,17 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("UsuarioId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("FamiliaId");
 
                     b.HasIndex("KeyHash")
                         .IsUnique();
+
+                    b.HasIndex("UsuarioId");
 
                     b.ToTable("api_keys", (string)null);
                 });

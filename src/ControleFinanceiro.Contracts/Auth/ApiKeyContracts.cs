@@ -19,7 +19,10 @@ public sealed record ApiKeyResponse(
     DateTime? ExpiraEmUtc,
     DateTime? UltimoUsoEmUtc,
     DateTime CriadoEmUtc,
-    string Escopo = "Escrita");
+    string Escopo = "Escrita",
+    // Membro dono da chave (nulo nas chaves antigas, que não agem como uma pessoa).
+    Guid? UsuarioId = null,
+    string? UsuarioNome = null);
 
 public sealed record ApiKeyCriadaResponse(
     Guid Id,
@@ -30,4 +33,5 @@ public sealed record ApiKeyCriadaResponse(
     string Papel,
     DateTime? ExpiraEmUtc,
     DateTime CriadoEmUtc,
-    string Escopo = "Escrita");
+    string Escopo = "Escrita",
+    Guid? UsuarioId = null);

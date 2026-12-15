@@ -75,6 +75,10 @@ Cada API key tem um escopo (`api_keys.Escopo`), informado na criação (`escopo`
 
 - O escopo vai na claim `api_key_scope` e é conferido no `PapelEscritaFilter` (HTTP), em `PapelAgente` (agente
   e MCP) e em `MuseLlmController` (fila).
+- Dono da chave (`api_keys.UsuarioId`, gravado na criação com o id de quem criou): a requisição autentica
+  como esse membro (`sub`) com o papel atual dele em `membros_familia`, resolvido a cada requisição; a claim
+  `api_key_id` traz o id da chave (último uso, logs e cota de rate limit são por chave). Dono fora da família
+  = 401. O escopo continua sendo o teto. Chaves antigas (`UsuarioId` nulo) seguem com o papel gravado.
 - Recomendação de operação: recriar as chaves `Legado` com o menor escopo que serve (o worker do Muse com
   `Worker`, integrações de consulta com `Leitura`) e revogar as antigas.
 

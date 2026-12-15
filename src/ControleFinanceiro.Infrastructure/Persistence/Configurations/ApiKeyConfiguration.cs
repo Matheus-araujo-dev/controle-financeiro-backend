@@ -21,5 +21,6 @@ public sealed class ApiKeyConfiguration : IEntityTypeConfiguration<ApiKey>
 
         builder.HasIndex(x => x.KeyHash).IsUnique();
         builder.HasIndex(x => x.FamiliaId);
+        builder.HasIndex(x => x.UsuarioId);
     }
 }

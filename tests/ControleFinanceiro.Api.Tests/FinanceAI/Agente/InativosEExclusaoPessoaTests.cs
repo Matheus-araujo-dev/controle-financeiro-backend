@@ -226,15 +226,9 @@ public sealed class InativosEExclusaoPessoaTests(CustomWebApplicationFactory fac
 
             var resumo = await ChamarAsync(scope.ServiceProvider, "gerenciar_pessoa",
                 new { acao = "excluir", pessoaId = fixture.RecebedorId.ToString() });
-            Status(resumo).Should().Be("aguardando_confirmacao", resumo.ToJsonString());
-            var confirmado = await ChamarAsync(scope.ServiceProvider, "gerenciar_pessoa", new
-            {
-                acao = "excluir",
-                pessoaId = fixture.RecebedorId.ToString(),
-                confirmacao = resumo["confirmacao"]!.GetValue<string>()
-            });
-            confirmado["sucesso"]!.GetValue<bool>().Should().BeFalse(confirmado.ToJsonString());
-            confirmado["erro"]!.GetValue<string>().Should().Contain("vínculos").And.Contain("Inative");
+            // A validação prévia recusa antes de pedir confirmação: nada a confirmar.
+            resumo["sucesso"]!.GetValue<bool>().Should().BeFalse(resumo.ToJsonString());
+            resumo["erro"]!.GetValue<string>().Should().Contain("vínculos").And.Contain("Inative");
 
             await using var novo = NovoEscopo();
             var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();

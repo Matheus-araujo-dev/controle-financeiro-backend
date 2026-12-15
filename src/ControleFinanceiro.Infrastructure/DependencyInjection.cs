@@ -151,6 +151,7 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, GerenciarImportacaoWhatsappTool>();
         services.AddScoped<IFinanceTool, GerenciarItemImportacaoWhatsappTool>();
         services.AddScoped<IFinanceTool, BuscarAnexosTool>();
+        services.AddScoped<IFinanceTool, GerenciarAnexosTool>();
         services.AddScoped<IFinanceTool, BuscarDetalheTool>();
         services.AddScoped<IFinanceTool, BuscarAgendaTool>();
         services.AddScoped<IFinanceTool, SimularCompraTool>();

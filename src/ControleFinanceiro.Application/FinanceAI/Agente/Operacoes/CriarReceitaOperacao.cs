@@ -43,7 +43,8 @@ public sealed class CriarReceitaOperacao(
         new("parcelas", TipoCampo.Inteiro, "Quantidade de parcelas (padrão: 1)."),
         new("recebido", TipoCampo.Booleano, "true se o dinheiro já entrou."),
         new("observacao", TipoCampo.Texto, "Observação livre."),
-        new(PlanejadorLancamento.CampoCadastrar("pagador"), TipoCampo.Booleano, "true para cadastrar o pagador informado como nova pessoa.")
+        new(PlanejadorLancamento.CampoCadastrar("pagador"), TipoCampo.Booleano, "true para cadastrar o pagador informado como nova pessoa."),
+        .. RecorrenciaOperacao.Campos
     ];
 
     public async Task<PlanoOperacao> PlanejarAsync(DadosOperacao dados, ToolContext contexto, CancellationToken cancellationToken)
@@ -123,6 +124,8 @@ public sealed class CriarReceitaOperacao(
         var recebedor = await planejador.ResolverMembroAsync(plano, dados, "recebedor", "Recebido por", cancellationToken,
             new Padrao(sugestao.RecebedorId, OrigemValor.Historico));
 
+        var recorrencia = RecorrenciaOperacao.Planejar(plano, dados, vencimento, parcelas);
+
         plano.AdicionarPendencias(dados.ErrosFormato);
         if (!plano.Pronto || pagador is null || categoria is null || forma is null || valor is null || descricao is null)
             return plano;
@@ -146,7 +149,7 @@ public sealed class CriarReceitaOperacao(
             Descricao: descricao,
             Observacao: observacao,
             Rateios: [new RateioRequest(categoria.Id, valor.Value)],
-            Recorrencia: null);
+            Recorrencia: recorrencia);
 
         plano.Comando = new ComandoReceita(request, pagador.Nova ? pagador.Nome : null);
         return plano;
@@ -186,7 +189,10 @@ public sealed class CriarReceitaOperacao(
             primeiroVencimento = conta.DataVencimento,
             status = conta.StatusNome,
             contaBancaria = conta.ContaBancariaNome,
-            liquidada = conta.DataLiquidacao.HasValue
+            liquidada = conta.DataLiquidacao.HasValue,
+            recorrencia = conta.Recorrencia is { } regra
+                ? (object)new { id = regra.Id, diaVencimento = regra.DiaOrdemMensal, dataInicio = regra.DataInicio, dataFim = regra.DataFim, ativa = regra.Ativa }
+                : null
         };
     }
 

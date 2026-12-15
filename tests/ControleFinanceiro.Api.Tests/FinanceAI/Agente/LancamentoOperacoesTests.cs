@@ -363,6 +363,179 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
         }
     }
 
+
+    [Fact]
+    public async Task Receita_RecorrenteSemDataFim_DeveCriarRegraLigadaSemDuplicarPrimeiraOcorrencia()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var vencimento = new DateOnly(Hoje.Year, Hoje.Month, 1);
+            var args = new
+            {
+                descricao = "Salário mensal",
+                valor = 4000,
+                pagador = "Cliente Fase 3",
+                formaPagamento = "pix",
+                recebido = true,
+                data = vencimento.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                vencimento = vencimento.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                recorrente = true,
+                recorrenciaDiaVencimento = 1
+            };
+
+            var resumo = await ChamarAsync(scope.ServiceProvider, "criar_recebimento", args);
+            resumo["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao", resumo.ToJsonString());
+            resumo["resumo"]!.GetValue<string>().Should().Contain("Recorrência: mensal, todo dia 1, sem data fim");
+
+            var concluido = await ConfirmarAsync(scope.ServiceProvider, "criar_recebimento", args);
+            concluido["resultado"]!["recorrencia"]!["dataFim"].Should().BeNull();
+            concluido["resultado"]!["recorrencia"]!["ativa"]!.GetValue<bool>().Should().BeTrue();
+
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var conta = await db.ContasReceber.AsNoTracking().SingleAsync(c => c.Descricao == "Salário mensal" && c.DataVencimento == vencimento);
+            conta.RegraRecorrenciaId.Should().NotBeNull();
+            var regra = await db.RegrasRecorrencia.AsNoTracking().SingleAsync(r => r.Id == conta.RegraRecorrenciaId);
+            regra.DiaOrdemMensal.Should().Be(1);
+            regra.DataFim.Should().BeNull();
+            regra.Ativa.Should().BeTrue();
+            // A primeira ocorrência é o próprio lançamento; a regra começa no mês seguinte.
+            regra.DataInicio.Should().Be(vencimento.AddMonths(1));
+            (await db.ContasReceber.AsNoTracking().CountAsync(c => c.RegraRecorrenciaId == regra.Id && c.DataVencimento == vencimento))
+                .Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task Despesa_RecorrenteComDataFim_DeveCriarRegraComUltimaCobranca()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var vencimento = new DateOnly(Hoje.Year, Hoje.Month, 1);
+            var dataFim = vencimento.AddMonths(5);
+            var args = new
+            {
+                descricao = "Plano de saúde pet",
+                valor = 200,
+                recebedor = "Fornecedor Fase 3",
+                categoria = "Administrativo",
+                formaPagamento = "Pix manual",
+                pago = true,
+                data = vencimento.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                vencimento = vencimento.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                recorrente = true,
+                recorrenciaDataFim = dataFim.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            };
+
+            var resumo = await ChamarAsync(scope.ServiceProvider, "criar_lancamento", args);
+            resumo["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao", resumo.ToJsonString());
+            resumo["resumo"]!.GetValue<string>().Should()
+                .Contain($"Recorrência: mensal, todo dia 1, última cobrança em {dataFim.ToString("MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}");
+
+            var concluido = await ConfirmarAsync(scope.ServiceProvider, "criar_lancamento", args);
+            concluido["resultado"]!["recorrencia"]!["dataFim"]!.GetValue<string>()
+                .Should().Be(dataFim.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var conta = await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Descricao == "Plano de saúde pet" && c.DataVencimento == vencimento);
+            conta.RegraRecorrenciaId.Should().NotBeNull();
+            var regra = await db.RegrasRecorrencia.AsNoTracking().SingleAsync(r => r.Id == conta.RegraRecorrenciaId);
+            regra.DataFim.Should().Be(dataFim);
+            regra.Ativa.Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task Despesa_RecorrenteParcelada_DeveVirarPendencia()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var resposta = await ChamarAsync(scope.ServiceProvider, "criar_lancamento",
+                new { descricao = "Assinatura", valor = 90, parcelas = 3, recebedor = "Fornecedor Fase 3", categoria = "Administrativo", formaPagamento = "Pix manual", recorrente = true });
+
+            resposta["status"]!.GetValue<string>().Should().Be("incompleto");
+            Campos(resposta).Should().Contain("recorrente");
+        }
+    }
+
+
+    [Fact]
+    public async Task Alterar_LancamentoLiquidado_SomenteRecorrencia_DeveVincularRegra()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var vencimento = new DateOnly(Hoje.Year, Hoje.Month, 1);
+            var criado = await ConfirmarAsync(scope.ServiceProvider, "criar_recebimento", new
+            {
+                descricao = "Salário já recebido",
+                valor = 4000,
+                pagador = "Cliente Fase 3",
+                formaPagamento = "pix",
+                recebido = true,
+                data = vencimento.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                vencimento = vencimento.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            });
+            var id = criado["resultado"]!["id"]!.GetValue<string>();
+
+            var args = new { id, tipo = "receber", recorrente = true, recorrenciaDiaVencimento = 1 };
+            var resumo = await ChamarAsync(scope.ServiceProvider, "alterar_lancamento", args);
+            resumo["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao", resumo.ToJsonString());
+            resumo["resumo"]!.GetValue<string>().Should().Contain("Recorrência: mensal, todo dia 1, sem data fim");
+
+            var concluido = await ConfirmarAsync(scope.ServiceProvider, "alterar_lancamento", args);
+            concluido["resultado"]!["recorrencia"]!["ativa"]!.GetValue<bool>().Should().BeTrue();
+
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var conta = await db.ContasReceber.AsNoTracking().SingleAsync(c => c.Id == Guid.Parse(id));
+            conta.RegraRecorrenciaId.Should().NotBeNull();
+            conta.StatusContaId.Should().Be(StatusConta.LiquidadaId);
+            var regra = await db.RegrasRecorrencia.AsNoTracking().SingleAsync(r => r.Id == conta.RegraRecorrenciaId);
+            regra.DataInicio.Should().Be(vencimento.AddMonths(1));
+            regra.DataFim.Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task Alterar_DespesaLiquidada_SomenteRecorrencia_DeveVincularRegra()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var vencimento = new DateOnly(Hoje.Year, Hoje.Month, 1);
+            var criado = await ConfirmarAsync(scope.ServiceProvider, "criar_lancamento", new
+            {
+                descricao = "Plano pet já pago",
+                valor = 200,
+                recebedor = "Fornecedor Fase 3",
+                categoria = "Administrativo",
+                formaPagamento = "Pix manual",
+                pago = true,
+                data = vencimento.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                vencimento = vencimento.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            });
+            var id = criado["resultado"]!["id"]!.GetValue<string>();
+
+            var args = new { id, tipo = "pagar", recorrente = true, recorrenciaDiaVencimento = 1 };
+            var resumo = await ChamarAsync(scope.ServiceProvider, "alterar_lancamento", args);
+            resumo["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao", resumo.ToJsonString());
+            resumo["resumo"]!.GetValue<string>().Should().Contain("Recorrência: mensal, todo dia 1, sem data fim");
+
+            var concluido = await ConfirmarAsync(scope.ServiceProvider, "alterar_lancamento", args);
+            concluido["resultado"]!["recorrencia"]!["ativa"]!.GetValue<bool>().Should().BeTrue();
+
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var conta = await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == Guid.Parse(id));
+            conta.RegraRecorrenciaId.Should().NotBeNull();
+            conta.StatusContaId.Should().Be(StatusConta.LiquidadaId);
+            var regra = await db.RegrasRecorrencia.AsNoTracking().SingleAsync(r => r.Id == conta.RegraRecorrenciaId);
+            regra.DataInicio.Should().Be(vencimento.AddMonths(1));
+            regra.DataFim.Should().BeNull();
+        }
+    }
+
     [Theory]
     [InlineData("Conta de luz", "luz")]
     [InlineData("Pagamento da conta de água", "agua")]

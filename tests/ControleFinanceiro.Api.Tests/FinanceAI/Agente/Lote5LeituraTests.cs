@@ -1,5 +1,11 @@
+using ControleFinanceiro.Api.Configuration;
 using ControleFinanceiro.Api.Tests.Infrastructure;
+using ControleFinanceiro.Infrastructure.Persistence;
+using ControleFinanceiro.Domain.Identidade;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace ControleFinanceiro.Api.Tests.FinanceAI.Agente;
 
@@ -16,7 +22,8 @@ public sealed class Lote5LeituraTests(CustomWebApplicationFactory factory) : Age
         var (scope, _) = await PrepararAsync();
         await using var _scope = scope;
         var services = scope.ServiceProvider;
-        var vencimento = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(1).ToString("dd/MM/yyyy");
+        var dataVencimento = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(1);
+        var vencimento = dataVencimento.ToString("dd/MM/yyyy");
 
         for (var i = 1; i <= 3; i++)
         {
@@ -34,6 +41,8 @@ public sealed class Lote5LeituraTests(CustomWebApplicationFactory factory) : Age
 
         var pagina1 = await ChamarAsync(services, "buscar_contas_a_pagar", new
         {
+            mes = dataVencimento.Month,
+            ano = dataVencimento.Year,
             busca = "Assinatura leitura",
             pessoaNome = "Fornecedor",
             categoriaNome = "Operacional",
@@ -48,6 +57,8 @@ public sealed class Lote5LeituraTests(CustomWebApplicationFactory factory) : Age
 
         var pagina2 = await ChamarAsync(services, "buscar_contas_a_pagar", new
         {
+            mes = dataVencimento.Month,
+            ano = dataVencimento.Year,
             busca = "Assinatura leitura",
             valorMinimo = 15m,
             limite = 1,
@@ -107,6 +118,18 @@ public sealed class Lote5LeituraTests(CustomWebApplicationFactory factory) : Age
         simulacao["valorParcela"]!.GetValue<decimal>().Should().BeApproximately(106.62m, 0.05m, simulacao.ToJsonString());
         simulacao["custoJuros"]!.GetValue<decimal>().Should().BeGreaterThan(0);
         simulacao["recomendado"]!.GetValue<string>().Should().Be("a_vista");
+
+        // A fixture usa o workspace de desenvolvimento sem linha em Familias; a ferramenta
+        // lê a família do contexto, então o registro precisa existir como em produção.
+        var db = services.GetRequiredService<AppDbContext>();
+        var familiaId = services.GetRequiredService<IOptions<AuthOptions>>().Value.DevelopmentFamiliaId;
+        if (!await db.Familias.AnyAsync(f => f.Id == familiaId))
+        {
+            var registro = Familia.Criar("Família Teste");
+            db.Familias.Add(registro);
+            db.Entry(registro).Property(f => f.Id).CurrentValue = familiaId;
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
 
         var familia = await ChamarAsync(services, "buscar_familia", new { });
         familia["nome"].Should().NotBeNull(familia.ToJsonString());

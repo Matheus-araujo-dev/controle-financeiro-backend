@@ -2,9 +2,9 @@ using System.Text.Json;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Dashboard;
 using ControleFinanceiro.Application.FinanceAI.Agente;
-using ControleFinanceiro.Application.Notificacoes;
 using ControleFinanceiro.Contracts.Dashboard;
 using ControleFinanceiro.Contracts.Financeiro.Movimentacoes;
+using ControleFinanceiro.Domain.FinanceAI;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.Domain.ImportacoesWhatsapp;
 using ControleFinanceiro.SharedKernel.Abstractions;
@@ -20,7 +20,6 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// </summary>
 public sealed class BuscarAgendaTool(
     IDashboardCentralPrevisaoService previsao,
-    NotificacaoAppService notificacoes,
     IAppDbContext db,
     IClock clock) : IFinanceTool
 {
@@ -51,14 +50,39 @@ public sealed class BuscarAgendaTool(
         {
             "agenda" => await AgendaAsync(args, hoje, limite, cancellationToken),
             "pendencias" or "pendências" => await PendenciasAsync(args, hoje, limite, cancellationToken),
-            "alertas" => AgenteJson.Serializar(new
-            {
-                modo = "alertas",
-                configuracao = await notificacoes.ObterConfiguracaoAsync(cancellationToken),
-                observacao = "Somente leitura pelo agente; alterar e-mail/push é na tela de Notificações."
-            }),
+            "alertas" => await AlertasAsync(context, cancellationToken),
             _ => throw new ArgumentException($"modo '{modo}' inválido. Use: agenda, pendencias ou alertas.")
         };
+    }
+
+    // A configuração é do usuário do contexto da ferramenta (chat/WhatsApp/MCP), não do
+    // HttpContext: nos canais sem requisição HTTP o ICurrentUser não tem usuário e o
+    // NotificacaoAppService lançaria. Sem configuração salva, devolve os padrões do
+    // domínio, como a tela. Por API key o UsuarioId é o da chave: não há configuração
+    // pessoal associada e a resposta é só o padrão (nenhum dado pessoal vaza).
+    private async Task<string> AlertasAsync(ToolContext context, CancellationToken ct)
+    {
+        var cfg = await db.ConfiguracoesNotificacao.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.UsuarioId == context.UsuarioId, ct)
+            ?? ConfiguracaoNotificacao.CriarPadrao(context.FamiliaId, context.UsuarioId);
+
+        return AgenteJson.Serializar(new
+        {
+            modo = "alertas",
+            configuracao = new
+            {
+                emailAtivo = cfg.EmailAtivo,
+                emailDestinatario = cfg.EmailDestinatario,
+                emailVencimento = cfg.EmailVencimento,
+                emailDiasAntecedencia = cfg.EmailDiasAntecedencia,
+                emailLimiteCategoria = cfg.EmailLimiteCategoria,
+                pushAtivo = cfg.PushAtivo,
+                pushVencimento = cfg.PushVencimento,
+                pushDiasAntecedencia = cfg.PushDiasAntecedencia,
+                pushLimiteCategoria = cfg.PushLimiteCategoria
+            },
+            observacao = "Somente leitura pelo agente; alterar e-mail/push é na tela de Notificações."
+        });
     }
 
     private async Task<string> AgendaAsync(ArgumentosFerramenta args, DateOnly hoje, int limite, CancellationToken ct)

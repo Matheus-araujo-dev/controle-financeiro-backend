@@ -131,6 +131,7 @@ public sealed class LancamentoCriacaoParidadeTests(CustomWebApplicationFactory f
                 recebedor = "Fornecedor Fase 3",
                 categoria = "Administrativo",
                 formaPagamento = "Pix manual",
+                modoDivisao = "cada",
                 divisaoEntrePagadores = new[]
                 {
                     new { pagador = "Ana Membro", valor = (decimal?)200m, percentual = (decimal?)null },
@@ -156,6 +157,7 @@ public sealed class LancamentoCriacaoParidadeTests(CustomWebApplicationFactory f
                 recebedor = "Fornecedor Fase 3",
                 categoria = "Administrativo",
                 formaPagamento = "Pix manual",
+                modoDivisao = "cada",
                 divisaoEntrePagadores = new[]
                 {
                     new { pagador = "Ana Membro", valor = (decimal?)200m, percentual = (decimal?)null },
@@ -433,6 +435,7 @@ public sealed class LancamentoCriacaoParidadeTests(CustomWebApplicationFactory f
                 descricao = "Projeto dividido",
                 valor = 1000m,
                 formaPagamento = "Pix manual",
+                modoDivisao = "cada",
                 divisaoEntrePagadores = new[]
                 {
                     new { pagador = "Cliente Fase 3", valor = (decimal?)null, percentual = (decimal?)70m },

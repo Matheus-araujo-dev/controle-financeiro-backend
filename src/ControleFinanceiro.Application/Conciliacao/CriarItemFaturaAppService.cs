@@ -1,6 +1,7 @@
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Application.Financeiro.ContasPagar;
+using ControleFinanceiro.Application.Financeiro.Participantes;
 using ControleFinanceiro.Application.Financeiro.Reembolsos;
 using ControleFinanceiro.Contracts.Conciliacao;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
@@ -14,7 +15,7 @@ namespace ControleFinanceiro.Application.Conciliacao;
 
 public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation atomic, ContaPagarSharedHelper helper,
     IContaPagarRecorrenciaService recorrencias, IReembolsoAppService reembolsos, MemoriaEstabelecimentoAppService memoria,
-    IClock clock)
+    IClock clock, ParticipantesContaHelper participantes)
 {
     public Task<bool> CriarAsync(Guid faturaId, Guid sessionId, Guid itemId, CriarItemFaturaRequest request, CancellationToken ct)
         => CriarAsync(new ContextoSessaoFatura(db, faturaId, sessionId), itemId, request, ct);
@@ -93,16 +94,22 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
             if (regra is not null) db.RegrasRecorrencia.Add(regra);
 
             var baseRateios = request.Rateios.Select(x => RateioPlano.CreateSigned(x.ContaGerencialId, x.Valor)).ToArray();
-            var grupoResponsaveisId = responsaveisIds.Length > 1 ? Guid.NewGuid() : (Guid?)null;
+            // Conta única: uma série de parcelas no primeiro pagador e as cotas de cada participante.
+            var contaUnica = ParticipantesContaHelper.EhContaUnica(request.ModoDivisao, responsaveisIds.Length);
+            var contasPorPessoa = responsaveisIds.Length > 1 && !contaUnica;
+            var grupoResponsaveisId = contasPorPessoa ? Guid.NewGuid() : (Guid?)null;
             // INT-38: valores informados têm de fechar o valor do item, com o mesmo sinal.
             var valoresPorPagador = ContaPagarCriacaoService.ValoresPorPagador(request.ValoresPorPagador, item.Valor, responsaveisIds.Length);
+            var cotas = contaUnica
+                ? ParticipantesContaHelper.DefinirCotas(responsaveisIds, valoresPorPagador, item.Valor, item.Valor)
+                : null;
 
             ContaPagar? conta = null;
             var todasContas = new List<ContaPagar>();
-            for (var i = 0; i < responsaveisIds.Length; i++)
+            for (var i = 0; i < (contaUnica ? 1 : responsaveisIds.Length); i++)
             {
-                var valorResp = responsaveisIds.Length > 1 ? valoresPorPagador[i] : item.Valor;
-                var rateiosResp = responsaveisIds.Length > 1
+                var valorResp = contasPorPessoa ? valoresPorPagador[i] : item.Valor;
+                var rateiosResp = contasPorPessoa
                     ? ParcelamentoHelper.DistribuirRateios(baseRateios, valorResp, item.Valor).ToArray()
                     : baseRateios;
 
@@ -130,6 +137,7 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
                     : $"{chave}|parcela:{parcela.NumeroParcela}{pagadorSuffix}");
             }
             db.ContasPagar.AddRange(todasContas); db.RateiosContaGerencial.AddRange(todasContas.SelectMany(x => x.Rateios));
+            if (cotas is not null) participantes.AdicionarContasPagar(todasContas, cotas);
             session.ConciliarContaPagar(itemId, conta!.Id, null);
             await db.SaveChangesAsync(ct);
             if (regra is not null)

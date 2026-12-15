@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Financeiro.Participantes;
 using ControleFinanceiro.Application.Financeiro.Recorrencias;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
@@ -25,7 +26,8 @@ public sealed class ContaReceberCriacaoService(
     IContaReceberRecorrenciaService recorrenciaService,
     IAtomicOperation atomico,
     ExecucaoIdempotente idempotente,
-    IClock clock) : IContaReceberCriacaoService
+    IClock clock,
+    ParticipantesContaHelper participantes) : IContaReceberCriacaoService
 {
     private Task<DateOnly> HorizonteDaFamiliaAsync(CancellationToken cancellationToken) =>
         HorizonteRecorrencia.LimiteDaFamiliaAsync(dbContext, DataReferencia.Hoje(clock), cancellationToken);
@@ -64,15 +66,34 @@ public sealed class ContaReceberCriacaoService(
     private async Task<ContaReceberDetalheResponse> CriarNaTransacaoAsync(
         CriarContaReceberRequest request, OrigemLancamento origem, CancellationToken cancellationToken)
     {
-        var pagadoresIds = request.PagadoresAdicionaisIds?.Where(id => id != Guid.Empty).Distinct().ToArray();
+        var pagadoresIds = ParticipantesContaHelper.Normalizar(request.PagadoresAdicionaisIds);
+        if (ParticipantesContaHelper.EhContaUnica(request.ModoDivisao, pagadoresIds.Length))
+            return await CriarContaUnicaAsync(request, pagadoresIds, origem, cancellationToken);
         if (pagadoresIds is { Length: >= 2 })
             return await CriarComMultiplosPagadoresAsync(request, pagadoresIds, origem, cancellationToken);
 
         return await CriarSimplexAsync(request, request.PagadorId, origem, cancellationToken);
     }
 
+    /// <summary>
+    /// Conta única dividida: uma conta (com as parcelas) no pagador principal e as cotas de cada
+    /// pagador gravadas em cada parcela. O principal é o PagadorId (a lista é de pagadores, como na
+    /// divisão por pessoa).
+    /// </summary>
+    private async Task<ContaReceberDetalheResponse> CriarContaUnicaAsync(
+        CriarContaReceberRequest request, Guid[] pagadoresIds, OrigemLancamento origem, CancellationToken cancellationToken)
+    {
+        var (principalId, pessoas, valores) = ParticipantesContaHelper.OrdenarComPrincipal(
+            pagadoresIds, request.ValoresPorPagador, request.PagadorId, "PagadorId");
+        var valorLiquido = CalculoFinanceiro.ValorLiquido(request.ValorOriginal, request.ValorDesconto, request.ValorJuros, request.ValorMulta);
+        var cotas = ParticipantesContaHelper.DefinirCotas(pessoas, valores, request.ValorOriginal, valorLiquido);
+        await participantes.ValidarPessoasAsync(pessoas, ParticipantesContaHelper.CampoPessoas, cancellationToken);
+        return await CriarSimplexAsync(request, principalId, origem, cancellationToken, cotas);
+    }
+
     private async Task<ContaReceberDetalheResponse> CriarSimplexAsync(
-        CriarContaReceberRequest request, Guid pagadorId, OrigemLancamento origem, CancellationToken cancellationToken)
+        CriarContaReceberRequest request, Guid pagadorId, OrigemLancamento origem, CancellationToken cancellationToken,
+        IReadOnlyList<CotaParticipante>? cotas = null)
     {
         ContaReceberSharedHelper.ValidarRecorrencia(request.DataEmissao, request.Recorrencia, request.QuantidadeParcelas);
 
@@ -102,6 +123,8 @@ public sealed class ContaReceberCriacaoService(
 
         dbContext.ContasReceber.AddRange(contas);
         dbContext.RateiosContaGerencial.AddRange(contas.SelectMany(x => x.Rateios));
+        if (cotas is not null)
+            participantes.AdicionarContasReceber(contas, cotas);
 
         if (liquidarNaCriacao)
             dbContext.MovimentacoesFinanceiras.AddRange(

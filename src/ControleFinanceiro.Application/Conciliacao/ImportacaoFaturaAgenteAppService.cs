@@ -27,7 +27,8 @@ public sealed record OpcoesItemFaturaAgente(
     string? Descricao = null,
     string? Observacao = null,
     IReadOnlyList<Guid>? PagadoresAdicionaisIds = null,
-    IReadOnlyList<decimal>? ValoresPorPagador = null);
+    IReadOnlyList<decimal>? ValoresPorPagador = null,
+    ModoDivisaoConta? ModoDivisao = null);
 
 public sealed record ItemFaturaAgente(CsvFaturaItem Item, string Chave, bool ImportarMesmoSeDuplicata = false,
     OpcoesItemFaturaAgente? Opcoes = null);
@@ -271,7 +272,8 @@ public sealed class ImportacaoFaturaAgenteAppService(
                 Aprender: opcoes?.Aprender ?? (opcoes?.CamposParaAprender is not null),
                 CamposParaAprender: opcoes?.CamposParaAprender,
                 PagadoresAdicionaisIds: opcoes?.PagadoresAdicionaisIds,
-                ValoresPorPagador: opcoes?.ValoresPorPagador)));
+                ValoresPorPagador: opcoes?.ValoresPorPagador,
+                ModoDivisao: opcoes?.ModoDivisao)));
         }
 
         var criadas = 0;

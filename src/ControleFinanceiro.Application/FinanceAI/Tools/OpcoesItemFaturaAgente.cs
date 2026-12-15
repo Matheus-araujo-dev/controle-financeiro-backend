@@ -113,6 +113,14 @@ internal sealed class LeitorOpcoesItemFatura(IReferenciaResolver referencias)
             valoresPorPagador = lidos;
         }
 
+        ModoDivisaoConta? modoDivisao = null;
+        if (Texto(obj, "modoDivisao") is { } modoTexto)
+        {
+            modoDivisao = LerModoDivisao(modoTexto);
+            if (modoDivisao is null)
+                return (null, "modoDivisao deve ser \"cada\" (uma conta por pagador) ou \"unica\" (uma conta com as cotas).");
+        }
+
         IReadOnlyList<string>? campos = null;
         if (obj["camposParaAprender"] is JsonArray camposNode)
         {
@@ -134,7 +142,8 @@ internal sealed class LeitorOpcoesItemFatura(IReferenciaResolver referencias)
             Descricao: Texto(obj, "descricaoLancamento") ?? Texto(obj, "descricaoItem"),
             Observacao: Texto(obj, "observacao"),
             PagadoresAdicionaisIds: adicionais,
-            ValoresPorPagador: valoresPorPagador);
+            ValoresPorPagador: valoresPorPagador,
+            ModoDivisao: modoDivisao);
 
         return (new OpcoesItemLidas(opcoes, recebedorNomeNovo, Texto(obj, "formaPagamentoNome")), null);
     }
@@ -379,6 +388,15 @@ internal sealed class LeitorOpcoesItemFatura(IReferenciaResolver referencias)
         DateOnly.TryParseExact(texto, ["dd/MM/yyyy", "dd/MM/yy", "d/M/yyyy", "yyyy-MM-dd"],
             CultureInfo.GetCultureInfo("pt-BR"), DateTimeStyles.None, out var data) ? data : null;
 
+    /// <summary>"cada" = uma conta por pagador; "unica" = uma conta com as cotas de cada participante.</summary>
+    internal static ModoDivisaoConta? LerModoDivisao(string? texto) =>
+        texto?.Trim().ToLowerInvariant() switch
+        {
+            "cada" or "contaporpessoa" => ModoDivisaoConta.ContaPorPessoa,
+            "unica" or "única" or "contaunica" => ModoDivisaoConta.ContaUnica,
+            _ => null
+        };
+
     /// <summary>Fragmento de schema das opções por item, reusado nas três ferramentas.</summary>
     internal const string SchemaOpcoes = """
         "recebedorNome": { "type": "string", "description": "Recebedor deste item (sobrepõe memória/IA). Se não existir, é cadastrado." },
@@ -390,6 +408,7 @@ internal sealed class LeitorOpcoesItemFatura(IReferenciaResolver referencias)
         "reembolso": { "type": "object", "description": "Gera reembolso deste item, como na tela. Estorno (valor negativo) não gera reembolso.", "properties": { "pagadoresNomes": { "type": "array", "items": { "type": "string" }, "description": "Quem deve reembolsar" }, "formaPagamentoNome": { "type": "string" }, "contaGerencialNome": { "type": "string", "description": "Categoria de receita do reembolso" }, "rateios": { "type": "array", "items": { "type": "object", "properties": { "contaGerencialNome": { "type": "string" }, "valor": { "type": "number" } }, "required": ["contaGerencialNome", "valor"] } }, "valorTotal": { "type": "number", "description": "Padrão: valor do item" }, "parcelarIgual": { "type": "boolean", "description": "Parcelar igual à compra (padrão false)" }, "dataVencimento": { "type": "string", "description": "DD/MM/YYYY; padrão: vencimento da fatura" }, "descricao": { "type": "string" }, "observacao": { "type": "string" } }, "required": ["pagadoresNomes", "formaPagamentoNome"] },
         "pagadoresAdicionaisNomes": { "type": "array", "items": { "type": "string" }, "description": "Pagadores adicionais dividindo o item (como na tela)." },
         "valoresPorPagador": { "type": "array", "items": { "type": "number" }, "description": "Valor de cada pagador (principal + adicionais), somando o item." },
+        "modoDivisao": { "type": "string", "enum": ["cada", "unica"], "description": "Com pagadores adicionais: \"cada\" cria uma conta por pagador; \"unica\" cria uma conta só (no pagador principal) com a cota de cada um." },
         "aprender": { "type": "boolean", "description": "Lembrar as preferências deste estabelecimento para próximas importações." },
         "camposParaAprender": { "type": "array", "items": { "type": "string", "enum": ["descricao", "pagadorId", "recebedorId", "rateios", "ehRecorrente", "gerarReembolso", "reembolsoPagadoresIds", "pagadoresAdicionaisIds"] }, "description": "Quais campos lembrar; omitido = todos." },
         "observacao": { "type": "string", "description": "Observação do lançamento criado deste item." }

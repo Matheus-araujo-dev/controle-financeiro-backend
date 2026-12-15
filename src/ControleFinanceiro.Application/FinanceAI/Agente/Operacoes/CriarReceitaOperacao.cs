@@ -41,8 +41,9 @@ public sealed class CriarReceitaOperacao(
         .. PlanejadorLancamento.CamposComponentes,
         new("pagador", TipoCampo.Referencia, "Quem pagou/vai pagar (empresa, cliente, pessoa). Se não existir, é cadastrado (confirme com cadastrarPagador=true quando houver nomes parecidos). Para dividir entre vários pagadores use 'divisaoEntrePagadores'."),
         new(PlanejadorLancamento.CampoDivisao, TipoCampo.Lista,
-            "Divisão da receita entre pagadores: lista de {pagador, valor} somando o valor total, {pagador, percentual} somando 100%, ou só {pagador} para dividir igualmente. Cria uma conta a receber por pagador.",
+            "Divisão da receita entre pagadores: lista de {pagador, valor} somando o valor total, {pagador, percentual} somando 100%, ou só {pagador} para dividir igualmente. Com modoDivisao \"cada\" cria uma conta a receber por pagador; com \"unica\" uma conta a receber só (no pagador informado ou no primeiro) com a cota de cada pagador.",
             Itens: PlanejadorLancamento.ItensDivisao("Quem paga")),
+        PlanejadorLancamento.CampoModo("pagador"),
         new("recebedor", TipoCampo.Referencia, "Membro da família que recebe o dinheiro."),
         new("categoria", TipoCampo.Referencia, "Categoria de receita (conta gerencial) única. Padrão: categoria do pagador ou do histórico. Para várias categorias use 'rateios'."),
         new(PlanejadorLancamento.CampoRateios, TipoCampo.Lista,
@@ -118,6 +119,9 @@ public sealed class CriarReceitaOperacao(
         var sugestaoPorDescricao = await sugestoes.SugerirReceitaAsync(null, descricao, cancellationToken);
 
         // Com divisão, o pagador singular é dispensável: a base é o primeiro da divisão.
+        // Conta única: uma conta só no pagador principal, com a cota de cada pagador da divisão.
+        var modoDivisao = PlanejadorLancamento.PlanejarModoDivisao(plano, dados);
+        var contaUnica = modoDivisao == ModoDivisaoConta.ContaUnica;
         var divisao = await planejador.ResolverDivisaoAsync(plano, dados, valor is > 0 ? valor : null,
             p => p.EhPagador ? null : $"'{p.Nome}' não está marcado como pagador no cadastro.",
             cancellationToken);
@@ -217,15 +221,20 @@ public sealed class CriarReceitaOperacao(
         var recebedor = await planejador.ResolverMembroAsync(plano, dados, "recebedor", "Recebido por", cancellationToken,
             new Padrao(sugestao.RecebedorId, OrigemValor.Historico));
 
+        Guid? principalId = contaUnica && divisao is not null
+            ? PlanejadorLancamento.DefinirParticipantesContaUnica(
+                plano, divisao, dados.Informado("pagador") ? pagador?.Id : null, "pagador")
+            : null;
+
         var contaVinculadaOrigemId = await planejador.ResolverContaVinculadaOrigemAsync(plano, dados, origemReceber: false, cancellationToken);
-        if (contaVinculadaOrigemId is not null && divisao is not null)
+        if (contaVinculadaOrigemId is not null && divisao is not null && !contaUnica)
             plano.Avisar("Com divisão entre pagadores, o vínculo com a conta de origem fica na conta do primeiro pagador, como na tela.");
         var recorrencia = RecorrenciaOperacao.Planejar(plano, dados, vencimento, parcelas);
 
         plano.AdicionarPendencias(dados.ErrosFormato);
         if (!plano.Pronto || pagador is null || forma is null || valor is null || descricao is null
             || componentes.Liquido is null || (rateios is null && categoria is null)
-            || (dados.Informado(PlanejadorLancamento.CampoDivisao) && divisao is null))
+            || (dados.Informado(PlanejadorLancamento.CampoDivisao) && (divisao is null || modoDivisao is null)))
             return plano;
 
         var emissao = data <= hoje ? data : hoje;
@@ -233,7 +242,7 @@ public sealed class CriarReceitaOperacao(
             NumeroDocumento: numeroDocumento,
             DataEmissao: emissao,
             RecebedorId: recebedor?.Id,
-            PagadorId: divisao?.PessoaIds.FirstOrDefault() ?? pagador.Id ?? Guid.Empty,
+            PagadorId: principalId ?? divisao?.PessoaIds.FirstOrDefault() ?? pagador.Id ?? Guid.Empty,
             DataVencimento: vencimento,
             FormaPagamentoId: forma.Id,
             CartaoId: null,
@@ -250,7 +259,8 @@ public sealed class CriarReceitaOperacao(
             Recorrencia: recorrencia,
             ContaVinculadaOrigemId: contaVinculadaOrigemId,
             PagadoresAdicionaisIds: divisao?.PessoaIds,
-            ValoresPorPagador: divisao?.Valores);
+            ValoresPorPagador: divisao?.Valores,
+            ModoDivisao: divisao is null ? null : modoDivisao);
 
         plano.Comando = new ComandoReceita(request, pagador.Nova ? pagador.Nome : null);
         return plano;
@@ -298,6 +308,14 @@ public sealed class CriarReceitaOperacao(
             liquidada = conta.DataLiquidacao.HasValue,
             dataLiquidacao = conta.DataLiquidacao,
             rateios = conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }),
+            modoDivisao = comando.Request.ModoDivisao switch
+            {
+                ModoDivisaoConta.ContaUnica => PlanejadorLancamento.ModoUnica,
+                ModoDivisaoConta.ContaPorPessoa => PlanejadorLancamento.ModoCada,
+                _ => null
+            },
+            participantes = conta.Participantes.Count == 0 ? null
+                : conta.Participantes.Select(p => new { pessoa = p.Nome, valor = p.Valor, percentual = p.Percentual }),
             divisaoEntrePagadores = conta.GrupoRecebedores?.Contas.Select(c => new { id = c.Id, pagador = c.PessoaNome, valor = c.ValorLiquido }),
             contaVinculada = conta.ContaVinculada is null ? null : new { id = conta.ContaVinculada.Id, descricao = conta.ContaVinculada.Descricao },
             recorrencia = conta.Recorrencia is { } regra

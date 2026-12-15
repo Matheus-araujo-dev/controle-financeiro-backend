@@ -93,6 +93,8 @@ public sealed class AppDbContext(
 
     public DbSet<RateioContaGerencial> RateiosContaGerencial => Set<RateioContaGerencial>();
 
+    public DbSet<ParticipanteConta> ParticipantesConta => Set<ParticipanteConta>();
+
     public DbSet<MetaOrcamento> MetasOrcamento => Set<MetaOrcamento>();
 
     public DbSet<MovimentacaoFinanceira> MovimentacoesFinanceiras => Set<MovimentacaoFinanceira>();
@@ -175,6 +177,7 @@ public sealed class AppDbContext(
         GarantirCompetenciasAbertasAsync(CancellationToken.None).GetAwaiter().GetResult();
         SincronizarFaturasCartaoAsync(CancellationToken.None).GetAwaiter().GetResult();
         SincronizarPlanosAsync(CancellationToken.None).GetAwaiter().GetResult();
+        AjustarCotasDeParticipantesAsync(CancellationToken.None).GetAwaiter().GetResult();
         MarcarContasComRateioAlterado();
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
@@ -186,6 +189,7 @@ public sealed class AppDbContext(
         await GarantirCompetenciasAbertasAsync(cancellationToken);
         await SincronizarFaturasCartaoAsync(cancellationToken);
         await SincronizarPlanosAsync(cancellationToken);
+        await AjustarCotasDeParticipantesAsync(cancellationToken);
         MarcarContasComRateioAlterado();
         PrepareAuditableEntities();
         RenovarConcurrencyStamps();
@@ -479,6 +483,56 @@ public sealed class AppDbContext(
             }
 
             entry.Property(ConcurrencyStampProperty).CurrentValue = Guid.NewGuid();
+        }
+    }
+
+    /// <summary>
+    /// Conta única dividida: as cotas dos participantes precisam fechar o valor líquido da conta em
+    /// qualquer caminho que o altere (edição, liquidação com ajuste, conciliação, agente). Quando o
+    /// valor muda e as cotas não foram substituídas na mesma gravação, elas são redistribuídas
+    /// proporcionalmente (regra em <see cref="CotasParticipantes"/>).
+    /// </summary>
+    private async Task AjustarCotasDeParticipantesAsync(CancellationToken cancellationToken)
+    {
+        var alteradas = new Dictionary<Guid, (decimal Valor, Guid? PrincipalId)>();
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.State != EntityState.Modified || entry.Entity is not (ContaPagar or ContaReceber))
+                continue;
+            var valor = entry.Property(nameof(ContaPagar.ValorLiquido));
+            if (valor.IsModified && (decimal)valor.OriginalValue! != (decimal)valor.CurrentValue!)
+                alteradas[((Entity)entry.Entity).Id] = entry.Entity is ContaPagar pagar
+                    ? (pagar.ValorLiquido, pagar.PagadorId)
+                    : (((ContaReceber)entry.Entity).ValorLiquido, ((ContaReceber)entry.Entity).PagadorId);
+        }
+
+        if (alteradas.Count == 0)
+            return;
+
+        var substituidas = ChangeTracker.Entries<ParticipanteConta>()
+            .Where(e => e.State is EntityState.Added or EntityState.Deleted)
+            .Select(e => e.Entity.ContaPagarId ?? e.Entity.ContaReceberId)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .ToHashSet();
+        var ids = alteradas.Keys.Where(id => !substituidas.Contains(id)).ToArray();
+        if (ids.Length == 0)
+            return;
+
+        var participantes = await ParticipantesConta
+            .Where(p => (p.ContaPagarId.HasValue && ids.Contains(p.ContaPagarId.Value)) ||
+                        (p.ContaReceberId.HasValue && ids.Contains(p.ContaReceberId.Value)))
+            .ToListAsync(cancellationToken);
+
+        foreach (var grupo in participantes.GroupBy(p => (p.ContaPagarId ?? p.ContaReceberId)!.Value))
+        {
+            var (novoValor, principalId) = alteradas[grupo.Key];
+            // O principal fica em primeiro: é ele quem absorve o centavo do arredondamento.
+            var cotas = grupo.OrderByDescending(p => p.PessoaId == principalId).ThenBy(p => p.PessoaId).ToArray();
+            var referencia = cotas.Select(p => new CotaParticipante(p.PessoaId, p.Valor, p.Percentual)).ToArray();
+            var novas = CotasParticipantes.Proporcionais(referencia, referencia.Sum(c => c.Valor), novoValor);
+            for (var i = 0; i < cotas.Length; i++)
+                cotas[i].AjustarValor(novas[i].Valor, novoValor);
         }
     }
 

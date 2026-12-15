@@ -8,7 +8,7 @@ Altera uma conta a pagar ou a receber já lançada, com os campos do formulário
 
 ## Quando usar e quando não usar {#quando_usar}
 
-Use para: "a luz veio 245 e não 230", "muda o vencimento do IPTU para dia 20", "essa compra foi no Inter, não no Nubank", "coloca a categoria Saúde", "tira do cartão, foi no Pix".
+Use para: "a luz veio 245 e não 230", "divide essa conta com a Ana", "muda o vencimento do IPTU para dia 20", "essa compra foi no Inter, não no Nubank", "coloca a categoria Saúde", "tira do cartão, foi no Pix".
 
 Não use para:
 - Marcar como pago → `liquidar_lancamento`. Desfazer um pagamento → `estornar_lancamento`.
@@ -29,6 +29,16 @@ Não use para:
 - Parcelado: `atualizarParcelasFuturas: true` aplica às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece).
 - `propagarParaVinculada: true` leva descrição, vencimento e valores à conta vinculada (reembolso) na mesma transação.
 - Recorrência: `recorrente: true` (+ dia/tipo/data fim) cria a regra para um lançamento que ainda não tem; se já tem, use `gerenciar_recorrencia`.
+
+## Divisão da conta única {#divisao}
+
+- `divisaoEntrePagadores` **substitui** a divisão da conta (2 ou mais participantes, incluindo/removendo pessoas). Num lançamento sem divisão, ele passa a ser uma **conta única com cotas** (o equivalente a `modoDivisao: "unica"` da criação). Não existe "cada" na alteração: para contas separadas por pessoa, lance cada uma.
+- Partes: só `{pagador}` em todas divide igualmente; com `valor` em todas, a soma fecha o **valor líquido** (o novo, se valor/desconto/juros/multa também mudarem) — diferente da criação, em que as partes por valor somam o valor original; com `percentual`, soma 100.
+- O principal (dono da conta) continua o atual se estiver na lista; senão vira o `pagador` informado (se estiver na lista) ou o primeiro.
+- `removerDivisao: true` desfaz a divisão: a conta volta a ser 100% do principal. Não combine com `divisaoEntrePagadores`.
+- Conta recorrente ou parcelada: a nova divisão (ou a remoção) vale também para as ocorrências/parcelas futuras em aberto (aviso no resumo).
+- Sem mexer na divisão, mudar o valor faz as cotas atuais acompanharem o novo líquido na mesma proporção.
+- Divisão ≠ rateio: a divisão diz de quem é o gasto; `categoria`/`rateios` dizem em que categoria.
 
 ## Receitas {#receitas}
 
@@ -67,6 +77,21 @@ Não use para:
 { "id": "<ID da conta>", "recorrente": true, "recorrenciaDiaVencimento": 10 }
 ```
 
+### Dividir a conta igualmente entre dois (vira conta única)
+```json
+{ "id": "<ID da conta>", "divisaoEntrePagadores": [ { "pagador": "João" }, { "pagador": "Ana" } ] }
+```
+
+### Mudar as cotas para 70/30
+```json
+{ "id": "<ID da conta>", "divisaoEntrePagadores": [ { "pagador": "João", "percentual": 70 }, { "pagador": "Ana", "percentual": 30 } ] }
+```
+
+### Desfazer a divisão
+```json
+{ "id": "<ID da conta>", "removerDivisao": true }
+```
+
 ### Remover o código de pagamento
 ```json
 { "id": "<ID da conta>", "tipo": "pagar", "codigoPagamento": "" }
@@ -83,6 +108,9 @@ Não use para:
 - Alterar conta liquidada → `estornar_lancamento` antes (e baixe de novo depois, se for o caso).
 - `parcelas` diferente do atual → não é permitido; cancele e lance de novo.
 - `categoria` e `rateios` juntos → escolha um.
+- `divisaoEntrePagadores` e `removerDivisao` juntos → escolha um.
+- Partes por valor somando o valor original quando há desconto/juros/multa → na alteração somam o valor líquido.
+- Mandar `modoDivisao` na alteração → campo não existe aqui; a divisão na alteração é sempre da conta única.
 - `dataVencimento` em compra no cartão → altere `dataCompra` ou o cartão.
 - `recorrente: true` num lançamento que já tem regra → `gerenciar_recorrencia`.
 

@@ -80,6 +80,8 @@ public static class DependencyInjection
         services.AddScoped<IAppDbContext>(serviceProvider => serviceProvider.GetRequiredService<AppDbContext>());
         services.AddScoped<IAtomicOperation, AtomicOperation>();
         services.AddScoped<ISimulacaoEscrita, SimulacaoEscrita>();
+        services.AddScoped<IPontoDeSalvamento, PontoDeSalvamento>();
+        services.AddScoped<IDesfazerOperacao, DesfazerOperacaoService>();
         services.AddScoped<ControleFinanceiro.Application.Privacidade.IDadosFamilia, Privacidade.DadosFamilia>();
         services.AddScoped<ControleFinanceiro.Application.Privacidade.IAuditoriaPrivacidade, Privacidade.AuditoriaPrivacidade>();
         services.AddScoped<IContaPagarRepository, ContaPagarRepository>();
@@ -132,6 +134,10 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, GerenciarCartaoTool>();
         services.AddScoped<IFinanceTool, GerenciarContaBancariaTool>();
         services.AddScoped<IFinanceTool, GerenciarPessoaTool>();
+        services.AddScoped<IFinanceTool, ExcluirLancamentoTool>();
+        services.AddScoped<IFinanceTool, ListarLixeiraTool>();
+        services.AddScoped<IFinanceTool, RestaurarDaLixeiraTool>();
+        services.AddScoped<IFinanceTool, DesfazerOperacaoTool>();
         services.AddScoped<IFinanceTool, GerenciarCategoriaTool>();
         services.AddScoped<IFinanceTool, GerenciarFormaPagamentoTool>();
         services.AddScoped<IFinanceTool, GerenciarFechamentoTool>();

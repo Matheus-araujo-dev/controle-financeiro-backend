@@ -13,6 +13,7 @@ namespace ControleFinanceiro.Api.Controllers;
 
 [ApiController]
 [ControleFinanceiro.Api.Filters.PermiteVisualizador]
+[ControleFinanceiro.Api.Filters.SemOperacaoDesfazivel]
 [Authorize]
 [Route("api/v1/agente")]
 public sealed class AgenteController(

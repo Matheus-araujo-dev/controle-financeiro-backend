@@ -8,7 +8,7 @@ public enum TipoContaGerencial
     Despesa = 2
 }
 
-public sealed class ContaGerencial : TenantEntity
+public sealed class ContaGerencial : TenantEntityExcluivel
 {
     private ContaGerencial()
     {

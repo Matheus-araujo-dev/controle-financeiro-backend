@@ -313,7 +313,9 @@ public sealed class ContaPagarRecorrenciaService(
 
     public async Task<int> GerarPorRegraAsync(RegraRecorrencia regra, DateOnly ateData, CancellationToken cancellationToken, DateOnly? dataReferencia = null)
     {
+        // Ocorrência na lixeira conta como gerada: a regra não a recria (e a restauração não duplica o mês).
         var existentes = await dbContext.ContasPagar.AsNoTracking()
+            .IgnoreQueryFilters(FiltrosConsulta.SomenteLixeira)
             .Where(x => x.RegraRecorrenciaId == regra.Id)
             .OrderBy(x => x.DataVencimento)
             .Select(x => new { x.DataVencimento, x.DataEmissao, x.DataCompra, x.Origem, x.CompetenciaRecorrencia })

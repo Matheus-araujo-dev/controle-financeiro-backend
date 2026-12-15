@@ -15,6 +15,7 @@ namespace ControleFinanceiro.Api.Controllers;
 /// </summary>
 [ApiController]
 [ControleFinanceiro.Api.Filters.PermiteVisualizador]
+[ControleFinanceiro.Api.Filters.SemOperacaoDesfazivel]
 [Authorize]
 [Route("api/v1/mcp")]
 [ApiExplorerSettings(IgnoreApi = true)]

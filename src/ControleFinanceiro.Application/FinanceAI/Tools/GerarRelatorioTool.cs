@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Participantes;
 using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
@@ -58,15 +59,23 @@ public sealed class GerarRelatorioTool(IAppDbContext db, IClock clock) : IFinanc
         ).ToListAsync(cancellationToken);
 
         // LOG-14: responsável é quem paga (pagador), não o fornecedor.
-        var despesasPorResponsavel = await (
-            from cp in db.ContasPagar.AsNoTracking().SemContaConsolidadaDeFatura()
-            join p in db.Pessoas.AsNoTracking() on cp.PagadorId equals p.Id
-            where cp.DataVencimento >= inicio && cp.DataVencimento <= fim
-               && cp.StatusContaId != StatusConta.CanceladaId
-            group cp by p.Nome into g
-            orderby g.Sum(c => c.ValorLiquido) descending
-            select new { responsavel = g.Key, total = g.Sum(c => c.ValorLiquido) }
-        ).Take(10).ToListAsync(cancellationToken);
+        // Conta única dividida: cada participante entra com a sua cota.
+        var cotas = await CotasPorPessoa.PorPagador(db, db.ContasPagar.AsNoTracking().SemContaConsolidadaDeFatura()
+                .Where(cp => cp.DataVencimento >= inicio && cp.DataVencimento <= fim && cp.StatusContaId != StatusConta.CanceladaId))
+            .Where(l => l.PessoaId != null)
+            .GroupBy(l => l.PessoaId)
+            .Select(g => new { PessoaId = g.Key!.Value, Total = g.Sum(l => l.Valor) })
+            .ToListAsync(cancellationToken);
+        var idsResponsaveis = cotas.Select(c => c.PessoaId).ToList();
+        var nomesResponsaveis = await db.Pessoas.AsNoTracking().Where(p => idsResponsaveis.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => p.Nome, cancellationToken);
+        var despesasPorResponsavel = cotas
+            .Where(c => nomesResponsaveis.ContainsKey(c.PessoaId))
+            .GroupBy(c => nomesResponsaveis[c.PessoaId])
+            .Select(g => new { responsavel = g.Key, total = g.Sum(c => c.Total) })
+            .OrderByDescending(g => g.total)
+            .Take(10)
+            .ToList();
 
         var totalDespesas = despesasPorCategoria.Sum(d => d.total);
         var totalReceitas = receitasPorCategoria.Sum(r => r.total);

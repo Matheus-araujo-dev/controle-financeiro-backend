@@ -1,6 +1,7 @@
 using System.Text.Json;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.Financeiro.Participantes;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.Domain.Identidade;
 using ControleFinanceiro.SharedKernel.Abstractions;
@@ -37,28 +38,29 @@ public sealed class BuscarGastosPorMembroTool(IAppDbContext db, IClock clock) : 
         var inicio = new DateOnly(ano, mes, 1);
         var fim = inicio.AddMonths(1).AddDays(-1);
 
-        var query =
-            from cp in db.ContasPagar.AsNoTracking()
-            join p in db.Pessoas on cp.PagadorId equals p.Id into pj
-            from p in pj.DefaultIfEmpty()
-            where cp.DataVencimento >= inicio && cp.DataVencimento <= fim
-               && cp.StatusContaId != StatusConta.CanceladaId
-            select new { cp, NomeMembro = p != null ? p.Nome : "Sem membro" };
-
+        // Conta única dividida: cada membro entra com a sua cota, não o total no principal.
+        var contas = db.ContasPagar.AsNoTracking()
+            .Where(cp => cp.DataVencimento >= inicio && cp.DataVencimento <= fim && cp.StatusContaId != StatusConta.CanceladaId);
+        var linhas = CotasPorPessoa.PorPagador(db, contas);
         if (membroId.HasValue)
-            query = query.Where(x => x.cp.PagadorId == membroId.Value);
+            linhas = linhas.Where(l => l.PessoaId == membroId.Value);
 
-        var gastos = await query
-            .GroupBy(x => new { x.cp.PagadorId, x.NomeMembro })
+        var porMembro = await linhas
+            .GroupBy(l => l.PessoaId)
+            .Select(g => new { PessoaId = g.Key, Total = g.Sum(l => l.Valor), Quantidade = g.Count() })
+            .ToListAsync(cancellationToken);
+        var ids = porMembro.Where(g => g.PessoaId.HasValue).Select(g => g.PessoaId!.Value).ToList();
+        var nomes = await db.Pessoas.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Nome, cancellationToken);
+        var gastos = porMembro
             .Select(g => new
             {
-                membroId = g.Key.PagadorId,
-                nome = g.Key.NomeMembro,
-                total = g.Sum(x => x.cp.ValorLiquido),
-                quantidadeLancamentos = g.Count()
+                membroId = g.PessoaId,
+                nome = g.PessoaId is { } id && nomes.TryGetValue(id, out var nome) ? nome : "Sem membro",
+                total = g.Total,
+                quantidadeLancamentos = g.Quantidade
             })
             .OrderByDescending(g => g.total)
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         return JsonSerializer.Serialize(new
         {

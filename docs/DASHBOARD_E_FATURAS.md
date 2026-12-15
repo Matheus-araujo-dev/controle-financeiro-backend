@@ -9,14 +9,39 @@ entrega está no git).
 Ao fechar uma fatura cujo cartão tem recebedor e forma de pagamento padrão, o sistema cria uma conta a pagar
 consolidada; os itens originais continuam `EmFatura`.
 
-- `DashboardResumoService` soma os itens `EmFatura` enquanto não existir obrigação consolidada não cancelada
-  para a fatura. Quando ela existe, só a obrigação entra no total — a mesma compra nunca conta duas vezes.
+- No resumo do dashboard (card "A pagar"), a fatura conta pela obrigação consolidada quando ela existe e, sem
+  ela, pelo valor da fatura; os itens `EmFatura` nunca entram sozinhos (ver "A pagar, a receber e pendências").
 - A associação considera o vínculo explícito com a fatura e, para compras manuais sem `FaturaCartaoId`, o
   cartão e o mês de vencimento usados na sincronização.
 - Reabrir o fechamento cancela a obrigação consolidada (preservando identidade e movimentações estornadas que a
   referenciam); um novo fechamento cria outra, porque obrigações canceladas são ignoradas na checagem.
 - O resumo carrega só as pessoas presentes nas listas de contas vencidas/a vencer, e as compras importadas são
   lidas por projeção dos campos usados.
+
+## A pagar, a receber e pendências
+
+Os cards "A pagar" e "A receber", a contagem abaixo do "A pagar", os totais do bloco "Pendências" e o
+"Projetado (fim de mês)" saem de uma única lista calculada em `DashboardResumoService`, então não divergem:
+
+- **Período**: obrigações com vencimento até o fim do mês selecionado, **inclusive as vencidas de meses
+  anteriores** (continuam devidas e saem do saldo projetado). Contas de meses seguintes não entram.
+- **Valor**: saldo em aberto — valor líquido menos o já pago/recebido das contas `PARCIAL`. Entram contas
+  `PENDENTE`, `VENCIDA`, `PARCIAL` e `FUTURO`; liquidadas e canceladas, não.
+- **Cartão**: compras no cartão (`CartaoId` preenchido, status `EM_FATURA`) não são pagáveis sozinhas e ficam
+  de fora. Cada fatura não paga do período entra uma vez: pela conta consolidada da fatura quando existe (não
+  cancelada), senão pelo valor da fatura (`ValorTotal`: o total do documento importado, ou a soma dos itens).
+  Nas listas, a fatura sem conta aparece com `tipoLancamento = "FaturaCartao"` e o `id` da fatura.
+- **Filtro de conta bancária**: entram as contas da(s) conta(s) filtrada(s) e as sem conta definida; a fatura
+  sem conta usa a conta de pagamento da fatura ou, na falta, a conta padrão do cartão. As listas seguem o
+  mesmo filtro.
+- **Contagem e vencidos**: `quantidadeAPagar`/`quantidadeAReceber` contam os itens somados;
+  `totalAPagarVencido`/`totalAReceberVencido` e `quantidadeAPagarVencidas`/`quantidadeAReceberVencidas`, `quantidadeVencidas`/`quantidadeAVencer` usam como corte o
+  menor entre hoje e o início do mês selecionado (num mês futuro, o que vence até lá ainda está "a vencer").
+  As listas `contasVencidas` (5) e `contasAVencer` (10) são amostras; os totais vêm desses campos.
+
+O card antes somava as compras `EM_FATURA` (e o valor cheio das parciais) enquanto as listas as excluíam: o
+card mostrava valor com "0 contas pendentes" e o "Pendências" ficava vazio, e o valor ignorava o total do PDF
+da fatura. O fluxo de caixa continua contando as compras do cartão pelo vencimento da fatura (visão de despesa).
 
 ## Saúde e previsão de caixa
 

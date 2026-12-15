@@ -23041,6 +23041,38 @@
               "$ref": "#/components/schemas/DashboardMovimentacaoResumoResponse"
             },
             "nullable": true
+          },
+          "quantidadeAPagar": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantidadeAReceber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalAPagarVencido": {
+            "type": "number",
+            "format": "double"
+          },
+          "totalAReceberVencido": {
+            "type": "number",
+            "format": "double"
+          },
+          "quantidadeAPagarVencidas": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantidadeAReceberVencidas": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantidadeVencidas": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantidadeAVencer": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false

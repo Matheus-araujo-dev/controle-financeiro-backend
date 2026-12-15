@@ -115,7 +115,10 @@ public sealed class Lote5ImportacaoConciliacaoTests : IAsyncLifetime
 
         await using var novo = NovoEscopo();
         var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
-        var conta = await db.ContasPagar.AsNoTracking().SingleAsync(c => c.CartaoId == f.CartaoId);
+        // A recorrência gera a ocorrência seguinte no mesmo cartão: a conta da importação
+        // é a do vencimento da fatura informada.
+        var conta = await db.ContasPagar.AsNoTracking()
+            .SingleAsync(c => c.CartaoId == f.CartaoId && c.DataVencimento == vencimento);
         conta.Descricao.Should().Be("Streaming mensal");
         conta.RecebedorId.Should().Be(f.RecebedorId);
         conta.PagadorId.Should().Be(f.PagadorId);

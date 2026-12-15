@@ -138,7 +138,7 @@ public sealed class ParidadeMcpLote3Tests(CustomWebApplicationFactory factory) :
                 .ToListAsync();
             parcelas.Should().HaveCount(4, "quantidadeParcelas padrão = parcelas desejadas");
             parcelas.Sum(c => c.ValorOriginal).Should().Be(3600m, "valor real, não o estimado");
-            parcelas[0].Descricao.Should().Be("Notebook");
+            parcelas[0].Descricao.Should().Be("Notebook 1/4");
 
             // Realizar de novo: bloqueio da tela, recusado já na primeira chamada (sem código).
             var repetida = await ChamarAsync(scope.ServiceProvider, "gerenciar_compra_planejada", new

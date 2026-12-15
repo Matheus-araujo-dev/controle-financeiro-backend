@@ -1,5 +1,8 @@
+using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Cadastros.Pessoas;
+using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
 using ControleFinanceiro.Contracts.Cadastros.Pessoas;
 using ControleFinanceiro.SharedKernel.Abstractions;
 
@@ -12,7 +15,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_pessoa";
-    public string Description => "Gerencia pessoas (fornecedores, clientes, responsáveis): criar, atualizar, ativar, inativar ou excluir (só sem nenhum vínculo; com vínculo, inative). Para buscar pessoas, use listar_pessoas.";
+    public string Description => "Gerencia pessoas (fornecedores, clientes, responsáveis): criar, atualizar, ativar, inativar ou excluir (só sem nenhum vínculo; com vínculo, inative), inclusive as chaves Pix (chavesPix substitui a lista inteira; [] ou null remove todas). Na atualização, campo omitido mantém o atual e null ou \"\" limpa campo anulável (cpfCnpj, email, telefone, observacao, categorias padrão). Para buscar pessoas, use listar_pessoas.";
     public string InputSchema => """
         {
           "type": "object",
@@ -28,8 +31,9 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
             "ativo":                     { "type": "boolean", "description": "Se está ativo (padrão: true)" },
             "ehPagador":                 { "type": "boolean", "description": "Se paga contas da família (padrão: false). Membro da família = ehPagador e ehRecebedor true; fornecedor/loja/cliente = só um dos dois." },
             "ehRecebedor":               { "type": "boolean", "description": "Se recebe pagamentos, como fornecedor ou loja (padrão: true)" },
-            "contaGerencialDespesaId":   { "type": "string",  "description": "Categoria padrão de despesa (opcional)" },
-            "contaGerencialReceitaId":   { "type": "string",  "description": "Categoria padrão de receita (opcional)" }
+            "contaGerencialDespesaId":   { "type": "string",  "description": "Categoria padrão de despesa (opcional; null limpa na atualização)" },
+            "contaGerencialReceitaId":   { "type": "string",  "description": "Categoria padrão de receita (opcional; null limpa na atualização)" },
+            "chavesPix":                 { "type": "array", "items": { "type": "object", "properties": { "tipo": { "type": "string", "enum": ["cpfCnpj", "email", "telefone", "aleatoria"], "description": "Tipo da chave" }, "chave": { "type": "string", "description": "A chave Pix" } }, "required": ["tipo", "chave"] }, "description": "Chaves Pix da pessoa, como na tela. Na atualização substitui a lista inteira ([] ou null remove todas; omitir mantém as atuais)." }
           },
           "required": ["acao"]
         }
@@ -59,7 +63,7 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
             args.Texto("email"),
             args.Texto("telefone"),
             args.Texto("observacao"),
-            [],
+            LerChavesPix(args) ?? [],
             // PRD-04: sem indicação, a pessoa é fornecedor (só recebedor), não membro da família.
             args.Booleano("ehPagador") ?? false,
             args.Booleano("ehRecebedor") ?? true,
@@ -69,7 +73,8 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
         if (args.Booleano("ativo") == false)
             pessoa = await pessoas.DefinirAtivacaoAsync(pessoa.Id, false, ct) ?? pessoa;
 
-        return RespostaFerramenta.Sucesso($"Pessoa '{pessoa.Nome}' criada com sucesso.", new { pessoaId = pessoa.Id });
+        return RespostaFerramenta.Sucesso($"Pessoa '{pessoa.Nome}' criada com sucesso.",
+            new { pessoaId = pessoa.Id, chavesPix = DescreverChavesPix(pessoa) });
     }
 
     private async Task<string> AtualizarAsync(ArgumentosFerramenta args, CancellationToken ct)
@@ -79,26 +84,28 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
         if (atual is null)
             return RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.");
 
-        // Campos não informados mantêm o valor atual (inclusive as chaves Pix).
+        // Campo omitido mantém o atual; null/"" limpa o anulável, como apagar na tela.
+        // chavesPix presente substitui a lista inteira ([]/null remove todas).
         var pessoa = await pessoas.AtualizarAsync(id, new AtualizarPessoaRequest(
             args.Texto("nome") ?? atual.Nome,
             args.Opcao<PessoaTipo>("tipoPessoa") ?? atual.TipoPessoa,
-            args.Texto("cpfCnpj") ?? atual.CpfCnpj,
-            args.Texto("email") ?? atual.Email,
-            args.Texto("telefone") ?? atual.Telefone,
-            args.Texto("observacao") ?? atual.Observacao,
-            atual.ChavesPix.Select(c => new PessoaChavePixRequest(c.Tipo, c.Chave)).ToArray(),
+            args.OuAtual("cpfCnpj", atual.CpfCnpj, () => args.Texto("cpfCnpj")),
+            args.OuAtual("email", atual.Email, () => args.Texto("email")),
+            args.OuAtual("telefone", atual.Telefone, () => args.Texto("telefone")),
+            args.OuAtual("observacao", atual.Observacao, () => args.Texto("observacao")),
+            LerChavesPix(args) ?? atual.ChavesPix.Select(c => new PessoaChavePixRequest(c.Tipo, c.Chave)).ToArray(),
             args.Booleano("ehPagador") ?? atual.EhPagador,
             args.Booleano("ehRecebedor") ?? atual.EhRecebedor,
-            args.Id("contaGerencialDespesaId") ?? atual.ContaGerencialDespesaId,
-            args.Id("contaGerencialReceitaId") ?? atual.ContaGerencialReceitaId), ct);
+            args.OuAtual("contaGerencialDespesaId", atual.ContaGerencialDespesaId, () => args.Id("contaGerencialDespesaId")),
+            args.OuAtual("contaGerencialReceitaId", atual.ContaGerencialReceitaId, () => args.Id("contaGerencialReceitaId"))), ct);
 
         if (pessoa is not null && args.Booleano("ativo") is { } ativo && ativo != pessoa.Ativo)
             pessoa = await pessoas.DefinirAtivacaoAsync(id, ativo, ct);
 
         return pessoa is null
             ? RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.")
-            : RespostaFerramenta.Sucesso($"Pessoa '{pessoa.Nome}' atualizada com sucesso.", new { pessoaId = pessoa.Id });
+            : RespostaFerramenta.Sucesso($"Pessoa '{pessoa.Nome}' atualizada com sucesso.",
+                new { pessoaId = pessoa.Id, chavesPix = DescreverChavesPix(pessoa) });
     }
 
     private async Task<string> ExcluirAsync(ArgumentosFerramenta args, CancellationToken ct)
@@ -113,6 +120,54 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
         return RespostaFerramenta.Sucesso($"Pessoa '{atual.Nome}' excluída com sucesso.", new { pessoaId = id });
     }
 
+    /// <summary>
+    /// Chaves Pix como vieram: null quando o campo foi omitido (manter as atuais na
+    /// atualização); lista (vazia inclusive) quando presente. Tipo/chave inválidos são
+    /// erro de validação aqui; duplicidade e formato da chave são do serviço da tela.
+    /// </summary>
+    private static PessoaChavePixRequest[]? LerChavesPix(ArgumentosFerramenta args)
+    {
+        if (!args.Presente("chavesPix"))
+            return null;
+
+        if (args.Nulo("chavesPix"))
+            return []; // null explícito: remover todas.
+
+        var lista = args.Lista("chavesPix")
+            ?? throw ValidationExceptionFactory.Create("chavesPix",
+                "chavesPix deve ser uma lista de objetos { tipo, chave } (use [] ou null para remover todas).");
+
+        var chaves = new List<PessoaChavePixRequest>();
+        foreach (var item in lista)
+        {
+            if (item is not JsonObject objeto)
+                throw ValidationExceptionFactory.Create("chavesPix", "Cada chave Pix deve ser um objeto { tipo, chave }.");
+
+            var tipoTexto = objeto["tipo"]?.GetValue<string>();
+            var chave = objeto["chave"]?.GetValue<string>()?.Trim();
+            if (string.IsNullOrWhiteSpace(chave))
+                throw ValidationExceptionFactory.Create("chavesPix", "Informe a chave Pix (campo 'chave').");
+
+            var tipo = Normalizar(tipoTexto) switch
+            {
+                "cpfcnpj" or "cpf" or "cnpj" => PessoaChavePixTipo.CpfCnpj,
+                "email" or "e-mail" => PessoaChavePixTipo.Email,
+                "telefone" or "celular" => PessoaChavePixTipo.Telefone,
+                "aleatoria" => PessoaChavePixTipo.Aleatoria,
+                _ => throw ValidationExceptionFactory.Create("chavesPix",
+                    $"'{tipoTexto}' não é um tipo de chave Pix válido. Use: cpfCnpj, email, telefone ou aleatoria.")
+            };
+            chaves.Add(new PessoaChavePixRequest(tipo, chave));
+        }
+
+        return chaves.ToArray();
+    }
+
+    private static string Normalizar(string? texto) =>
+        CorrespondenciaTexto.Normalizar(texto ?? string.Empty).Replace(" ", string.Empty, StringComparison.Ordinal);
+
+    private static object DescreverChavesPix(PessoaDetalheResponse pessoa) =>
+        pessoa.ChavesPix.Select(c => new { tipo = c.Tipo.ToString(), chave = c.Chave }).ToArray();
     private async Task<string> DefinirAtivacaoAsync(ArgumentosFerramenta args, bool ativo, CancellationToken ct)
     {
         var pessoa = await pessoas.DefinirAtivacaoAsync(args.IdObrigatorio("pessoaId"), ativo, ct);

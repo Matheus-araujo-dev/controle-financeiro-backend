@@ -39,7 +39,7 @@ public static class SelecaoFerramentas
         new(["recorren", "todo mes", "todos os meses", "mensalidade", "assinatura", "fixa", "fixo", "repetir"],
             ["listar_recorrencias", "gerenciar_recorrencia"]),
         new(["reembols", "ressarc", "devolv", "devoluc"],
-            ["criar_reembolso", "criar_reembolso_conta_receber"]),
+            ["criar_reembolso", "criar_reembolso_conta_receber", "cancelar_reembolso"]),
         new(["cadastr", "categoria", "pessoa", "fornecedor", "cliente", "conta bancaria", "contas bancarias", "forma de pagamento",
              "meio de pagamento", "banco", "renomear", "desativar", "excluir"],
             ["gerenciar_categoria", "gerenciar_pessoa", "gerenciar_conta_bancaria", "gerenciar_forma_pagamento", "gerenciar_cartao"]),

@@ -29,21 +29,21 @@ public sealed class GerenciarInvestimentoTool(InvestimentoAppService investiment
     };
 
     public string Name => "gerenciar_investimento";
-    public string Description => "Gerencia investimentos: registrar novo investimento, atualizar valor atual ou encerrar (resgatar). Para consultar investimentos, use buscar_investimentos.";
+    public string Description => "Gerencia investimentos: registrar novo, atualizar o cadastro (nome, emissor, tipo, liquidez, vencimento, taxa — como na tela), atualizar valor atual ou encerrar (resgatar). Na atualização do cadastro, campo omitido mantém o atual e null limpa emissor/dataVencimento/taxaAnual. Para consultar investimentos, use buscar_investimentos.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
-            "acao":              { "type": "string",  "enum": ["criar", "atualizar_valor", "encerrar"], "description": "Ação a executar" },
-            "investimentoId":    { "type": "string",  "description": "ID do investimento (obrigatório para atualizar_valor e encerrar)" },
-            "nome":              { "type": "string",  "description": "Nome do investimento (criar)" },
-            "emissor":           { "type": "string",  "description": "Emissor do título (criar, opcional)" },
-            "tipo":              { "type": "string",  "enum": ["renda_fixa", "renda_variavel", "fundo_imobiliario", "criptomoeda", "outro"], "description": "Tipo do investimento (criar)" },
-            "liquidez":          { "type": "string",  "enum": ["diaria", "vencimento", "iliquido"], "description": "Tipo de liquidez (criar)" },
+            "acao":              { "type": "string",  "enum": ["criar", "atualizar", "atualizar_valor", "encerrar"], "description": "Ação a executar" },
+            "investimentoId":    { "type": "string",  "description": "ID do investimento (obrigatório para atualizar, atualizar_valor e encerrar)" },
+            "nome":              { "type": "string",  "description": "Nome do investimento (criar/atualizar)" },
+            "emissor":           { "type": "string",  "description": "Emissor do título (criar/atualizar, opcional; null limpa)" },
+            "tipo":              { "type": "string",  "enum": ["renda_fixa", "renda_variavel", "fundo_imobiliario", "criptomoeda", "outro"], "description": "Tipo do investimento (criar/atualizar)" },
+            "liquidez":          { "type": "string",  "enum": ["diaria", "vencimento", "iliquido"], "description": "Tipo de liquidez (criar/atualizar)" },
             "valorInvestido":    { "type": "number",  "description": "Valor aplicado em reais (criar)" },
             "dataAplicacao":     { "type": "string",  "description": "Data da aplicação YYYY-MM-DD (criar, opcional = hoje)" },
-            "dataVencimento":    { "type": "string",  "description": "Data de vencimento YYYY-MM-DD (criar, opcional)" },
-            "taxaAnual":         { "type": "number",  "description": "Taxa anual em % (criar, opcional)" },
+            "dataVencimento":    { "type": "string",  "description": "Data de vencimento YYYY-MM-DD (criar/atualizar, opcional; null limpa)" },
+            "taxaAnual":         { "type": "number",  "description": "Taxa anual em % (criar/atualizar, opcional; null limpa)" },
             "contaBancariaId":   { "type": "string",  "description": "ID da conta bancária vinculada (criar)" },
             "valorAtual":        { "type": "number",  "description": "Novo valor atual do investimento (atualizar_valor)" },
             "valorResgate":      { "type": "number",  "description": "Valor do resgate ao encerrar (encerrar)" }
@@ -59,9 +59,10 @@ public sealed class GerenciarInvestimentoTool(InvestimentoAppService investiment
         return args.Texto("acao") switch
         {
             "criar" => await CriarAsync(args, hoje, cancellationToken),
+            "atualizar" => await AtualizarAsync(args, cancellationToken),
             "atualizar_valor" => await AtualizarValorAsync(args, cancellationToken),
             "encerrar" => await EncerrarAsync(args, cancellationToken),
-            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar_valor", "encerrar")
+            _ => RespostaFerramenta.AcaoInvalida("criar", "atualizar", "atualizar_valor", "encerrar")
         };
     }
 
@@ -80,6 +81,28 @@ public sealed class GerenciarInvestimentoTool(InvestimentoAppService investiment
 
         return RespostaFerramenta.Sucesso(
             $"Investimento '{investimento.Nome}' registrado: R$ {investimento.ValorInvestido:N2} aplicado em {investimento.DataAplicacao:dd/MM/yyyy}.",
+            new { investimentoId = investimento.Id });
+    }
+
+
+    private async Task<string> AtualizarAsync(ArgumentosFerramenta args, CancellationToken ct)
+    {
+        var id = args.IdObrigatorio("investimentoId");
+        var atual = await investimentos.ObterPorIdAsync(id, ct);
+        if (atual is null)
+            return RespostaFerramenta.NaoEncontrado("investimentoId", "Investimento não encontrado.");
+
+        // Mesmo request da tela (AtualizarInvestimentoRequest): valor investido, data de
+        // aplicação e conta vinculada não mudam aqui; omitido mantém, null limpa anulável.
+        var investimento = await investimentos.AtualizarAsync(id, new AtualizarInvestimentoRequest(
+            args.Texto("nome") ?? atual.Nome,
+            args.OuAtual("emissor", atual.Emissor, () => args.Texto("emissor")),
+            args.Presente("tipo") ? Mapear(args, "tipo", Tipos) : atual.Tipo,
+            args.Presente("liquidez") ? Mapear(args, "liquidez", Liquidezes) : atual.Liquidez,
+            args.OuAtual("dataVencimento", atual.DataVencimento, () => args.Data("dataVencimento")),
+            args.OuAtual("taxaAnual", atual.TaxaAnual, () => args.Decimal("taxaAnual"))), ct);
+
+        return RespostaFerramenta.Sucesso($"Investimento '{investimento.Nome}' atualizado com sucesso.",
             new { investimentoId = investimento.Id });
     }
 

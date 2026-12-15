@@ -36,12 +36,13 @@ public sealed class McpServidor(
 
     public static readonly IReadOnlyList<string> VersoesSuportadas = [VersaoProtocoloPadrao, "2025-03-26", "2024-11-05"];
 
-    /// <summary>Ferramentas que dependem de arquivo anexado ao chat (não existe anexo no MCP).</summary>
+    /// <summary>
+    /// Ferramentas que dependem de arquivo anexado ao chat (não existe anexo no MCP).
+    /// iniciar_conciliacao_* aceita arquivoBase64 nos argumentos, então roda também no MCP.
+    /// </summary>
     public static readonly IReadOnlySet<string> FerramentasSomenteChat = new HashSet<string>(StringComparer.Ordinal)
     {
-        "ler_documento_anexo",
-        "iniciar_conciliacao_fatura",
-        "iniciar_conciliacao_bancaria"
+        "ler_documento_anexo"
     };
 
 

@@ -11,13 +11,14 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class IniciarConciliacaoBancariaTool(IAppDbContext db, ConciliacaoAppService conciliacao) : IFinanceTool
 {
     public string Name => "iniciar_conciliacao_bancaria";
-    public string Description => "Inicia conciliação bancária a partir de arquivo OFX ou CSV anexado. Faz parse do extrato, identifica movimentações e encontra correspondências inteligentes com lançamentos existentes.";
+    public string Description => "Inicia conciliação bancária a partir de arquivo OFX ou CSV anexado ao chat ou enviado em arquivoBase64, como na tela. Faz parse do extrato, identifica movimentações e encontra correspondências inteligentes com lançamentos existentes.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
             "contaBancariaId":   { "type": "string", "description": "ID da conta bancária (GUID). Se informado, usa diretamente." },
-            "contaBancariaNome": { "type": "string", "description": "Nome da conta bancária (busca parcial). Usado quando o ID não é conhecido." }
+            "contaBancariaNome": { "type": "string", "description": "Nome da conta bancária (busca parcial). Usado quando o ID não é conhecido." },
+        """ + ArquivoBase64Agente.SchemaArquivo + """
           },
           "required": []
         }
@@ -29,10 +30,16 @@ public sealed class IniciarConciliacaoBancariaTool(IAppDbContext db, Conciliacao
         var contaIdStr = input?["contaBancariaId"]?.GetValue<string>();
         var contaNome = input?["contaBancariaNome"]?.GetValue<string>();
 
-        if (string.IsNullOrWhiteSpace(context.ArquivoAnexoPath))
-            return JsonSerializer.Serialize(new { erro = "Nenhum arquivo foi anexado. Peça ao usuário para enviar o arquivo OFX ou CSV do extrato bancário." });
+        var (arquivoBase64, erroArquivo) = ArquivoBase64Agente.Ler(input, "extrato.ofx");
+        if (erroArquivo is not null)
+            return JsonSerializer.Serialize(new { erro = erroArquivo });
+        using var arquivoTemporario = arquivoBase64;
 
-        if (!File.Exists(context.ArquivoAnexoPath))
+        var caminhoArquivo = arquivoTemporario?.Caminho ?? context.ArquivoAnexoPath;
+        if (string.IsNullOrWhiteSpace(caminhoArquivo))
+            return JsonSerializer.Serialize(new { erro = "Nenhum arquivo foi anexado. Peça ao usuário para enviar o arquivo OFX ou CSV do extrato bancário ou informe arquivoBase64 + nomeArquivo." });
+
+        if (!File.Exists(caminhoArquivo))
             return JsonSerializer.Serialize(new { erro = "Arquivo anexado não encontrado no servidor." });
 
         Guid? contaBancariaId = null;
@@ -61,10 +68,10 @@ public sealed class IniciarConciliacaoBancariaTool(IAppDbContext db, Conciliacao
             contaBancariaId = conta.Id;
         }
 
-        var fileName = context.ArquivoAnexoNome ?? "extrato.ofx";
+        var fileName = arquivoTemporario?.Nome ?? context.ArquivoAnexoNome ?? "extrato.ofx";
         try
         {
-            await using var stream = new FileStream(context.ArquivoAnexoPath, FileMode.Open, FileAccess.Read);
+            await using var stream = new FileStream(caminhoArquivo, FileMode.Open, FileAccess.Read);
             var resultado = await conciliacao.IniciarAsync(contaBancariaId.Value, fileName, stream, cancellationToken);
 
             if (resultado is null)

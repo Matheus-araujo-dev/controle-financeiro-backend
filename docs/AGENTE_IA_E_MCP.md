@@ -33,7 +33,13 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   `importarMesmoSeDuplicata`) e recusa de itens em fatura fechada.
   `importar_fatura_cartao` é a prévia somente leitura dessas regras e
   `iniciar_conciliacao_fatura` abre a revisão a partir do arquivo anexado
-  (PDF, CSV ou OFX), detectando cartão e fatura.
+  (PDF, CSV ou OFX), detectando cartão e fatura. Na confirmação, cada item pode
+  sobrepor recebedor/pagador/categoria e informar rateio, recorrência, reembolso,
+  pagadores adicionais e o que aprender (`aprender`/`camposParaAprender`), como na
+  tela de revisão; `criar_item_conciliacao` e `vincular_item_conciliacao` aceitam as
+  mesmas opções. `gerenciar_item_conciliacao_bancaria` também cria o lançamento de um
+  item de extrato sem movimentação (`acao=criar_lancamento`), liquidado na conta do
+  extrato e já conciliado, pelo mesmo serviço do diálogo da tela.
 * **Nenhuma escrita sem confirmação** (SEG-06): toda ferramenta fora de
   `FerramentasSomenteLeitura` que não tem protocolo próprio passa pelo
   `ConfirmacaoEscrita` no `ExecutorFerramentas`: a primeira chamada devolve
@@ -201,8 +207,12 @@ aos AppServices da tela:
   corpo limitado a 1 MB, lote com no máximo 20 mensagens, política de rate
   limit própria (`Mcp`) por requisição e, além dela, 60 `tools/call` por minuto
   por credencial (erro JSON-RPC `-32029` acima disso).
-* **Ferramentas**: as mesmas do chat, exceto as que dependem de anexo
-  (`ler_documento_anexo`, `iniciar_conciliacao_*`). `annotations.readOnlyHint`
+* **Ferramentas**: as mesmas do chat, exceto a que depende de anexo
+  (`ler_documento_anexo`). `iniciar_conciliacao_fatura`/`iniciar_conciliacao_bancaria`
+  aceitam o arquivo em `arquivoBase64` + `nomeArquivo` nos argumentos (limite prático
+  de ~700 KB pelo corpo de 1 MiB; os limites da tela — fatura 20 MB PDF/5 MB texto,
+  extrato 5 MB — continuam nos serviços, e arquivo maior vai pela tela ou anexo do
+  chat). `annotations.readOnlyHint`
   marca consultas; arquivos gerados (planilhas/PDF) voltam como `resource_link`.
   Os arquivos gerados ficam no PostgreSQL e saem após 7 dias (ver
   `ARMAZENAMENTO_DE_ARQUIVOS.md`).

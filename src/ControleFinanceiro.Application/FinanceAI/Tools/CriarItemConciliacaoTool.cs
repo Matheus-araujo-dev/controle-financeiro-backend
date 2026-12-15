@@ -23,7 +23,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class CriarItemConciliacaoTool(
     IAppDbContext db,
     CriarItemFaturaAppService criarItem,
-    PessoaAppService pessoas,
+    PessoaAvulsaAppService avulsas,
     IReferenciaResolver referencias,
     IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
@@ -126,22 +126,14 @@ public sealed class CriarItemConciliacaoTool(
             });
     }
 
+    /// <summary>Recebedor desconhecido vira pessoa AVULSA (nunca cadastrada), reaproveitada pelo nome.</summary>
     private async Task<(Guid Id, string Nome)> CadastrarRecebedorAsync(string nome, CancellationToken ct)
     {
-        var pessoa = await pessoas.CriarAsync(
-            new CriarPessoaRequest(
-                nome,
-                PessoaTipo.Juridica,
-                null,
-                null,
-                null,
-                "Criado automaticamente pela conciliação via agente IA",
-                [],
-                EhPagador: false,
-                EhRecebedor: true),
-            ct);
+        var avulsa = await avulsas.ObterOuCriarAsync(
+            nome, comoPagador: false, comoRecebedor: true, Domain.Cadastros.Pessoas.TipoPessoa.Juridica,
+            "Registrada pela conciliação via agente IA", ct);
         referencias.Invalidar(TipoReferencia.Pessoa);
-        return (pessoa.Id, pessoa.Nome);
+        return (avulsa.Id, avulsa.Nome);
     }
 
 

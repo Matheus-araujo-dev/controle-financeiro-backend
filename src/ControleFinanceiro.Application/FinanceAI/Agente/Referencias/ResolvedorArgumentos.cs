@@ -29,6 +29,7 @@ public sealed class ResolvedorArgumentos(IReferenciaResolver resolver)
             ["pagadorId"] = TipoReferencia.Pessoa,
             ["recebedorId"] = TipoReferencia.Pessoa,
             ["pessoaId"] = TipoReferencia.Pessoa,
+            ["destinoPessoaId"] = TipoReferencia.Pessoa,
             ["membroId"] = TipoReferencia.Pessoa,
             ["membroPadraoId"] = TipoReferencia.Pessoa,
             ["recebedorFaturaId"] = TipoReferencia.Pessoa,

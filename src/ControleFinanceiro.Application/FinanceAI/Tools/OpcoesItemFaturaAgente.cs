@@ -399,7 +399,7 @@ internal sealed class LeitorOpcoesItemFatura(IReferenciaResolver referencias)
 
     /// <summary>Fragmento de schema das opções por item, reusado nas três ferramentas.</summary>
     internal const string SchemaOpcoes = """
-        "recebedorNome": { "type": "string", "description": "Recebedor deste item (sobrepõe memória/IA). Se não existir, é cadastrado." },
+        "recebedorNome": { "type": "string", "description": "Recebedor deste item (sobrepõe memória/IA). Se não existir, vira pessoa avulsa." },
         "pagadorNome": { "type": "string", "description": "Pagador deste item (sobrepõe memória/IA/padrão)." },
         "contaGerencialNome": { "type": "string", "description": "Categoria de despesa deste item (sobrepõe memória/IA)." },
         "rateios": { "type": "array", "description": "Rateio do item por categoria; a soma deve fechar o valor do item.", "items": { "type": "object", "properties": { "contaGerencialNome": { "type": "string" }, "valor": { "type": "number" } }, "required": ["contaGerencialNome", "valor"] } },

@@ -56,6 +56,8 @@ public sealed class ContaPagarRecorrenciaService(
         {
             var novaRegra = helper.CriarRegraRecorrencia(request, request.Recorrencia);
             dbContext.RegrasRecorrencia.Add(novaRegra);
+            await Cadastros.Pessoas.PessoaAvulsaAppService.PromoverParaRecorrenciaAsync(
+                dbContext, [request.RecebedorId, request.PagadorId], cancellationToken);
             regraRecorrenciaCriadaId = novaRegra.Id;
         }
 

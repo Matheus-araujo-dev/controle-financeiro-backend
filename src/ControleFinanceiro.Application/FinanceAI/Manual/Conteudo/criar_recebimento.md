@@ -19,7 +19,8 @@ Não use para:
 ## Regras de negócio {#regras}
 
 - Envie só o que o usuário disse; o resto é inferido ou perguntado (`status: "incompleto"`).
-- `pagador` = quem paga (empresa, cliente, pessoa). Se não existir é cadastrado (com nomes parecidos, a operação pergunta; confirme com `cadastrarPagador: true`).
+- `pagador` (ou `pagadorNome`, nome livre) = quem paga (empresa, cliente, pessoa). Se não existir pessoa com esse nome (sem diferença de maiúsculas, acentos e espaços), vira **pessoa avulsa**, reaproveitada pelo nome depois; nunca cria cadastrada (com nomes parecidos, a operação pergunta; confirme com `cadastrarPagador: true`).
+- Recorrência com pagador avulso promove a avulsa a cadastrada automaticamente; o resumo e o resultado (`pessoaPromovida`) avisam.
 - `recebedor` = membro da família que recebe.
 - `valor` é o total; líquido = valor − desconto + juros + multa (> 0). Até 120 parcelas.
 - `recebido: true` (ou `dataRecebimento`) cria já recebido e exige conta bancária. `dataRecebimento` não pode ser futura nem anterior à `data`.
@@ -53,6 +54,11 @@ Partes iguais (só `{pagador}`), por `valor` (soma = valor total) ou por `percen
 ### Venda parcelada
 ```json
 { "descricao": "Venda bicicleta", "valor": 900.00, "pagador": "Marcos", "parcelas": 3, "formaPagamento": "Pix" }
+```
+
+### Recebimento pontual de alguém sem cadastro (vira avulsa)
+```json
+{ "descricao": "Venda do sofá", "valor": 400.00, "pagadorNome": "Vizinho do 302", "recebido": true }
 ```
 
 ### Devolução dividida em contas separadas

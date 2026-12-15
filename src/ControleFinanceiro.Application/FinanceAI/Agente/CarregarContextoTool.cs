@@ -43,7 +43,7 @@ public sealed class CarregarContextoTool(
             .ToListAsync(cancellationToken);
         var despesas = await referencias.ListarAsync(TipoReferencia.CategoriaDespesa, cancellationToken);
         var receitas = await referencias.ListarAsync(TipoReferencia.CategoriaReceita, cancellationToken);
-        var membros = await db.Pessoas.AsNoTracking().Where(p => p.Ativo && p.EhPagador && p.EhRecebedor).OrderBy(p => p.Nome)
+        var membros = await db.Pessoas.AsNoTracking().Where(p => p.Ativo && p.EhPagador && p.EhRecebedor && p.Status != ControleFinanceiro.Domain.Cadastros.Pessoas.StatusPessoa.Avulsa).OrderBy(p => p.Nome)
             .Select(p => new { id = p.Id, nome = p.Nome })
             .ToListAsync(cancellationToken);
 

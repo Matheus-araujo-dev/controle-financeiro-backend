@@ -24,7 +24,8 @@ Não use para:
 - **Envie só o que o usuário disse.** Omitido = inferido (cadastro/histórico) ou perguntado (`status: "incompleto"`). Não preencha campos por conta própria.
 - `valor` é o **total** (se parcelado, o total da compra). `desconto`/`juros`/`multa` ≥ 0; o líquido (valor − desconto + juros + multa) precisa ser > 0.
 - `descricao` até 200 caracteres; `observacao` até 1000; `numeroDocumento` até 50; `parcelas` de 1 a 120.
-- **Recebedor**: se não existir é cadastrado como fornecedor (aviso no resumo). Com nomes parecidos a operação pergunta; para confirmar que é novo, `cadastrarRecebedor: true`. Sem recebedor, a descrição é usada para identificá-lo ("Netflix").
+- **Recebedor**: `recebedor` ou `recebedorNome` (nome livre). Se não existir pessoa com esse nome (sem diferença de maiúsculas, acentos e espaços), vira **pessoa avulsa** (aviso no resumo): não entra nas opções do cadastro e é reaproveitada pelo nome da próxima vez. Nunca cria cadastrada; para cadastro fixo use `gerenciar_pessoa`. Com nomes parecidos a operação pergunta; para confirmar que é novo, `cadastrarRecebedor: true`. Sem recebedor, a descrição é usada para identificá-lo ("Netflix").
+- **Recorrência com avulsa**: a avulsa é promovida a cadastrada automaticamente; o resumo e o resultado (`pessoaPromovida`) avisam.
 - **Cartão**: forma de cartão exige `cartao` (ou o cartão do histórico). Compra no cartão vai para a fatura pela regra de fechamento; `pago`, `dataPagamento` e `contaBancaria` não valem (é quitada pela fatura). Fatura da data já fechada/paga → pergunta `forcarProximaFatura`.
 - **Fora do cartão**: `vencimento` padrão = `data`. `pago: true` (ou `dataPagamento`) cria já liquidado e exige conta bancária (padrão: histórico ou a conta mais usada). `dataPagamento` não pode ser futura nem anterior à `data`.
 - **Forma com baixa automática**: o lançamento nasce PAGO (o resumo avisa). Se ainda não foi pago, use outra forma.
@@ -69,6 +70,11 @@ Divisão ≠ `pagador` ≠ `rateios`: `pagador` é o responsável único; `divis
 ### Conta a vencer com boleto
 ```json
 { "descricao": "Condomínio dezembro", "valor": 780.00, "recebedor": "Condomínio Solar", "formaPagamento": "Boleto", "vencimento": "2026-12-10", "codigoPagamento": "<linha digitável do boleto>" }
+```
+
+### Gasto pontual com alguém sem cadastro (vira avulsa)
+```json
+{ "descricao": "Conserto da bicicleta", "valor": 60.00, "recebedorNome": "Seu Jorge Bicicletas", "formaPagamento": "Pix", "pago": true }
 ```
 
 ### Conta paga via Pix com chave do recebedor

@@ -36,7 +36,7 @@ public sealed class ResumoCadastroPrompt(IReferenciaResolver referencias, IAppDb
         var formas = await referencias.ListarAsync(TipoReferencia.FormaPagamento, cancellationToken);
         Linha(sb, "Formas de pagamento", formas.Select(f => f.Nome));
 
-        var membros = await db.Pessoas.AsNoTracking().Where(p => p.Ativo && p.EhPagador && p.EhRecebedor)
+        var membros = await db.Pessoas.AsNoTracking().Where(p => p.Ativo && p.EhPagador && p.EhRecebedor && p.Status != ControleFinanceiro.Domain.Cadastros.Pessoas.StatusPessoa.Avulsa)
             .OrderBy(p => p.Nome).Select(p => p.Nome).ToListAsync(cancellationToken);
         Linha(sb, "Membros da família", membros);
 

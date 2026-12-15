@@ -10,8 +10,68 @@ namespace ControleFinanceiro.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1/pessoas")]
-public sealed class PessoasController(PessoaAppService service, PessoaResumoFinanceiroService resumoFinanceiroService) : ApiControllerBase
+public sealed class PessoasController(
+    PessoaAppService service,
+    PessoaResumoFinanceiroService resumoFinanceiroService,
+    PessoaAvulsaAppService avulsas) : ApiControllerBase
 {
+    /// <summary>Usa um nome como pessoa: reaproveita a de mesmo nome (sem diferença de maiúsculas/acentos/espaços) ou cria uma avulsa.</summary>
+    [HttpPost("avulsas")]
+    [ProducesResponseType(typeof(PessoaAvulsaResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<PessoaAvulsaResponse>> UsarAvulsa(
+        [FromBody] UsarPessoaAvulsaRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await avulsas.UsarAsync(request, cancellationToken));
+
+    /// <summary>Promove uma avulsa a cadastrada (mesmo id; nenhum vínculo se perde).</summary>
+    [HttpPost("{id:guid}/promover")]
+    [ProducesResponseType(typeof(PessoaDetalheResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PessoaDetalheResponse>> Promover(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await avulsas.PromoverAsync(id, cancellationToken);
+        return response is null ? NotFoundResponse() : Ok(response);
+    }
+
+    /// <summary>Mescla a avulsa noutra pessoa (move os vínculos e manda a avulsa para a lixeira). <c>?simular=true</c> só conta.</summary>
+    [HttpPost("{id:guid}/mesclar")]
+    [ProducesResponseType(typeof(MesclagemPessoaResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<MesclagemPessoaResponse>> Mesclar(
+        Guid id,
+        [FromBody] MesclarPessoaRequest request,
+        [FromQuery] bool simular,
+        CancellationToken cancellationToken)
+    {
+        var response = simular
+            ? await avulsas.SimularMesclagemAsync(id, request.DestinoId, cancellationToken)
+            : await avulsas.MesclarAsync(id, request.DestinoId, cancellationToken);
+        return response is null ? NotFoundResponse() : Ok(response);
+    }
+
+    /// <summary>Avulsas usadas com frequência (3+ contas em 90 dias) que valem promover.</summary>
+    [HttpGet("sugestoes-promocao")]
+    [ProducesResponseType(typeof(IReadOnlyList<SugestaoPromocaoPessoaResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<SugestaoPromocaoPessoaResponse>>> ListarSugestoesPromocao(CancellationToken cancellationToken) =>
+        Ok(await avulsas.ListarSugestoesPromocaoAsync(cancellationToken));
+
+    /// <summary>Dispensa a sugestão de promover: só volta depois de 90 dias e 3 contas a mais.</summary>
+    [HttpPost("{id:guid}/sugestao-promocao/dispensar")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DispensarSugestaoPromocao(Guid id, CancellationToken cancellationToken) =>
+        await avulsas.DispensarSugestaoAsync(id, cancellationToken) ? NoContent() : NotFoundResponse();
+
+    /// <summary>Pessoas sem conta em 12 meses, sem recorrência ativa, sem chave Pix e fora da família (para arquivar em lote).</summary>
+    [HttpGet("candidatas-arquivamento")]
+    [ProducesResponseType(typeof(IReadOnlyList<PessoaInativaCandidataResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<PessoaInativaCandidataResponse>>> ListarCandidatasArquivamento(CancellationToken cancellationToken) =>
+        Ok(await avulsas.ListarCandidatasArquivamentoAsync(cancellationToken));
+
     [HttpGet]
     [ProducesResponseType(typeof(PessoaListResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<PessoaListResponse>> Listar(

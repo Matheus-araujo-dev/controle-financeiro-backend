@@ -13,10 +13,10 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// mostrando o cadastro completo: documento, e-mail, telefone, observação,
 /// papéis (pagador/recebedor), categorias padrão e chaves Pix.
 /// </summary>
-public sealed class ListarPessoasTool(PessoaAppService pessoas, IAppDbContext db, IClock clock) : IFinanceTool
+public sealed class ListarPessoasTool(PessoaAppService pessoas, PessoaAvulsaAppService avulsas, IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "listar_pessoas";
-    public string Description => "Busca pessoas cadastradas (membros, fornecedores e clientes) com os filtros da tela: nome/busca, tipo (fisica/juridica), ativo, pagador/recebedor, documento, e-mail e telefone, com paginação, mostrando o cadastro completo como na tela: documento, e-mail, telefone, observação, papéis (pagador/recebedor), categorias padrão e chaves Pix. Nas ferramentas de lançamento basta informar o nome; use esta para ver ou conferir o cadastro de uma pessoa.";
+    public string Description => "Busca pessoas cadastradas (membros, fornecedores e clientes) com os filtros da tela: nome/busca, tipo (fisica/juridica), ativo, pagador/recebedor, documento, e-mail e telefone, com paginação, mostrando o cadastro completo como na tela: documento, e-mail, telefone, observação, papéis (pagador/recebedor), categorias padrão e chaves Pix. Cada pessoa traz status (cadastrada, avulsa ou arquivada): avulsas ficam fora da lista sem busca, mas aparecem quando há busca/nome (marcadas como avulsa) ou com status=avulsa. modo=sugestoes_promocao lista avulsas usadas com frequência (3+ contas em 90 dias); modo=candidatas_arquivamento lista pessoas sem conta em 12 meses, sem recorrência ativa, sem chave Pix e fora da família. Nas ferramentas de lançamento basta informar o nome; use esta para ver ou conferir o cadastro de uma pessoa.";
     public string InputSchema => """
         {
           "type": "object",
@@ -24,7 +24,10 @@ public sealed class ListarPessoasTool(PessoaAppService pessoas, IAppDbContext db
             "nome": { "type": "string", "description": "Filtro parcial por nome (opcional)." },
             "busca": { "type": "string", "description": "Busca parcial em nome, documento e e-mail." },
             "tipo": { "type": "string", "enum": ["fisica", "juridica"], "description": "Tipo de pessoa." },
-            "ativo": { "type": "boolean", "description": "true = só ativas (padrão), false = só inativas." },
+            "ativo": { "type": "boolean", "description": "true = só ativas (padrão; cadastradas e avulsas), false = só inativas (arquivadas)." },
+            "status": { "type": "string", "enum": ["cadastrada", "avulsa", "arquivada"], "description": "Filtra por situação (substitui ativo/incluirInativos)." },
+            "incluirAvulsas": { "type": "boolean", "description": "Mostrar avulsas mesmo sem busca. Padrão: só quando há busca ou nome." },
+            "modo": { "type": "string", "enum": ["lista", "sugestoes_promocao", "candidatas_arquivamento"], "description": "lista (padrão), sugestoes_promocao (avulsas para promover) ou candidatas_arquivamento (para arquivar em lote com gerenciar_pessoa acao=arquivar)." },
             "incluirInativos": { "type": "boolean", "description": "true = ativas e inativas." },
             "ehPagador": { "type": "boolean", "description": "Filtrar por papel pagador." },
             "ehRecebedor": { "type": "boolean", "description": "Filtrar por papel recebedor." },
@@ -41,12 +44,43 @@ public sealed class ListarPessoasTool(PessoaAppService pessoas, IAppDbContext db
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
         var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        switch (args.Texto("modo"))
+        {
+            case "sugestoes_promocao":
+                var sugestoes = await avulsas.ListarSugestoesPromocaoAsync(cancellationToken);
+                return JsonSerializer.Serialize(new
+                {
+                    total = sugestoes.Count,
+                    regra = "Avulsa com 3+ contas nos últimos 90 dias. Dispensada (gerenciar_pessoa acao=dispensar_sugestao), só volta após 90 dias E 3 novas contas.",
+                    pessoas = sugestoes.Select(x => new { id = x.Id, nome = x.Nome, contasUltimos90Dias = x.ContasUltimos90Dias, totalContas = x.TotalContas })
+                });
+            case "candidatas_arquivamento":
+                var candidatas = await avulsas.ListarCandidatasArquivamentoAsync(cancellationToken);
+                return JsonSerializer.Serialize(new
+                {
+                    total = candidatas.Count,
+                    criterio = "Sem conta nos últimos 12 meses (nem vencimento futuro), sem recorrência ativa, sem chave Pix e fora da família.",
+                    pessoas = candidatas.Select(x => new { id = x.Id, nome = x.Nome, status = x.Status.ToString().ToLowerInvariant(), ultimaContaEm = x.UltimaContaEm, totalContas = x.TotalContas })
+                });
+        }
+
         var incluirInativos = args.Booleano("incluirInativos") ?? false;
+        var busca = args.Texto("busca") ?? args.Texto("nome");
+        var status = args.Texto("status") switch
+        {
+            "cadastrada" => PessoaStatus.Cadastrada,
+            "avulsa" => PessoaStatus.Avulsa,
+            "arquivada" => PessoaStatus.Arquivada,
+            _ => (PessoaStatus?)null
+        };
         var resultado = await pessoas.ListarAsync(new PessoaListQueryRequest
         {
-            Search = args.Texto("busca") ?? args.Texto("nome"),
+            Search = busca,
             TipoPessoa = args.Opcao<PessoaTipo>("tipo"),
-            Ativo = incluirInativos ? null : args.Booleano("ativo") ?? true,
+            Status = status is { } st ? [st] : null,
+            // Avulsas só aparecem com busca (marcadas) ou quando pedidas.
+            IncluirAvulsas = args.Booleano("incluirAvulsas") ?? busca is not null,
+            Ativo = status is not null || incluirInativos ? null : args.Booleano("ativo") ?? true,
             EhPagador = args.Booleano("ehPagador"),
             EhRecebedor = args.Booleano("ehRecebedor"),
             Documento = args.Texto("documento"),
@@ -80,7 +114,8 @@ public sealed class ListarPessoasTool(PessoaAppService pessoas, IAppDbContext db
                 ativos = resultado.Summary.Ativos,
                 inativos = resultado.Summary.Inativos,
                 fisicas = resultado.Summary.Fisicas,
-                juridicas = resultado.Summary.Juridicas
+                juridicas = resultado.Summary.Juridicas,
+                avulsas = resultado.Summary.Avulsas
             },
             pessoas = resultado.Items.Select(p => new
             {
@@ -92,6 +127,8 @@ public sealed class ListarPessoasTool(PessoaAppService pessoas, IAppDbContext db
                 telefone = p.Telefone,
                 observacao = complementoPorId.TryGetValue(p.Id, out var cadastro) ? cadastro.Observacao : null,
                 ativo = p.Ativo,
+                status = p.Status.ToString().ToLowerInvariant(),
+                avulsa = p.Status == PessoaStatus.Avulsa ? true : (bool?)null,
                 ehPagador = p.EhPagador,
                 ehRecebedor = p.EhRecebedor,
                 contaGerencialDespesaId = p.ContaGerencialDespesaId,

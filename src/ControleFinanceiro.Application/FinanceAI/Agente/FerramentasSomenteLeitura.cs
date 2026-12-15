@@ -13,7 +13,10 @@ public static class FerramentasSomenteLeitura
     {
         "carregar_contexto",
         "descrever_operacoes",
+        "buscar_agenda",
         "buscar_anexos",
+        "buscar_detalhe",
+        "buscar_familia",
         "buscar_conciliacoes_bancarias",
         "buscar_contas_a_pagar",
         "buscar_contas_a_receber",
@@ -44,7 +47,8 @@ public static class FerramentasSomenteLeitura
         "listar_itens_pendentes_conciliacao",
         "listar_pessoas",
         "listar_recorrencias",
-        "projetar_fluxo_caixa"
+        "projetar_fluxo_caixa",
+        "simular_compra"
     };
 
     public static bool Contem(string nomeFerramenta) => Nomes.Contains(nomeFerramenta);

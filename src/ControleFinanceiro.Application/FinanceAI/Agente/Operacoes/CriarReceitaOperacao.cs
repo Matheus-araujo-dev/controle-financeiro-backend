@@ -202,6 +202,11 @@ public sealed class CriarReceitaOperacao(
             if (parcelas > 1)
                 plano.Avisar("Com baixa na criação, todas as parcelas são baixadas (cada uma no seu mês), como no formulário da tela.");
         }
+        else if (forma is { BaixarAutomaticamente: true, EhCartao: false })
+        {
+            plano.Definir("recebido", "Já recebido", "Sim (baixa automática da forma)", true, OrigemValor.Cadastro);
+            plano.Avisar($"ATENÇÃO: a forma '{forma.Nome}' está configurada com baixa automática, então o lançamento será criado como RECEBIDO (baixa na data de emissão, entrando na conta bancária). Se ainda não foi recebido, use outra forma ou desative a baixa automática da forma antes de confirmar.");
+        }
 
         var precisaConta = recebido || forma is { BaixarAutomaticamente: true };
         var contaBancariaId = await planejador.ResolverContaBancariaAsync(plano, dados, precisaConta,

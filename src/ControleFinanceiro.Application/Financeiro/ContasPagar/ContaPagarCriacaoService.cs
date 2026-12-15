@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Financeiro.Participantes;
 using ControleFinanceiro.Application.Financeiro.Recorrencias;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
@@ -25,7 +26,8 @@ public sealed class ContaPagarCriacaoService(
     IContaPagarRecorrenciaService recorrenciaService,
     IAtomicOperation atomico,
     ExecucaoIdempotente idempotente,
-    IClock clock) : IContaPagarCriacaoService
+    IClock clock,
+    ParticipantesContaHelper participantes) : IContaPagarCriacaoService
 {
     private Task<DateOnly> HorizonteDaFamiliaAsync(CancellationToken cancellationToken) =>
         HorizonteRecorrencia.LimiteDaFamiliaAsync(dbContext, DataReferencia.Hoje(clock), cancellationToken);
@@ -61,15 +63,33 @@ public sealed class ContaPagarCriacaoService(
     private async Task<ContaPagarDetalheResponse> CriarNaTransacaoAsync(
         CriarContaPagarRequest request, OrigemLancamento origem, CancellationToken cancellationToken)
     {
-        var responsaveisIds = request.PagadoresAdicionaisIds?.Where(id => id != Guid.Empty).Distinct().ToArray();
+        var responsaveisIds = ParticipantesContaHelper.Normalizar(request.PagadoresAdicionaisIds);
+        if (ParticipantesContaHelper.EhContaUnica(request.ModoDivisao, responsaveisIds.Length))
+            return await CriarContaUnicaAsync(request, responsaveisIds, origem, cancellationToken);
         if (responsaveisIds is { Length: >= 2 })
             return await CriarComMultiplosResponsaveisAsync(request, responsaveisIds, origem, cancellationToken);
 
         return await CriarSimplexAsync(request, request.PagadorId, origem, cancellationToken);
     }
 
+    /// <summary>
+    /// Conta única dividida: uma conta (com as parcelas) no pagador principal e as cotas de cada
+    /// participante gravadas em cada parcela. Recorrência é permitida: as ocorrências copiam as cotas.
+    /// </summary>
+    private async Task<ContaPagarDetalheResponse> CriarContaUnicaAsync(
+        CriarContaPagarRequest request, Guid[] responsaveisIds, OrigemLancamento origem, CancellationToken cancellationToken)
+    {
+        var (principalId, pessoas, valores) = ParticipantesContaHelper.OrdenarComPrincipal(
+            responsaveisIds, request.ValoresPorPagador, request.PagadorId, "PagadorId");
+        var valorLiquido = CalculoFinanceiro.ValorLiquido(request.ValorOriginal, request.ValorDesconto, request.ValorJuros, request.ValorMulta);
+        var cotas = ParticipantesContaHelper.DefinirCotas(pessoas, valores, request.ValorOriginal, valorLiquido);
+        await participantes.ValidarPessoasAsync(pessoas, ParticipantesContaHelper.CampoPessoas, cancellationToken);
+        return await CriarSimplexAsync(request, principalId, origem, cancellationToken, cotas);
+    }
+
     private async Task<ContaPagarDetalheResponse> CriarSimplexAsync(
-        CriarContaPagarRequest request, Guid? pagadorId, OrigemLancamento origem, CancellationToken cancellationToken)
+        CriarContaPagarRequest request, Guid? pagadorId, OrigemLancamento origem, CancellationToken cancellationToken,
+        IReadOnlyList<CotaParticipante>? cotas = null)
     {
         helper.ValidarRecorrencia(request.DataEmissao, request.Recorrencia, request.QuantidadeParcelas);
         var compraPlanejada = await helper.ObterCompraPlanejadaOrigemAsync(request.OrigemCompraPlanejadaId, cancellationToken);
@@ -110,6 +130,8 @@ public sealed class ContaPagarCriacaoService(
 
         dbContext.ContasPagar.AddRange(contas);
         dbContext.RateiosContaGerencial.AddRange(contas.SelectMany(x => x.Rateios));
+        if (cotas is not null)
+            participantes.AdicionarContasPagar(contas, cotas);
 
         if (contexto.CompraCartao) compraPlanejada?.MarcarComoComprada();
         else compraPlanejada?.MarcarComoConvertidaEmContaPagar(contas.First().Id, clock.UtcNow);

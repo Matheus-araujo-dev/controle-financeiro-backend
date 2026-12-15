@@ -108,7 +108,8 @@ public sealed class CriarItemConciliacaoTool(
             Aprender: opcoes.Aprender ?? true,
             CamposParaAprender: opcoes.CamposParaAprender,
             PagadoresAdicionaisIds: opcoes.PagadoresAdicionaisIds,
-            ValoresPorPagador: opcoes.ValoresPorPagador);
+            ValoresPorPagador: opcoes.ValoresPorPagador,
+            ModoDivisao: opcoes.ModoDivisao);
 
         if (!await criarItem.CriarAsync(faturaId, conciliacaoId, itemId, request, cancellationToken))
             return RespostaFerramenta.NaoEncontrado("conciliacaoId", "Item ou sessão de conciliação não encontrados.");

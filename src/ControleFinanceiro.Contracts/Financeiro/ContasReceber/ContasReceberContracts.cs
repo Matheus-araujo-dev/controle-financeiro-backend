@@ -62,7 +62,9 @@ public sealed record CriarContaReceberRequest(
     Guid? ContaVinculadaOrigemId = null,
     /// <summary>Quando informado com 2+ ids, cria uma conta por pagador. Se ValoresPorPagador tiver o mesmo comprimento, usa valores customizados; caso contrário divide igualmente.</summary>
     IReadOnlyList<Guid>? PagadoresAdicionaisIds = null,
-    IReadOnlyList<decimal>? ValoresPorPagador = null);
+    IReadOnlyList<decimal>? ValoresPorPagador = null,
+    /// <summary>Com 2+ pessoas: uma conta por pessoa (padrão) ou uma conta única com cotas (principal = RecebedorId).</summary>
+    ModoDivisaoConta? ModoDivisao = null);
 
 public sealed record AtualizarContaReceberRequest(
     Guid Id,
@@ -86,7 +88,9 @@ public sealed record AtualizarContaReceberRequest(
     RecorrenciaConfigRequest? Recorrencia,
     bool AtualizarParcelasFuturas = false,
     /// <summary>Leva descrição, vencimento e valores para a conta vinculada, na mesma transação.</summary>
-    bool PropagarParaVinculada = false);
+    bool PropagarParaVinculada = false,
+    /// <summary>Cotas da conta única: null não altera, 2+ substitui (soma = valor líquido), vazia remove a divisão.</summary>
+    IReadOnlyCollection<ParticipanteContaRequest>? Participantes = null);
 
 public sealed record CancelarContaReceberRequest(
     bool? PausarRecorrenciaRelacionada = null,
@@ -123,7 +127,12 @@ public sealed record ContaReceberResumoResponse(
     int QuantidadeParcelas,
     int NumeroParcela,
     Guid? GrupoParcelamentoId,
-    bool EhRecorrente);
+    bool EhRecorrente,
+    /// <summary>Cotas da conta única dividida (vazio quando a conta não é dividida).</summary>
+    IReadOnlyCollection<ParticipanteContaResponse>? Participantes = null)
+{
+    public IReadOnlyCollection<ParticipanteContaResponse> Participantes { get; init; } = Participantes ?? [];
+}
 
 public sealed record ContaReceberListSummaryResponse(
     int TotalRegistros,
@@ -182,4 +191,9 @@ public sealed record ContaReceberDetalheResponse(
     Guid? GrupoReembolsoId = null,
     Guid? GrupoRecebedoresId = null,
     GrupoReembolsoInfo? GrupoReembolso = null,
-    GrupoPagadoresInfo? GrupoRecebedores = null);
+    GrupoPagadoresInfo? GrupoRecebedores = null,
+    /// <summary>Cotas da conta única dividida (vazio quando a conta não é dividida).</summary>
+    IReadOnlyCollection<ParticipanteContaResponse>? Participantes = null)
+{
+    public IReadOnlyCollection<ParticipanteContaResponse> Participantes { get; init; } = Participantes ?? [];
+}

@@ -10,7 +10,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
 public sealed record ComponentesValor(decimal Desconto, decimal Juros, decimal Multa, decimal? Liquido);
 
 /// <summary>Divisão resolvida: uma conta por pessoa, valores somando o valor original.</summary>
-public sealed record DivisaoPlanejada(IReadOnlyList<Guid> PessoaIds, IReadOnlyList<decimal> Valores);
+public sealed record DivisaoPlanejada(IReadOnlyList<Guid> PessoaIds, IReadOnlyList<decimal> Valores, IReadOnlyList<string>? Nomes = null);
 
 /// <summary>
 /// Campos de criação que a tela expõe e o MCP não expunha (paridade MCP × telas):
@@ -23,6 +23,14 @@ public sealed partial class PlanejadorLancamento
 {
     public const string CampoRateios = "rateios";
     public const string CampoDivisao = "divisaoEntrePagadores";
+    public const string CampoModoDivisao = "modoDivisao";
+    public const string ModoCada = "cada";
+    public const string ModoUnica = "unica";
+
+    /// <summary>Campo do schema: como gravar a divisão (uma conta por pessoa ou conta única).</summary>
+    public static CampoOperacao CampoModo(string principal) => new(CampoModoDivisao, TipoCampo.Texto,
+        $"Obrigatório com '{CampoDivisao}': \"{ModoCada}\" cria uma conta para cada pessoa; \"{ModoUnica}\" cria UMA conta (no {principal}, ou no primeiro da divisão) com a cota de cada participante.",
+        Valores: [ModoCada, ModoUnica]);
     public const int TamanhoMaximoNumeroDocumento = 50;
 
     /// <summary>Subcampos do rateio, compartilhados pelo schema de despesa e receita.</summary>
@@ -172,6 +180,59 @@ public sealed partial class PlanejadorLancamento
     }
 
     /// <summary>
+    /// Modo da divisão: com 'divisaoEntrePagadores' e sem modo, a operação pergunta (pendência) em
+    /// vez de presumir uma conta por pessoa. Sem divisão, o modo é ignorado.
+    /// </summary>
+    public static ModoDivisaoConta? PlanejarModoDivisao(PlanoOperacao plano, DadosOperacao dados)
+    {
+        var texto = dados.Texto(CampoModoDivisao);
+        var modo = Tools.LeitorOpcoesItemFatura.LerModoDivisao(texto);
+        var comDivisao = dados.Informado(CampoDivisao);
+        if (texto is not null && modo is null)
+        {
+            plano.Pendente(CampoModoDivisao, $"Modo de divisão inválido: use \"{ModoCada}\" (uma conta para cada pessoa) ou \"{ModoUnica}\" (uma conta só com a cota de cada um).");
+            return null;
+        }
+
+        if (!comDivisao)
+        {
+            if (modo is not null)
+                plano.Avisar("'modoDivisao' só vale com 'divisaoEntrePagadores'; foi ignorado.");
+            return null;
+        }
+
+        if (modo is null)
+        {
+            plano.Pendente(CampoModoDivisao,
+                "Como registrar a divisão? Uma conta para cada pessoa (\"cada\") ou uma conta única com a cota de cada um (\"unica\")?",
+                [new OpcaoSugerida(ModoCada, "Uma conta para cada pessoa"), new OpcaoSugerida(ModoUnica, "Uma conta única com cotas")]);
+            return null;
+        }
+
+        plano.Definir(CampoModoDivisao, "Modo da divisão",
+            modo == ModoDivisaoConta.ContaUnica ? "Conta única com a cota de cada participante" : "Uma conta para cada pessoa",
+            modo == ModoDivisaoConta.ContaUnica ? ModoUnica : ModoCada, OrigemValor.Informado);
+        return modo;
+    }
+
+    /// <summary>
+    /// Conta única: o principal é o informado (se estiver na divisão) ou o primeiro da divisão; o
+    /// resumo mostra os participantes e as cotas.
+    /// </summary>
+    public static Guid DefinirParticipantesContaUnica(
+        PlanoOperacao plano, DivisaoPlanejada divisao, Guid? principalInformado, string nomePrincipal)
+    {
+        var principal = principalInformado is { } id && divisao.PessoaIds.Contains(id) ? id : divisao.PessoaIds[0];
+        var exibicao = plano.Valores.FirstOrDefault(v => v.Campo == CampoDivisao)?.Exibicao;
+        if (exibicao is not null)
+            plano.Definir(CampoDivisao, "Participantes (cotas)", exibicao,
+                plano.Valores.First(v => v.Campo == CampoDivisao).Impressao, OrigemValor.Informado);
+        var nome = divisao.Nomes is { } nomes ? nomes[divisao.PessoaIds.ToList().IndexOf(principal)] : principal.ToString();
+        plano.Definir("principalDivisao", $"Conta única no {nomePrincipal}", nome, principal, OrigemValor.Padrao);
+        return principal;
+    }
+
+    /// <summary>
     /// Divisão entre pagadores: uma conta por pessoa (PagadoresAdicionaisIds da tela).
     /// Sem valor/percentual divide igualmente; com valor a soma fecha o valor original;
     /// com percentual a soma é 100. Null quando o campo não veio ou está inválido.
@@ -241,7 +302,7 @@ public sealed partial class PlanejadorLancamento
         var impressao = string.Join(",", partes.Zip(valores,
             (p, valor) => $"{p.PessoaId}:{valor.ToString("0.00", CultureInfo.InvariantCulture)}"));
         plano.Definir(CampoDivisao, "Divisão entre pagadores", exibicao, impressao, OrigemValor.Informado);
-        return new DivisaoPlanejada(partes.Select(p => p.PessoaId).ToList(), valores);
+        return new DivisaoPlanejada(partes.Select(p => p.PessoaId).ToList(), valores, partes.Select(p => p.Nome).ToList());
     }
 
     /// <summary>

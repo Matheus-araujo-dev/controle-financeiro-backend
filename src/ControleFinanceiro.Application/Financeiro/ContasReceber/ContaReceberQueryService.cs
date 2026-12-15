@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Financeiro.Participantes;
 using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Cache;
 using ControleFinanceiro.Application.Common.Pagination;
@@ -14,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Financeiro.ContasReceber;
 
-public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCacheService lookupCache, IClock clock) : IContaReceberQueryService
+public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCacheService lookupCache, IClock clock, ParticipantesContaHelper participantes) : IContaReceberQueryService
 {
     private readonly ILookupCacheService _lookupCache = lookupCache;
 
@@ -221,6 +222,8 @@ public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCac
             })
             .ToArray();
 
+        var participantesPorConta = await participantes.CarregarContasReceberAsync(items.Select(x => x.Id).ToArray(), cancellationToken);
+        items = items.Select(x => x with { Participantes = participantesPorConta.GetValueOrDefault(x.Id) ?? [] }).ToArray();
         var paged = PagedResult<ContaReceberResumoResponse>.Create(items, query.Page, query.PageSize, totalItems);
         return new ContaReceberListResponse(
             paged.Items, paged.Page, paged.PageSize, paged.TotalItems, paged.TotalPages,
@@ -298,7 +301,10 @@ public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCac
             ContaReceberSharedHelper.MapearOrigem(conta.Origem),
             ContaReceberSharedHelper.MapearRecorrencia(regra),
             rateios, conta.CreatedAtUtc, conta.UpdatedAtUtc, contaVinculada,
-            conta.GrupoReembolsoId, conta.GrupoRecebedoresId, grupoReembolso, grupoRecebedores);
+            conta.GrupoReembolsoId, conta.GrupoRecebedoresId, grupoReembolso, grupoRecebedores)
+        {
+            Participantes = (await participantes.CarregarContasReceberAsync([conta.Id], cancellationToken)).GetValueOrDefault(conta.Id) ?? []
+        };
     }
 
     private async Task<ContaVinculadaResumo?> ObterContaVinculadaAsync(

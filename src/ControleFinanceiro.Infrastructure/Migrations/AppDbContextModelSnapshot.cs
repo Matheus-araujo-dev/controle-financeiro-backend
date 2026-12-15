@@ -2313,6 +2313,62 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.ToTable("movimentacoes_financeiras", (string)null);
                 });
 
+            modelBuilder.Entity("ControleFinanceiro.Domain.Financeiro.ParticipanteConta", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ContaPagarId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ContaReceberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("FamiliaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Percentual")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("numeric(9,4)");
+
+                    b.Property<Guid>("PessoaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TipoLancamento")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("Valor")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContaPagarId");
+
+                    b.HasIndex("ContaReceberId");
+
+                    b.HasIndex("FamiliaId");
+
+                    b.HasIndex("PessoaId");
+
+                    b.ToTable("participantes_conta", (string)null);
+                });
+
             modelBuilder.Entity("ControleFinanceiro.Domain.Financeiro.Plano", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3682,6 +3738,25 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("TransferenciaId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("ControleFinanceiro.Domain.Financeiro.ParticipanteConta", b =>
+                {
+                    b.HasOne("ControleFinanceiro.Domain.Financeiro.ContaPagar", null)
+                        .WithMany()
+                        .HasForeignKey("ContaPagarId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("ControleFinanceiro.Domain.Financeiro.ContaReceber", null)
+                        .WithMany()
+                        .HasForeignKey("ContaReceberId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa", null)
+                        .WithMany()
+                        .HasForeignKey("PessoaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.Financeiro.Plano", b =>

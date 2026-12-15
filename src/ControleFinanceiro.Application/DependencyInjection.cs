@@ -36,6 +36,7 @@ public static class DependencyInjection
         services.AddScoped<Financeiro.Investimentos.IndicadoresBcbService>();
         services.AddScoped<Financeiro.ContasPagar.ContaPagarSharedHelper>();
         services.AddScoped<Financeiro.ContasReceber.ContaReceberSharedHelper>();
+        services.AddScoped<Financeiro.Participantes.ParticipantesContaHelper>();
         services.AddScoped<ImportacoesWhatsapp.ImportacaoWhatsappSharedHelper>();
         services.AddScoped<Identidade.SessaoEmissor>();
 

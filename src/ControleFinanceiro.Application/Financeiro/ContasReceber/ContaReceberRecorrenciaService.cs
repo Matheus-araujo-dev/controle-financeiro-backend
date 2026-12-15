@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Financeiro.Participantes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Application.Financeiro.Recorrencias;
@@ -25,7 +26,8 @@ public sealed class ContaReceberRecorrenciaService(
     IContaReceberQueryService queryService,
     ContaReceberSharedHelper helper,
     IAtomicOperation atomico,
-    IClock clock) : IContaReceberRecorrenciaService
+    IClock clock,
+    ParticipantesContaHelper participantes) : IContaReceberRecorrenciaService
 {
     /// <summary>
     /// Como em contas a pagar (ARQ-06): a edição que cria uma regra de recorrência grava a conta e
@@ -109,7 +111,10 @@ public sealed class ContaReceberRecorrenciaService(
         }
 
         if (!somenteVinculoRecorrencia)
+        {
             await helper.SincronizarRateiosContaAsync(conta, cancellationToken);
+            await participantes.SubstituirContaReceberAsync(conta, request.Participantes, cancellationToken);
+        }
 
         if (liquidarNaCriacao &&
             // R2-BE-33: movimentação cancelada (estorno) não impede a nova baixa automática.
@@ -138,6 +143,21 @@ public sealed class ContaReceberRecorrenciaService(
                 ContaReceberSharedHelper.AtualizarContaExistente(parcela, request with { DataVencimento = parcela.DataVencimento });
                 await helper.SincronizarRateiosContaAsync(parcela, cancellationToken);
             }
+            await participantes.PropagarContasReceberAsync(conta, parcelasSeguintes, request.Participantes, cancellationToken);
+        }
+
+        // Cotas editadas numa ocorrência valem para as ocorrências futuras da recorrência.
+        if (request.Participantes is not null && conta.RegraRecorrenciaId.HasValue && !somenteVinculoRecorrencia)
+        {
+            var futurasDaRegra = await dbContext.ContasReceber
+                .Where(x => x.RegraRecorrenciaId == conta.RegraRecorrenciaId
+                         && x.Id != conta.Id
+                         && x.DataVencimento > conta.DataVencimento
+                         && x.StatusContaId != StatusConta.LiquidadaId
+                         && x.StatusContaId != StatusConta.ParcialId
+                         && x.StatusContaId != StatusConta.CanceladaId)
+                .ToListAsync(cancellationToken);
+            await participantes.PropagarContasReceberAsync(conta, futurasDaRegra, request.Participantes, cancellationToken);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -207,6 +227,12 @@ public sealed class ContaReceberRecorrenciaService(
             await helper.SincronizarRateiosContaAsync(contaFutura, cancellationToken);
         }
 
+        if (request.Participantes is not null && contasFuturas.Count > 0)
+        {
+            await participantes.SubstituirContaReceberAsync(contasFuturas[0], request.Participantes, cancellationToken);
+            await participantes.PropagarContasReceberAsync(contasFuturas[0], contasFuturas.Skip(1).ToArray(), request.Participantes, cancellationToken);
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
     }
@@ -255,6 +281,7 @@ public sealed class ContaReceberRecorrenciaService(
 
         dbContext.ContasReceber.AddRange(novasContas);
         dbContext.RateiosContaGerencial.AddRange(novasContas.SelectMany(x => x.Rateios));
+        await participantes.CopiarParaOcorrenciasReceberAsync(regra.Id, novasContas, cancellationToken);
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);

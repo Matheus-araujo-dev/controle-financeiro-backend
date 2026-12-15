@@ -54,8 +54,9 @@ public sealed class CriarDespesaOperacao(
         new("contaBancaria", TipoCampo.Referencia, "Conta bancária de onde saiu/sairá o dinheiro (necessária se já foi pago fora do cartão)."),
         new("pagador", TipoCampo.Referencia, "Membro da família responsável pelo gasto (um só; para dividir use 'divisaoEntrePagadores')."),
         new(PlanejadorLancamento.CampoDivisao, TipoCampo.Lista,
-            "Divisão do gasto entre pagadores (membros da família): lista de {pagador, valor} somando o valor total, {pagador, percentual} somando 100%, ou só {pagador} para dividir igualmente. Cria uma conta por pagador.",
+            "Divisão do gasto entre pagadores (membros da família): lista de {pagador, valor} somando o valor total, {pagador, percentual} somando 100%, ou só {pagador} para dividir igualmente. Informe também 'modoDivisao'.",
             Itens: PlanejadorLancamento.ItensDivisao("Membro da família responsável")),
+        PlanejadorLancamento.CampoModo("pagador"),
         new("data", TipoCampo.Data, "Data da compra/emissão (padrão: hoje). Aceita 'hoje', 'ontem', dd/MM/aaaa."),
         new("vencimento", TipoCampo.Data, "Vencimento (fora do cartão; padrão: a data da compra)."),
         new("parcelas", TipoCampo.Inteiro, "Quantidade de parcelas (padrão: 1)."),
@@ -153,6 +154,7 @@ public sealed class CriarDespesaOperacao(
                 plano.Definir("categoria", "Categoria", categoria.Nome, categoria.Id, OrigemValor.Informado);
         }
 
+        var modoDivisao = PlanejadorLancamento.PlanejarModoDivisao(plano, dados);
         var divisao = await planejador.ResolverDivisaoAsync(plano, dados, valor is > 0 ? valor : null,
             p => p.EhMembro ? null : $"'{p.Nome}' não é um membro da família (pagador e recebedor); na divisão do gasto só entram membros.",
             cancellationToken);
@@ -235,8 +237,13 @@ public sealed class CriarDespesaOperacao(
         if (divisao is not null && dados.Informado("pagador") && pagador is not null && !divisao.PessoaIds.Contains(pagador.Id))
             plano.Pendente("pagador", $"'{pagador.Nome}' foi informado como responsável, mas não está na divisão entre pagadores. Inclua-o na divisão ou remova 'pagador'.");
 
+        var contaUnica = modoDivisao == ModoDivisaoConta.ContaUnica && divisao is not null;
+        var principalId = contaUnica
+            ? PlanejadorLancamento.DefinirParticipantesContaUnica(plano, divisao!, dados.Informado("pagador") ? pagador?.Id : null, "pagador")
+            : divisao?.PessoaIds.FirstOrDefault() ?? pagador?.Id;
+
         var contaVinculadaOrigemId = await planejador.ResolverContaVinculadaOrigemAsync(plano, dados, origemReceber: true, cancellationToken);
-        if (contaVinculadaOrigemId is not null && divisao is not null)
+        if (contaVinculadaOrigemId is not null && divisao is not null && !contaUnica)
             plano.Avisar("Com divisão entre pagadores, o vínculo com a conta de origem fica na conta do primeiro pagador, como na tela.");
 
         var recorrencia = RecorrenciaOperacao.Planejar(plano, dados, forma is { EhCartao: true } ? data : vencimento, parcelas);
@@ -244,7 +251,7 @@ public sealed class CriarDespesaOperacao(
         plano.AdicionarPendencias(dados.ErrosFormato);
         if (!plano.Pronto || recebedor is null || forma is null || valor is null || descricao is null || forcarProximaFatura is null
             || componentes.Liquido is null || (rateios is null && categoria is null)
-            || (dados.Informado(PlanejadorLancamento.CampoDivisao) && divisao is null))
+            || (dados.Informado(PlanejadorLancamento.CampoDivisao) && (divisao is null || modoDivisao is null)))
             return plano;
 
         var emissao = data <= hoje ? data : hoje;
@@ -254,7 +261,7 @@ public sealed class CriarDespesaOperacao(
             OrigemCompraPlanejadaId: null,
             NumeroDocumento: numeroDocumento,
             DataEmissao: emissao,
-            PagadorId: divisao?.PessoaIds.FirstOrDefault() ?? pagador?.Id,
+            PagadorId: principalId,
             RecebedorId: recebedor.Id ?? Guid.Empty,
             DataVencimento: forma.EhCartao ? data : vencimento,
             FormaPagamentoId: forma.Id,
@@ -274,7 +281,8 @@ public sealed class CriarDespesaOperacao(
             ForcarProximaFatura: forcarProximaFatura.Value,
             ContaVinculadaOrigemId: contaVinculadaOrigemId,
             PagadoresAdicionaisIds: divisao?.PessoaIds,
-            ValoresPorPagador: divisao?.Valores);
+            ValoresPorPagador: divisao?.Valores,
+            ModoDivisao: divisao is null ? null : modoDivisao);
 
         plano.Comando = new ComandoDespesa(request, recebedor.Nova ? recebedor.Nome : null);
         return plano;
@@ -324,6 +332,14 @@ public sealed class CriarDespesaOperacao(
             liquidada = conta.DataLiquidacao.HasValue,
             dataLiquidacao = conta.DataLiquidacao,
             rateios = conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }),
+            modoDivisao = comando.Request.ModoDivisao switch
+            {
+                ModoDivisaoConta.ContaUnica => PlanejadorLancamento.ModoUnica,
+                ModoDivisaoConta.ContaPorPessoa => PlanejadorLancamento.ModoCada,
+                _ => null
+            },
+            participantes = conta.Participantes.Count == 0 ? null
+                : conta.Participantes.Select(p => new { pessoa = p.Nome, valor = p.Valor, percentual = p.Percentual }),
             divisaoEntrePagadores = conta.GrupoPagadores?.Contas.Select(c => new { id = c.Id, pagador = c.PessoaNome, valor = c.ValorLiquido }),
             contaVinculada = conta.ContaVinculada is null ? null : new { id = conta.ContaVinculada.Id, descricao = conta.ContaVinculada.Descricao },
             recorrencia = conta.Recorrencia is { } regra

@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Financeiro.Participantes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Application.Financeiro.Recorrencias;
@@ -27,7 +28,8 @@ public sealed class ContaPagarRecorrenciaService(
     ContaPagarSharedHelper helper,
     ILogger<ContaPagarRecorrenciaService> logger,
     IAtomicOperation atomico,
-    IClock clock) : IContaPagarRecorrenciaService
+    IClock clock,
+    ParticipantesContaHelper participantes) : IContaPagarRecorrenciaService
 {
     /// <summary>
     /// A edição que cria uma regra de recorrência grava a conta e gera as ocorrências na mesma
@@ -121,7 +123,10 @@ public sealed class ContaPagarRecorrenciaService(
         }
 
         if (!somenteVinculoRecorrencia)
+        {
             await helper.SincronizarRateiosContaAsync(conta, cancellationToken);
+            await participantes.SubstituirContaPagarAsync(conta, request.Participantes, cancellationToken);
+        }
 
         if (contexto.LiquidarNaCriacao &&
             !await dbContext.MovimentacoesFinanceiras.AnyAsync(
@@ -160,12 +165,27 @@ public sealed class ContaPagarRecorrenciaService(
                 helper.AtualizarParcelaDoGrupo(parcela, request);
                 await helper.SincronizarRateiosContaAsync(parcela, cancellationToken);
             }
+            await participantes.PropagarContasPagarAsync(conta, parcelasFuturas, request.Participantes, cancellationToken);
 
             // R2-BE-02/03: a troca ou retirada do cartão também leva as parcelas seguintes para
             // outras faturas; valem a guarda de destino e o ajuste do vínculo com a fatura.
             if (estadosAnteriores.Any(x => x.Conta.CartaoId != x.CartaoIdAnterior))
                 await helper.BloquearSeFaturaFechadaOuPagaAsync(parcelasFuturas, cancellationToken);
             await ReatribuirFaturasCartaoAsync(estadosAnteriores, cancellationToken);
+        }
+
+        // Cotas editadas numa ocorrência valem para as ocorrências futuras da recorrência.
+        if (request.Participantes is not null && conta.RegraRecorrenciaId.HasValue && !somenteVinculoRecorrencia)
+        {
+            var futurasDaRegra = await dbContext.ContasPagar
+                .Where(x => x.RegraRecorrenciaId == conta.RegraRecorrenciaId
+                         && x.Id != conta.Id
+                         && x.DataVencimento > conta.DataVencimento
+                         && x.StatusContaId != StatusConta.LiquidadaId
+                         && x.StatusContaId != StatusConta.ParcialId
+                         && x.StatusContaId != StatusConta.CanceladaId)
+                .ToListAsync(cancellationToken);
+            await participantes.PropagarContasPagarAsync(conta, futurasDaRegra, request.Participantes, cancellationToken);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -244,6 +264,12 @@ public sealed class ContaPagarRecorrenciaService(
             var requestAjustado = ContaPagarSharedHelper.AjustarRequestParaMes(requestBase, mesOffset);
             helper.AtualizarContaExistente(contaFutura, requestAjustado);
             await helper.SincronizarRateiosContaAsync(contaFutura, cancellationToken);
+        }
+
+        if (request.Participantes is not null && contasFuturas.Count > 0)
+        {
+            await participantes.SubstituirContaPagarAsync(contasFuturas[0], request.Participantes, cancellationToken);
+            await participantes.PropagarContasPagarAsync(contasFuturas[0], contasFuturas.Skip(1).ToArray(), request.Participantes, cancellationToken);
         }
 
         // Fatura de destino (cartão ou vencimento novos) e vínculo com a fatura.
@@ -338,6 +364,7 @@ public sealed class ContaPagarRecorrenciaService(
         if (novasContas.Length == 0) return 0;
         dbContext.ContasPagar.AddRange(novasContas);
         dbContext.RateiosContaGerencial.AddRange(novasContas.SelectMany(x => x.Rateios));
+        await participantes.CopiarParaOcorrenciasPagarAsync(regra.Id, novasContas, cancellationToken);
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);

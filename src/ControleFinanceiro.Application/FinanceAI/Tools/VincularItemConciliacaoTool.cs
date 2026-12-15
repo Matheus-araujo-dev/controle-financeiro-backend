@@ -1,16 +1,21 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Conciliacao;
+using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
 using ControleFinanceiro.Contracts.Conciliacao;
+using Microsoft.EntityFrameworkCore;
 
 using ControleFinanceiro.Application.FinanceAI.Agente;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class VincularItemConciliacaoTool(ConciliacaoFaturaAppService conciliacao) : IFinanceTool, IFerramentaComSimulacaoPrevia
+public sealed class VincularItemConciliacaoTool(
+    ConciliacaoFaturaAppService conciliacao, IAppDbContext db, IReferenciaResolver referencias)
+    : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "vincular_item_conciliacao";
-    public string Description => "Vincula um item da fatura a um lançamento já existente no sistema (conciliação). Ajusta valor se necessário e aprende preferências do estabelecimento para futuras importações. Se a parcela do lançamento diverge da do item (ex.: lançado 1/1 e parcelado pelo banco, candidato 'a conferir'), o vínculo exige aceitarParcelaDivergente=true, igual à tela; a parcela registrada não é alterada.";
+    public string Description => "Vincula um item da fatura a um lançamento já existente no sistema (conciliação), como na tela de revisão. Ajusta valor se necessário, pode gerar reembolso do item e aprende as preferências do estabelecimento (aprender/camposParaAprender) para futuras importações. Se a parcela do lançamento diverge da do item (ex.: lançado 1/1 e parcelado pelo banco, candidato 'a conferir'), o vínculo exige aceitarParcelaDivergente=true, igual à tela; a parcela registrada não é alterada.";
     public string InputSchema => """
         {
           "type": "object",
@@ -21,7 +26,10 @@ public sealed class VincularItemConciliacaoTool(ConciliacaoFaturaAppService conc
             "contaPagarId": { "type": "string", "description": "ID do lançamento existente para vincular (GUID)" },
             "valorEsperadoSistema": { "type": "number", "description": "Valor atual do lançamento no sistema (para validação de concorrência)" },
             "usarValorFatura": { "type": "boolean", "description": "Se true, ajusta o valor do lançamento para o valor da fatura quando há diferença. Padrão: true." },
-            "aceitarParcelaDivergente": { "type": "boolean", "description": "Confirmação explícita para vincular quando a parcela do lançamento diverge da parcela do item (candidato a conferir). Sem ela, o vínculo divergente é recusado. Padrão: false." }
+            "aceitarParcelaDivergente": { "type": "boolean", "description": "Confirmação explícita para vincular quando a parcela do lançamento diverge da parcela do item (candidato a conferir). Sem ela, o vínculo divergente é recusado. Padrão: false." },
+            "aprender": { "type": "boolean", "description": "Lembrar as preferências deste estabelecimento. Padrão: true, como na tela." },
+            "camposParaAprender": { "type": "array", "items": { "type": "string", "enum": ["descricao", "pagadorId", "recebedorId", "rateios", "ehRecorrente", "gerarReembolso", "reembolsoPagadoresIds", "pagadoresAdicionaisIds"] }, "description": "Quais campos lembrar; omitido = todos." },
+            "reembolso": { "type": "object", "description": "Gera reembolso deste item, como na tela (só se o lançamento ainda não tiver reembolso).", "properties": { "pagadoresNomes": { "type": "array", "items": { "type": "string" } }, "formaPagamentoNome": { "type": "string" }, "contaGerencialNome": { "type": "string", "description": "Categoria de receita do reembolso" }, "valorTotal": { "type": "number" }, "parcelarIgual": { "type": "boolean" }, "dataVencimento": { "type": "string", "description": "DD/MM/YYYY; padrão: vencimento da fatura" }, "descricao": { "type": "string" }, "observacao": { "type": "string" } }, "required": ["pagadoresNomes", "formaPagamentoNome"] }
           },
           "required": ["faturaId", "conciliacaoId", "itemId", "contaPagarId", "valorEsperadoSistema"]
         }
@@ -44,7 +52,27 @@ public sealed class VincularItemConciliacaoTool(ConciliacaoFaturaAppService conc
         var usarValorFatura = input?["usarValorFatura"]?.GetValue<bool>() ?? true;
         var aceitarParcelaDivergente = input?["aceitarParcelaDivergente"]?.GetValue<bool>() ?? false;
 
+        // Padrões do reembolso (valor/vencimento) vêm do item e da fatura, como na tela.
+        var item = await db.ItensConciliacao.AsNoTracking()
+            .Where(i => i.Id == itemId && i.ConciliacaoId == conciliacaoId)
+            .Select(i => new { i.Valor, i.Descricao })
+            .FirstOrDefaultAsync(cancellationToken);
+        var vencimento = await db.FaturasCartao.AsNoTracking()
+            .Where(f => f.Id == faturaId)
+            .Select(f => (DateOnly?)f.DataVencimento)
+            .FirstOrDefaultAsync(cancellationToken);
+        var (lidas, erroOpcoes) = await new LeitorOpcoesItemFatura(referencias).LerAsync(
+            input, item?.Valor ?? valorEsperado, vencimento ?? DateOnly.FromDateTime(DateTime.UtcNow),
+            vencimento?.Day ?? 1, vencimento ?? DateOnly.FromDateTime(DateTime.UtcNow),
+            item?.Descricao ?? "item da fatura", permitirRecebedorNovo: false, cancellationToken);
+        if (erroOpcoes is not null)
+            return JsonSerializer.Serialize(new { erro = erroOpcoes });
+        var opcoes = lidas!.Opcoes;
+
         var request = new VincularItemFaturaRequest(contaPagarId, valorEsperado, usarValorFatura,
+            Aprender: opcoes.Aprender ?? true,
+            CamposParaAprender: opcoes.CamposParaAprender,
+            Reembolso: opcoes.Reembolso,
             AceitarParcelaDivergente: aceitarParcelaDivergente);
 
         try
@@ -56,7 +84,9 @@ public sealed class VincularItemConciliacaoTool(ConciliacaoFaturaAppService conc
             return JsonSerializer.Serialize(new
             {
                 sucesso = true,
-                mensagem = "Item vinculado com sucesso ao lançamento existente. Preferências do estabelecimento foram salvas.",
+                mensagem = "Item vinculado com sucesso ao lançamento existente."
+                    + (opcoes.Reembolso is not null ? " Reembolso gerado." : "")
+                    + ((opcoes.Aprender ?? true) ? " Preferências do estabelecimento foram salvas." : ""),
                 itemId,
                 contaPagarId
             });

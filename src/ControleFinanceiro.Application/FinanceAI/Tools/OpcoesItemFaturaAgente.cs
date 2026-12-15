@@ -54,7 +54,7 @@ internal sealed class LeitorOpcoesItemFatura(IReferenciaResolver referencias)
         {
             var (id, erro) = await ResolverPessoaAsync(recebedorNome, "Recebedor", ct);
             if (erro is not null && !permitirRecebedorNovo) return (null, erro);
-            if (erro is not null && erro.Contains("ambíguo", StringComparison.Ordinal)) return (null, erro);
+            if (erro is not null && (erro.Contains("ambíguo", StringComparison.Ordinal) || erro.Contains("inativo", StringComparison.Ordinal))) return (null, erro);
             recebedorId = id;
             recebedorNomeNovo = id is null ? recebedorNome : null;
         }
@@ -160,7 +160,7 @@ internal sealed class LeitorOpcoesItemFatura(IReferenciaResolver referencias)
         if (formaNome is not null)
         {
             var forma = await referencias.ResolverAsync(TipoReferencia.FormaPagamento, formaNome, ct);
-            if (forma.Item is null) return (null, ErroResolucao("Forma de pagamento do reembolso", formaNome, forma));
+            if (forma.Status != StatusResolucao.Resolvida || forma.Item is null) return (null, ErroResolucao("Forma de pagamento do reembolso", formaNome, forma));
             formaId = forma.Item.Id;
         }
         else if (Guid.TryParse(Texto(node, "formaPagamentoId"), out var formaGuid))
@@ -329,19 +329,21 @@ internal sealed class LeitorOpcoesItemFatura(IReferenciaResolver referencias)
     private async Task<(Guid? Id, string? Erro)> ResolverPessoaAsync(string nome, string rotulo, CancellationToken ct)
     {
         var resolucao = await referencias.ResolverAsync(TipoReferencia.Pessoa, nome, ct);
-        return resolucao.Item is { } item ? (item.Id, null) : (null, ErroResolucao(rotulo, nome, resolucao));
+        return resolucao.Status == StatusResolucao.Resolvida && resolucao.Item is { } item ? (item.Id, null) : (null, ErroResolucao(rotulo, nome, resolucao));
     }
 
     private async Task<(Guid? Id, string? Erro)> ResolverCategoriaAsync(string nome, TipoReferencia tipo, CancellationToken ct)
     {
         var resolucao = await referencias.ResolverAsync(tipo, nome, ct);
-        return resolucao.Item is { } item ? (item.Id, null) : (null, ErroResolucao("Conta gerencial", nome, resolucao));
+        return resolucao.Status == StatusResolucao.Resolvida && resolucao.Item is { } item ? (item.Id, null) : (null, ErroResolucao("Conta gerencial", nome, resolucao));
     }
 
     internal static string ErroResolucao(string rotulo, string termo, ResolucaoReferencia resolucao) =>
         resolucao.Status == StatusResolucao.Ambigua
             ? $"{rotulo} '{termo}' é ambíguo ({string.Join(", ", resolucao.Candidatos.Select(c => c.Nome))}). Pergunte ao usuário qual usar."
-            : $"{rotulo} '{termo}' não encontrado.";
+            : resolucao.Status == StatusResolucao.Inativa
+                ? $"{rotulo} '{resolucao.Item?.Nome ?? termo}' está inativo e não pode ser usado em lançamentos. Reative no cadastro ou escolha outra opção ativa."
+                : $"{rotulo} '{termo}' não encontrado.";
 
     internal static string? Texto(JsonObject? obj, string campo) =>
         obj?[campo] is JsonValue v && v.TryGetValue<string>(out var texto) && !string.IsNullOrWhiteSpace(texto)

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Dashboard;
+using ControleFinanceiro.Application.Financeiro.Participantes;
 using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Contracts.Dashboard;
 using ControleFinanceiro.Domain.Financeiro;
@@ -189,11 +190,14 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
 
     private async Task<string> ResumoResponsaveisAsync((DateOnly inicio, DateOnly fim) periodo, CancellationToken ct)
     {
-        var gastos = await ContasPagarValidas(periodo)
-            .Where(c => c.PagadorId != null)
-            .GroupBy(c => c.PagadorId!.Value)
-            .Select(g => new { ResponsavelId = g.Key, Total = g.Sum(c => c.ValorLiquido), Quantidade = g.Count() })
-            .ToListAsync(ct);
+        // Conta única dividida: cada participante entra com a sua cota.
+        var gastos = (await CotasPorPessoa.PorPagador(db, ContasPagarValidas(periodo))
+            .Where(l => l.PessoaId != null)
+            .GroupBy(l => l.PessoaId)
+            .Select(g => new { ResponsavelId = g.Key, Total = g.Sum(l => l.Valor), Quantidade = g.Count() })
+            .ToListAsync(ct))
+            .Select(g => new { ResponsavelId = g.ResponsavelId!.Value, g.Total, g.Quantidade })
+            .ToList();
 
         var pessoaIds = gastos.Select(g => g.ResponsavelId).ToHashSet();
         var pessoas = await db.Pessoas

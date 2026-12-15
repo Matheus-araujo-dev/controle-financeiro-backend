@@ -1,4 +1,5 @@
-﻿using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Participantes;
+using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Contracts.Cadastros.Pessoas;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
@@ -34,20 +35,18 @@ public sealed class PessoaResumoFinanceiroService(IAppDbContext dbContext, ICloc
             })
             .SingleOrDefaultAsync(cancellationToken);
 
-        var contasReceber = await dbContext.ContasReceber.AsNoTracking()
-            .Where(c => c.PagadorId == pessoaId && c.StatusContaId != StatusConta.CanceladaId)
-            .GroupBy(_ => 1)
-            .Select(g => new
-            {
-                TotalPendente = g.Where(c => c.StatusContaId != StatusConta.LiquidadaId)
-                    .Sum(c => (decimal?)c.ValorLiquido) ?? 0m,
-                TotalRecebido = g.Where(c => c.StatusContaId == StatusConta.LiquidadaId)
-                    .Sum(c => (decimal?)c.ValorLiquido) ?? 0m,
-                TotalVencido = g.Where(c => c.StatusContaId != StatusConta.LiquidadaId && c.DataVencimento < hoje)
-                    .Sum(c => (decimal?)c.ValorLiquido) ?? 0m,
-                QuantidadeTotal = g.Count()
-            })
-            .SingleOrDefaultAsync(cancellationToken);
+        // Conta a receber em que a pessoa é pagadora; em conta única dividida entra só a cota dela.
+        var receberDaPessoa = await CotasPorPessoa.PorPagador(dbContext,
+                dbContext.ContasReceber.AsNoTracking().Where(c => c.StatusContaId != StatusConta.CanceladaId))
+            .Where(l => l.PessoaId == pessoaId)
+            .ToListAsync(cancellationToken);
+        var contasReceber = receberDaPessoa.Count == 0 ? null : new
+        {
+            TotalPendente = receberDaPessoa.Where(c => c.StatusContaId != StatusConta.LiquidadaId).Sum(c => c.Valor),
+            TotalRecebido = receberDaPessoa.Where(c => c.StatusContaId == StatusConta.LiquidadaId).Sum(c => c.Valor),
+            TotalVencido = receberDaPessoa.Where(c => c.StatusContaId != StatusConta.LiquidadaId && c.DataVencimento < hoje).Sum(c => c.Valor),
+            QuantidadeTotal = receberDaPessoa.Count
+        };
 
         var reembolsoPendente = await dbContext.ContasReceber.AsNoTracking()
             .Where(c => c.PagadorId == pessoaId
@@ -58,58 +57,52 @@ public sealed class PessoaResumoFinanceiroService(IAppDbContext dbContext, ICloc
 
         // API-13 (frontend): as duas direções, do ponto de vista da pessoa. Pagadora (de conta a pagar
         // ou a receber) = a pessoa deve; recebedora = a pessoa tem a receber. Compras "Em fatura" ficam
-        // fora (a obrigação é a conta da fatura).
-        var linhas = dbContext.ContasPagar.AsNoTracking()
-                .Where(c => c.StatusContaId != StatusConta.CanceladaId && c.StatusContaId != StatusConta.EmFaturaId
-                    && (c.PagadorId == pessoaId || c.RecebedorId == pessoaId))
-                .Select(c => new { Pagadora = c.PagadorId == pessoaId, Recebedora = c.RecebedorId == pessoaId, c.StatusContaId, c.DataVencimento, c.ValorLiquido })
-            .Concat(dbContext.ContasReceber.AsNoTracking()
-                .Where(c => c.StatusContaId != StatusConta.CanceladaId
-                    && (c.PagadorId == pessoaId || c.RecebedorId == pessoaId))
-                .Select(c => new { Pagadora = c.PagadorId == pessoaId, Recebedora = c.RecebedorId == pessoaId, c.StatusContaId, c.DataVencimento, c.ValorLiquido }));
-        var porDirecao = await linhas
-            .GroupBy(l => new { l.Pagadora, l.Recebedora })
-            .Select(g => new
-            {
-                g.Key.Pagadora,
-                g.Key.Recebedora,
-                Pendente = g.Where(c => c.StatusContaId != StatusConta.LiquidadaId).Sum(c => (decimal?)c.ValorLiquido) ?? 0m,
-                Liquidado = g.Where(c => c.StatusContaId == StatusConta.LiquidadaId).Sum(c => (decimal?)c.ValorLiquido) ?? 0m,
-                Vencido = g.Where(c => c.StatusContaId != StatusConta.LiquidadaId && c.DataVencimento < hoje).Sum(c => (decimal?)c.ValorLiquido) ?? 0m,
-                Quantidade = g.Count()
-            })
+        // fora (a obrigação é a conta da fatura). Na conta única dividida, a pagadora conta a sua cota.
+        var pagarAbertas = dbContext.ContasPagar.AsNoTracking()
+            .Where(c => c.StatusContaId != StatusConta.CanceladaId && c.StatusContaId != StatusConta.EmFaturaId);
+        var receberAbertas = dbContext.ContasReceber.AsNoTracking()
+            .Where(c => c.StatusContaId != StatusConta.CanceladaId);
+        var pagadoraPagar = await CotasPorPessoa.PorPagador(dbContext, pagarAbertas)
+            .Where(l => l.PessoaId == pessoaId).ToListAsync(cancellationToken);
+        var pagadoraReceber = receberDaPessoa;
+        var recebedoraPagar = await pagarAbertas.Where(c => c.RecebedorId == pessoaId)
+            .Select(c => new LinhaCotaPessoa { ContaId = c.Id, Valor = c.ValorLiquido, StatusContaId = c.StatusContaId, DataVencimento = c.DataVencimento, Descricao = c.Descricao })
             .ToListAsync(cancellationToken);
-        PessoaResumoDirecaoResponse Somar(bool pagadora)
-        {
-            var grupos = porDirecao.Where(g => pagadora ? g.Pagadora : g.Recebedora).ToList();
-            return new PessoaResumoDirecaoResponse(
-                grupos.Sum(g => g.Pendente), grupos.Sum(g => g.Liquidado), grupos.Sum(g => g.Vencido), grupos.Sum(g => g.Quantidade));
-        }
+        var recebedoraReceber = await receberAbertas.Where(c => c.RecebedorId == pessoaId)
+            .Select(c => new LinhaCotaPessoa { ContaId = c.Id, Valor = c.ValorLiquido, StatusContaId = c.StatusContaId, DataVencimento = c.DataVencimento, Descricao = c.Descricao })
+            .ToListAsync(cancellationToken);
 
-        var ultimasContasPagar = await dbContext.ContasPagar.AsNoTracking()
-            .Where(c => (c.RecebedorId == pessoaId || c.PagadorId == pessoaId) && c.StatusContaId != StatusConta.CanceladaId)
-            .OrderByDescending(c => c.DataVencimento)
-            .Take(10)
-            .Select(c => new PessoaContaResumoResponse(
-                c.Id, "ContaPagar", c.Descricao, c.DataVencimento, c.ValorLiquido,
-                c.StatusContaId == StatusConta.LiquidadaId ? "Liquidada"
-                    : c.DataVencimento < hoje ? "Vencida" : "Pendente",
-                c.PagadorId == pessoaId ? "APagar" : "AReceber"))
-            .ToArrayAsync(cancellationToken);
+        static PessoaResumoDirecaoResponse Somar(IReadOnlyCollection<LinhaCotaPessoa> linhas, DateOnly hoje) => new(
+            linhas.Where(c => c.StatusContaId != StatusConta.LiquidadaId).Sum(c => c.Valor),
+            linhas.Where(c => c.StatusContaId == StatusConta.LiquidadaId).Sum(c => c.Valor),
+            linhas.Where(c => c.StatusContaId != StatusConta.LiquidadaId && c.DataVencimento < hoje).Sum(c => c.Valor),
+            linhas.Count);
 
-        var ultimasContasReceber = await dbContext.ContasReceber.AsNoTracking()
-            .Where(c => (c.PagadorId == pessoaId || c.RecebedorId == pessoaId) && c.StatusContaId != StatusConta.CanceladaId)
-            .OrderByDescending(c => c.DataVencimento)
-            .Take(10)
-            .Select(c => new PessoaContaResumoResponse(
-                c.Id, "ContaReceber", c.Descricao, c.DataVencimento, c.ValorLiquido,
-                c.StatusContaId == StatusConta.LiquidadaId ? "Recebida"
-                    : c.DataVencimento < hoje ? "Vencida" : "Pendente",
-                c.PagadorId == pessoaId ? "APagar" : "AReceber"))
-            .ToArrayAsync(cancellationToken);
+        static string Situacao(LinhaCotaPessoa c, DateOnly hoje, string liquidada) =>
+            c.StatusContaId == StatusConta.LiquidadaId ? liquidada : c.DataVencimento < hoje ? "Vencida" : "Pendente";
 
-        var contasRecentes = ultimasContasPagar
-            .Concat(ultimasContasReceber)
+        // Últimas contas (a pagar e a receber) em que a pessoa aparece; o valor é a cota dela quando dividida.
+        var pagarPessoa = await CotasPorPessoa.PorPagador(dbContext,
+                dbContext.ContasPagar.AsNoTracking().Where(c => c.StatusContaId != StatusConta.CanceladaId))
+            .Where(l => l.PessoaId == pessoaId).ToListAsync(cancellationToken);
+        var pagarComoRecebedora = await dbContext.ContasPagar.AsNoTracking()
+            .Where(c => c.RecebedorId == pessoaId && c.StatusContaId != StatusConta.CanceladaId)
+            .OrderByDescending(c => c.DataVencimento).Take(10)
+            .Select(c => new LinhaCotaPessoa { ContaId = c.Id, Valor = c.ValorLiquido, StatusContaId = c.StatusContaId, DataVencimento = c.DataVencimento, Descricao = c.Descricao })
+            .ToListAsync(cancellationToken);
+        var receberComoRecebedora = await receberAbertas.Where(c => c.RecebedorId == pessoaId)
+            .OrderByDescending(c => c.DataVencimento).Take(10)
+            .Select(c => new LinhaCotaPessoa { ContaId = c.Id, Valor = c.ValorLiquido, StatusContaId = c.StatusContaId, DataVencimento = c.DataVencimento, Descricao = c.Descricao })
+            .ToListAsync(cancellationToken);
+
+        var contasRecentes = pagarPessoa
+                .Select(c => new PessoaContaResumoResponse(c.ContaId, "ContaPagar", c.Descricao, c.DataVencimento, c.Valor, Situacao(c, hoje, "Liquidada"), "APagar"))
+            .Concat(pagarComoRecebedora.Where(c => pagarPessoa.All(x => x.ContaId != c.ContaId))
+                .Select(c => new PessoaContaResumoResponse(c.ContaId, "ContaPagar", c.Descricao, c.DataVencimento, c.Valor, Situacao(c, hoje, "Liquidada"), "AReceber")))
+            .Concat(receberDaPessoa
+                .Select(c => new PessoaContaResumoResponse(c.ContaId, "ContaReceber", c.Descricao, c.DataVencimento, c.Valor, Situacao(c, hoje, "Recebida"), "APagar")))
+            .Concat(receberComoRecebedora.Where(c => receberDaPessoa.All(x => x.ContaId != c.ContaId))
+                .Select(c => new PessoaContaResumoResponse(c.ContaId, "ContaReceber", c.Descricao, c.DataVencimento, c.Valor, Situacao(c, hoje, "Recebida"), "AReceber")))
             .OrderByDescending(c => c.DataVencimento)
             .Take(10)
             .ToArray();
@@ -127,7 +120,7 @@ public sealed class PessoaResumoFinanceiroService(IAppDbContext dbContext, ICloc
             contasReceber?.QuantidadeTotal ?? 0,
             reembolsoPendente,
             contasRecentes,
-            Somar(pagadora: true),
-            Somar(pagadora: false));
+            Somar([.. pagadoraPagar, .. pagadoraReceber], hoje),
+            Somar([.. recebedoraPagar, .. recebedoraReceber], hoje));
     }
 }

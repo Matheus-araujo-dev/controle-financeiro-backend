@@ -267,3 +267,13 @@ incluem as chamadas de ferramenta nativas (tool_use/tool_result) com saídas
 truncadas em 3.000 caracteres, para a LLM continuar uma operação pendente
 ("sim", "pode lançar") sem repetir perguntas. Limite de 15 rodadas de
 ferramentas por mensagem.
+
+## Anexos pelo agente/MCP
+
+`buscar_anexos` lista e `gerenciar_anexos` anexa/baixa/exclui, pelo mesmo
+`AnexoAppService` da tela (PDF/JPG/PNG/WEBP/TXT com assinatura conferida, até 10 MB;
+entidades contas-pagar, contas-receber, faturas e compras-planejadas). No MCP o upload
+vai em `arquivoBase64` + `nomeArquivo` (limite prático ~700 KB pelo corpo de 1 MiB;
+arquivo maior vai pela tela ou anexo do chat). Baixar devolve o arquivo como
+`resource_link` (arquivo gerado, expira em 7 dias) — base64 no texto da ferramenta não
+é viável pelo teto de 12.000 caracteres da saída.

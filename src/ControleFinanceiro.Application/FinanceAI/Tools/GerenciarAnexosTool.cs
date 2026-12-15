@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Anexos;
 using ControleFinanceiro.Application.Common.Exceptions;
@@ -55,7 +54,7 @@ public sealed class GerenciarAnexosTool(AnexoAppService anexos) : IFinanceTool
                 "anexar" => await AnexarAsync(input!, context, cancellationToken),
                 "baixar" => await BaixarAsync(input!, context, cancellationToken),
                 "excluir" => await ExcluirAsync(input!, cancellationToken),
-                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: anexar, baixar ou excluir." })
+                _ => AgenteJson.Serializar(new { erro = "Ação inválida. Use: anexar, baixar ou excluir." })
             };
         }
         catch (ApplicationValidationException ex)
@@ -69,24 +68,24 @@ public sealed class GerenciarAnexosTool(AnexoAppService anexos) : IFinanceTool
     {
         var tipoEntidade = input["tipoEntidade"]?.GetValue<string>();
         if (string.IsNullOrWhiteSpace(tipoEntidade) || !Guid.TryParse(input["entidadeId"]?.GetValue<string>(), out var entidadeId))
-            return JsonSerializer.Serialize(new { erro = "anexar exige tipoEntidade e entidadeId (GUID)." });
+            return AgenteJson.Serializar(new { erro = "anexar exige tipoEntidade e entidadeId (GUID)." });
 
         var (arquivoBase64, erroArquivo) = ArquivoBase64Agente.Ler(input, "anexo.pdf");
         if (erroArquivo is not null)
-            return JsonSerializer.Serialize(new { erro = erroArquivo });
+            return AgenteJson.Serializar(new { erro = erroArquivo });
         using var temporario = arquivoBase64;
 
         var caminho = temporario?.Caminho ?? context.ArquivoAnexoPath;
         var nome = temporario?.Nome ?? context.ArquivoAnexoNome;
         if (string.IsNullOrWhiteSpace(caminho) || string.IsNullOrWhiteSpace(nome) || !File.Exists(caminho))
-            return JsonSerializer.Serialize(new
+            return AgenteJson.Serializar(new
             {
                 erro = "Nenhum arquivo informado. Envie arquivoBase64 + nomeArquivo ou anexe o arquivo à conversa."
             });
 
         var extensao = Path.GetExtension(nome);
         if (!MimePorExtensao.TryGetValue(extensao, out var mime))
-            return JsonSerializer.Serialize(new
+            return AgenteJson.Serializar(new
             {
                 erro = "Tipo de arquivo nao permitido. Use PDF, JPG, PNG, WEBP ou TXT."
             });
@@ -96,7 +95,7 @@ public sealed class GerenciarAnexosTool(AnexoAppService anexos) : IFinanceTool
         if (anexo is null)
             return RespostaFerramenta.NaoEncontrado("entidadeId", "Entidade não encontrada nesta família.");
 
-        return JsonSerializer.Serialize(new
+        return AgenteJson.Serializar(new
         {
             sucesso = true,
             mensagem = $"Anexo '{anexo.NomeArquivo}' adicionado.",
@@ -114,15 +113,15 @@ public sealed class GerenciarAnexosTool(AnexoAppService anexos) : IFinanceTool
     private async Task<string> BaixarAsync(JsonNode input, ToolContext context, CancellationToken ct)
     {
         if (!Guid.TryParse(input["anexoId"]?.GetValue<string>(), out var anexoId))
-            return JsonSerializer.Serialize(new { erro = "baixar exige anexoId (GUID)." });
+            return AgenteJson.Serializar(new { erro = "baixar exige anexoId (GUID)." });
 
         var conteudo = await anexos.ObterConteudoAsync(anexoId, ct);
         if (conteudo is null)
             return RespostaFerramenta.NaoEncontrado("anexoId", "Anexo não encontrado nesta família.");
         if (conteudo.Conteudo is null)
-            return JsonSerializer.Serialize(new { erro = AnexoConteudoResult.MensagemArquivoIndisponivel });
+            return AgenteJson.Serializar(new { erro = AnexoConteudoResult.MensagemArquivoIndisponivel });
         if (context.FileService is null)
-            return JsonSerializer.Serialize(new { erro = "Serviço de arquivos não disponível para baixar o anexo." });
+            return AgenteJson.Serializar(new { erro = "Serviço de arquivos não disponível para baixar o anexo." });
 
         await using var stream = conteudo.Conteudo;
         using var buffer = new MemoryStream();
@@ -131,7 +130,7 @@ public sealed class GerenciarAnexosTool(AnexoAppService anexos) : IFinanceTool
             context.FamiliaId, conteudo.NomeArquivo, conteudo.MimeType, buffer.ToArray(), ct);
         context.ArquivosGerados.Add(arquivo);
 
-        return JsonSerializer.Serialize(new
+        return AgenteJson.Serializar(new
         {
             sucesso = true,
             mensagem = $"Anexo '{conteudo.NomeArquivo}' pronto para download.",
@@ -146,11 +145,11 @@ public sealed class GerenciarAnexosTool(AnexoAppService anexos) : IFinanceTool
         if (string.IsNullOrWhiteSpace(tipoEntidade)
             || !Guid.TryParse(input["entidadeId"]?.GetValue<string>(), out var entidadeId)
             || !Guid.TryParse(input["anexoId"]?.GetValue<string>(), out var anexoId))
-            return JsonSerializer.Serialize(new { erro = "excluir exige tipoEntidade, entidadeId e anexoId (GUIDs)." });
+            return AgenteJson.Serializar(new { erro = "excluir exige tipoEntidade, entidadeId e anexoId (GUIDs)." });
 
         var excluido = await anexos.ExcluirAsync(tipoEntidade, entidadeId, anexoId, ct);
         return excluido
-            ? JsonSerializer.Serialize(new { sucesso = true, mensagem = "Anexo excluído.", anexoId })
+            ? AgenteJson.Serializar(new { sucesso = true, mensagem = "Anexo excluído.", anexoId })
             : RespostaFerramenta.NaoEncontrado("anexoId", "Anexo não encontrado nesta entidade.");
     }
 }

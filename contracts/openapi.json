@@ -23,7 +23,7 @@
                 "$ref": "#/components/schemas/AgentePerguntarRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AgentePerguntarRequest"
               }
@@ -367,7 +367,7 @@
                 "$ref": "#/components/schemas/AgenteInsightsRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AgenteInsightsRequest"
               }
@@ -429,7 +429,7 @@
                 "$ref": "#/components/schemas/AgenteCategorizarRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AgenteCategorizarRequest"
               }
@@ -491,7 +491,7 @@
                 "$ref": "#/components/schemas/AgentePerguntarRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AgentePerguntarRequest"
               }
@@ -766,7 +766,7 @@
                 "$ref": "#/components/schemas/SalvarConfiguracaoNotificacaoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/SalvarConfiguracaoNotificacaoRequest"
               }
@@ -958,7 +958,7 @@
                 "$ref": "#/components/schemas/RegistrarPushSubscriptionRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/RegistrarPushSubscriptionRequest"
               }
@@ -1057,7 +1057,7 @@
                 "$ref": "#/components/schemas/RemoverPushSubscriptionDoDispositivoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/RemoverPushSubscriptionDoDispositivoRequest"
               }
@@ -1521,7 +1521,7 @@
                 "$ref": "#/components/schemas/CriarApiKeyRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarApiKeyRequest"
               }
@@ -1710,7 +1710,7 @@
                 "$ref": "#/components/schemas/GoogleLoginRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/GoogleLoginRequest"
               }
@@ -1972,7 +1972,7 @@
                 "$ref": "#/components/schemas/BootstrapEchoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/BootstrapEchoRequest"
               }
@@ -2181,7 +2181,7 @@
                 "$ref": "#/components/schemas/CriarCartaoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarCartaoRequest"
               }
@@ -2346,7 +2346,7 @@
                 "$ref": "#/components/schemas/AtualizarCartaoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarCartaoRequest"
               }
@@ -2620,7 +2620,7 @@
                 "$ref": "#/components/schemas/CriarCompraPlanejadaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarCompraPlanejadaRequest"
               }
@@ -2785,7 +2785,7 @@
                 "$ref": "#/components/schemas/AtualizarCompraPlanejadaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarCompraPlanejadaRequest"
               }
@@ -2878,7 +2878,7 @@
                 "$ref": "#/components/schemas/RealizarCompraPlanejadaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/RealizarCompraPlanejadaRequest"
               }
@@ -3320,7 +3320,7 @@
                 "$ref": "#/components/schemas/ConciliarItemRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/ConciliarItemRequest"
               }
@@ -3403,7 +3403,7 @@
                 "$ref": "#/components/schemas/ConciliarItemRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/ConciliarItemRequest"
               }
@@ -3488,7 +3488,7 @@
                 "$ref": "#/components/schemas/CriarLancamentoItemExtratoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarLancamentoItemExtratoRequest"
               }
@@ -3812,7 +3812,7 @@
                 "$ref": "#/components/schemas/VincularItemFaturaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/VincularItemFaturaRequest"
               }
@@ -3886,7 +3886,7 @@
                 "$ref": "#/components/schemas/CriarItemFaturaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarItemFaturaRequest"
               }
@@ -3951,7 +3951,7 @@
                 "$ref": "#/components/schemas/ProcessarLoteFaturaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/ProcessarLoteFaturaRequest"
               }
@@ -4033,7 +4033,7 @@
                 "$ref": "#/components/schemas/SalvarRascunhosFaturaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/SalvarRascunhosFaturaRequest"
               }
@@ -4233,7 +4233,7 @@
                 "$ref": "#/components/schemas/RascunhoFaturaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/RascunhoFaturaRequest"
               }
@@ -4324,7 +4324,7 @@
                 "$ref": "#/components/schemas/PreviaReembolsoFaturaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/PreviaReembolsoFaturaRequest"
               }
@@ -4554,7 +4554,7 @@
                 "$ref": "#/components/schemas/SalvarConfiguracaoLlmRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/SalvarConfiguracaoLlmRequest"
               }
@@ -4801,7 +4801,7 @@
                 "$ref": "#/components/schemas/CriarContaBancariaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarContaBancariaRequest"
               }
@@ -4966,7 +4966,7 @@
                 "$ref": "#/components/schemas/AtualizarContaBancariaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarContaBancariaRequest"
               }
@@ -5212,7 +5212,7 @@
                 "$ref": "#/components/schemas/CriarContaGerencialRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarContaGerencialRequest"
               }
@@ -5377,7 +5377,7 @@
                 "$ref": "#/components/schemas/AtualizarContaGerencialRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarContaGerencialRequest"
               }
@@ -5762,7 +5762,7 @@
                 "$ref": "#/components/schemas/CriarContaPagarRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarContaPagarRequest"
               }
@@ -6036,7 +6036,7 @@
                 "$ref": "#/components/schemas/AtualizarContaPagarRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarContaPagarRequest"
               }
@@ -6149,7 +6149,7 @@
                 "$ref": "#/components/schemas/AtualizarContaPagarRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarContaPagarRequest"
               }
@@ -6262,7 +6262,7 @@
                 "$ref": "#/components/schemas/GerarOcorrenciasRecorrenciaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/GerarOcorrenciasRecorrenciaRequest"
               }
@@ -6469,7 +6469,7 @@
                 "$ref": "#/components/schemas/EncerrarRecorrenciaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/EncerrarRecorrenciaRequest"
               }
@@ -6582,7 +6582,7 @@
                 "$ref": "#/components/schemas/LiquidarContaPagarRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/LiquidarContaPagarRequest"
               }
@@ -6684,7 +6684,7 @@
                 "$ref": "#/components/schemas/LiquidarContasLoteRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/LiquidarContasLoteRequest"
               }
@@ -6871,7 +6871,7 @@
                 "$ref": "#/components/schemas/CancelarContaPagarRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CancelarContaPagarRequest"
               }
@@ -7428,7 +7428,7 @@
                 "$ref": "#/components/schemas/CriarContaReceberRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarContaReceberRequest"
               }
@@ -7593,7 +7593,7 @@
                 "$ref": "#/components/schemas/AtualizarContaReceberRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarContaReceberRequest"
               }
@@ -7706,7 +7706,7 @@
                 "$ref": "#/components/schemas/AtualizarContaReceberRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarContaReceberRequest"
               }
@@ -7819,7 +7819,7 @@
                 "$ref": "#/components/schemas/GerarOcorrenciasRecorrenciaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/GerarOcorrenciasRecorrenciaRequest"
               }
@@ -8026,7 +8026,7 @@
                 "$ref": "#/components/schemas/EncerrarRecorrenciaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/EncerrarRecorrenciaRequest"
               }
@@ -8139,7 +8139,7 @@
                 "$ref": "#/components/schemas/LiquidarContaReceberRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/LiquidarContaReceberRequest"
               }
@@ -8241,7 +8241,7 @@
                 "$ref": "#/components/schemas/LiquidarContasLoteRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/LiquidarContasLoteRequest"
               }
@@ -8428,7 +8428,7 @@
                 "$ref": "#/components/schemas/CancelarContaReceberRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CancelarContaReceberRequest"
               }
@@ -9752,7 +9752,7 @@
                 "$ref": "#/components/schemas/CriarWorkspaceRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarWorkspaceRequest"
               }
@@ -9895,7 +9895,7 @@
                 "$ref": "#/components/schemas/RenomearFamiliaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/RenomearFamiliaRequest"
               }
@@ -10051,7 +10051,7 @@
                 "$ref": "#/components/schemas/CriarConviteFamiliaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarConviteFamiliaRequest"
               }
@@ -10630,7 +10630,7 @@
                 "$ref": "#/components/schemas/AlterarPapelMembroRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AlterarPapelMembroRequest"
               }
@@ -11155,7 +11155,7 @@
                 "$ref": "#/components/schemas/PagarFaturaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/PagarFaturaRequest"
               }
@@ -11695,7 +11695,7 @@
                 "$ref": "#/components/schemas/ReabrirFechamentoMensalRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/ReabrirFechamentoMensalRequest"
               }
@@ -11911,7 +11911,7 @@
                 "$ref": "#/components/schemas/CriarFormaPagamentoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarFormaPagamentoRequest"
               }
@@ -12076,7 +12076,7 @@
                 "$ref": "#/components/schemas/AtualizarFormaPagamentoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarFormaPagamentoRequest"
               }
@@ -12306,7 +12306,7 @@
                 "$ref": "#/components/schemas/RetomarImportacaoFaturaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/RetomarImportacaoFaturaRequest"
               }
@@ -12849,7 +12849,7 @@
                 "$ref": "#/components/schemas/ReceberImportacaoWhatsappWebhookRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/ReceberImportacaoWhatsappWebhookRequest"
               }
@@ -13022,7 +13022,7 @@
                 "$ref": "#/components/schemas/AprovarImportacaoWhatsappRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AprovarImportacaoWhatsappRequest"
               }
@@ -13135,7 +13135,7 @@
                 "$ref": "#/components/schemas/AprovarImportacaoWhatsappRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AprovarImportacaoWhatsappRequest"
               }
@@ -13342,7 +13342,7 @@
                 "$ref": "#/components/schemas/RevisarItemImportadoWhatsappRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/RevisarItemImportadoWhatsappRequest"
               }
@@ -13455,7 +13455,7 @@
                 "$ref": "#/components/schemas/RevisarItemImportadoWhatsappRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/RevisarItemImportadoWhatsappRequest"
               }
@@ -13645,7 +13645,7 @@
                 "$ref": "#/components/schemas/CriarInvestimentoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarInvestimentoRequest"
               }
@@ -13810,7 +13810,7 @@
                 "$ref": "#/components/schemas/AtualizarInvestimentoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarInvestimentoRequest"
               }
@@ -13966,7 +13966,7 @@
                 "$ref": "#/components/schemas/AtualizarValorAtualRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarValorAtualRequest"
               }
@@ -14079,7 +14079,7 @@
                 "$ref": "#/components/schemas/EncerrarInvestimentoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/EncerrarInvestimentoRequest"
               }
@@ -14471,7 +14471,7 @@
                 "$ref": "#/components/schemas/ResponderMuseSolicitacaoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/ResponderMuseSolicitacaoRequest"
               }
@@ -14665,7 +14665,7 @@
                 "$ref": "#/components/schemas/UpsertMetaOrcamentoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/UpsertMetaOrcamentoRequest"
               }
@@ -14845,7 +14845,7 @@
                 "$ref": "#/components/schemas/WhatsappRegistrarRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/WhatsappRegistrarRequest"
               }
@@ -15092,7 +15092,7 @@
                 "$ref": "#/components/schemas/WhatsappAlertasRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/WhatsappAlertasRequest"
               }
@@ -15346,7 +15346,7 @@
                 "$ref": "#/components/schemas/CriarPessoaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarPessoaRequest"
               }
@@ -15511,7 +15511,7 @@
                 "$ref": "#/components/schemas/AtualizarPessoaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarPessoaRequest"
               }
@@ -15923,7 +15923,7 @@
                 "$ref": "#/components/schemas/CriarPlanoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarPlanoRequest"
               }
@@ -16088,7 +16088,7 @@
                 "$ref": "#/components/schemas/AtualizarPlanoRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarPlanoRequest"
               }
@@ -16387,7 +16387,7 @@
                 "$ref": "#/components/schemas/RetirarDinheiroRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/RetirarDinheiroRequest"
               }
@@ -16671,7 +16671,7 @@
                 "$ref": "#/components/schemas/ExcluirContaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/ExcluirContaRequest"
               }
@@ -16810,7 +16810,7 @@
                 "$ref": "#/components/schemas/ExcluirFamiliaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/ExcluirFamiliaRequest"
               }
@@ -16973,7 +16973,7 @@
                 "$ref": "#/components/schemas/AtualizarConfiguracaoRecorrenciaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/AtualizarConfiguracaoRecorrenciaRequest"
               }
@@ -17562,7 +17562,7 @@
                 "$ref": "#/components/schemas/CriarReembolsoContaPagarRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarReembolsoContaPagarRequest"
               }
@@ -17896,7 +17896,7 @@
                 "$ref": "#/components/schemas/CriarTransferenciaRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/CriarTransferenciaRequest"
               }
@@ -18238,7 +18238,7 @@
                 "$ref": "#/components/schemas/WhatsappMensagemInboundRequest"
               }
             },
-            "application/*\u002Bjson": {
+            "application/*+json": {
               "schema": {
                 "$ref": "#/components/schemas/WhatsappMensagemInboundRequest"
               }
@@ -23342,6 +23342,15 @@
           "updatedAtUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "valorConferido": {
+            "type": "number",
+            "format": "double"
+          },
+          "valorDocumento": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -23527,6 +23536,15 @@
           "quantidadeItens": {
             "type": "integer",
             "format": "int32"
+          },
+          "valorConferido": {
+            "type": "number",
+            "format": "double"
+          },
+          "valorDocumento": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -24382,6 +24400,15 @@
           },
           "sugestao": {
             "$ref": "#/components/schemas/SugestaoItemConciliacaoResponse"
+          },
+          "pagadorSugeridoId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "origemPagador": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -26550,6 +26577,14 @@
           "criadoEmUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "totalItens": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "itensConciliados": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -27178,7 +27213,7 @@
       },
       "ApiKey": {
         "type": "apiKey",
-        "description": "API Key para agentes de servi\u00E7o (WhatsApp, automa\u00E7\u00F5es).",
+        "description": "API Key para agentes de serviço (WhatsApp, automações).",
         "name": "X-Api-Key",
         "in": "header"
       }

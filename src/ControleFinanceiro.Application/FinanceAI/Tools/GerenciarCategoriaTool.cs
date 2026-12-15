@@ -10,7 +10,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class GerenciarCategoriaTool(ContaGerencialAppService categorias, IClock clock) : IFinanceTool
 {
     public string Name => "gerenciar_categoria";
-    public string Description => "Gerencia categorias financeiras (contas gerenciais): criar nova ou atualizar existente, inclusive a conta de reembolso (contaGerencialContrariaId, do tipo oposto), como na tela. Na atualização, campo omitido mantém o atual e null ou \"\" limpa campo anulável. Apenas administradores. Para ver a árvore de categorias, use listar_categorias.";
+    public string Description => "Gerencia categorias financeiras (contas gerenciais): criar nova ou atualizar existente, inclusive a conta de reembolso (contaGerencialContrariaId, do tipo oposto), como na tela. Na atualização, campo omitido mantém o atual e null ou \"\" limpa campo anulável. Administradores ou chave de API de escrita. Para ver a árvore de categorias, use listar_categorias.";
     public string InputSchema => """
         {
           "type": "object",

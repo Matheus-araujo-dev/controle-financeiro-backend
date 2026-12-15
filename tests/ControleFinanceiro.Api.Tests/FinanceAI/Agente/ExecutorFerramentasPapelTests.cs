@@ -29,21 +29,26 @@ public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory fa
     }
 
     private async Task<(ResultadoFerramenta Resultado, JsonObject Saida)> ExecutarAsync(
-        IServiceProvider services, IFinanceTool ferramenta, PapelFamilia papel)
+        IServiceProvider services, IFinanceTool ferramenta, PapelFamilia papel, string? escopoApiKey = null)
     {
         var executor = services.GetRequiredService<IExecutorFerramentas>();
-        var resultado = await executor.ExecutarAsync(ferramenta, "{}", Contexto(papel), CancellationToken.None);
+        var contexto = Contexto(papel) with { EscopoApiKey = escopoApiKey };
+        var resultado = await executor.ExecutarAsync(ferramenta, "{}", contexto, CancellationToken.None);
         return (resultado, JsonNode.Parse(resultado.Saida)!.AsObject());
     }
 
     /// <summary>Escrita: a primeira chamada só resume (SEG-06); a segunda, com o código, executa.</summary>
     private async Task<(ResultadoFerramenta Resultado, JsonObject Saida)> ExecutarConfirmandoAsync(
-        IServiceProvider services, IFinanceTool ferramenta, PapelFamilia papel)
+        IServiceProvider services, IFinanceTool ferramenta, PapelFamilia papel, string? escopoApiKey = null)
     {
         var executor = services.GetRequiredService<IExecutorFerramentas>();
-        var resumo = await executor.ExecutarAsync(ferramenta, "{}", Contexto(papel), CancellationToken.None);
+        // Contexto novo a cada chamada: mesmo TurnoId não confirma (SEG-12).
+        var resumo = await executor.ExecutarAsync(
+            ferramenta, "{}", Contexto(papel) with { EscopoApiKey = escopoApiKey }, CancellationToken.None);
         var codigo = JsonNode.Parse(resumo.Saida)!["confirmacao"]!.GetValue<string>();
-        var resultado = await executor.ExecutarAsync(ferramenta, $$"""{"confirmacao":"{{codigo}}"}""", Contexto(papel), CancellationToken.None);
+        var resultado = await executor.ExecutarAsync(
+            ferramenta, $$"""{"confirmacao":"{{codigo}}"}""",
+            Contexto(papel) with { EscopoApiKey = escopoApiKey }, CancellationToken.None);
         return (resultado, JsonNode.Parse(resultado.Saida)!.AsObject());
     }
 
@@ -204,6 +209,63 @@ public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory fa
                 resultado.Sucesso.Should().BeFalse(ferramenta.Name);
                 saida["codigo"]!.GetValue<string>().Should().Be(CodigoErroFerramenta.Permissao, ferramenta.Name);
             }
+        }
+    }
+
+    // ── Chave de escrita gerencia categorias sem ser administrador ──────────
+
+    [Theory]
+    [InlineData(EscopoApiKey.Escrita)]
+    [InlineData(EscopoApiKey.Legado)]
+    public async Task ChaveDeEscrita_Membro_GerenciaCategoria(string escopo)
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var espia = new FerramentaEspia("gerenciar_categoria");
+
+            var (resultado, _) = await ExecutarConfirmandoAsync(
+                scope.ServiceProvider, espia, PapelFamilia.Membro, escopo);
+
+            resultado.Sucesso.Should().BeTrue();
+            espia.Executou.Should().BeTrue();
+        }
+    }
+
+    [Theory]
+    [InlineData(EscopoApiKey.Leitura)]
+    [InlineData(EscopoApiKey.Worker)]
+    public async Task ChaveSemEscrita_NaoGerenciaCategoria(string escopo)
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var espia = new FerramentaEspia("gerenciar_categoria");
+
+            // Sem escopo de escrita a chave opera como Visualizador (PapelAgente).
+            var (resultado, saida) = await ExecutarAsync(
+                scope.ServiceProvider, espia, PapelFamilia.Visualizador, escopo);
+
+            resultado.Sucesso.Should().BeFalse();
+            saida["codigo"]!.GetValue<string>().Should().Be(CodigoErroFerramenta.Permissao);
+            espia.Executou.Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task ChaveDeEscrita_NaoLiberaOutrasFerramentasDeAdministrador()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var espia = new FerramentaEspia("gerenciar_fechamento");
+
+            var (resultado, saida) = await ExecutarAsync(
+                scope.ServiceProvider, espia, PapelFamilia.Membro, EscopoApiKey.Escrita);
+
+            resultado.Sucesso.Should().BeFalse();
+            saida["codigo"]!.GetValue<string>().Should().Be(CodigoErroFerramenta.Permissao);
+            espia.Executou.Should().BeFalse();
         }
     }
 

@@ -12,7 +12,8 @@ public static class WorkspaceJobRunner
         IServiceScopeFactory scopeFactory,
         Func<TService, CancellationToken, Task> execute,
         ILogger logger,
-        CancellationToken cancellationToken) where TService : notnull
+        CancellationToken cancellationToken,
+        string origemAuditoria = ControleFinanceiro.SharedKernel.Common.OrigemAuditoria.Sistema) where TService : notnull
     {
         Guid[] workspaceIds;
         using (var discovery = scopeFactory.CreateScope())
@@ -30,6 +31,7 @@ public static class WorkspaceJobRunner
                 using var scope = scopeFactory.CreateScope();
                 var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
                 db.DefinirWorkspaceCorrente(workspaceId);
+                db.DefinirOrigemAuditoria(origemAuditoria);
                 await execute(scope.ServiceProvider.GetRequiredService<TService>(), cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

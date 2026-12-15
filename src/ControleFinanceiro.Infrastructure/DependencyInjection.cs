@@ -116,6 +116,8 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, CompararMesesTool>();
         services.AddScoped<IFinanceTool, GerarRelatorioTool>();
         services.AddScoped<IFinanceTool, BuscarTransferenciasTool>();
+        services.AddScoped<IFinanceTool, BuscarHistoricoTool>();
+        services.AddScoped<IFinanceTool, BuscarAuditoriaTool>();
         services.AddScoped<IFinanceTool, BuscarInvestimentosTool>();
         services.AddScoped<IFinanceTool, BuscarPlanosTool>();
         services.AddScoped<IFinanceTool, BuscarMetasOrcamentoTool>();

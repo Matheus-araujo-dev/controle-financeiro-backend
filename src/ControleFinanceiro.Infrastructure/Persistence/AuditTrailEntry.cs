@@ -18,6 +18,12 @@ public sealed class AuditTrailEntry : Entity
     /// </summary>
     public Guid? FamiliaId { get; private set; }
 
+    /// <summary>
+    /// Canal da alteração (ver <see cref="OrigemAuditoria"/>): tela, MCP, importação, recorrência
+    /// automática, sistema… Nulo nas linhas gravadas antes da coluna existir.
+    /// </summary>
+    public string? Origem { get; private set; }
+
     public static AuditTrailEntry Create(
         string entityName,
         Guid entityId,
@@ -26,7 +32,8 @@ public sealed class AuditTrailEntry : Entity
         string? executedBy = null,
         string? beforeJson = null,
         string? afterJson = null,
-        Guid? familiaId = null)
+        Guid? familiaId = null,
+        string? origem = null)
     {
         return new AuditTrailEntry
         {
@@ -37,7 +44,8 @@ public sealed class AuditTrailEntry : Entity
             ExecutedBy = string.IsNullOrWhiteSpace(executedBy) ? "system" : executedBy.Trim(),
             BeforeJson = beforeJson,
             AfterJson = afterJson,
-            FamiliaId = familiaId is { } id && id != Guid.Empty ? id : null
+            FamiliaId = familiaId is { } id && id != Guid.Empty ? id : null,
+            Origem = string.IsNullOrWhiteSpace(origem) ? null : origem.Trim()
         };
     }
 }

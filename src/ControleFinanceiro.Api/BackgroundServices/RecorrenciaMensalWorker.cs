@@ -32,7 +32,8 @@ public sealed class RecorrenciaMensalWorker(
             try
             {
                 await ControleFinanceiro.Application.Common.WorkspaceJobRunner.RunAsync<RecorrenciaAppService>(
-                    scopeFactory, (service, token) => service.GerarOcorrenciasRecorrentesNoMesAsync(DataReferencia.Hoje(clock), token), logger, stoppingToken);
+                    scopeFactory, (service, token) => service.GerarOcorrenciasRecorrentesNoMesAsync(DataReferencia.Hoje(clock), token), logger, stoppingToken,
+                    ControleFinanceiro.SharedKernel.Common.OrigemAuditoria.Recorrencia);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

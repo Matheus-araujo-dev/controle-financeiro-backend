@@ -20,4 +20,7 @@ public interface ICurrentUser
 
     /// <summary>Sessão (refresh token) que emitiu o access token corrente, quando houver.</summary>
     Guid? SessaoId => null;
+
+    /// <summary>Canal da requisição para a auditoria (ver <c>OrigemAuditoria</c>); nulo fora de HTTP.</summary>
+    string? CanalRequisicao => null;
 }

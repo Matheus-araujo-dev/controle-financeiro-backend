@@ -57,14 +57,26 @@ public static class HistoricoAutores
                 .AsNoTracking()
                 .IgnoreQueryFilters()
                 .Where(k => idsRestantes.Contains(k.Id))
-                .Select(k => new { k.Id, k.Nome, k.Escopo })
+                .Select(k => new { k.Id, k.Nome, k.Escopo, k.UsuarioId })
                 .ToListAsync(cancellationToken);
+
+            // MCP/integração: a chave pode ser de um membro; o nome dele acompanha o da chave.
+            var donos = chaves.Where(k => k.UsuarioId.HasValue).Select(k => k.UsuarioId!.Value).Distinct().ToList();
+            var nomesDonos = donos.Count == 0
+                ? new Dictionary<Guid, string>()
+                : await dbContext.Usuarios.AsNoTracking()
+                    .Where(u => donos.Contains(u.Id))
+                    .ToDictionaryAsync(u => u.Id, u => u.Nome, cancellationToken);
 
             foreach (var k in chaves)
             {
-                nomes[k.Id.ToString()] = EscopoApiKey.EhWorker(k.Escopo)
-                    ? HistoricoMapper.AutorSistema
-                    : string.IsNullOrWhiteSpace(k.Nome) ? "Integração (API key)" : $"{k.Nome} (API key)";
+                var rotulo = string.IsNullOrWhiteSpace(k.Nome) ? "Integração (API key)" : $"{k.Nome} (API key)";
+                if (k.UsuarioId is { } dono && nomesDonos.TryGetValue(dono, out var nomeDono) && !string.IsNullOrWhiteSpace(nomeDono))
+                {
+                    rotulo = string.IsNullOrWhiteSpace(k.Nome) ? $"{nomeDono} (API key)" : $"{nomeDono} via {k.Nome} (API key)";
+                }
+
+                nomes[k.Id.ToString()] = EscopoApiKey.EhWorker(k.Escopo) ? HistoricoMapper.AutorSistema : rotulo;
             }
         }
 

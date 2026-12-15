@@ -154,10 +154,11 @@ public static class ConfirmacaoEscrita
         var sb = new StringBuilder();
         foreach (var (campo, valor) in argumentos.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
-            if (valor is null)
-                continue;
-
-            var exibicao = resolvidas.FirstOrDefault(r => r.Campo == campo)?.Nome ?? Exibir(valor);
+            // Null explícito é "limpar o campo" (paridade com apagar na tela): o resumo
+            // precisa mostrar, senão o usuário confirma sem ver o que será apagado.
+            var exibicao = valor is null
+                ? "(limpar)"
+                : resolvidas.FirstOrDefault(r => r.Campo == campo)?.Nome ?? Exibir(valor);
             sb.Append("• ").Append(campo).Append(": ").Append(exibicao).AppendLine();
         }
 
@@ -169,6 +170,8 @@ public static class ConfirmacaoEscrita
         var texto = valor is JsonValue v && v.GetValueKind() == JsonValueKind.String
             ? v.GetValue<string>()
             : valor.ToJsonString(AgenteJson.Opcoes);
+        if (string.IsNullOrWhiteSpace(texto))
+            return "(limpar)";
         return texto.Length > MaximoValorResumo ? texto[..MaximoValorResumo] + "…" : texto;
     }
 
@@ -176,8 +179,9 @@ public static class ConfirmacaoEscrita
     internal static string Canonizar(JsonNode? no) => no switch
     {
         null => "null",
+        // Null explícito (limpar campo) entra na impressão: omitir o campo e limpar
+        // são intenções diferentes e não podem compartilhar o mesmo código.
         JsonObject obj => "{" + string.Join(",", obj
-            .Where(p => p.Value is not null)
             .OrderBy(p => p.Key, StringComparer.Ordinal)
             .Select(p => JsonSerializer.Serialize(p.Key) + ":" + Canonizar(p.Value))) + "}",
         JsonArray arr => "[" + string.Join(",", arr.Select(Canonizar)) + "]",

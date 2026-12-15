@@ -8,12 +8,12 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class GerenciarImportacaoWhatsappTool(ImportacoesWhatsappAppService service) : IFinanceTool
 {
     public string Name => "gerenciar_importacao_whatsapp";
-    public string Description => "Gerencia importações do WhatsApp: reprocessar (tentar extrair novamente), confirmar (aprovar importação e gerar financeiro), completar fechamento de fatura, ou reabrir para revisão.";
+    public string Description => "Gerencia importações do WhatsApp: reprocessar (tentar extrair novamente), confirmar (aprovar importação e gerar financeiro), completar fechamento de fatura, reabrir para revisão ou excluir (apaga a importação, os itens e o arquivo; recusado se já gerou lançamentos financeiros).";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
-            "acao":          { "type": "string", "enum": ["reprocessar", "confirmar", "completar_fechamento", "reabrir"], "description": "Ação a executar" },
+            "acao":          { "type": "string", "enum": ["reprocessar", "confirmar", "completar_fechamento", "reabrir", "excluir"], "description": "Ação a executar" },
             "importacaoId":  { "type": "string", "description": "ID da importação (GUID)" },
             "recebedorFaturaId":             { "type": "string", "description": "ID da pessoa recebedora da fatura (confirmar/completar_fechamento)" },
             "pagadorFaturaId":   { "type": "string", "description": "ID do pagador da fatura (confirmar/completar_fechamento)" },
@@ -39,7 +39,8 @@ public sealed class GerenciarImportacaoWhatsappTool(ImportacoesWhatsappAppServic
                 "confirmar" => await ConfirmarAsync(importacaoId, input!, cancellationToken),
                 "completar_fechamento" => await CompletarFechamentoAsync(importacaoId, input!, cancellationToken),
                 "reabrir" => await ReabrirAsync(importacaoId, cancellationToken),
-                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: reprocessar, confirmar, completar_fechamento ou reabrir." })
+                "excluir" => await ExcluirAsync(importacaoId, cancellationToken),
+                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: reprocessar, confirmar, completar_fechamento, reabrir ou excluir." })
             };
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or FluentValidation.ValidationException)
@@ -110,6 +111,14 @@ public sealed class GerenciarImportacaoWhatsappTool(ImportacoesWhatsappAppServic
             mensagem = $"Importação reaberta para revisão. Status: {resultado.StatusNome}.",
             status = resultado.StatusNome
         });
+    }
+
+    private async Task<string> ExcluirAsync(Guid importacaoId, CancellationToken ct)
+    {
+        var excluida = await service.ExcluirAsync(importacaoId, ct);
+        return excluida
+            ? JsonSerializer.Serialize(new { sucesso = true, mensagem = "Importação excluída com sucesso." })
+            : JsonSerializer.Serialize(new { erro = "Importação não encontrada." });
     }
 
     private static AprovarImportacaoWhatsappRequest? BuildAprovarRequest(JsonNode input)

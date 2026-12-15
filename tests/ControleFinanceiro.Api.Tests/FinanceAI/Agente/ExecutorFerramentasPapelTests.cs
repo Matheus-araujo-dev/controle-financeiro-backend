@@ -117,7 +117,8 @@ public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory fa
                 "alterar_lancamento", "cancelar_lancamento", "criar_reembolso", "criar_reembolso_conta_receber", "confirmar_importacao_fatura",
                 "criar_item_conciliacao", "vincular_item_conciliacao", "ignorar_item_conciliacao",
                 "iniciar_conciliacao_bancaria", "iniciar_conciliacao_fatura", "gerenciar_item_conciliacao_bancaria",
-                "gerenciar_importacao_whatsapp", "gerenciar_item_importacao_whatsapp"]);
+                "gerenciar_importacao_whatsapp", "gerenciar_item_importacao_whatsapp",
+                "duplicar_lancamento", "cancelar_reembolso"]);
             escrita.Should().OnlyContain(f =>
                 !f.Name.StartsWith("buscar_") && !f.Name.StartsWith("listar_"));
             registradas.Where(f => f.Name.StartsWith("gerenciar_") || f.Name.StartsWith("criar_"))
@@ -151,6 +152,7 @@ public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory fa
     [InlineData("gerenciar_fechamento")]
     [InlineData("cancelar_lancamento")]
     [InlineData("gerenciar_categoria")]
+    [InlineData("cancelar_reembolso")]
     public async Task Membro_NaoExecutaFerramentaApenasAdministrador(string nome)
     {
         var (scope, _) = await PrepararAsync();

@@ -25,7 +25,7 @@ public sealed class CriarItemConciliacaoTool(
     CriarItemFaturaAppService criarItem,
     PessoaAppService pessoas,
     IReferenciaResolver referencias,
-    IClock clock) : IFinanceTool
+    IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "criar_item_conciliacao";
     public string Description => "Cria um novo lançamento (conta a pagar) a partir de um item da fatura que não tem correspondência no sistema. Resolve nomes de pessoas e categorias para IDs automaticamente. Aprende preferências para futuras importações.";

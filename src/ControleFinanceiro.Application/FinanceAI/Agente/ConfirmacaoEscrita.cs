@@ -51,7 +51,8 @@ public static class ConfirmacaoEscrita
 
     /// <summary>Descrição enviada ao modelo/cliente MCP (com o protocolo, se a ferramenta grava).</summary>
     public static string Descricao(IFinanceTool ferramenta) =>
-        Exige(ferramenta) ? ferramenta.Description + Protocolo : ferramenta.Description;
+        (Exige(ferramenta) ? ferramenta.Description + Protocolo : ferramenta.Description)
+        + (FerramentasComLote.Contem(ferramenta.Name) ? FerramentasComLote.Descricao : string.Empty);
 
     /// <summary>
     /// Schema enviado ao modelo/cliente MCP: com o campo "confirmacao" (se a ferramenta
@@ -77,6 +78,13 @@ public static class ConfirmacaoEscrita
         {
             propriedades = new JsonObject();
             esquema["properties"] = propriedades;
+        }
+
+        if (FerramentasComLote.Contem(ferramenta.Name))
+        {
+            var propriedadesItem = (JsonObject)propriedades.DeepClone();
+            propriedadesItem.Remove(CampoConfirmacao);
+            FerramentasComLote.AplicarNoSchema(esquema, propriedadesItem, esquema["required"] as JsonArray);
         }
 
         if (Exige(ferramenta))

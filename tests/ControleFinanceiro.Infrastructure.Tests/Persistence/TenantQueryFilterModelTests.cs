@@ -31,6 +31,9 @@ public sealed class TenantQueryFilterModelTests
         // como as de usuário) existe para a limpeza por retenção e para anonimizar a trilha de uma família
         // expurgada (LGPD), sempre com a família explícita e sem workspace corrente.
         "AuditTrailEntry",
+        // Retrato para "Desfazer": lido só pelo DesfazerOperacaoService, sempre filtrando pela família corrente
+        // explicitamente; expurgado em uma hora.
+        "RegistroDesfazer",
     };
 
     private static IModel Modelo()

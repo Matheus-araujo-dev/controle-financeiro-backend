@@ -116,8 +116,11 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
             return RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.");
 
         // Mesma trava da tela: o serviço recusa com a lista de vínculos quando há algum.
-        await pessoas.ExcluirAsync(id, ct);
-        return RespostaFerramenta.Sucesso($"Pessoa '{atual.Nome}' excluída com sucesso.", new { pessoaId = id });
+        var exclusao = await pessoas.ExcluirComDetalheAsync(id, ct);
+        var detalhe = exclusao.Detalhe is { } d ? $" ({d})" : string.Empty;
+        return RespostaFerramenta.Sucesso(
+            $"Pessoa '{atual.Nome}' movida para a lixeira (restaurável por 30 dias){detalhe}.",
+            new { pessoaId = id, memoriasEstabelecimentoRemovidas = exclusao.MemoriasRemovidas });
     }
 
     /// <summary>

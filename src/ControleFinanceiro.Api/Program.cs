@@ -171,6 +171,7 @@ builder.Services.AddControllers(options =>
     {
         options.Filters.Add<ControleFinanceiro.Api.Filters.PapelEscritaFilter>();
         options.Filters.Add<ControleFinanceiro.Api.Filters.ValidacaoRequestFilter>();
+        options.Filters.Add<ControleFinanceiro.Api.Filters.OperacaoDesfazivelFilter>();
     })
     .AddJsonOptions(options =>
     {

@@ -260,7 +260,9 @@ public sealed class ContaReceberRecorrenciaService(
 
     public async Task<int> GerarPorRegraAsync(RegraRecorrencia regra, DateOnly ateData, CancellationToken cancellationToken)
     {
+        // Ocorrência na lixeira conta como gerada: a regra não a recria (e a restauração não duplica o mês).
         var existentes = await dbContext.ContasReceber
+            .IgnoreQueryFilters(FiltrosConsulta.SomenteLixeira)
             .Where(x => x.RegraRecorrenciaId == regra.Id)
             .Select(x => new { x.DataVencimento, x.CompetenciaRecorrencia })
             .ToArrayAsync(cancellationToken);

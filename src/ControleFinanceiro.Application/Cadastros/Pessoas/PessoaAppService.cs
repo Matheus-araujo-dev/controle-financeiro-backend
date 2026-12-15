@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Cadastros.Pessoas;
 
-public sealed class PessoaAppService(IAppDbContext dbContext)
+public sealed class PessoaAppService(IAppDbContext dbContext, ControleFinanceiro.SharedKernel.Abstractions.IClock? clock = null)
 {
     /// <summary>O CPF/CNPJ é único dentro da família (a consulta já roda com o filtro do tenant).</summary>
     public const string MensagemCpfCnpjDuplicado = "Já existe uma pessoa com este CPF/CNPJ nesta família.";
@@ -276,22 +276,28 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
     }
 
     /// <summary>
-    /// Exclui a pessoa de verdade, mas só sem nenhum vínculo (ex.: duplicada inativada que nunca
-    /// foi usada). Com qualquer vínculo — lançamento, reembolso (conta gerada), recorrência
-    /// (ocorrência/template), plano, compra planejada, item de importação, padrão de cartão ou
-    /// de categoria, memória de estabelecimento ou rascunho de conciliação — recusa e orienta
-    /// inativar, para não apagar histórico. Chaves Pix são da própria pessoa e saem junto.
+    /// Exclui a pessoa (vai para a lixeira), mas só sem nenhum vínculo financeiro. Com qualquer
+    /// vínculo — lançamento, reembolso (conta gerada), recorrência (ocorrência/template), plano,
+    /// compra planejada, item de importação, padrão de cartão ou de categoria, ou rascunho de
+    /// conciliação — recusa e orienta inativar. Memória de estabelecimento não bloqueia: sai junto.
     /// Retorna false quando a pessoa não existe no tenant.
     /// </summary>
-    public async Task<bool> ExcluirAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<bool> ExcluirAsync(Guid id, CancellationToken cancellationToken) =>
+        (await ExcluirComDetalheAsync(id, cancellationToken)).Encontrada;
+
+    /// <summary>
+    /// Move a pessoa para a lixeira (restaurável por 30 dias). Memória de estabelecimento (aprendida
+    /// na importação de fatura) não bloqueia: as memórias que apontam para a pessoa vão para a
+    /// lixeira junto e voltam com ela na restauração.
+    /// </summary>
+    public async Task<ExclusaoPessoaResultado> ExcluirComDetalheAsync(Guid id, CancellationToken cancellationToken)
     {
         var pessoa = await dbContext.Pessoas
-            .Include(x => x.ChavesPix)
             .SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
 
         if (pessoa is null)
         {
-            return false;
+            return new ExclusaoPessoaResultado(false, 0);
         }
 
         var vinculos = await ContarVinculosAsync(id, cancellationToken);
@@ -302,14 +308,21 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
                 "Inative-a no cadastro para ela sair das opções sem apagar o histórico.");
         }
 
-        if (pessoa.ChavesPix.Count > 0)
+        var idTexto = id.ToString();
+        var memorias = await dbContext.MemoriasEstabelecimento
+            .Where(x => x.PreferenciasJson.Contains(idTexto))
+            .ToListAsync(cancellationToken);
+
+        var agora = clock?.UtcNow ?? DateTime.UtcNow;
+        var exclusaoId = Guid.NewGuid();
+        pessoa.MoverParaLixeira(agora, exclusaoId);
+        foreach (var memoria in memorias)
         {
-            dbContext.PessoasChavesPix.RemoveRange(pessoa.ChavesPix);
+            memoria.MoverParaLixeira(agora, exclusaoId);
         }
 
-        dbContext.Pessoas.Remove(pessoa);
         await dbContext.SaveChangesAsync(cancellationToken);
-        return true;
+        return new ExclusaoPessoaResultado(true, memorias.Count);
     }
 
     private async Task<List<string>> ContarVinculosAsync(Guid id, CancellationToken cancellationToken)
@@ -341,13 +354,11 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
             dbContext.Cartoes.CountAsync(
                 x => x.RecebedorPadraoFaturaId == id || x.PagadorPadraoId == id, cancellationToken));
 
-        // Vínculos guardados em JSON (sem FK): recorrência pelo template, memória de
-        // estabelecimento e rascunho/sugestão de conciliação apontando para a pessoa.
+        // Vínculos guardados em JSON (sem FK): recorrência pelo template,
+        // rascunho/sugestão de conciliação apontando para a pessoa.
         var idTexto = id.ToString();
         await AdicionarAsync("regra(s) de recorrência",
             dbContext.RegrasRecorrencia.CountAsync(x => x.TemplateJson.Contains(idTexto), cancellationToken));
-        await AdicionarAsync("memória(s) de estabelecimento",
-            dbContext.MemoriasEstabelecimento.CountAsync(x => x.PreferenciasJson.Contains(idTexto), cancellationToken));
         await AdicionarAsync("item(ns) de conciliação em revisão",
             dbContext.ItensConciliacao.CountAsync(
                 x => (x.RascunhoJson != null && x.RascunhoJson.Contains(idTexto)) ||
@@ -506,4 +517,10 @@ public sealed class PessoaAppService(IAppDbContext dbContext)
             _ => throw new ArgumentOutOfRangeException(nameof(tipo))
         };
     }
+}
+
+/// <summary>Resultado da exclusão de pessoa: se existia e quantas memórias de estabelecimento saíram junto.</summary>
+public sealed record ExclusaoPessoaResultado(bool Encontrada, int MemoriasRemovidas)
+{
+    public string? Detalhe => MemoriasRemovidas > 0 ? $"memória de estabelecimento removida ({MemoriasRemovidas})" : null;
 }

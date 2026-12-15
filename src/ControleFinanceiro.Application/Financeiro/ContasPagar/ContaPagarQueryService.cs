@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Financeiro.Participantes;
 using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Cache;
 using ControleFinanceiro.Application.Common.Exceptions;
@@ -21,7 +22,7 @@ using TipoDiaRecorrenciaDomain = ControleFinanceiro.Domain.Financeiro.TipoDiaRec
 
 namespace ControleFinanceiro.Application.Financeiro.ContasPagar;
 
-public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCacheService lookupCache, IClock clock) : IContaPagarQueryService
+public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCacheService lookupCache, IClock clock, ParticipantesContaHelper participantes) : IContaPagarQueryService
 {
     private readonly ILookupCacheService _lookupCache = lookupCache;
 
@@ -290,6 +291,8 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
             })
             .ToArray();
 
+        var participantesPorConta = await participantes.CarregarContasPagarAsync(items.Select(x => x.Id).ToArray(), cancellationToken);
+        items = items.Select(x => x with { Participantes = participantesPorConta.GetValueOrDefault(x.Id) ?? [] }).ToArray();
         var paged = PagedResult<ContaPagarResumoResponse>.Create(items, query.Page, query.PageSize, totalItems);
         return new ContaPagarListResponse(
             paged.Items,
@@ -498,7 +501,10 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
             conta.GrupoReembolsoId,
             conta.GrupoPagadoresId,
             grupoReembolso,
-            grupoPagadores);
+            grupoPagadores)
+        {
+            Participantes = (await participantes.CarregarContasPagarAsync([conta.Id], cancellationToken)).GetValueOrDefault(conta.Id) ?? []
+        };
     }
 
     private async Task<ContaVinculadaResumo?> ObterContaVinculadaAsync(
@@ -773,6 +779,8 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
             par.x.FaturaCartaoId.HasValue && !par.x.CartaoId.HasValue,
             par.x.FaturaCartaoId,
             par.x.PlanoId)).ToList();
+        var participantesPorConta = await participantes.CarregarContasPagarAsync(items.Select(x => x.Id).ToArray(), cancellationToken);
+        items = items.Select(x => x with { Participantes = participantesPorConta.GetValueOrDefault(x.Id) ?? [] }).ToList();
 
         return CursorPaginationHelper.FromList(
             items,

@@ -9,6 +9,7 @@ public interface IFinanceiroDbContext
     DbSet<ContaPagar> ContasPagar { get; }
     DbSet<ContaReceber> ContasReceber { get; }
     DbSet<RateioContaGerencial> RateiosContaGerencial { get; }
+    DbSet<ParticipanteConta> ParticipantesConta { get; }
     DbSet<MetaOrcamento> MetasOrcamento { get; }
     DbSet<MovimentacaoFinanceira> MovimentacoesFinanceiras { get; }
     DbSet<FaturaCartao> FaturasCartao { get; }
@@ -25,6 +26,7 @@ public interface IReadOnlyFinanceiroDbContext
     IQueryable<ContaPagar> ContasPagar { get; }
     IQueryable<ContaReceber> ContasReceber { get; }
     IQueryable<RateioContaGerencial> RateiosContaGerencial { get; }
+    IQueryable<ParticipanteConta> ParticipantesConta { get; }
     IQueryable<MetaOrcamento> MetasOrcamento { get; }
     IQueryable<MovimentacaoFinanceira> MovimentacoesFinanceiras { get; }
     IQueryable<FaturaCartao> FaturasCartao { get; }

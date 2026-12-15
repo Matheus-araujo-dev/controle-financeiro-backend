@@ -35,7 +35,9 @@ public sealed record ReembolsoFaturaConfig(bool ParcelarIgual, decimal ValorTota
 public sealed record CriarItemFaturaRequest(string Descricao, Guid RecebedorId, Guid? PagadorId,
     Guid FormaPagamentoId, IReadOnlyList<RateioRequest> Rateios, RecorrenciaConfigRequest? Recorrencia,
     ReembolsoFaturaConfig? Reembolso, string? Observacao, bool Aprender = true, IReadOnlyList<string>? CamposParaAprender = null,
-    IReadOnlyList<Guid>? PagadoresAdicionaisIds = null, IReadOnlyList<decimal>? ValoresPorPagador = null);
+    IReadOnlyList<Guid>? PagadoresAdicionaisIds = null, IReadOnlyList<decimal>? ValoresPorPagador = null,
+    // Com 2+ pagadores: uma conta por pagador (padrão) ou uma conta única com as cotas.
+    ModoDivisaoConta? ModoDivisao = null);
 
 public sealed record RateioMemoriaResponse(Guid ContaGerencialId, decimal Proporcao);
 public sealed record PreferenciasFaturaResponse(string? Descricao, Guid? PagadorId, Guid? RecebedorId,

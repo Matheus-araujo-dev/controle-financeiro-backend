@@ -43,6 +43,8 @@ public static class SelecaoFerramentas
         new(["cadastr", "categoria", "pessoa", "fornecedor", "cliente", "conta bancaria", "contas bancarias", "forma de pagamento",
              "meio de pagamento", "banco", "renomear", "desativar", "excluir"],
             ["gerenciar_categoria", "gerenciar_pessoa", "gerenciar_conta_bancaria", "gerenciar_forma_pagamento", "gerenciar_cartao"]),
+        new(["lixeira", "restaurar", "recuperar", "excluid", "apaguei", "desfazer", "desfaz", "excluir lancamento", "apagar"],
+            ["listar_lixeira", "restaurar_da_lixeira", "desfazer_operacao", "excluir_lancamento"]),
         new(["transfer", "mover dinheiro", "passar dinheiro", "entre contas"],
             ["criar_transferencia", "buscar_transferencias"]),
         new(["anexo", "comprovante", "nota fiscal", "recibo", "documento"],

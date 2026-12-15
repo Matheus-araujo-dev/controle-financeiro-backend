@@ -34,14 +34,18 @@ public sealed class AlterarLancamentoOperacao(
     ContaPagarAppService comandosPagar,
     ContaReceberAppService comandosReceber,
     ContaPagarSharedHelper auxiliarPagar,
-    ContaReceberSharedHelper auxiliarReceber) : IOperacaoAgente
+    ContaReceberSharedHelper auxiliarReceber,
+    PlanejadorLancamento planejador) : IOperacaoAgente
 {
+    public const string CampoRemoverDivisao = "removerDivisao";
+
     private static readonly string[] CamposAlteraveis =
     [
         "descricao", "valor", "desconto", "juros", "multa", "dataVencimento", "dataEmissao", "dataCompra",
         "numeroDocumento", "recebedor", "pagador", "formaPagamento", "cartao", "removerCartao",
         "contaBancaria", "removerContaBancaria", "categoria", "rateios", "parcelas", "observacao",
-        "propagarParaVinculada", CodigoPagamentoOperacao.Campo
+        "propagarParaVinculada", CodigoPagamentoOperacao.Campo,
+        PlanejadorLancamento.CampoDivisao, CampoRemoverDivisao
     ];
     private static readonly string[] CamposRecorrencia = ["recorrente", "recorrenciaDiaVencimento", "recorrenciaTipoDia", "recorrenciaDataFim"];
 
@@ -57,7 +61,10 @@ public sealed class AlterarLancamentoOperacao(
         "data da compra, número do documento, desconto/juros/multa e o rateio detalhado (rateios). " +
         "Contas liquidadas, canceladas, com pagamento parcial ou compras de fatura fechada/paga não podem ser alteradas, " +
         "exceto para vincular recorrência automática (recorrente=true) a um lançamento liquidado sem regra; " +
-        "a quantidade de parcelas não muda na edição (regra da tela). Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
+        "a quantidade de parcelas não muda na edição (regra da tela). " +
+        "Conta única com participantes: 'divisaoEntrePagadores' substitui a divisão (2+ pessoas, cotas por valor, percentual ou iguais, " +
+        "fechando o valor líquido) e removerDivisao=true desfaz a divisão; em conta recorrente ou parcelada a nova divisão vale também " +
+        "para as ocorrências/parcelas futuras em aberto. Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
 
     public IReadOnlyList<CampoOperacao> Campos { get; } =
     [
@@ -95,6 +102,19 @@ public sealed class AlterarLancamentoOperacao(
             "Lançamento parcelado: aplicar também às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece)."),
         new("propagarParaVinculada", TipoCampo.Booleano,
             "Conta com vinculada (reembolso): levar descrição, vencimento e valores para a conta vinculada, na mesma transação. Padrão: não."),
+        new(PlanejadorLancamento.CampoDivisao, TipoCampo.Lista,
+            "Nova divisão da conta única entre participantes (2 ou mais; substitui a divisão atual, incluindo/removendo pessoas). " +
+            "Sem valor/percentual em nenhuma parte, divide igualmente; com valor, a soma fecha o valor líquido (o novo, se valor/desconto/juros/multa também mudarem); " +
+            "com percentual, a soma é 100. Se o pagador principal atual não estiver na lista, o principal passa a ser o 'pagador' informado " +
+            "(se estiver na lista) ou o primeiro da lista. Em conta recorrente/parcelada vale também para as ocorrências/parcelas futuras em aberto.",
+            Itens:
+            [
+                new("pagador", TipoCampo.Referencia, "Pessoa participante desta cota (membro da família na conta a pagar; pagador na conta a receber).", Obrigatorio: true),
+                new("valor", TipoCampo.Numero, "Valor desta cota em reais. Com valor em todas, a soma deve fechar o valor líquido."),
+                new("percentual", TipoCampo.Numero, "Percentual do valor líquido desta cota (ex.: 50). A soma dos percentuais deve ser 100.")
+            ]),
+        new(CampoRemoverDivisao, TipoCampo.Booleano,
+            "true para desfazer a divisão da conta única: ela volta a ser 100% do pagador principal (também nas ocorrências/parcelas futuras em aberto). Não combine com divisaoEntrePagadores."),
         .. RecorrenciaOperacao.Campos
     ];
 
@@ -128,7 +148,8 @@ public sealed class AlterarLancamentoOperacao(
         {
             plano.Pendente("descricao",
                 "O que deve ser alterado? Informe descrição, valor, desconto/juros/multa, vencimento, emissão, documento, " +
-                "recebedor/pagador, forma de pagamento, cartão, conta bancária, categoria, rateios, observação " +
+                "recebedor/pagador, forma de pagamento, cartão, conta bancária, categoria, rateios, observação, " +
+                "divisaoEntrePagadores/removerDivisao " +
                 "ou recorrente=true para vincular recorrência automática.");
             return plano;
         }
@@ -265,6 +286,11 @@ public sealed class AlterarLancamentoOperacao(
             }
         }
 
+        var divisao = await PlanejarDivisaoAsync(plano, dados, lancamento, novoLiquido, atual.ValorLiquido, pagadorId,
+            parcelasFuturas, cancellationToken);
+        if (divisao?.PrincipalId is { } principalDivisao)
+            pagadorId = principalDivisao;
+
         var propagar = dados.Booleano("propagarParaVinculada") ?? false;
         if (propagar && lancamento.ContaVinculada is null)
             plano.Pendente("propagarParaVinculada", "Esse lançamento não tem conta vinculada; não há para onde propagar a alteração.");
@@ -297,7 +323,7 @@ public sealed class AlterarLancamentoOperacao(
             lancamento, descricao, valor, desconto, juros, multa, vencimento, emissao, dataCompra,
             numeroDocumento, recebedorId, pagadorId, formaId, cartaoId, removerCartao,
             contaBancariaId, removerContaBancaria, categoriaId, rateiosInformados, observacao,
-            parcelasFuturas, propagar, recorrencia, codigoPagamento);
+            parcelasFuturas, propagar, recorrencia, codigoPagamento, divisao?.Participantes);
         plano.AdicionarPendencias(dados.ErrosFormato);
         return plano;
     }
@@ -336,13 +362,14 @@ public sealed class AlterarLancamentoOperacao(
                 AtualizarParcelasFuturas: alteracao.ParcelasFuturas,
                 DataCompra: cartaoId is null ? null : alteracao.DataCompra ?? p.DataCompra,
                 PropagarParaVinculada: alteracao.PropagarParaVinculada,
-                CodigoPagamento: alteracao.CodigoPagamento);
+                CodigoPagamento: alteracao.CodigoPagamento,
+                Participantes: alteracao.Participantes);
 
             var conta = await comandosPagar.AtualizarAsync(p.Id, request, cancellationToken)
                 ?? throw new InvalidOperationException("Conta a pagar não encontrada.");
             return Resultado(conta.Id, lancamento.Tipo, conta.Descricao, conta.ValorLiquido, conta.DataVencimento, conta.StatusNome,
                 conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }), conta.Recorrencia,
-                CodigoPagamentoOperacao.Descrever(conta.Pagamento));
+                conta.Participantes, CodigoPagamentoOperacao.Descrever(conta.Pagamento));
         }
 
         var r = lancamento.Receber!;
@@ -370,12 +397,14 @@ public sealed class AlterarLancamentoOperacao(
             alteracao.Observacao.Manter ? r.Observacao : alteracao.Observacao.Valor,
             rateiosReceber, Recorrencia: alteracao.Recorrencia,
             AtualizarParcelasFuturas: alteracao.ParcelasFuturas,
-            PropagarParaVinculada: alteracao.PropagarParaVinculada);
+            PropagarParaVinculada: alteracao.PropagarParaVinculada,
+            Participantes: alteracao.Participantes);
 
         var receber = await comandosReceber.AtualizarAsync(r.Id, requestReceber, cancellationToken)
             ?? throw new InvalidOperationException("Conta a receber não encontrada.");
         return Resultado(receber.Id, lancamento.Tipo, receber.Descricao, receber.ValorLiquido, receber.DataVencimento, receber.StatusNome,
-            receber.Rateios.Select(x => new { categoria = x.ContaGerencialDescricao, valor = x.Valor }), receber.Recorrencia);
+            receber.Rateios.Select(x => new { categoria = x.ContaGerencialDescricao, valor = x.Valor }), receber.Recorrencia,
+            receber.Participantes);
     }
 
     private static decimal? ComponenteValor(
@@ -515,11 +544,119 @@ public sealed class AlterarLancamentoOperacao(
         return recalculados.Select(x => new RateioRequest(x.ContaGerencialId, x.Valor)).ToList();
     }
 
+    /// <summary>
+    /// Conta única: 'divisaoEntrePagadores' substitui as cotas (fechando o líquido novo), removerDivisao
+    /// limpa; sem nenhum dos dois, as cotas atuais acompanham um novo líquido na mesma proporção. O
+    /// principal precisa estar na divisão (regra do serviço): o informado, o atual ou o primeiro.
+    /// </summary>
+    private async Task<DivisaoAlterada?> PlanejarDivisaoAsync(
+        PlanoOperacao plano, DadosOperacao dados, LancamentoExistente lancamento, decimal novoLiquido, decimal liquidoAtual,
+        Guid? pagadorInformado, bool parcelasFuturas, CancellationToken cancellationToken)
+    {
+        var ehPagar = lancamento.Tipo == LancamentoExistente.TipoPagar;
+        var (atuais, principalAtual, nomePrincipalAtual) = lancamento.Pagar is { } p
+            ? (p.Participantes, p.PagadorId, p.PagadorNome)
+            : (lancamento.Receber!.Participantes, (Guid?)lancamento.Receber.PagadorId, lancamento.Receber.PagadorNome);
+        var antes = atuais.Count == 0 ? "sem divisão" : DescreverCotas(atuais.Select(a => (a.Nome, a.Valor)));
+        var remover = dados.Booleano(CampoRemoverDivisao) == true;
+        var informada = dados.Informado(PlanejadorLancamento.CampoDivisao);
+
+        if (remover && informada)
+        {
+            plano.Pendente(CampoRemoverDivisao, "Informe a nova divisaoEntrePagadores OU removerDivisao=true, não os dois.");
+            return null;
+        }
+
+        if (remover)
+        {
+            if (atuais.Count == 0)
+            {
+                plano.Pendente(CampoRemoverDivisao, "Este lançamento não tem divisão entre participantes para remover.");
+                return null;
+            }
+
+            plano.Definir(CampoRemoverDivisao, "Participantes (cotas)",
+                $"{antes} → sem divisão (100% de {nomePrincipalAtual ?? "—"})", true, OrigemValor.Informado);
+            AvisarSerie(plano, lancamento, parcelasFuturas, "a remoção da divisão");
+            return new DivisaoAlterada([], null);
+        }
+
+        if (informada)
+        {
+            if (novoLiquido <= 0)
+                return null;
+            var divisao = await planejador.ResolverDivisaoAsync(plano, dados, novoLiquido,
+                ehPagar
+                    ? pessoa => pessoa.EhMembro ? null : $"'{pessoa.Nome}' não é um membro da família (pagador e recebedor); na divisão do gasto só entram membros."
+                    : pessoa => pessoa.EhPagador ? null : $"'{pessoa.Nome}' não está marcado como pagador no cadastro.",
+                cancellationToken);
+            if (divisao is null)
+                return null;
+
+            var ids = divisao.PessoaIds;
+            var nomes = divisao.Nomes!;
+            var principal = pagadorInformado is { } informado && ids.Contains(informado) ? informado
+                : pagadorInformado is null && principalAtual is { } atualId && ids.Contains(atualId) ? atualId
+                : ids[0];
+            var nomePrincipal = nomes[ids.ToList().IndexOf(principal)];
+            if (pagadorInformado is { } fora && fora != principal)
+                plano.Avisar($"O pagador informado não está na divisão; o principal da conta passa a ser o primeiro da lista ({nomePrincipal}).");
+
+            var impressao = plano.Valores.First(v => v.Campo == PlanejadorLancamento.CampoDivisao).Impressao;
+            plano.Definir(PlanejadorLancamento.CampoDivisao, "Participantes (cotas)",
+                $"{antes} → {DescreverCotas(nomes.Zip(divisao.Valores))}", impressao, OrigemValor.Informado);
+            if (principal != principalAtual)
+                plano.Definir("pagador", "Pagador principal", $"{nomePrincipalAtual ?? "—"} → {nomePrincipal}", principal,
+                    pagadorInformado == principal ? OrigemValor.Informado : OrigemValor.Padrao);
+            else
+                plano.Definir("principalDivisao", "Pagador principal", $"{nomePrincipal} (sem mudança)", principal, OrigemValor.Padrao);
+            AvisarSerie(plano, lancamento, parcelasFuturas, "a nova divisão");
+            return new DivisaoAlterada(ids.Zip(divisao.Valores, (id, valor) => new ParticipanteContaRequest(id, valor)).ToList(),
+                principal != principalAtual ? principal : null);
+        }
+
+        if (atuais.Count == 0)
+            return null;
+
+        var principalFinal = pagadorInformado ?? principalAtual;
+        if (pagadorInformado is { } novo && novo != principalAtual && atuais.All(a => a.PessoaId != novo))
+        {
+            plano.Pendente("pagador",
+                $"A conta está dividida ({antes}) e o novo pagador não está entre os participantes. " +
+                "Informe a nova divisaoEntrePagadores incluindo-o, ou removerDivisao=true.");
+            return null;
+        }
+
+        if (novoLiquido == liquidoAtual || novoLiquido <= 0)
+            return null;
+
+        // Líquido novo sem divisão informada: as cotas acompanham na mesma proporção.
+        var ordem = atuais.OrderBy(a => a.PessoaId == principalFinal ? 0 : 1).ToList();
+        var cotas = CotasParticipantes.Proporcionais(
+            ordem.Select(a => new CotaParticipante(a.PessoaId, a.Valor)).ToList(), liquidoAtual, novoLiquido);
+        plano.Definir(PlanejadorLancamento.CampoDivisao, "Participantes (cotas)",
+            $"{antes} → {DescreverCotas(ordem.Zip(cotas, (a, c) => (a.Nome, c.Valor)))} (mesma proporção)",
+            string.Join(",", cotas.Select(c => $"{c.PessoaId}:{c.Valor.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}")),
+            OrigemValor.Padrao);
+        return new DivisaoAlterada(cotas.Select(c => new ParticipanteContaRequest(c.PessoaId, c.Valor)).ToList(), null);
+    }
+
+    private static void AvisarSerie(PlanoOperacao plano, LancamentoExistente lancamento, bool parcelasFuturas, string oQue)
+    {
+        if (lancamento.EhRecorrente)
+            plano.Avisar($"Conta recorrente: {oQue} vale também para as ocorrências futuras em aberto da recorrência (cotas na mesma proporção do valor de cada uma), como na tela.");
+        if (parcelasFuturas)
+            plano.Avisar($"Parcelado: {oQue} vale também para as parcelas seguintes em aberto.");
+    }
+
+    private static string DescreverCotas(IEnumerable<(string Nome, decimal Valor)> cotas) =>
+        string.Join("; ", cotas.Select(c => $"{c.Nome}: {Formato.Moeda(c.Valor)}"));
+
     private static IReadOnlyCollection<RateioResponse> Rateios(LancamentoExistente lancamento) =>
         lancamento.Pagar?.Rateios ?? lancamento.Receber!.Rateios;
 
     private static object Resultado(Guid id, string tipo, string descricao, decimal valor, DateOnly vencimento, string status, object rateios,
-        RecorrenciaResponse? regra, object? codigoPagamento = null) => new
+        RecorrenciaResponse? regra, IReadOnlyCollection<ParticipanteContaResponse> participantes, object? codigoPagamento = null) => new
     {
         codigoPagamento,
         id,
@@ -529,6 +666,7 @@ public sealed class AlterarLancamentoOperacao(
         vencimento,
         status,
         rateios,
+        participantes = participantes.Select(x => new { pessoa = x.Nome, valor = x.Valor, percentual = x.Percentual }),
         recorrencia = regra is null
             ? null
             : (object)new { id = regra.Id, diaVencimento = regra.DiaOrdemMensal, dataInicio = regra.DataInicio, dataFim = regra.DataFim, ativa = regra.Ativa }
@@ -563,7 +701,11 @@ public sealed class AlterarLancamentoOperacao(
         bool ParcelasFuturas,
         bool PropagarParaVinculada,
         RecorrenciaConfigRequest? Recorrencia,
-        string? CodigoPagamento = null);
+        string? CodigoPagamento = null,
+        IReadOnlyList<ParticipanteContaRequest>? Participantes = null);
+
+    /// <summary>Nova divisão (vazia = remover) e, quando muda, o novo pagador principal.</summary>
+    private sealed record DivisaoAlterada(IReadOnlyList<ParticipanteContaRequest> Participantes, Guid? PrincipalId);
 
     /// <summary>Valores atuais uniformizados de pagar/receber, para o resumo "de → para".</summary>
     private sealed record ValoresAtuais(

@@ -214,6 +214,11 @@ public sealed class CriarDespesaOperacao(
                 if (parcelas > 1)
                     plano.Avisar("Com baixa na criação, todas as parcelas são baixadas (cada uma no seu mês), como no formulário da tela.");
             }
+            else if (forma.BaixarAutomaticamente)
+            {
+                plano.Definir("pago", "Já pago", "Sim (baixa automática da forma)", true, OrigemValor.Cadastro);
+                plano.Avisar($"ATENÇÃO: a forma '{forma.Nome}' está configurada com baixa automática, então o lançamento será criado como PAGO (baixa na data de emissão, saindo da conta bancária). Se ainda não foi pago, use outra forma ou desative a baixa automática da forma antes de confirmar.");
+            }
             contaBancariaId = await planejador.ResolverContaBancariaAsync(plano, dados, precisaConta,
                 "De qual conta bancária saiu o dinheiro?", cancellationToken,
                 new Padrao(sugestao.ContaBancariaId, OrigemValor.Historico),

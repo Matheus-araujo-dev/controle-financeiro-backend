@@ -52,7 +52,13 @@ public static class SelecaoFerramentas
         new(["fluxo", "projec", "proximos meses", "vai sobrar", "previs", "futuro"],
             ["projetar_fluxo_caixa"]),
         new(["compar", "versus", "mes passado", "mes anterior", "evolucao", "diferenca"],
-            ["comparar_meses"])
+            ["comparar_meses"]),
+        new(["agenda", "pendencia", "vencimento", "vencendo", "alerta", "notifica"],
+            ["buscar_agenda"]),
+        new(["simula", "vale a pena parcelar", "a vista ou parcelado"],
+            ["simular_compra"]),
+        new(["familia", "espaco", "membros", "quem participa"],
+            ["buscar_familia"])
     ];
 
     private static readonly IReadOnlySet<string> Opcionais =

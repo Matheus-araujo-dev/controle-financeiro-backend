@@ -81,6 +81,31 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   delimitadores, e no WhatsApp os campos extraídos da foto chegam como dado
   delimitado, não como fala do usuário.
 
+## Leitura (paridade com as telas)
+
+* `buscar_contas_a_pagar`/`buscar_contas_a_receber`: filtros ricos da tela de
+  Movimentações (busca, descrição, documento, pessoa, responsável, forma, categoria,
+  cartão, status vários, vencimento/emissão por período, faixa de valor, recorrente) e
+  paginação (`pagina`/`limite` até 1000, com total de registros/páginas) — sem o teto
+  antigo de 50, dá para enumerar o mês inteiro. `buscar_movimentacoes` e
+  `buscar_transferencias` paginam do mesmo jeito. A saída continua truncada em 12.000
+  caracteres pelo executor: pagine com `limite` menor para não perder itens.
+* `buscar_detalhe`: detalhe individual (mesmo DTO da tela) de conta a pagar/receber,
+  plano, investimento e compra planejada.
+* `listar_pessoas`/`listar_categorias`: filtros e paginação das telas de cadastro,
+  pelos mesmos AppServices.
+* `buscar_agenda`: agenda (central de previsão do dashboard), pendências (vencidos/
+  próximos + importações do WhatsApp aguardando revisão) e configuração de alertas
+  (somente leitura). `simular_compra`: à vista × parcelado com juros, como a tela do
+  Simulador (que calcula no cliente e não grava nada).
+* `buscar_familia`: família/espaço, meu papel, membros e convites pendentes (sem
+  token), somente leitura.
+* **Exclusão deliberada — API keys e configuração da LLM**: não há ferramenta, nem de
+  leitura. A API proíbe autenticação por API key nesses recursos (uma chave roubada
+  não pode listar/gerenciar outras chaves nem a configuração da LLM); como o MCP opera
+  majoritariamente por API key, expor aqui furaria essa regra. Gerenciar continua só
+  na tela, com login do usuário.
+
 ## Operações guiadas (escrita)
 
 | Ferramenta             | O que faz                                     |

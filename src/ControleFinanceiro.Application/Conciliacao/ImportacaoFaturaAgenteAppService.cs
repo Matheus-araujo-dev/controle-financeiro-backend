@@ -179,7 +179,11 @@ public sealed class ImportacaoFaturaAgenteAppService(
             .Where(x => x.CartaoId == cartaoId && x.ChaveSerieImportacaoCartao != null && chavesCompletas.Contains(x.ChaveSerieImportacaoCartao))
             .Select(x => x.ChaveSerieImportacaoCartao!).ToListAsync(ct)).ToHashSet();
         var faturaAberta = aberta.StatusFatura == StatusFaturaCartao.Aberta.ToString();
-        var pagadorPadraoId = pagadorId ?? cartao.PagadorPadraoId ?? await PagadorUnicoAsync(ct);
+        var pagadorPadraoId = cartao.PagadorPadraoId ?? await PagadorUnicoAsync(ct);
+        var membros = await PagadorSugeridoFatura.CarregarMembrosPadraoAsync(db,
+            itensSessao.Values.SelectMany(x => PagadorSugeridoFatura.ContasDoItem(x.Preferencias, x.Sugestao))
+                .Concat(itens.SelectMany(x => x.Opcoes?.Rateios?.Select(r => r.ContaGerencialId) ?? []))
+                .Concat(contaGerencialPadraoId.HasValue ? [contaGerencialPadraoId.Value] : []), ct);
 
         int duplicadas = 0, possiveis = 0, fechada = 0;
         var erros = new List<string>();
@@ -219,7 +223,22 @@ public sealed class ImportacaoFaturaAgenteAppService(
                 ? sugestaoBruta with { RecebedorId = null, PagadorId = null, ContaGerencialId = null }
                 : sugestaoBruta;
             var opcoes = item.Opcoes;
-            var pagador = opcoes?.PagadorId ?? pagadorId ?? sugestao?.PagadorId ?? preferencias?.PagadorId ?? pagadorPadraoId;
+            var rateiosInformados = opcoes?.Rateios is { Count: > 0 } ? opcoes.Rateios : null;
+            var contaPadrao = sugestao?.ContaGerencialId ?? contaGerencialPadraoId;
+            // Rateio memorizado só vale se a IA não escolheu outra categoria única para o item.
+            var rateiosMemoria = sugestao?.ContaGerencialId is { } categoriaIa
+                && preferencias?.Rateios is { Count: > 0 } rateios
+                && rateios.All(r => r.ContaGerencialId != categoriaIa)
+                ? null : preferencias?.Rateios;
+            // Pagador: o da conversa; senão a mesma ordem da tela (memória, membro padrão da conta
+            // gerencial usada, sugestão, padrão do cartão ou único pagador).
+            IReadOnlyCollection<Guid> contasDoItem = rateiosInformados is not null
+                ? rateiosInformados.Select(x => x.ContaGerencialId).Distinct().ToArray()
+                : rateiosMemoria is { Count: > 0 } rateiosUsados
+                    ? rateiosUsados.Select(x => x.ContaGerencialId).Distinct().ToArray()
+                    : contaPadrao.HasValue ? [contaPadrao.Value] : [];
+            var pagador = opcoes?.PagadorId ?? pagadorId ?? PagadorSugeridoFatura.Resolver(preferencias?.PagadorId,
+                PagadorSugeridoFatura.MembroComum(contasDoItem, membros), sugestao?.PagadorId, pagadorPadraoId).PagadorId;
             if (pagador is null)
             {
                 erros.Add($"\"{item.Item.Descricao}\": informe o pagador (pagadorNome) ou defina o pagador padrão do cartão.");
@@ -231,13 +250,6 @@ public sealed class ImportacaoFaturaAgenteAppService(
                 erros.Add($"\"{item.Item.Descricao}\": a IA não identificou o recebedor; informe recebedorNome.");
                 continue;
             }
-            var contaPadrao = sugestao?.ContaGerencialId ?? contaGerencialPadraoId;
-            var rateiosInformados = opcoes?.Rateios is { Count: > 0 } ? opcoes.Rateios : null;
-            // Rateio memorizado só vale se a IA não escolheu outra categoria única para o item.
-            var rateiosMemoria = sugestao?.ContaGerencialId is { } categoriaIa
-                && preferencias?.Rateios is { Count: > 0 } rateios
-                && rateios.All(r => r.ContaGerencialId != categoriaIa)
-                ? null : preferencias?.Rateios;
             if (rateiosInformados is null && rateiosMemoria is not { Count: > 0 } && contaPadrao is null)
             {
                 erros.Add($"\"{item.Item.Descricao}\": a IA não identificou a categoria; informe contaGerencialNome.");

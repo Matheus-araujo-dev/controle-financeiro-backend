@@ -27,25 +27,25 @@ public sealed class ListarPessoasTool(IAppDbContext db) : IFinanceTool
         if (!string.IsNullOrWhiteSpace(filtroNome))
             query = query.Where(p => p.Nome.Contains(filtroNome));
 
-        var pessoas = await query
-            .OrderBy(p => p.Nome)
-            .Select(p => new
-            {
-                id = p.Id,
-                nome = p.Nome,
-                tipo = p.TipoPessoa.ToString(),
-                cpfCnpj = p.CpfCnpj,
-                email = p.Email,
-                telefone = p.Telefone,
-                observacao = p.Observacao,
-                ehPagador = p.EhPagador,
-                ehRecebedor = p.EhRecebedor,
-                contaGerencialDespesaId = p.ContaGerencialDespesaId,
-                contaGerencialReceitaId = p.ContaGerencialReceitaId,
-                chavesPix = p.ChavesPix.Select(c => new { tipo = c.Tipo.ToString(), chave = c.Chave })
-            })
-            .ToListAsync(cancellationToken);
+        // Materializa com as chaves e projeta em memória: enum.ToString() dentro de
+        // projeção aninhada não traduz no PostgreSQL.
+        var cadastradas = await query.OrderBy(p => p.Nome).ToListAsync(cancellationToken);
+        var pessoas = cadastradas.Select(p => new
+        {
+            id = p.Id,
+            nome = p.Nome,
+            tipo = p.TipoPessoa.ToString(),
+            cpfCnpj = p.CpfCnpj,
+            email = p.Email,
+            telefone = p.Telefone,
+            observacao = p.Observacao,
+            ehPagador = p.EhPagador,
+            ehRecebedor = p.EhRecebedor,
+            contaGerencialDespesaId = p.ContaGerencialDespesaId,
+            contaGerencialReceitaId = p.ContaGerencialReceitaId,
+            chavesPix = p.ChavesPix.Select(c => new { tipo = c.Tipo.ToString(), chave = c.Chave }).ToArray()
+        }).ToArray();
 
-        return JsonSerializer.Serialize(new { total = pessoas.Count, pessoas });
+        return JsonSerializer.Serialize(new { total = pessoas.Length, pessoas });
     }
 }

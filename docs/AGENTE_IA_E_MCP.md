@@ -33,7 +33,13 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   `importarMesmoSeDuplicata`) e recusa de itens em fatura fechada.
   `importar_fatura_cartao` é a prévia somente leitura dessas regras e
   `iniciar_conciliacao_fatura` abre a revisão a partir do arquivo anexado
-  (PDF, CSV ou OFX), detectando cartão e fatura.
+  (PDF, CSV ou OFX), detectando cartão e fatura. Na confirmação, cada item pode
+  sobrepor recebedor/pagador/categoria e informar rateio, recorrência, reembolso,
+  pagadores adicionais e o que aprender (`aprender`/`camposParaAprender`), como na
+  tela de revisão; `criar_item_conciliacao` e `vincular_item_conciliacao` aceitam as
+  mesmas opções. `gerenciar_item_conciliacao_bancaria` também cria o lançamento de um
+  item de extrato sem movimentação (`acao=criar_lancamento`), liquidado na conta do
+  extrato e já conciliado, pelo mesmo serviço do diálogo da tela.
 * **Nenhuma escrita sem confirmação** (SEG-06): toda ferramenta fora de
   `FerramentasSomenteLeitura` que não tem protocolo próprio passa pelo
   `ConfirmacaoEscrita` no `ExecutorFerramentas`: a primeira chamada devolve
@@ -81,11 +87,18 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
 |------------------------|-----------------------------------------------|
 | `criar_lancamento`     | Despesa (à vista, parcelada, no cartão, já paga; desconto/juros/multa, rateio em várias categorias por valor/percentual, divisão entre pagadores, nº documento, conta vinculada de origem, baixa com data/forma próprias) |
 | `criar_recebimento`    | Receita (à vista, parcelada, já recebida; mesmos campos de paridade da despesa) |
-| `liquidar_lancamento`  | Baixa total/parcial de conta a pagar/receber  |
+| `liquidar_lancamento`  | Baixa total/parcial com as opções do modal (forma, cancelar restante, meios divididos, atualizar valor/recorrência) |
 | `criar_transferencia`  | Transferência entre contas bancárias          |
-| `alterar_lancamento`   | Edição pela regra da tela (preserva rateio múltiplo, bloqueia fatura fechada, `propagarParaVinculada` leva descrição/vencimento/valores à conta vinculada) |
+| `alterar_lancamento`   | Edição completa pela regra da tela (contraparte, forma, cartão, conta, emissão, documento, desconto/juros/multa, rateio detalhado; preserva rateio múltiplo, bloqueia fatura fechada, `propagarParaVinculada` leva descrição/vencimento/valores à conta vinculada, recorrência) |
 | `cancelar_lancamento`  | Cancelamento pela regra da tela (parcial, parcelas, compra planejada, `cancelarContaVinculada` cancela a vinculada junto) |
+| `estornar_lancamento`  | Estorno de baixa pela regra da tela (liquidada/parcial volta a ficar em aberto) |
 | `gerenciar_fatura`     | Pagar/fechar/estornar/reabrir fatura (movimentação bancária e itens) |
+| `duplicar_lancamento`  | Cópia em aberto do lançamento (mesmos dados, sem recorrência/vínculos) |
+| `cancelar_reembolso`   | Cancela as contas geradas do reembolso e libera a origem (só Admin) |
+
+`descrever_operacoes` lista **todas** as operações guiadas registradas (a lista
+vem do DI, sem catálogo paralelo), com campos, tipos, obrigatoriedade e o campo
+`confirmacao` do protocolo.
 
 Protocolo (o mesmo para todas):
 
@@ -127,6 +140,36 @@ Proteções:
   como Visualizador mesmo sendo de um administrador).
 * Credencial sem usuário (API key) só continua conversas criadas sem usuário.
 
+## Paridade de cadastros e demais áreas (MCP × telas)
+
+As ferramentas `gerenciar_*` expõem os mesmos campos dos formulários, delegando
+aos AppServices da tela:
+
+* **Pessoa**: `chavesPix` (tipo `cpfCnpj`/`email`/`telefone`/`aleatoria` + chave)
+  na criação e na atualização — presente substitui a lista inteira, `[]`/`null`
+  remove todas, omitido mantém. `listar_pessoas` mostra o cadastro completo,
+  inclusive as chaves.
+* **Limpar campo anulável**: em toda atualização parcial, campo omitido mantém o
+  valor atual e `null` (ou `""`) limpa, como apagar o campo na tela. O resumo de
+  confirmação mostra `(limpar)` e a impressão do código distingue omitir de limpar.
+* **Cartão/conta bancária/categoria**: ícone e cor; cartão também expõe os
+  padrões da fatura (`recebedorPadraoFaturaId`, `formaPagamentoPadraoFaturaId`,
+  `pagadorPadraoId`) e categoria a conta de reembolso
+  (`contaGerencialContrariaId`) — todos aceitam nome ou ID.
+* **Plano**: ação `atualizar` e `formaPagamentoId`/`recebedorId`/
+  `contaGerencialId` na criação e na atualização (conta a pagar ao adiantar).
+  **Investimento**: ação `atualizar` do cadastro (nome, emissor, tipo, liquidez,
+  vencimento, taxa), além de atualizar valor e encerrar.
+* **Recorrência** (`gerenciar_recorrencia`, só Admin): `encerrar` aceita
+  `dataFim` escolhida (ocorrências não liquidadas depois dela são canceladas;
+  sem `dataFim`, pausa e encerra hoje); `gerar_ocorrencias` gera uma regra até
+  `ateData` (teto de geração manual) ou todas até o horizonte da família;
+  `configurar_horizonte` altera meses à frente/`gerarTodas` como na tela
+  (aumentar gera o que falta). O horizonte atual vem em `listar_recorrencias`.
+* **Importação WhatsApp**: ação `excluir` apaga importação, itens e arquivo
+  (também `DELETE /api/v1/importacoes-whatsapp/{id}`); recusado se já gerou
+  lançamentos financeiros.
+
 ## Limites de custo (SEG-08)
 
 * Anexos: até 10 MB para imagem/áudio e 20 MB para documentos (API e WhatsApp).
@@ -164,8 +207,12 @@ Proteções:
   corpo limitado a 1 MB, lote com no máximo 20 mensagens, política de rate
   limit própria (`Mcp`) por requisição e, além dela, 60 `tools/call` por minuto
   por credencial (erro JSON-RPC `-32029` acima disso).
-* **Ferramentas**: as mesmas do chat, exceto as que dependem de anexo
-  (`ler_documento_anexo`, `iniciar_conciliacao_*`). `annotations.readOnlyHint`
+* **Ferramentas**: as mesmas do chat, exceto a que depende de anexo
+  (`ler_documento_anexo`). `iniciar_conciliacao_fatura`/`iniciar_conciliacao_bancaria`
+  aceitam o arquivo em `arquivoBase64` + `nomeArquivo` nos argumentos (limite prático
+  de ~700 KB pelo corpo de 1 MiB; os limites da tela — fatura 20 MB PDF/5 MB texto,
+  extrato 5 MB — continuam nos serviços, e arquivo maior vai pela tela ou anexo do
+  chat). `annotations.readOnlyHint`
   marca consultas; arquivos gerados (planilhas/PDF) voltam como `resource_link`.
   Os arquivos gerados ficam no PostgreSQL e saem após 7 dias (ver
   `ARMAZENAMENTO_DE_ARQUIVOS.md`).

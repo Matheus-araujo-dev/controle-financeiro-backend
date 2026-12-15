@@ -39,7 +39,11 @@ public sealed class ResolvedorArgumentos(IReferenciaResolver resolver)
             ["contaBancariaPagamentoPadraoId"] = TipoReferencia.ContaBancaria,
             ["cartaoId"] = TipoReferencia.Cartao,
             ["cartaoIds"] = TipoReferencia.Cartao,
-            ["formaPagamentoId"] = TipoReferencia.FormaPagamento
+            ["formaPagamentoId"] = TipoReferencia.FormaPagamento,
+            ["contaGerencialContrariaId"] = TipoReferencia.Categoria,
+            ["recebedorPadraoFaturaId"] = TipoReferencia.Pessoa,
+            ["pagadorPadraoId"] = TipoReferencia.Pessoa,
+            ["formaPagamentoPadraoFaturaId"] = TipoReferencia.FormaPagamento
         };
 
     /// <summary>

@@ -11,13 +11,14 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class IniciarConciliacaoFaturaTool(IAppDbContext db, ImportacaoFaturaAgenteAppService importacao) : IFinanceTool
 {
     public string Name => "iniciar_conciliacao_fatura";
-    public string Description => "Inicia a revisão (conciliação) de uma fatura de cartão a partir do arquivo anexado (PDF, CSV ou OFX). O cartão e a fatura são detectados pelo arquivo; informe cartaoNome ou faturaId só se a detecção pedir. Lê o arquivo, identifica itens e encontra correspondências inteligentes com lançamentos já existentes (fuzzy matching por valor, data e nome). Retorna preview com itens pendentes, candidatos e sugestões aprendidas.";
+    public string Description => "Inicia a revisão (conciliação) de uma fatura de cartão a partir do arquivo anexado ao chat ou enviado em arquivoBase64 (PDF, CSV ou OFX, como na tela). O cartão e a fatura são detectados pelo arquivo; informe cartaoNome ou faturaId só se a detecção pedir. Lê o arquivo, identifica itens e encontra correspondências inteligentes com lançamentos já existentes (fuzzy matching por valor, data e nome). Retorna preview com itens pendentes, candidatos e sugestões aprendidas.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
             "cartaoNome": { "type": "string", "description": "Nome do cartão (ex: 'Mercado Pago', 'Nubank'). Busca parcial." },
-            "faturaId": { "type": "string", "description": "ID da fatura (GUID). Opcional: sem ele a fatura é encontrada (ou criada) pelo vencimento do arquivo." }
+            "faturaId": { "type": "string", "description": "ID da fatura (GUID). Opcional: sem ele a fatura é encontrada (ou criada) pelo vencimento do arquivo." },
+        """ + ArquivoBase64Agente.SchemaArquivo + """
           },
           "required": []
         }
@@ -29,10 +30,16 @@ public sealed class IniciarConciliacaoFaturaTool(IAppDbContext db, ImportacaoFat
         var cartaoNome = input?["cartaoNome"]?.GetValue<string>();
         var faturaIdStr = input?["faturaId"]?.GetValue<string>();
 
-        if (string.IsNullOrWhiteSpace(context.ArquivoAnexoPath))
-            return JsonSerializer.Serialize(new { erro = "Nenhum arquivo foi anexado. Peça ao usuário para enviar o arquivo da fatura (PDF, CSV ou OFX)." });
+        var (arquivoBase64, erroArquivo) = ArquivoBase64Agente.Ler(input, "fatura.pdf");
+        if (erroArquivo is not null)
+            return JsonSerializer.Serialize(new { erro = erroArquivo });
+        using var arquivoTemporario = arquivoBase64;
 
-        if (!File.Exists(context.ArquivoAnexoPath))
+        var caminhoArquivo = arquivoTemporario?.Caminho ?? context.ArquivoAnexoPath;
+        if (string.IsNullOrWhiteSpace(caminhoArquivo))
+            return JsonSerializer.Serialize(new { erro = "Nenhum arquivo foi anexado. Peça ao usuário para enviar o arquivo da fatura (PDF, CSV ou OFX) ou informe arquivoBase64 + nomeArquivo." });
+
+        if (!File.Exists(caminhoArquivo))
             return JsonSerializer.Serialize(new { erro = "Arquivo anexado não encontrado no servidor." });
 
         Guid? faturaId = null;
@@ -59,10 +66,10 @@ public sealed class IniciarConciliacaoFaturaTool(IAppDbContext db, ImportacaoFat
             cartaoId = cartao.Id;
         }
 
-        var fileName = context.ArquivoAnexoNome ?? "fatura.pdf";
+        var fileName = arquivoTemporario?.Nome ?? context.ArquivoAnexoNome ?? "fatura.pdf";
         try
         {
-            var aberta = await importacao.AbrirArquivoAsync(context.ArquivoAnexoPath, fileName, cartaoId, faturaId, cancellationToken);
+            var aberta = await importacao.AbrirArquivoAsync(caminhoArquivo, fileName, cartaoId, faturaId, cancellationToken);
             if (aberta.Abertura.Ambiguidade is { } ambiguidade)
             {
                 return JsonSerializer.Serialize(new

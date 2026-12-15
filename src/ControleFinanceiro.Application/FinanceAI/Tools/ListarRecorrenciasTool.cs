@@ -1,15 +1,16 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Recorrencias;
 using ControleFinanceiro.Domain.Financeiro;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class ListarRecorrenciasTool(IAppDbContext db) : IFinanceTool
+public sealed class ListarRecorrenciasTool(IAppDbContext db, ConfiguracaoRecorrenciaAppService configuracao) : IFinanceTool
 {
     public string Name => "listar_recorrencias";
-    public string Description => "Lista as regras de recorrência (contas que se repetem todo mês). Mostra descrição, valor, tipo (pagar/receber), dia do vencimento e status (ativa/pausada/encerrada). Pode filtrar por ativas ou tipo.";
+    public string Description => "Lista as regras de recorrência (contas que se repetem todo mês). Mostra descrição, valor, tipo (pagar/receber), dia do vencimento, status (ativa/pausada/encerrada) e o horizonte de geração da família (meses à frente ou gerar todas). Pode filtrar por ativas ou tipo.";
     public string InputSchema => """
         {
           "type": "object",
@@ -59,9 +60,17 @@ public sealed class ListarRecorrenciasTool(IAppDbContext db) : IFinanceTool
             };
         }).ToList();
 
+        var horizonte = await configuracao.ObterAsync(context.FamiliaId, cancellationToken);
         return JsonSerializer.Serialize(new
         {
             total = resultado.Count,
+            horizonte = new
+            {
+                mesesAFrente = horizonte.MesesAFrente,
+                gerarTodas = horizonte.GerarTodas,
+                horizonteAte = horizonte.HorizonteAte.ToString("yyyy-MM-dd"),
+                limiteGeracaoManualAte = horizonte.LimiteGeracaoManualAte.ToString("yyyy-MM-dd")
+            },
             recorrencias = resultado
         });
     }

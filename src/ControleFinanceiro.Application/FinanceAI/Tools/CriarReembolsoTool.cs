@@ -10,7 +10,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : IFinanceTool
 {
     public string Name => "criar_reembolso";
-    public string Description => "Cria reembolso a partir de uma conta a pagar existente. Gera contas a receber para os pagadores responsáveis. Quando parcelarIgual=true, distribui o reembolso nas mesmas datas das parcelas originais.";
+    public string Description => "Cria reembolso a partir de uma conta a pagar existente. Gera contas a receber para os pagadores responsáveis. Quando parcelarIgual=true, distribui o reembolso nas mesmas datas das parcelas originais. Para reembolso a partir de conta a receber, use criar_reembolso_conta_receber.";
     public string InputSchema => """
         {
           "type": "object",

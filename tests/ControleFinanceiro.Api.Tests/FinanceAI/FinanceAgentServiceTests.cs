@@ -68,7 +68,7 @@ public sealed class FinanceAgentServiceTests : IAsyncLifetime
             _db,
             AnonymousUser.Instance,
             tools,
-            new ExecutorFerramentas(_db, new ResolvedorArgumentos(resolver), new RegistroConfirmacoes(_db, new Relogio()), NullLogger<ExecutorFerramentas>.Instance),
+            new ExecutorFerramentas(_db, new ResolvedorArgumentos(resolver), new RegistroConfirmacoes(_db, new Relogio()), new SimulacaoEscrita(_db), NullLogger<ExecutorFerramentas>.Instance),
             new ResumoCadastroPrompt(resolver, _db),
             new NullAgentFileService(),
             new FakeTranscricao(),

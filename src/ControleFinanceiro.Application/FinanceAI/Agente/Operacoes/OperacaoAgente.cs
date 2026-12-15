@@ -11,7 +11,9 @@ public enum TipoCampo
     Inteiro = 3,
     Booleano = 4,
     Data = 5,
-    Referencia = 6
+    Referencia = 6,
+    /// <summary>Lista de objetos (ex.: rateios, divisão entre pagadores); os subcampos vão em <see cref="CampoOperacao.Itens"/>.</summary>
+    Lista = 7
 }
 
 /// <summary>Contrato de um campo da operação (registro de schemas consultável pela LLM).</summary>
@@ -20,7 +22,8 @@ public sealed record CampoOperacao(
     TipoCampo Tipo,
     string Descricao,
     bool Obrigatorio = false,
-    IReadOnlyList<string>? Valores = null);
+    IReadOnlyList<string>? Valores = null,
+    IReadOnlyList<CampoOperacao>? Itens = null);
 
 public enum OrigemValor
 {

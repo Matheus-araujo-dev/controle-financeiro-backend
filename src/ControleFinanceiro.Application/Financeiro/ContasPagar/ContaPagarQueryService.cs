@@ -553,25 +553,48 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
     {
         if (!grupoReembolsoId.HasValue) return null;
 
-        var contas = await (
+        // Contas geradas pelo reembolso (apontam para a parcela de origem), nos dois sentidos:
+        // pagar→receber lista as a receber geradas; receber→pagar, as a pagar geradas. A origem,
+        // que só carrega o grupo, fica fora — como já era no sentido conta a pagar.
+        var receber = await (
             from cr in dbContext.ContasReceber.AsNoTracking()
             join p in dbContext.Pessoas.AsNoTracking() on cr.PagadorId equals p.Id
-            join s in dbContext.StatusContas.AsNoTracking() on cr.StatusContaId equals s.Id
-            where cr.GrupoReembolsoId == grupoReembolsoId
-            orderby cr.NumeroParcela, p.Nome
+            join st in dbContext.StatusContas.AsNoTracking() on cr.StatusContaId equals st.Id
+            where cr.GrupoReembolsoId == grupoReembolsoId && cr.ContaVinculadaId != null
             select new ContaVinculadaResumo(
                 cr.Id,
                 Contracts.Financeiro.Common.TipoContaVinculada.Receber,
                 cr.Descricao,
                 cr.ValorLiquido,
-                s.Codigo,
-                s.Nome,
+                st.Codigo,
+                st.Nome,
                 cr.DataVencimento,
                 p.Nome,
                 cr.NumeroParcela,
                 cr.QuantidadeParcelas))
             .ToArrayAsync(cancellationToken);
 
+        var pagar = await (
+            from cp in dbContext.ContasPagar.AsNoTracking()
+            join p in dbContext.Pessoas.AsNoTracking() on cp.RecebedorId equals p.Id
+            join st in dbContext.StatusContas.AsNoTracking() on cp.StatusContaId equals st.Id
+            where cp.GrupoReembolsoId == grupoReembolsoId && cp.ContaVinculadaId != null
+            select new ContaVinculadaResumo(
+                cp.Id,
+                Contracts.Financeiro.Common.TipoContaVinculada.Pagar,
+                cp.Descricao,
+                cp.ValorLiquido,
+                st.Codigo,
+                st.Nome,
+                cp.DataVencimento,
+                p.Nome,
+                cp.NumeroParcela,
+                cp.QuantidadeParcelas))
+            .ToArrayAsync(cancellationToken);
+
+        var contas = receber.Concat(pagar)
+            .OrderBy(c => c.NumeroParcela).ThenBy(c => c.PessoaNome)
+            .ToArray();
         return contas.Length == 0 ? null : new GrupoReembolsoInfo(grupoReembolsoId.Value, contas);
     }
 

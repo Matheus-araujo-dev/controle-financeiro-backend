@@ -9,7 +9,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// (ARQ-01). Assim pausar cancela as ocorrências futuras não pagas e retomar as regenera, como na
 /// tela — antes a ferramenta só mudava a flag da regra.
 /// </summary>
-public sealed class GerenciarRecorrenciaTool(RecorrenciaAppService recorrencias, IClock clock) : IFinanceTool
+public sealed class GerenciarRecorrenciaTool(RecorrenciaAppService recorrencias, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_recorrencia";
     public string Description => "Gerencia regras de recorrência: pausar, retomar ou encerrar uma recorrência existente (encerrar pausa antes, se preciso, e termina a regra hoje). Apenas administradores.";

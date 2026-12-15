@@ -9,7 +9,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// Adaptador do agente para planos de economia: delega ao <see cref="PlanoAppService"/> (ARQ-01),
 /// inclusive o adiantamento de parcela, que gera a conta a pagar como na tela.
 /// </summary>
-public sealed class GerenciarPlanoTool(PlanoAppService planos, IClock clock) : IFinanceTool
+public sealed class GerenciarPlanoTool(PlanoAppService planos, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_plano";
     public string Description => "Gerencia planos de economia: criar plano, adiantar parcela, retirar dinheiro ou cancelar. Para consultar planos, use buscar_planos.";

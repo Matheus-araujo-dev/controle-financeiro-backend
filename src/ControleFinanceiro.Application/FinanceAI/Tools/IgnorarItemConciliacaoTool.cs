@@ -6,7 +6,7 @@ using ControleFinanceiro.Application.FinanceAI.Agente;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class IgnorarItemConciliacaoTool(ConciliacaoFaturaAppService conciliacao) : IFinanceTool
+public sealed class IgnorarItemConciliacaoTool(ConciliacaoFaturaAppService conciliacao) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "ignorar_item_conciliacao";
     public string Description => "Ignora um item da fatura na conciliação (marca como não relevante). Use quando o usuário confirmar que não deseja lançar aquele item.";

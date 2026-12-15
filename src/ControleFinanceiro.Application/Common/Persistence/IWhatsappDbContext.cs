@@ -11,4 +11,5 @@ public interface IWhatsappDbContext
     DbSet<ConfiguracaoNotificacao> ConfiguracoesNotificacao { get; }
     DbSet<PushSubscription> PushSubscriptions { get; }
     DbSet<AlertaDigitalEnviado> AlertasDigitaisEnviados { get; }
+    DbSet<PreferenciaAlerta> PreferenciasAlerta { get; }
 }

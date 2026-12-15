@@ -119,7 +119,14 @@ public sealed class PrivacidadeAppService(
                 c.PushVencimento,
                 c.PushDiasAntecedencia,
                 c.PushLimiteCategoria,
+                c.HorariosEnvio,
+                c.FusoHorario,
             })
+            .ToListAsync(cancellationToken);
+
+        var preferenciasAlerta = await dbContext.PreferenciasAlerta.IgnoreQueryFilters().AsNoTracking()
+            .Where(p => p.UsuarioId == usuarioId)
+            .Select(p => new { p.FamiliaId, p.Tipo, p.Ativo, p.Push, p.Email, p.Tela, p.AntecedenciasDias })
             .ToListAsync(cancellationToken);
 
         var inscricoesPush = await dbContext.PushSubscriptions.IgnoreQueryFilters().AsNoTracking()
@@ -179,6 +186,7 @@ public sealed class PrivacidadeAppService(
             Whatsapp = whatsapp,
             AlertasWhatsapp = alertasWhatsapp,
             Notificacoes = notificacoes,
+            PreferenciasAlerta = preferenciasAlerta,
             InscricoesPush = inscricoesPush,
             ConversasAssistente = conversas.Select(c => new
             {
@@ -624,6 +632,11 @@ public sealed class PrivacidadeAppService(
             .Where(c => c.UsuarioId == usuarioId).ToListAsync(cancellationToken);
         dbContext.ConfiguracoesNotificacao.RemoveRange(notificacoes);
         removidos.AddRange(notificacoes.Select(c => c.Id));
+
+        var preferenciasAlerta = await dbContext.PreferenciasAlerta.IgnoreQueryFilters()
+            .Where(p => p.UsuarioId == usuarioId).ToListAsync(cancellationToken);
+        dbContext.PreferenciasAlerta.RemoveRange(preferenciasAlerta);
+        removidos.AddRange(preferenciasAlerta.Select(p => p.Id));
 
         // Mensagens e chamadas de ferramenta saem em cascata no banco.
         var conversas = await dbContext.AiConversas.IgnoreQueryFilters()

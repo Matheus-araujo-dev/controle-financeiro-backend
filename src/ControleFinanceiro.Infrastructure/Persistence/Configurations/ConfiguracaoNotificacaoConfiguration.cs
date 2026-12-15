@@ -13,6 +13,11 @@ public sealed class ConfiguracaoNotificacaoConfiguration : IEntityTypeConfigurat
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.EmailDestinatario).HasMaxLength(200);
+        builder.Property(x => x.HorariosEnvio).HasMaxLength(100).IsRequired()
+            .HasDefaultValue(ConfiguracaoNotificacao.HorariosPadrao);
+        builder.Property(x => x.FusoHorario).HasMaxLength(64).IsRequired()
+            .HasDefaultValue(ConfiguracaoNotificacao.FusoPadrao);
+        builder.Ignore(x => x.Horarios);
 
         builder.HasIndex(x => x.UsuarioId).IsUnique()
             .HasDatabaseName("IX_configuracoes_notificacao_usuario");

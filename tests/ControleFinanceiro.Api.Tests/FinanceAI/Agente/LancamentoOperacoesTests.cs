@@ -364,7 +364,7 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
     }
 
 
-    [Fact(Skip = "diagnostico CI")]
+    [Fact]
     public async Task Receita_RecorrenteSemDataFim_DeveCriarRegraLigadaSemDuplicarPrimeiraOcorrencia()
     {
         var (scope, _) = await PrepararAsync();
@@ -406,7 +406,7 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
         }
     }
 
-    [Fact(Skip = "diagnostico CI")]
+    [Fact]
     public async Task Despesa_RecorrenteComDataFim_DeveCriarRegraComUltimaCobranca()
     {
         var (scope, _) = await PrepararAsync();
@@ -446,7 +446,7 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
         }
     }
 
-    [Fact(Skip = "diagnostico CI")]
+    [Fact]
     public async Task Despesa_RecorrenteParcelada_DeveVirarPendencia()
     {
         var (scope, _) = await PrepararAsync();
@@ -461,7 +461,7 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
     }
 
 
-    [Fact(Skip = "diagnostico CI")]
+    [Fact]
     public async Task Alterar_LancamentoLiquidado_SomenteRecorrencia_DeveVincularRegra()
     {
         var (scope, _) = await PrepararAsync();

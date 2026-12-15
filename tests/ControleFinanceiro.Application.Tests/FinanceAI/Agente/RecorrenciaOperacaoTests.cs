@@ -16,7 +16,7 @@ public sealed class RecorrenciaOperacaoTests
         return (plano, RecorrenciaOperacao.Planejar(plano, dados, Vencimento, parcelas));
     }
 
-    [Fact(Skip = "diagnostico CI")]
+    [Fact]
     public void SemCampos_NaoEhRecorrente()
     {
         var (plano, config) = Planejar("{}");
@@ -25,7 +25,7 @@ public sealed class RecorrenciaOperacaoTests
         plano.Valores.Should().BeEmpty();
     }
 
-    [Fact(Skip = "diagnostico CI")]
+    [Fact]
     public void RecorrenteSemDataFim_UsaDiaDoVencimento()
     {
         var (plano, config) = Planejar("""{"recorrente":true}""");
@@ -36,7 +36,7 @@ public sealed class RecorrenciaOperacaoTests
         plano.Resumo().Should().Contain("Recorrência: mensal, todo dia 1, sem data fim");
     }
 
-    [Fact(Skip = "diagnostico CI")]
+    [Fact]
     public void ComDataFimEDiaUtil_ResumoMostraUltimaCobranca()
     {
         var (plano, config) = Planejar(
@@ -47,7 +47,7 @@ public sealed class RecorrenciaOperacaoTests
         plano.Resumo().Should().Contain("mensal, 5º dia útil, última cobrança em 05/2027");
     }
 
-    [Theory(Skip = "diagnostico CI")]
+    [Theory]
     [InlineData("""{"recorrente":false,"recorrenciaDiaVencimento":1}""", 1, "recorrente")]
     [InlineData("""{"recorrente":true}""", 3, "recorrente")]
     [InlineData("""{"recorrenciaDiaVencimento":32}""", 1, "recorrenciaDiaVencimento")]

@@ -493,6 +493,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<bool>("Padrao")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid>("PessoaId")
                         .HasColumnType("uuid");
 
@@ -1601,6 +1604,10 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(180)
                         .HasColumnType("character varying(180)");
 
+                    b.Property<string>("CodigoPagamento")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<DateOnly?>("CompetenciaRecorrencia")
                         .HasColumnType("date");
 
@@ -1700,6 +1707,10 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<Guid>("StatusContaId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("TipoCodigoPagamento")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
 
                     b.Property<string>("TipoContaVinculada")
                         .HasMaxLength(20)
@@ -2515,6 +2526,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<bool>("Ativa")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("CodigosPagamentoJson")
+                        .HasColumnType("text");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");

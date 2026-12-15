@@ -2411,6 +2411,160 @@
         ]
       }
     },
+    "/api/v1/codigos-pagamento/analisar": {
+      "post": {
+        "tags": [
+          "CodigosPagamento"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalisarCodigoPagamentoRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalisarCodigoPagamentoRequest"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalisarCodigoPagamentoRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodigoPagamentoAnaliseResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodigoPagamentoAnaliseResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodigoPagamentoAnaliseResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/codigos-pagamento/extrair": {
+      "post": {
+        "tags": [
+          "CodigosPagamento"
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "arquivo": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "textos": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "encoding": {
+                "arquivo": {
+                  "style": "form"
+                },
+                "textos": {
+                  "style": "form"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtrairCodigosPagamentoResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtrairCodigosPagamentoResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtrairCodigosPagamentoResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
     "/api/v1/compras-planejadas": {
       "get": {
         "tags": [
@@ -17620,6 +17774,211 @@
         ]
       }
     },
+    "/api/v1/recorrencias/{id}/codigos-pagamento": {
+      "get": {
+        "tags": [
+          "Recorrencias"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodigosPagamentoRecorrenciaResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodigosPagamentoRecorrenciaResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodigosPagamentoRecorrenciaResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Recorrencias"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinirCodigosPagamentoRecorrenciaRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinirCodigosPagamentoRecorrenciaRequest"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinirCodigosPagamentoRecorrenciaRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodigosPagamentoRecorrenciaResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodigosPagamentoRecorrenciaResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodigosPagamentoRecorrenciaResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
     "/api/v1/reembolsos/contas-pagar": {
       "post": {
         "tags": [
@@ -18641,6 +19000,16 @@
         },
         "additionalProperties": false
       },
+      "AnalisarCodigoPagamentoRequest": {
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "AnexoResponse": {
         "type": "object",
         "properties": {
@@ -19153,6 +19522,10 @@
             "items": {
               "$ref": "#/components/schemas/ParticipanteContaRequest"
             },
+            "nullable": true
+          },
+          "codigoPagamento": {
+            "type": "string",
             "nullable": true
           }
         },
@@ -19850,6 +20223,196 @@
             "format": "int32"
           },
           "totalPages": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CodigoPagamentoAnaliseResponse": {
+        "type": "object",
+        "properties": {
+          "valido": {
+            "type": "boolean"
+          },
+          "codigo": {
+            "type": "string",
+            "nullable": true
+          },
+          "tipo": {
+            "type": "string",
+            "nullable": true
+          },
+          "tipoDescricao": {
+            "type": "string",
+            "nullable": true
+          },
+          "valor": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "vencimento": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "nomeRecebedor": {
+            "type": "string",
+            "nullable": true
+          },
+          "erro": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "CodigoPagamentoCandidatoResponse": {
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "nullable": true
+          },
+          "tipo": {
+            "type": "string",
+            "nullable": true
+          },
+          "tipoDescricao": {
+            "type": "string",
+            "nullable": true
+          },
+          "valor": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "vencimento": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "nomeRecebedor": {
+            "type": "string",
+            "nullable": true
+          },
+          "fonte": {
+            "type": "string",
+            "nullable": true
+          },
+          "pagina": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "CodigoPagamentoCompetenciaRequest": {
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "nullable": true
+          },
+          "codigo": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "CodigoPagamentoCompetenciaResponse": {
+        "type": "object",
+        "properties": {
+          "competencia": {
+            "type": "string",
+            "nullable": true
+          },
+          "codigo": {
+            "type": "string",
+            "nullable": true
+          },
+          "tipo": {
+            "type": "string",
+            "nullable": true
+          },
+          "contaId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "dataVencimento": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "valor": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "statusCodigo": {
+            "type": "string",
+            "nullable": true
+          },
+          "codigoConta": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "CodigoPagamentoResponse": {
+        "type": "object",
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "nullable": true
+          },
+          "tipo": {
+            "type": "string",
+            "nullable": true
+          },
+          "tipoDescricao": {
+            "type": "string",
+            "nullable": true
+          },
+          "codigoEfetivo": {
+            "type": "string",
+            "nullable": true
+          },
+          "tipoEfetivo": {
+            "type": "string",
+            "nullable": true
+          },
+          "tipoEfetivoDescricao": {
+            "type": "string",
+            "nullable": true
+          },
+          "origemEfetivo": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "CodigosPagamentoRecorrenciaResponse": {
+        "type": "object",
+        "properties": {
+          "recorrenciaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "itens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodigoPagamentoCompetenciaResponse"
+            },
+            "nullable": true
+          },
+          "ocorrenciasAtualizadas": {
             "type": "integer",
             "format": "int32"
           }
@@ -21008,6 +21571,9 @@
           "grupoPagadores": {
             "$ref": "#/components/schemas/GrupoPagadoresInfo"
           },
+          "pagamento": {
+            "$ref": "#/components/schemas/CodigoPagamentoResponse"
+          },
           "participantes": {
             "type": "array",
             "items": {
@@ -21178,6 +21744,9 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "pagamento": {
+            "$ref": "#/components/schemas/CodigoPagamentoResponse"
           },
           "participantes": {
             "type": "array",
@@ -22097,6 +22666,10 @@
           },
           "modoDivisao": {
             "$ref": "#/components/schemas/ModoDivisaoConta"
+          },
+          "codigoPagamento": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -23447,6 +24020,19 @@
         },
         "additionalProperties": false
       },
+      "DefinirCodigosPagamentoRecorrenciaRequest": {
+        "type": "object",
+        "properties": {
+          "itens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodigoPagamentoCompetenciaRequest"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "EncerrarInvestimentoRequest": {
         "type": "object",
         "properties": {
@@ -23522,6 +24108,26 @@
           "familiasComExpurgoPendente": {
             "type": "integer",
             "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExtrairCodigosPagamentoResponse": {
+        "type": "object",
+        "properties": {
+          "candidatos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodigoPagamentoCandidatoResponse"
+            },
+            "nullable": true
+          },
+          "avisos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -25650,6 +26256,9 @@
           "chave": {
             "type": "string",
             "nullable": true
+          },
+          "padrao": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -25663,6 +26272,9 @@
           "chave": {
             "type": "string",
             "nullable": true
+          },
+          "padrao": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

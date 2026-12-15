@@ -32,6 +32,13 @@ public sealed class ContaPagarConfiguration : IEntityTypeConfiguration<ContaPaga
         builder.Property(x => x.ChaveSerieImportacaoCartao)
             .HasMaxLength(180);
 
+        builder.Property(x => x.CodigoPagamento)
+            .HasMaxLength(CodigoPagamento.TamanhoMaximo);
+
+        builder.Property(x => x.TipoCodigoPagamento)
+            .HasConversion<string>()
+            .HasMaxLength(30);
+
         builder.Property(x => x.Origem)
             .HasConversion<string>()
             .HasMaxLength(30)

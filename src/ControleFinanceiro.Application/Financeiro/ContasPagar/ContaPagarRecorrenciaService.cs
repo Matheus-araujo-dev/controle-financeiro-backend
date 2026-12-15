@@ -112,6 +112,17 @@ public sealed class ContaPagarRecorrenciaService(
             && request.Observacao == conta.Observacao;
         if (!somenteVinculoRecorrencia)
             helper.AtualizarContaExistente(conta, requestEfetivo);
+        if (request.CodigoPagamento is not null)
+        {
+            try
+            {
+                conta.DefinirCodigoPagamento(CodigoPagamentoContaHelper.Interpretar(request.CodigoPagamento));
+            }
+            catch (ArgumentException ex)
+            {
+                throw helper.CriarErroValidacao("CodigoPagamento", ex.Message.Split(" (Parameter", 2)[0]);
+            }
+        }
         if (regraRecorrenciaCriadaId.HasValue)
         {
             // VincularRecorrencia barra conta liquidada (GarantirEditavel); no vínculo
@@ -362,6 +373,7 @@ public sealed class ContaPagarRecorrenciaService(
             .Select(data => ContaPagarSharedHelper.CriarOcorrenciaRecorrente(template, regra.Id, data, hoje, dataCompraOrigem))
             .ToArray();
         if (novasContas.Length == 0) return 0;
+        AplicarCodigosDaCompetencia(regra, novasContas);
         dbContext.ContasPagar.AddRange(novasContas);
         dbContext.RateiosContaGerencial.AddRange(novasContas.SelectMany(x => x.Rateios));
         await participantes.CopiarParaOcorrenciasPagarAsync(regra.Id, novasContas, cancellationToken);
@@ -379,6 +391,18 @@ public sealed class ContaPagarRecorrenciaService(
             return 0;
         }
         return novasContas.Length;
+    }
+
+    /// <summary>Ocorrência nova nasce com o código que a regra guardou para a competência dela.</summary>
+    private static void AplicarCodigosDaCompetencia(RegraRecorrencia regra, IEnumerable<ContaPagar> contas)
+    {
+        if (string.IsNullOrWhiteSpace(regra.CodigosPagamentoJson)) return;
+        foreach (var conta in contas)
+        {
+            var codigo = regra.ObterCodigoPagamento(conta.CompetenciaRecorrencia ?? conta.DataVencimento);
+            if (codigo is not null && CodigoPagamento.TentarAnalisar(codigo, out var analisado, out _))
+                conta.DefinirCodigoPagamento(analisado);
+        }
     }
 
     public async Task CancelarFuturasNaoPagasAsync(Guid regraId, DateOnly aPartirDe, CancellationToken cancellationToken)

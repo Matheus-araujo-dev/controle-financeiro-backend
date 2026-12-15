@@ -99,7 +99,7 @@ public sealed class ListarPessoasTool(PessoaAppService pessoas, IAppDbContext db
                 chavesPix = (complementoPorId.TryGetValue(p.Id, out var comChaves)
                         ? comChaves.ChavesPix
                         : Enumerable.Empty<ControleFinanceiro.Domain.Cadastros.Pessoas.PessoaChavePix>())
-                    .Select(c => new { tipo = c.Tipo.ToString(), chave = c.Chave }).ToArray()
+                    .Select(c => new { tipo = c.Tipo.ToString(), chave = c.Chave, padrao = c.Padrao }).ToArray()
             })
         });
     }

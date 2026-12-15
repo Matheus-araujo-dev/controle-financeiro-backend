@@ -1,8 +1,8 @@
 namespace ControleFinanceiro.Domain.Cadastros.Pessoas;
 
-public sealed record ChavePixPlano(TipoChavePix Tipo, string Chave)
+public sealed record ChavePixPlano(TipoChavePix Tipo, string Chave, bool Padrao = false)
 {
-    public static ChavePixPlano Create(TipoChavePix tipo, string chave)
+    public static ChavePixPlano Create(TipoChavePix tipo, string chave, bool padrao = false)
     {
         if (string.IsNullOrWhiteSpace(chave))
         {
@@ -28,7 +28,7 @@ public sealed record ChavePixPlano(TipoChavePix Tipo, string Chave)
             throw new ArgumentException("Chave Pix excede o limite de 120 caracteres.", nameof(chave));
         }
 
-        return new ChavePixPlano(tipo, chaveNormalizada);
+        return new ChavePixPlano(tipo, chaveNormalizada, padrao);
     }
 
     private static string NormalizarDigitos(string chave)

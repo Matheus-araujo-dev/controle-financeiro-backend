@@ -41,7 +41,7 @@ public sealed class AlterarLancamentoOperacao(
         "descricao", "valor", "desconto", "juros", "multa", "dataVencimento", "dataEmissao", "dataCompra",
         "numeroDocumento", "recebedor", "pagador", "formaPagamento", "cartao", "removerCartao",
         "contaBancaria", "removerContaBancaria", "categoria", "rateios", "parcelas", "observacao",
-        "propagarParaVinculada"
+        "propagarParaVinculada", CodigoPagamentoOperacao.Campo
     ];
     private static readonly string[] CamposRecorrencia = ["recorrente", "recorrenciaDiaVencimento", "recorrenciaTipoDia", "recorrenciaDataFim"];
 
@@ -90,6 +90,7 @@ public sealed class AlterarLancamentoOperacao(
             ]),
         new("parcelas", TipoCampo.Inteiro, "Quantidade de parcelas. Na edição ela não pode mudar (regra da tela); informe só para conferir."),
         new("observacao", TipoCampo.Texto, "Nova observação. Envie \"-\" para limpar."),
+        new(CodigoPagamentoOperacao.Campo, TipoCampo.Texto, "Só conta a pagar. " + CodigoPagamentoOperacao.DescricaoCampo),
         new("atualizarParcelasFuturas", TipoCampo.Booleano,
             "Lançamento parcelado: aplicar também às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece)."),
         new("propagarParaVinculada", TipoCampo.Booleano,
@@ -123,7 +124,7 @@ public sealed class AlterarLancamentoOperacao(
             return plano;
         }
 
-        if (!CamposAlteraveis.Any(dados.Informado) && !CamposRecorrencia.Any(dados.Informado))
+        if (!CamposAlteraveis.Any(dados.Informado) && !CamposRecorrencia.Any(dados.Informado) && !dados.Presente(CodigoPagamentoOperacao.Campo))
         {
             plano.Pendente("descricao",
                 "O que deve ser alterado? Informe descrição, valor, desconto/juros/multa, vencimento, emissão, documento, " +
@@ -283,11 +284,20 @@ public sealed class AlterarLancamentoOperacao(
                 recorrencia = RecorrenciaOperacao.Planejar(plano, dados, vencimento ?? lancamento.DataVencimento, lancamento.QuantidadeParcelas);
         }
 
+        string? codigoPagamento = null;
+        if (dados.Presente(CodigoPagamentoOperacao.Campo))
+        {
+            if (ehPagar)
+                codigoPagamento = CodigoPagamentoOperacao.Planejar(plano, dados, permiteRemover: true);
+            else
+                plano.Pendente(CodigoPagamentoOperacao.Campo, "Código de pagamento só existe em conta a pagar.");
+        }
+
         plano.Comando = new Alteracao(
             lancamento, descricao, valor, desconto, juros, multa, vencimento, emissao, dataCompra,
             numeroDocumento, recebedorId, pagadorId, formaId, cartaoId, removerCartao,
             contaBancariaId, removerContaBancaria, categoriaId, rateiosInformados, observacao,
-            parcelasFuturas, propagar, recorrencia);
+            parcelasFuturas, propagar, recorrencia, codigoPagamento);
         plano.AdicionarPendencias(dados.ErrosFormato);
         return plano;
     }
@@ -325,12 +335,14 @@ public sealed class AlterarLancamentoOperacao(
                 rateios, Recorrencia: alteracao.Recorrencia,
                 AtualizarParcelasFuturas: alteracao.ParcelasFuturas,
                 DataCompra: cartaoId is null ? null : alteracao.DataCompra ?? p.DataCompra,
-                PropagarParaVinculada: alteracao.PropagarParaVinculada);
+                PropagarParaVinculada: alteracao.PropagarParaVinculada,
+                CodigoPagamento: alteracao.CodigoPagamento);
 
             var conta = await comandosPagar.AtualizarAsync(p.Id, request, cancellationToken)
                 ?? throw new InvalidOperationException("Conta a pagar não encontrada.");
             return Resultado(conta.Id, lancamento.Tipo, conta.Descricao, conta.ValorLiquido, conta.DataVencimento, conta.StatusNome,
-                conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }), conta.Recorrencia);
+                conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }), conta.Recorrencia,
+                CodigoPagamentoOperacao.Descrever(conta.Pagamento));
         }
 
         var r = lancamento.Receber!;
@@ -507,8 +519,9 @@ public sealed class AlterarLancamentoOperacao(
         lancamento.Pagar?.Rateios ?? lancamento.Receber!.Rateios;
 
     private static object Resultado(Guid id, string tipo, string descricao, decimal valor, DateOnly vencimento, string status, object rateios,
-        RecorrenciaResponse? regra) => new
+        RecorrenciaResponse? regra, object? codigoPagamento = null) => new
     {
+        codigoPagamento,
         id,
         tipo,
         descricao,
@@ -549,7 +562,8 @@ public sealed class AlterarLancamentoOperacao(
         TextoAlteracao Observacao,
         bool ParcelasFuturas,
         bool PropagarParaVinculada,
-        RecorrenciaConfigRequest? Recorrencia);
+        RecorrenciaConfigRequest? Recorrencia,
+        string? CodigoPagamento = null);
 
     /// <summary>Valores atuais uniformizados de pagar/receber, para o resumo "de → para".</summary>
     private sealed record ValoresAtuais(

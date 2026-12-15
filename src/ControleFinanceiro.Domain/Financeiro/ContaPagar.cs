@@ -90,6 +90,21 @@ public sealed class ContaPagar : TenantEntity
     /// <summary>Compra recorrente retirada da fatura: fica cancelada (e não é recriada pela regra).</summary>
     public bool RemovidaDaFatura { get; private set; }
 
+    /// <summary>Código para pagar a conta (Pix copia-e-cola, chave Pix ou linha digitável), já normalizado.</summary>
+    public string? CodigoPagamento { get; private set; }
+
+    public TipoCodigoPagamento? TipoCodigoPagamento { get; private set; }
+
+    /// <summary>
+    /// Define ou limpa (nulo) o código de pagamento. Vale para qualquer situação da conta: é só
+    /// informação de como pagar, não altera valores nem status.
+    /// </summary>
+    public void DefinirCodigoPagamento(CodigoPagamento? codigo)
+    {
+        CodigoPagamento = codigo?.Valor;
+        TipoCodigoPagamento = codigo?.Tipo;
+    }
+
     public IReadOnlyCollection<RateioContaGerencial> Rateios => _rateios;
 
     public static ContaPagar Criar(

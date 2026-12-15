@@ -434,4 +434,116 @@ public sealed class RecorrenciaAppService(
         string? PessoaSecundariaNome,
         Guid PessoaPrincipalId,
         Guid? PessoaSecundariaId);
+
+    private static readonly Guid[] StatusEmAberto =
+    [
+        Domain.Financeiro.StatusConta.PendenteId,
+        Domain.Financeiro.StatusConta.VencidaId,
+        Domain.Financeiro.StatusConta.FuturoId,
+        Domain.Financeiro.StatusConta.ParcialId
+    ];
+
+    /// <summary>
+    /// Códigos de pagamento por competência de uma recorrência de conta a pagar: uma linha por mês
+    /// já gerado (com a ocorrência) e por mês que só tem código guardado na regra.
+    /// </summary>
+    public async Task<CodigosPagamentoRecorrenciaResponse> ObterCodigosPagamentoAsync(
+        Guid id, CancellationToken cancellationToken, int ocorrenciasAtualizadas = 0)
+    {
+        var regra = await ObterRegraContaPagarAsync(id, asNoTracking: true, cancellationToken);
+        var ocorrencias = await (
+            from conta in dbContext.ContasPagar.AsNoTracking()
+            join status in dbContext.StatusContas.AsNoTracking() on conta.StatusContaId equals status.Id
+            where conta.RegraRecorrenciaId == id
+            select new
+            {
+                conta.Id, conta.DataVencimento, conta.CompetenciaRecorrencia, conta.ValorLiquido,
+                StatusCodigo = status.Codigo, conta.StatusContaId, conta.CodigoPagamento, conta.TipoCodigoPagamento
+            }).ToArrayAsync(cancellationToken);
+        var codigos = regra.CodigosPagamento;
+        var hoje = DataReferencia.Hoje(clock);
+        var linhas = ocorrencias
+            .GroupBy(x => Domain.Financeiro.RegraRecorrencia.ChaveCompetencia(x.CompetenciaRecorrencia ?? x.DataVencimento))
+            .Select(g =>
+            {
+                var conta = g.OrderBy(x => x.StatusContaId == Domain.Financeiro.StatusConta.CanceladaId).ThenBy(x => x.DataVencimento).First();
+                var codigo = codigos.GetValueOrDefault(g.Key);
+                var statusCodigo = conta.StatusCodigo == "PENDENTE" && conta.DataVencimento < hoje ? "VENCIDA" : conta.StatusCodigo;
+                return new CodigoPagamentoCompetenciaResponse(
+                    g.Key, codigo, TipoDoCodigo(codigo), conta.Id, conta.DataVencimento, conta.ValorLiquido,
+                    statusCodigo, conta.CodigoPagamento);
+            })
+            .ToList();
+        var mesesComConta = linhas.Select(x => x.Competencia).ToHashSet(StringComparer.Ordinal);
+        linhas.AddRange(codigos
+            .Where(x => !mesesComConta.Contains(x.Key))
+            .Select(x => new CodigoPagamentoCompetenciaResponse(x.Key, x.Value, TipoDoCodigo(x.Value), null, null, null, null, null)));
+        return new CodigosPagamentoRecorrenciaResponse(
+            id, linhas.OrderBy(x => x.Competencia, StringComparer.Ordinal).ToArray(), ocorrenciasAtualizadas);
+    }
+
+    /// <summary>
+    /// Grava os códigos por competência na regra e leva cada código para a ocorrência em aberto já
+    /// gerada daquela competência; as ocorrências geradas depois nascem com o código.
+    /// </summary>
+    public Task<CodigosPagamentoRecorrenciaResponse> DefinirCodigosPagamentoAsync(
+        Guid id, DefinirCodigosPagamentoRecorrenciaRequest request, CancellationToken cancellationToken) =>
+        atomico.ExecutarAsync(async () =>
+        {
+            var regra = await ObterRegraContaPagarAsync(id, asNoTracking: false, cancellationToken);
+            var itens = request.Itens ?? [];
+            var definicoes = new List<(DateOnly Competencia, Domain.Financeiro.CodigoPagamento? Codigo)>();
+            var indice = 0;
+            foreach (var item in itens)
+            {
+                if (!DateOnly.TryParseExact((item.Competencia ?? string.Empty).Trim() + "-01", "yyyy-MM-dd",
+                        System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var competencia))
+                    throw ControleFinanceiro.Application.Common.Validation.ValidationExceptionFactory.Create(
+                        $"Itens[{indice}].Competencia", $"Competência '{item.Competencia}' inválida: use o formato aaaa-mm.");
+                Domain.Financeiro.CodigoPagamento? codigo = null;
+                if (!string.IsNullOrWhiteSpace(item.Codigo)
+                    && !Domain.Financeiro.CodigoPagamento.TentarAnalisar(item.Codigo, out codigo, out var erro))
+                    throw ControleFinanceiro.Application.Common.Validation.ValidationExceptionFactory.Create(
+                        $"Itens[{indice}].Codigo", $"{item.Competencia}: {erro}");
+                definicoes.Add((competencia, codigo));
+                indice++;
+            }
+
+            var atualizadas = 0;
+            foreach (var (competencia, codigo) in definicoes)
+            {
+                regra.DefinirCodigoPagamento(competencia, codigo);
+                var fimDoMes = competencia.AddMonths(1).AddDays(-1);
+                var contas = await dbContext.ContasPagar
+                    .Where(x => x.RegraRecorrenciaId == id
+                             && StatusEmAberto.Contains(x.StatusContaId)
+                             && (x.CompetenciaRecorrencia == competencia
+                                 || (x.CompetenciaRecorrencia == null && x.DataVencimento >= competencia && x.DataVencimento <= fimDoMes)))
+                    .ToArrayAsync(cancellationToken);
+                foreach (var conta in contas)
+                {
+                    conta.DefinirCodigoPagamento(codigo);
+                    atualizadas++;
+                }
+            }
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return await ObterCodigosPagamentoAsync(id, cancellationToken, atualizadas);
+        }, cancellationToken);
+
+    private static string? TipoDoCodigo(string? codigo) =>
+        codigo is not null && Domain.Financeiro.CodigoPagamento.TentarAnalisar(codigo, out var analisado, out _)
+            ? ContasPagar.CodigoPagamentoContaHelper.TipoContrato(analisado!.Tipo)
+            : null;
+
+    private async Task<Domain.Financeiro.RegraRecorrencia> ObterRegraContaPagarAsync(
+        Guid id, bool asNoTracking, CancellationToken cancellationToken)
+    {
+        var consulta = asNoTracking ? dbContext.RegrasRecorrencia.AsNoTracking() : dbContext.RegrasRecorrencia;
+        var regra = await consulta.FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
+            ?? throw new KeyNotFoundException("Recorrência não encontrada.");
+        if (regra.TipoLancamento != Domain.Financeiro.TipoLancamentoRecorrencia.ContaPagar)
+            throw ControleFinanceiro.Application.Common.Validation.ValidationExceptionFactory.Create(
+                "Recorrencia", "Códigos de pagamento só existem em recorrências de contas a pagar.");
+        return regra;
+    }
 }

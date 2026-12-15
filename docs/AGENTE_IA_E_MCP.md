@@ -107,8 +107,11 @@ Proteções:
   leitura e de worker continuam sem escrever, e membro logado sem papel de
   administrador continua barrado. Dentro de `gerenciar_conta_bancaria` só o
   administrador altera o saldo inicial. O papel vem de `PapelAgente`,
-  o mesmo no chat, no WhatsApp e no MCP: o papel do membro na família ou, para
-  API key, o papel gravado na chave (`Agente` opera como Membro).
+  o mesmo no chat, no WhatsApp e no MCP: o papel do membro na família. API key
+  ligada a um membro (`api_keys.UsuarioId`) age como esse membro, com o papel
+  atual dele; chave antiga sem dono usa o papel gravado na chave (`Agente`
+  opera como Membro). O escopo da chave é sempre o teto (chave de leitura atua
+  como Visualizador mesmo sendo de um administrador).
 * Credencial sem usuário (API key) só continua conversas criadas sem usuário.
 
 ## Limites de custo (SEG-08)
@@ -137,7 +140,12 @@ Proteções:
 * **Autenticação**: JWT do app **ou** API key (criada em *Configurações → API keys*):
   * `Authorization: Bearer cfk_...` (formato padrão de clientes MCP), ou
   * `X-Api-Key: cfk_...`.
-  A chave opera no workspace dela; o papel padrão `Agente` atua como Membro.
+  A chave opera no workspace dela. Chaves novas ficam ligadas a quem as criou
+  (`UsuarioId`): o `sub` é o id do membro (autoria dos lançamentos), o papel é
+  o papel atual dele na família e a claim `api_key_id` identifica a chave. Se o
+  dono sai da família, a chave passa a responder 401. Chave sem dono (anterior
+  a essa mudança) mantém o comportamento antigo: o papel padrão `Agente` atua
+  como Membro.
 * **Segurança**: header `Origin` só é aceito se estiver em `Cors:AllowedOrigins`
   (proteção contra DNS rebinding), `MCP-Protocol-Version` inválido → 400,
   corpo limitado a 1 MB, lote com no máximo 20 mensagens, política de rate

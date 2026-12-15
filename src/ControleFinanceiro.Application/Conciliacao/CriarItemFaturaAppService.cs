@@ -77,10 +77,11 @@ public sealed class CriarItemFaturaAppService(IAppDbContext db, IAtomicOperation
                 // R2-IMP-06: os pagadores adicionais vêm numa consulta só (era uma por pagador).
                 var adicionaisIds = responsaveisIds.Skip(1).ToArray();
                 var adicionais = await db.Pessoas.AsNoTracking().Where(x => adicionaisIds.Contains(x.Id))
-                    .Select(x => new { x.Id, x.Nome, x.EhPagador }).ToDictionaryAsync(x => x.Id, ct);
+                    .Select(x => new { x.Id, x.Nome, x.Ativo, x.EhPagador }).ToDictionaryAsync(x => x.Id, ct);
                 foreach (var id in adicionaisIds)
                 {
                     if (!adicionais.TryGetValue(id, out var resp)) throw Erro("Pagador não encontrado.");
+                    if (!resp.Ativo) throw Erro($"A pessoa '{resp.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
                     if (!resp.EhPagador) throw Erro($"A pessoa '{resp.Nome}' não está marcada como pagador.");
                 }
             }

@@ -44,6 +44,10 @@ public sealed class ContaPagarSharedHelper(
             .SingleOrDefaultAsync(x => x.Id == recebedorId, cancellationToken)
             ?? throw validationFactory.Create("RecebedorId", "Recebedor não encontrado.");
 
+        if (!recebedor.Ativo)
+            throw validationFactory.Create("RecebedorId",
+                $"A pessoa '{recebedor.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
+
         if (!recebedor.EhRecebedor)
             throw validationFactory.Create("RecebedorId", "A pessoa selecionada não está marcada como recebedor.");
 
@@ -52,6 +56,10 @@ public sealed class ContaPagarSharedHelper(
             var pagador = await dbContext.Pessoas.AsNoTracking()
                 .SingleOrDefaultAsync(x => x.Id == pagadorId.Value, cancellationToken)
                 ?? throw validationFactory.Create("PagadorId", "Pagador não encontrado.");
+
+            if (!pagador.Ativo)
+                throw validationFactory.Create("PagadorId",
+                    $"A pessoa '{pagador.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
 
             if (!(pagador.EhPagador && pagador.EhRecebedor))
                 throw validationFactory.Create("PagadorId", "A pessoa selecionada não é um membro da família.");

@@ -23,6 +23,15 @@ public sealed class FaturaCartaoConfiguration : IEntityTypeConfiguration<FaturaC
             .HasPrecision(18, 2)
             .IsRequired();
 
+        builder.Property(x => x.ValorConferido)
+            .HasPrecision(18, 2)
+            .IsRequired();
+
+        builder.Property(x => x.ValorDocumento)
+            .HasPrecision(18, 2);
+
+        builder.Ignore(x => x.DiferencaConferencia);
+
         builder.Property(x => x.Status)
             .HasConversion<string>()
             .HasMaxLength(20)

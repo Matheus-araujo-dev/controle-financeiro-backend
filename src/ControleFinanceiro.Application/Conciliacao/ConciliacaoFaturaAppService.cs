@@ -7,6 +7,7 @@ using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Application.Financeiro.ContasPagar;
+using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Application.Financeiro.Importacao;
 using ControleFinanceiro.Contracts.Conciliacao;
 using ControleFinanceiro.Domain.Conciliacao;
@@ -50,7 +51,11 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, ContaPagarShar
         {
             var porHash = await db.Conciliacoes.AsNoTracking().Where(x => x.FaturaId == fatura.Id && x.HashArquivo == hash)
                 .Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
-            if (porHash.HasValue) return (porHash.Value, true);
+            if (porHash.HasValue)
+            {
+                await AplicarTotalDocumentoAsync(fatura, totalDocumento, ct);
+                return (porHash.Value, true);
+            }
 
             var chavesNovas = itens.Select(x => x.ChaveOrigem!).ToHashSet();
             var chavesExistentes = await (from i in db.ItensConciliacao.AsNoTracking()
@@ -60,7 +65,11 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, ContaPagarShar
             var mesmaLeitura = chavesExistentes.GroupBy(x => (x.Id, x.CreatedAtUtc))
                 .Where(g => g.Count() == chavesNovas.Count && g.All(x => chavesNovas.Contains(x.ChaveOrigem!)))
                 .OrderByDescending(g => g.Key.CreatedAtUtc).Select(g => (Guid?)g.Key.Id).FirstOrDefault();
-            if (mesmaLeitura.HasValue) return (mesmaLeitura.Value, true);
+            if (mesmaLeitura.HasValue)
+            {
+                await AplicarTotalDocumentoAsync(fatura, totalDocumento, ct);
+                return (mesmaLeitura.Value, true);
+            }
         }
         else
         {
@@ -72,8 +81,9 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, ContaPagarShar
         if (diferencaLeitura.HasValue) session.MarcarLeituraParcial(decimal.Round(diferencaLeitura.Value, 2, MidpointRounding.AwayFromZero));
         db.Conciliacoes.Add(session);
 
-        // INT-15: o total impresso no PDF fica em Conciliacao.TotalDocumento; o total da fatura é
-        // sempre a soma dos itens, recalculado quando as compras do cartão são gravadas.
+        // O total impresso no documento vale como valor da fatura desde já, mesmo sem nenhum item
+        // revisado; a soma dos itens lançados continua em FaturaCartao.ValorConferido.
+        await AplicarTotalDocumentoAsync(fatura, totalDocumento, ct, gravar: false);
         await db.SaveChangesAsync(ct);
 
         if (!sugerir) return (session.Id, false);
@@ -81,6 +91,18 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, ContaPagarShar
         await AutoSugerirAsync(fatura.Id, session, ct);
 
         return (session.Id, false);
+    }
+
+    /// <summary>
+    /// Leva o total lido do documento para a fatura (inclusive em leitura parcial: vale o total impresso,
+    /// não a soma lida) e para a conta a pagar consolidada ainda não paga. Sem total no arquivo (CSV/OFX
+    /// sem resumo) nada muda; fatura paga também não muda.
+    /// </summary>
+    private async Task AplicarTotalDocumentoAsync(FaturaCartao fatura, decimal? totalDocumento, CancellationToken ct, bool gravar = true)
+    {
+        if (!totalDocumento.HasValue || !fatura.InformarValorDocumento(totalDocumento.Value)) return;
+        await FaturaCartaoSincronizador.AtualizarContasDasFaturasFechadasAsync(db, [fatura], ct);
+        if (gravar) await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
@@ -165,12 +187,26 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, ContaPagarShar
         var preferencias = await memoria.ConsultarAsync(cartaoId, pendentes.Select(x => x.Descricao), ct);
         var sugestoes = pendentes
             .ToDictionary(x => x.Id, x => FaturaMatching.Encontrar(new(x.Id, x.Data, x.Descricao, x.Valor, x.NumeroParcela, x.QuantidadeParcelas), comparaveis, preferencias.GetValueOrDefault(EstabelecimentoKey.Normalizar(x.Descricao))?.Descricao));
+        var sugestoesGravadas = pendentes.ToDictionary(x => x.Id, LerSugestao);
+        var contasPorItem = pendentes.ToDictionary(x => x.Id, x => PagadorSugeridoFatura.ContasDoItem(
+            preferencias.GetValueOrDefault(EstabelecimentoKey.Normalizar(x.Descricao)), sugestoesGravadas[x.Id]));
+        var membros = await PagadorSugeridoFatura.CarregarMembrosPadraoAsync(db, contasPorItem.Values.SelectMany(x => x), ct);
+        (Guid? PagadorId, string? Origem) PagadorDoItem(ItemConciliacao item)
+        {
+            var preferencia = preferencias.GetValueOrDefault(EstabelecimentoKey.Normalizar(item.Descricao));
+            var daMemoria = preferencia?.Origem == OrigemSugestaoFatura.Memoria ? preferencia.PagadorId : null;
+            var sugerido = (preferencia?.Origem == OrigemSugestaoFatura.Memoria ? null : preferencia?.PagadorId)
+                ?? sugestoesGravadas[item.Id]?.PagadorId;
+            return PagadorSugeridoFatura.Resolver(daMemoria, PagadorSugeridoFatura.MembroComum(contasPorItem[item.Id], membros),
+                sugerido, pagadorPadraoId);
+        }
         var disputadas = sugestoes.Values.SelectMany(x => x.Where(c => c.CorrespondenciaClara))
             .GroupBy(x => x.ContaId).Where(x => x.Count() > 1).Select(x => x.Key).ToHashSet();
         return new(session.Id, faturaId, session.NomeArquivo, session.Status.ToString(),
             session.Itens.OrderBy(x => x.Data).ThenBy(x => x.Id).Select(x =>
             {
                 var pendente = x.StatusItem == StatusItemConciliacao.Pendente;
+                var (pagadorSugeridoId, origemPagador) = pendente ? PagadorDoItem(x) : (null, null);
                 return new ItemFaturaConciliacaoResponse(
                     x.Id, x.Data, x.Descricao, x.Valor, x.NumeroParcela, x.QuantidadeParcelas, x.StatusItem.ToString(),
                     x.ContaPagarVinculadaId, x.ValorAnteriorSistema,
@@ -181,7 +217,7 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, ContaPagarShar
                         : [],
                     pendente ? preferencias.GetValueOrDefault(EstabelecimentoKey.Normalizar(x.Descricao)) : null,
                     x.RascunhoJson is null ? null : JsonSerializer.Deserialize<JsonElement>(x.RascunhoJson), x.UpdatedAtUtc,
-                    pendente ? LerSugestao(x) : null);
+                    pendente ? sugestoesGravadas[x.Id] : null, pagadorSugeridoId, origemPagador);
             }).ToArray(),
             contas.Select(x => new ContaConciliacaoResponse(x.Id, x.DataCompra ?? x.DataEmissao, x.Descricao, x.ValorLiquido,
                 x.NumeroParcela, x.QuantidadeParcelas, x.PagadorId, x.RecebedorId, x.FormaPagamentoId,
@@ -268,7 +304,7 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, ContaPagarShar
 
     public async Task<IReadOnlyList<RevisaoFaturaResumoResponse>> ListarAsync(Guid faturaId, CancellationToken ct)
         => await db.Conciliacoes.AsNoTracking().Where(x => x.FaturaId == faturaId).OrderByDescending(x => x.CreatedAtUtc)
-            .Select(x => new RevisaoFaturaResumoResponse(x.Id, x.NomeArquivo, x.Status.ToString(), x.CreatedAtUtc)).ToListAsync(ct);
+            .Select(x => new RevisaoFaturaResumoResponse(x.Id, x.NomeArquivo, x.Status.ToString(), x.CreatedAtUtc, x.TotalItens, x.ItensConciliados)).ToListAsync(ct);
 
     public async Task<RascunhoFaturaResponse?> SalvarRascunhoAsync(Guid faturaId, Guid id, Guid itemId, RascunhoFaturaRequest request, CancellationToken ct)
     {

@@ -10,7 +10,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// Adaptador do agente para investimentos: delega ao <see cref="InvestimentoAppService"/> (ARQ-01),
 /// que valida a conta vinculada e aplica as regras do agregado como na tela.
 /// </summary>
-public sealed class GerenciarInvestimentoTool(InvestimentoAppService investimentos, IClock clock) : IFinanceTool
+public sealed class GerenciarInvestimentoTool(InvestimentoAppService investimentos, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     private static readonly Dictionary<string, TipoInvestimento> Tipos = new(StringComparer.OrdinalIgnoreCase)
     {

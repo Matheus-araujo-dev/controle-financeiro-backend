@@ -102,6 +102,8 @@ public sealed class TenantIsolationRotasTests(TenantIsolationRotasTests.CenarioD
             (_, _) => new { nome = "Alterado por B", tipoPessoa = "Fisica" }, a => $"/api/v1/pessoas/{a.PessoaId}"),
         ["pessoa-inativar"] = new(HttpMethod.Patch, a => $"/api/v1/pessoas/{a.PessoaId}/inativar",
             (_, _) => null, a => $"/api/v1/pessoas/{a.PessoaId}"),
+        ["pessoa-excluir"] = new(HttpMethod.Delete, a => $"/api/v1/pessoas/{a.PessoaId}",
+            (_, _) => null, a => $"/api/v1/pessoas/{a.PessoaId}"),
         ["conta-pagar-liquidar"] = new(HttpMethod.Post, a => $"/api/v1/contas-pagar/{a.ContaPagarId}/liquidar",
             (_, b) => new { valorLiquidacao = 70m, dataLiquidacao = "2026-01-10", contaBancariaId = b.ContaBancariaId },
             a => $"/api/v1/contas-pagar/{a.ContaPagarId}"),

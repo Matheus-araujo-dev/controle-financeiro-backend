@@ -35,11 +35,31 @@ public sealed class DashboardResumoService(IAppDbContext dbContext, DashboardDbH
         var contaBancariaIds = query.ContaBancariaIds;
 
         var saldoAtual = await db.CalcularSaldoRealizadoAteAsync(DateOnly.MaxValue, contaBancariaIds, cancellationToken);
-        var totalAPagar = await CalcularTotalPendenteContasPagarAsync(dataFinal, contaBancariaIds, cancellationToken);
-        var totalAReceber = await CalcularTotalPendenteContasReceberAsync(dataFinal, contaBancariaIds, cancellationToken);
 
-        var contasVencidas = await CarregarContasVencidasAsync(dataReferencia, cancellationToken);
-        var contasAVencer = await CarregarContasAVencerAsync(dataReferencia, dataFinal, cancellationToken);
+        // Uma única lista de pendências alimenta o card, a contagem, o bloco "Pendências" e o
+        // projetado: os números não podem divergir entre si (ver CarregarPendenciasAPagarAsync).
+        var aPagar = await CarregarPendenciasAPagarAsync(dataFinal, contaBancariaIds, cancellationToken);
+        var aReceber = await CarregarPendenciasAReceberAsync(dataFinal, contaBancariaIds, cancellationToken);
+        var pendencias = aPagar.Concat(aReceber).ToList();
+
+        var totalAPagar = Somar(aPagar);
+        var totalAReceber = Somar(aReceber);
+
+        // Vencida é o que venceu antes de hoje; num mês futuro, o que vence até lá ainda está "a vencer".
+        var corteVencidas = dataReferencia < hoje ? dataReferencia : hoje;
+        var vencidas = pendencias.Where(p => p.DataVencimento < corteVencidas).ToList();
+        var aVencer = pendencias.Where(p => p.DataVencimento >= corteVencidas).ToList();
+
+        var pessoas = await db.CarregarPessoasAsync(
+            pendencias.Where(p => p.PessoaId.HasValue).Select(p => p.PessoaId!.Value).Distinct().ToArray(),
+            cancellationToken);
+
+        var contasVencidas = vencidas
+            .OrderBy(p => p.DataVencimento).ThenBy(p => p.Descricao).Take(5)
+            .Select(p => MapearPendencia(p, pessoas, vencida: true)).ToList();
+        var contasAVencer = aVencer
+            .OrderBy(p => p.DataVencimento).ThenBy(p => p.Descricao).Take(10)
+            .Select(p => MapearPendencia(p, pessoas, vencida: false)).ToList();
         var movimentacoesRecentes = await CarregarMovimentacoesRecentesAsync(dataReferencia, contaBancariaIds, cancellationToken);
 
         var saldoProjetado = decimal.Round(saldoAtual + totalAReceber - totalAPagar, 2, MidpointRounding.AwayFromZero);
@@ -47,106 +67,150 @@ public sealed class DashboardResumoService(IAppDbContext dbContext, DashboardDbH
         return new DashboardResumoResponse(
             saldoAtual, totalAPagar, totalAReceber,
             saldoProjetado, saldoProjetado < 0,
-            contasVencidas, contasAVencer, movimentacoesRecentes);
+            contasVencidas, contasAVencer, movimentacoesRecentes)
+        {
+            QuantidadeAPagar = aPagar.Count,
+            QuantidadeAReceber = aReceber.Count,
+            TotalAPagarVencido = Somar(vencidas.Where(p => p.Tipo != TipoContaReceber)),
+            TotalAReceberVencido = Somar(vencidas.Where(p => p.Tipo == TipoContaReceber)),
+            QuantidadeAPagarVencidas = vencidas.Count(p => p.Tipo != TipoContaReceber),
+            QuantidadeAReceberVencidas = vencidas.Count(p => p.Tipo == TipoContaReceber),
+            QuantidadeVencidas = vencidas.Count,
+            QuantidadeAVencer = aVencer.Count
+        };
     }
 
-    // PRD-07: com filtro de contas bancárias, entram as contas daquela(s) conta(s) e as que ainda não
-    // têm conta bancária definida (podem ser pagas por qualquer uma). Os totais incluem as vencidas
-    // (sem limite inferior) de propósito: o atraso também sai do saldo projetado.
-    private async Task<decimal> CalcularTotalPendenteContasPagarAsync(
+    private const string TipoContaPagar = "ContaPagar";
+    private const string TipoContaReceber = "ContaReceber";
+    private const string TipoFaturaCartao = "FaturaCartao";
+
+    private static readonly Guid[] StatusEmAberto =
+        [StatusConta.PendenteId, StatusConta.VencidaId, StatusConta.ParcialId, StatusConta.FuturoId];
+
+    private sealed record Pendencia(
+        Guid Id, string Tipo, string Descricao, Guid? PessoaId, string? PessoaNome,
+        DateOnly DataVencimento, decimal Saldo, string StatusCodigo, string StatusNome);
+
+    private static decimal Somar(IEnumerable<Pendencia> pendencias) =>
+        decimal.Round(pendencias.Sum(p => p.Saldo), 2, MidpointRounding.AwayFromZero);
+
+    /// <summary>
+    /// "A pagar" do dashboard: saldo em aberto (valor líquido menos o já pago das parciais) de cada
+    /// obrigação com vencimento até o fim do período — inclusive as vencidas de meses anteriores, que
+    /// continuam devidas e saem do saldo projetado. Entram as contas pendentes, vencidas, parciais e
+    /// futuras do período. Compras no cartão (<c>CartaoId</c> preenchido, status "Em fatura") não são
+    /// pagas uma a uma: entram pela fatura, uma vez só — pela conta consolidada da fatura quando ela
+    /// existe, ou pelo valor da fatura (o do documento importado, senão a soma dos itens) enquanto a
+    /// fatura não paga ainda não tem conta. Com filtro de contas bancárias entram as da(s) conta(s) e as
+    /// sem conta definida; a fatura sem conta usa a conta de pagamento do cartão.
+    /// </summary>
+    private async Task<List<Pendencia>> CarregarPendenciasAPagarAsync(
         DateOnly dataFinal, IReadOnlyCollection<Guid>? contaBancariaIds, CancellationToken cancellationToken)
     {
-        var consulta = db.ContasPagarSemDuplicarFatura()
-            .Where(c => c.StatusContaId != StatusConta.LiquidadaId &&
-                        c.StatusContaId != StatusConta.CanceladaId &&
-                        c.DataVencimento <= dataFinal);
-        if (contaBancariaIds is { Count: > 0 })
-        {
-            var ids = contaBancariaIds.ToArray();
-            consulta = consulta.Where(c => c.ContaBancariaId == null || ids.Contains(c.ContaBancariaId.Value));
-        }
+        var ids = contaBancariaIds is { Count: > 0 } ? contaBancariaIds.ToArray() : null;
 
-        return await consulta.SumAsync(c => (decimal?)c.ValorLiquido, cancellationToken) ?? 0m;
+        var consulta = dbContext.ContasPagar.AsNoTracking()
+            .Where(c => c.CartaoId == null &&
+                        StatusEmAberto.Contains(c.StatusContaId) &&
+                        c.DataVencimento <= dataFinal);
+        if (ids is not null)
+            consulta = consulta.Where(c => c.ContaBancariaId == null || ids.Contains(c.ContaBancariaId.Value));
+
+        var contas = await consulta
+            .Select(c => new
+            {
+                c.Id, c.Descricao, c.RecebedorId, c.DataVencimento, c.ValorLiquido, c.StatusContaId,
+                ValorPago = c.StatusContaId == StatusConta.ParcialId
+                    ? dbContext.MovimentacoesFinanceiras
+                        .Where(m => m.ContaPagarId == c.Id &&
+                                    m.Natureza == NaturezaMovimentacao.Realizada &&
+                                    m.StatusMovimentacaoId != StatusMovimentacao.CanceladaId)
+                        .Sum(m => (decimal?)m.Valor) ?? 0m
+                    : 0m
+            })
+            .ToListAsync(cancellationToken);
+
+        var pendencias = contas
+            .Select(c => CriarPendenciaConta(c.Id, TipoContaPagar, c.Descricao, c.RecebedorId, c.DataVencimento, c.ValorLiquido - c.ValorPago, c.StatusContaId))
+            .Where(p => p.Saldo > 0)
+            .ToList();
+
+        // Fatura não paga, do período, que ainda não tem conta consolidada (não cancelada).
+        var faturas = await (
+                from fatura in dbContext.FaturasCartao.AsNoTracking()
+                join cartao in dbContext.Cartoes.AsNoTracking() on fatura.CartaoId equals cartao.Id
+                where fatura.Status != StatusFaturaCartao.Paga &&
+                      fatura.DataVencimento <= dataFinal &&
+                      fatura.ValorTotal > 0 &&
+                      !dbContext.ContasPagar.Any(c => c.FaturaCartaoId == fatura.Id &&
+                                                      c.CartaoId == null &&
+                                                      c.StatusContaId != StatusConta.CanceladaId)
+                select new
+                {
+                    fatura.Id, fatura.Competencia, fatura.DataVencimento, fatura.ValorTotal, fatura.Status,
+                    CartaoNome = cartao.Nome,
+                    ContaBancariaId = fatura.ContaBancariaPagamentoId ?? cartao.ContaBancariaPagamentoPadraoId
+                })
+            .ToListAsync(cancellationToken);
+
+        pendencias.AddRange(faturas
+            .Where(f => ids is null || f.ContaBancariaId == null || ids.Contains(f.ContaBancariaId.Value))
+            .Select(f => new Pendencia(
+                f.Id, TipoFaturaCartao, $"Fatura {f.CartaoNome} {f.Competencia}", null, f.CartaoNome,
+                f.DataVencimento, f.ValorTotal,
+                f.Status == StatusFaturaCartao.Fechada ? "FATURA_FECHADA" : "FATURA_ABERTA",
+                f.Status == StatusFaturaCartao.Fechada ? "Fatura fechada" : "Fatura aberta")));
+
+        return pendencias;
     }
 
-    private async Task<decimal> CalcularTotalPendenteContasReceberAsync(
+    /// <summary>"A receber": mesmas regras do "a pagar" (saldo em aberto, vencidas inclusive, filtro de conta).</summary>
+    private async Task<List<Pendencia>> CarregarPendenciasAReceberAsync(
         DateOnly dataFinal, IReadOnlyCollection<Guid>? contaBancariaIds, CancellationToken cancellationToken)
     {
         var consulta = dbContext.ContasReceber.AsNoTracking()
-            .Where(c => c.StatusContaId != StatusConta.LiquidadaId &&
-                        c.StatusContaId != StatusConta.CanceladaId &&
-                        c.DataVencimento <= dataFinal);
+            .Where(c => StatusEmAberto.Contains(c.StatusContaId) && c.DataVencimento <= dataFinal);
         if (contaBancariaIds is { Count: > 0 })
         {
             var ids = contaBancariaIds.ToArray();
             consulta = consulta.Where(c => c.ContaBancariaId == null || ids.Contains(c.ContaBancariaId.Value));
         }
 
-        return await consulta.SumAsync(c => (decimal?)c.ValorLiquido, cancellationToken) ?? 0m;
+        var contas = await consulta
+            .Select(c => new
+            {
+                c.Id, c.Descricao, c.PagadorId, c.DataVencimento, c.ValorLiquido, c.StatusContaId,
+                ValorRecebido = c.StatusContaId == StatusConta.ParcialId
+                    ? dbContext.MovimentacoesFinanceiras
+                        .Where(m => m.ContaReceberId == c.Id &&
+                                    m.Natureza == NaturezaMovimentacao.Realizada &&
+                                    m.StatusMovimentacaoId != StatusMovimentacao.CanceladaId)
+                        .Sum(m => (decimal?)m.Valor) ?? 0m
+                    : 0m
+            })
+            .ToListAsync(cancellationToken);
+
+        return contas
+            .Select(c => CriarPendenciaConta(c.Id, TipoContaReceber, c.Descricao, c.PagadorId, c.DataVencimento, c.ValorLiquido - c.ValorRecebido, c.StatusContaId))
+            .Where(p => p.Saldo > 0)
+            .ToList();
     }
 
-    private async Task<IReadOnlyList<DashboardContaResumoResponse>> CarregarContasVencidasAsync(
-        DateOnly dataReferencia, CancellationToken cancellationToken)
+    private static Pendencia CriarPendenciaConta(
+        Guid id, string tipo, string descricao, Guid pessoaId, DateOnly dataVencimento, decimal saldo, Guid statusId)
     {
-        // Listagem de obrigações (não é soma): a fatura aparece pela conta consolidada quando
-        // existe; as compras "Em fatura" ficam de fora, então nada é listado duas vezes.
-        var contasPagar = await dbContext.ContasPagar.AsNoTracking()
-            .Where(c => c.StatusContaId != StatusConta.LiquidadaId &&
-                        c.StatusContaId != StatusConta.CanceladaId &&
-                        c.StatusContaId != StatusConta.EmFaturaId &&
-                        c.DataVencimento < dataReferencia)
-            .OrderBy(c => c.DataVencimento).Take(5)
-            .Select(c => new { c.Id, c.Descricao, PessoaId = c.RecebedorId, c.DataVencimento, c.ValorLiquido })
-            .ToListAsync(cancellationToken);
-
-        var contasReceber = await dbContext.ContasReceber.AsNoTracking()
-            .Where(c => c.StatusContaId != StatusConta.LiquidadaId &&
-                        c.StatusContaId != StatusConta.CanceladaId &&
-                        c.DataVencimento < dataReferencia)
-            .OrderBy(c => c.DataVencimento).Take(5)
-            .Select(c => new { c.Id, c.Descricao, PessoaId = c.PagadorId, c.DataVencimento, c.ValorLiquido })
-            .ToListAsync(cancellationToken);
-
-        var pessoas = await db.CarregarPessoasAsync(
-            contasPagar.Select(c => c.PessoaId).Concat(contasReceber.Select(c => c.PessoaId)).Distinct().ToArray(),
-            cancellationToken);
-
-        return contasPagar
-            .Select(c => new DashboardContaResumoResponse(c.Id, "ContaPagar", c.Descricao, pessoas.GetValueOrDefault(c.PessoaId, string.Empty), c.DataVencimento, c.ValorLiquido, "VENCIDA", "Vencida"))
-            .Concat(contasReceber.Select(c => new DashboardContaResumoResponse(c.Id, "ContaReceber", c.Descricao, pessoas.GetValueOrDefault(c.PessoaId, string.Empty), c.DataVencimento, c.ValorLiquido, "VENCIDA", "Vencida")))
-            .OrderBy(c => c.DataVencimento).Take(5).ToList();
+        var status = DashboardHelpers.StatusContasLookup.GetValueOrDefault(statusId, new StatusContaInfo(string.Empty, string.Empty));
+        return new Pendencia(id, tipo, descricao, pessoaId, null, dataVencimento,
+            decimal.Round(saldo, 2, MidpointRounding.AwayFromZero), status.Codigo, status.Nome);
     }
 
-    private async Task<IReadOnlyList<DashboardContaResumoResponse>> CarregarContasAVencerAsync(
-        DateOnly dataInicial, DateOnly dataFinal, CancellationToken cancellationToken)
+    private static DashboardContaResumoResponse MapearPendencia(
+        Pendencia p, IReadOnlyDictionary<Guid, string> pessoas, bool vencida)
     {
-        // Listagem de obrigações (não é soma): a fatura aparece pela conta consolidada quando
-        // existe; as compras "Em fatura" ficam de fora, então nada é listado duas vezes.
-        var contasPagar = await dbContext.ContasPagar.AsNoTracking()
-            .Where(c => c.StatusContaId != StatusConta.LiquidadaId &&
-                        c.StatusContaId != StatusConta.CanceladaId &&
-                        c.StatusContaId != StatusConta.EmFaturaId &&
-                        c.DataVencimento >= dataInicial && c.DataVencimento <= dataFinal)
-            .OrderBy(c => c.DataVencimento).Take(10)
-            .Select(c => new { c.Id, c.Descricao, PessoaId = c.RecebedorId, c.DataVencimento, c.ValorLiquido, c.StatusContaId })
-            .ToListAsync(cancellationToken);
-
-        var contasReceber = await dbContext.ContasReceber.AsNoTracking()
-            .Where(c => c.StatusContaId != StatusConta.LiquidadaId &&
-                        c.StatusContaId != StatusConta.CanceladaId &&
-                        c.DataVencimento >= dataInicial && c.DataVencimento <= dataFinal)
-            .OrderBy(c => c.DataVencimento).Take(10)
-            .Select(c => new { c.Id, c.Descricao, PessoaId = c.PagadorId, c.DataVencimento, c.ValorLiquido, c.StatusContaId })
-            .ToListAsync(cancellationToken);
-
-        var pessoas = await db.CarregarPessoasAsync(
-            contasPagar.Select(c => c.PessoaId).Concat(contasReceber.Select(c => c.PessoaId)).Distinct().ToArray(),
-            cancellationToken);
-
-        return contasPagar
-            .Select(c => MapearContaResumo(c.Id, "ContaPagar", c.Descricao, c.PessoaId, c.DataVencimento, c.ValorLiquido, c.StatusContaId, pessoas))
-            .Concat(contasReceber.Select(c => MapearContaResumo(c.Id, "ContaReceber", c.Descricao, c.PessoaId, c.DataVencimento, c.ValorLiquido, c.StatusContaId, pessoas)))
-            .OrderBy(c => c.DataVencimento).Take(10).ToList();
+        var pessoaNome = p.PessoaNome ?? (p.PessoaId.HasValue ? pessoas.GetValueOrDefault(p.PessoaId.Value, string.Empty) : string.Empty);
+        return vencida
+            ? new DashboardContaResumoResponse(p.Id, p.Tipo, p.Descricao, pessoaNome, p.DataVencimento, p.Saldo, "VENCIDA", "Vencida")
+            : new DashboardContaResumoResponse(p.Id, p.Tipo, p.Descricao, pessoaNome, p.DataVencimento, p.Saldo, p.StatusCodigo, p.StatusNome);
     }
 
     private async Task<IReadOnlyList<DashboardMovimentacaoResumoResponse>> CarregarMovimentacoesRecentesAsync(
@@ -170,14 +234,5 @@ public sealed class DashboardResumoService(IAppDbContext dbContext, DashboardDbH
             DashboardHelpers.MapearNaturezaMovimentacao(m.Natureza),
             m.Valor, DashboardHelpers.TruncarObservacao(m.Observacao),
             m.ContaPagarId, m.ContaReceberId, m.FaturaCartaoId)).ToList();
-    }
-
-    private static DashboardContaResumoResponse MapearContaResumo(
-        Guid id, string tipo, string descricao, Guid pessoaId,
-        DateOnly dataVencimento, decimal valor, Guid statusId,
-        IReadOnlyDictionary<Guid, string> pessoas)
-    {
-        var status = DashboardHelpers.StatusContasLookup.GetValueOrDefault(statusId, new StatusContaInfo(string.Empty, string.Empty));
-        return new DashboardContaResumoResponse(id, tipo, descricao, pessoas.GetValueOrDefault(pessoaId, string.Empty), dataVencimento, valor, status.Codigo, status.Nome);
     }
 }

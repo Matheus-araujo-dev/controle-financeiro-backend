@@ -25,7 +25,7 @@ public sealed record CartaoInfo(Guid Id, string Nome, int DiaFechamentoFatura, i
 /// e conta bancária, sempre consultando o cadastro e o histórico antes de
 /// perguntar.
 /// </summary>
-public sealed class PlanejadorLancamento(ResolucaoCampos campos, IAppDbContext db)
+public sealed partial class PlanejadorLancamento(ResolucaoCampos campos, IAppDbContext db)
 {
     public ResolucaoCampos Campos => campos;
 
@@ -91,6 +91,13 @@ public sealed class PlanejadorLancamento(ResolucaoCampos campos, IAppDbContext d
                 plano.Pendente(campo, $"'{termo}' corresponde a mais de uma pessoa. Qual delas?",
                     ResolucaoCampos.Opcoes(resultado.Candidatos));
                 return null;
+
+            case StatusResolucao.Inativa:
+                plano.Pendente(campo,
+                    $"A pessoa '{resultado.Item?.Nome ?? termo}' está inativa e não pode ser usada em lançamentos. " +
+                    "Reative-a no cadastro ou escolha outra pessoa ativa.",
+                    ResolucaoCampos.Opcoes(resultado.Candidatos));
+                return null;
         }
 
         var cadastrar = dados.Booleano(CampoCadastrar(campo)) == true;
@@ -133,7 +140,10 @@ public sealed class PlanejadorLancamento(ResolucaoCampos campos, IAppDbContext d
                 : null;
             if (membro is null)
             {
-                plano.Pendente(campo, $"'{termo}' não é um membro da família. Escolha um membro.", opcoes);
+                plano.Pendente(campo, resultado.Status == StatusResolucao.Inativa
+                    ? $"A pessoa '{resultado.Item?.Nome ?? termo}' está inativa e não pode ser usada em lançamentos. " +
+                      "Reative-a no cadastro ou escolha um membro ativo."
+                    : $"'{termo}' não é um membro da família. Escolha um membro.", opcoes);
                 return null;
             }
 

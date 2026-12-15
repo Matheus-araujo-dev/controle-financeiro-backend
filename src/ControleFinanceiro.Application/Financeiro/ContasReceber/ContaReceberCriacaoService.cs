@@ -139,9 +139,12 @@ public sealed class ContaReceberCriacaoService(
         // Validate remaining pagadores
         for (var i = 1; i < pagadoresIds.Length; i++)
         {
-            _ = await dbContext.Pessoas.AsNoTracking()
+            var pagadorAdicional = await dbContext.Pessoas.AsNoTracking()
                 .SingleOrDefaultAsync(x => x.Id == pagadoresIds[i], cancellationToken)
                 ?? throw ValidationExceptionFactory.Create("PagadoresAdicionaisIds", $"Pagador {i + 1} não encontrado.");
+            if (!pagadorAdicional.Ativo)
+                throw ValidationExceptionFactory.Create("PagadoresAdicionaisIds",
+                    $"A pessoa '{pagadorAdicional.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
         }
 
         // INT-30: componentes distribuídos em centavos por pagador e rateio proporcional ao líquido

@@ -153,4 +153,57 @@ public sealed class FaturaCartaoTests
         action.Should().Throw<InvalidOperationException>()
             .WithMessage("*fechadas*");
     }
+
+    private static FaturaCartao NovaFatura(decimal soma = 0m) => FaturaCartao.Criar(
+        Guid.NewGuid(), "2026-04", new DateOnly(2026, 4, 10), new DateOnly(2026, 4, 20), soma, null);
+
+    [Fact]
+    public void InformarValorDocumento_PassaASerOValorDaFatura_EAsomaDosItensFicaComoConferido()
+    {
+        var fatura = NovaFatura(120m);
+
+        fatura.InformarValorDocumento(4000.005m).Should().BeTrue();
+
+        fatura.ValorDocumento.Should().Be(4000.01m);
+        fatura.ValorTotal.Should().Be(4000.01m);
+        fatura.ValorConferido.Should().Be(120m);
+        fatura.DiferencaConferencia.Should().Be(3880.01m);
+        fatura.InformarValorDocumento(4000.01m).Should().BeFalse("o valor já era esse");
+
+        fatura.RecalcularTotal([100m, 50m]);
+        (fatura.ValorTotal, fatura.ValorConferido).Should().Be((4000.01m, 150m));
+    }
+
+    [Fact]
+    public void SemValorDocumento_OValorEASomaDosItens()
+    {
+        var fatura = NovaFatura();
+
+        fatura.RecalcularTotal([10m, -2.5m]);
+
+        fatura.ValorDocumento.Should().BeNull();
+        (fatura.ValorTotal, fatura.ValorConferido, fatura.DiferencaConferencia).Should().Be((7.5m, 7.5m, 0m));
+    }
+
+    [Fact]
+    public void FaturaPaga_NaoMudaComValorDocumentoNemComRecalculo()
+    {
+        var fatura = NovaFatura(200m);
+        fatura.Pagar(new DateOnly(2026, 4, 20), Guid.NewGuid(), null);
+
+        fatura.InformarValorDocumento(999m).Should().BeFalse();
+        fatura.RecalcularTotal([1m]);
+
+        (fatura.ValorTotal, fatura.ValorConferido, fatura.ValorDocumento).Should().Be((200m, 200m, (decimal?)null));
+    }
+
+    [Fact]
+    public void FaturaFechada_AceitaOValorDocumento()
+    {
+        var fatura = NovaFatura(10m);
+        fatura.Fechar();
+
+        fatura.InformarValorDocumento(55m).Should().BeTrue();
+        fatura.ValorTotal.Should().Be(55m);
+    }
 }

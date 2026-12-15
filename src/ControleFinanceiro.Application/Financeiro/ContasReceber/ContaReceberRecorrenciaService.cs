@@ -98,7 +98,15 @@ public sealed class ContaReceberRecorrenciaService(
             && request.Observacao == conta.Observacao;
         if (!somenteVinculoRecorrencia)
             ContaReceberSharedHelper.AtualizarContaExistente(conta, request);
-        if (regraRecorrenciaCriadaId.HasValue) conta.VincularRecorrencia(regraRecorrenciaCriadaId.Value);
+        if (regraRecorrenciaCriadaId.HasValue)
+        {
+            // VincularRecorrencia barra conta liquidada (GarantirEditavel); no vínculo
+            // sem edição de campos, o caminho é o VincularRecorrenciaSemEditar.
+            if (somenteVinculoRecorrencia)
+                conta.VincularRecorrenciaSemEditar(regraRecorrenciaCriadaId.Value);
+            else
+                conta.VincularRecorrencia(regraRecorrenciaCriadaId.Value);
+        }
 
         if (!somenteVinculoRecorrencia)
             await helper.SincronizarRateiosContaAsync(conta, cancellationToken);

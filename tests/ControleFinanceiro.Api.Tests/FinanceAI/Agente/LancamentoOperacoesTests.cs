@@ -498,6 +498,44 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
         }
     }
 
+    [Fact]
+    public async Task Alterar_DespesaLiquidada_SomenteRecorrencia_DeveVincularRegra()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var vencimento = new DateOnly(Hoje.Year, Hoje.Month, 1);
+            var criado = await ConfirmarAsync(scope.ServiceProvider, "criar_lancamento", new
+            {
+                descricao = "Plano pet já pago",
+                valor = 200,
+                recebedor = "Fornecedor Fase 3",
+                categoria = "Administrativo",
+                formaPagamento = "Pix manual",
+                pago = true,
+                data = vencimento.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                vencimento = vencimento.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            });
+            var id = criado["resultado"]!["id"]!.GetValue<string>();
+
+            var args = new { id, tipo = "pagar", recorrente = true, recorrenciaDiaVencimento = 1 };
+            var resumo = await ChamarAsync(scope.ServiceProvider, "alterar_lancamento", args);
+            resumo["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao", resumo.ToJsonString());
+            resumo["resumo"]!.GetValue<string>().Should().Contain("Recorrência: mensal, todo dia 1, sem data fim");
+
+            var concluido = await ConfirmarAsync(scope.ServiceProvider, "alterar_lancamento", args);
+            concluido["resultado"]!["recorrencia"]!["ativa"]!.GetValue<bool>().Should().BeTrue();
+
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var conta = await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == Guid.Parse(id));
+            conta.RegraRecorrenciaId.Should().NotBeNull();
+            conta.StatusContaId.Should().Be(StatusConta.LiquidadaId);
+            var regra = await db.RegrasRecorrencia.AsNoTracking().SingleAsync(r => r.Id == conta.RegraRecorrenciaId);
+            regra.DataInicio.Should().Be(vencimento.AddMonths(1));
+            regra.DataFim.Should().BeNull();
+        }
+    }
+
     [Theory]
     [InlineData("Conta de luz", "luz")]
     [InlineData("Pagamento da conta de água", "agua")]

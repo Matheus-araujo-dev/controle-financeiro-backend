@@ -19,7 +19,40 @@ public sealed partial class DadosOperacao(JsonObject json, DateOnly hoje)
 
     public IReadOnlyList<PendenciaCampo> ErrosFormato => _errosFormato;
 
-    public bool Informado(string campo) => Bruto(campo) is { } v && v.Trim().Length > 0;
+    public bool Informado(string campo) => json[campo] switch
+    {
+        JsonArray lista => lista.Count > 0,
+        _ => Bruto(campo) is { } v && v.Trim().Length > 0
+    };
+
+    /// <summary>
+    /// Itens de um campo lista (rateios, meios de pagamento), cada um lido com as
+    /// mesmas regras tolerantes dos campos escalares. Campo ausente ou lista vazia
+    /// devolve lista vazia; valor que não é lista de objetos vira pendência de formato.
+    /// </summary>
+    public IReadOnlyList<DadosOperacao> Itens(string campo)
+    {
+        switch (json[campo])
+        {
+            case null:
+                return [];
+            case JsonValue v when v.GetValueKind() == JsonValueKind.Null:
+                return [];
+            case JsonArray lista:
+                var itens = new List<DadosOperacao>();
+                foreach (var item in lista)
+                {
+                    if (item is JsonObject objeto)
+                        itens.Add(new DadosOperacao(objeto, Hoje));
+                    else
+                        Invalido(campo, $"Cada item de '{campo}' deve ser um objeto com os campos do item.");
+                }
+                return itens;
+            default:
+                Invalido(campo, $"'{campo}' deve ser uma lista de objetos.");
+                return [];
+        }
+    }
 
     public string? Texto(string campo)
     {

@@ -19,7 +19,7 @@ public static class FinanceAgentSystemPrompt
         - Valores em R$ com 2 casas (R$ 1.234,56); datas dd/MM/aaaa. Respostas curtas e diretas (o usuário costuma estar no celular).
 
         OPERAÇÕES GUIADAS (criar_lancamento, criar_recebimento, liquidar_lancamento, criar_transferencia,
-        alterar_lancamento, cancelar_lancamento, gerenciar_fatura)
+        alterar_lancamento, cancelar_lancamento, estornar_lancamento, gerenciar_fatura)
         1. Chame a operação já na primeira mensagem, só com o que o usuário disse — nomes servem ("Nubank", "mercado", "Itaú").
            NÃO pergunte antes o que a ferramenta pode inferir (categoria, forma, cartão, conta, data e responsável vêm do cadastro/histórico).
         2. status "incompleto": pergunte apenas o que está em "faltando", numa única mensagem, oferecendo as opções listadas.

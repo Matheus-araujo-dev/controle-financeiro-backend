@@ -2,7 +2,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Api.Tests.Infrastructure;
+using ControleFinanceiro.Application.FinanceAI;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.FinanceAI.Tools;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace ControleFinanceiro.Api.Tests.FinanceAI.Agente;
 
@@ -12,13 +16,25 @@ namespace ControleFinanceiro.Api.Tests.FinanceAI.Agente;
 /// </summary>
 public sealed class Lote5AnexosTests(CustomWebApplicationFactory factory) : AgenteTestBase(factory)
 {
+    // Baixar devolve arquivo gerado: o contexto precisa do IAgentFileService,
+    // como o chat/MCP montam (AgenteTestBase.Contexto não o inclui).
+    private async Task<JsonObject> ChamarComArquivosAsync(IServiceProvider services, string ferramenta, object argumentos)
+    {
+        var tool = services.GetServices<IFinanceTool>().Single(t => t.Name == ferramenta);
+        var executor = services.GetRequiredService<IExecutorFerramentas>();
+        var entrada = argumentos as string ?? JsonSerializer.Serialize(argumentos);
+        var contexto = Contexto() with { FileService = services.GetRequiredService<IAgentFileService>() };
+        var resultado = await executor.ExecutarAsync(tool, entrada, contexto, CancellationToken.None);
+        return JsonNode.Parse(resultado.Saida)!.AsObject();
+    }
+
     private async Task<JsonObject> ConfirmarGenericoAsync(IServiceProvider services, string ferramenta, object argumentos)
     {
-        var resumo = await ChamarAsync(services, ferramenta, argumentos);
+        var resumo = await ChamarComArquivosAsync(services, ferramenta, argumentos);
         Status(resumo).Should().Be("aguardando_confirmacao", resumo.ToJsonString());
         var comCodigo = JsonSerializer.SerializeToNode(argumentos)!.AsObject();
         comCodigo["confirmacao"] = resumo["confirmacao"]!.GetValue<string>();
-        return await ChamarAsync(services, ferramenta, comCodigo.ToJsonString());
+        return await ChamarComArquivosAsync(services, ferramenta, comCodigo.ToJsonString());
     }
 
     [Fact]

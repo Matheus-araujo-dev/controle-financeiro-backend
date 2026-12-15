@@ -21,6 +21,9 @@ public sealed class PessoaChavePixConfiguration : IEntityTypeConfiguration<Pesso
             .HasMaxLength(120)
             .IsRequired();
 
+        builder.Property(x => x.Padrao)
+            .IsRequired();
+
         builder.HasIndex(x => new { x.PessoaId, x.Tipo, x.Chave })
             .IsUnique();
     }

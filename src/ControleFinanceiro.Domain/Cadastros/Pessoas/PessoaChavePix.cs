@@ -14,6 +14,9 @@ public sealed class PessoaChavePix : Entity
 
     public string Chave { get; private set; } = string.Empty;
 
+    /// <summary>Chave usada como código de pagamento das contas sem código próprio.</summary>
+    public bool Padrao { get; private set; }
+
     public static PessoaChavePix Criar(Guid pessoaId, ChavePixPlano plano)
     {
         if (pessoaId == Guid.Empty)
@@ -34,5 +37,6 @@ public sealed class PessoaChavePix : Entity
     {
         Tipo = plano.Tipo;
         Chave = plano.Chave;
+        Padrao = plano.Padrao;
     }
 }

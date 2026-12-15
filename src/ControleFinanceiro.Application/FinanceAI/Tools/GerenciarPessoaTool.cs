@@ -33,7 +33,7 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
             "ehRecebedor":               { "type": "boolean", "description": "Se recebe pagamentos, como fornecedor ou loja (padrão: true)" },
             "contaGerencialDespesaId":   { "type": "string",  "description": "Categoria padrão de despesa (opcional; null limpa na atualização)" },
             "contaGerencialReceitaId":   { "type": "string",  "description": "Categoria padrão de receita (opcional; null limpa na atualização)" },
-            "chavesPix":                 { "type": "array", "items": { "type": "object", "properties": { "tipo": { "type": "string", "enum": ["cpfCnpj", "email", "telefone", "aleatoria"], "description": "Tipo da chave" }, "chave": { "type": "string", "description": "A chave Pix" } }, "required": ["tipo", "chave"] }, "description": "Chaves Pix da pessoa, como na tela. Na atualização substitui a lista inteira ([] ou null remove todas; omitir mantém as atuais)." }
+            "chavesPix":                 { "type": "array", "items": { "type": "object", "properties": { "tipo": { "type": "string", "enum": ["cpfCnpj", "email", "telefone", "aleatoria"], "description": "Tipo da chave" }, "chave": { "type": "string", "description": "A chave Pix" }, "padrao": { "type": "boolean", "description": "true para a chave padrão (no máximo uma): vira o código de pagamento das contas a pagar deste recebedor sem código próprio. Com uma chave só, ela já é a padrão." } }, "required": ["tipo", "chave"] }, "description": "Chaves Pix da pessoa, como na tela. Na atualização substitui a lista inteira ([] ou null remove todas; omitir mantém as atuais)." }
           },
           "required": ["acao"]
         }
@@ -93,7 +93,7 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
             args.OuAtual("email", atual.Email, () => args.Texto("email")),
             args.OuAtual("telefone", atual.Telefone, () => args.Texto("telefone")),
             args.OuAtual("observacao", atual.Observacao, () => args.Texto("observacao")),
-            LerChavesPix(args) ?? atual.ChavesPix.Select(c => new PessoaChavePixRequest(c.Tipo, c.Chave)).ToArray(),
+            LerChavesPix(args) ?? atual.ChavesPix.Select(c => new PessoaChavePixRequest(c.Tipo, c.Chave, c.Padrao)).ToArray(),
             args.Booleano("ehPagador") ?? atual.EhPagador,
             args.Booleano("ehRecebedor") ?? atual.EhRecebedor,
             args.OuAtual("contaGerencialDespesaId", atual.ContaGerencialDespesaId, () => args.Id("contaGerencialDespesaId")),
@@ -157,7 +157,8 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
                 _ => throw ValidationExceptionFactory.Create("chavesPix",
                     $"'{tipoTexto}' não é um tipo de chave Pix válido. Use: cpfCnpj, email, telefone ou aleatoria.")
             };
-            chaves.Add(new PessoaChavePixRequest(tipo, chave));
+            var padrao = objeto["padrao"] is JsonValue valorPadrao && valorPadrao.TryGetValue<bool>(out var marcado) && marcado;
+            chaves.Add(new PessoaChavePixRequest(tipo, chave, padrao));
         }
 
         return chaves.ToArray();
@@ -167,7 +168,7 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, IClock clock) 
         CorrespondenciaTexto.Normalizar(texto ?? string.Empty).Replace(" ", string.Empty, StringComparison.Ordinal);
 
     private static object DescreverChavesPix(PessoaDetalheResponse pessoa) =>
-        pessoa.ChavesPix.Select(c => new { tipo = c.Tipo.ToString(), chave = c.Chave }).ToArray();
+        pessoa.ChavesPix.Select(c => new { tipo = c.Tipo.ToString(), chave = c.Chave, padrao = c.Padrao }).ToArray();
     private async Task<string> DefinirAtivacaoAsync(ArgumentosFerramenta args, bool ativo, CancellationToken ct)
     {
         var pessoa = await pessoas.DefinirAtivacaoAsync(args.IdObrigatorio("pessoaId"), ativo, ct);

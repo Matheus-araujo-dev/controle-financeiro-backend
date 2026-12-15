@@ -19,13 +19,14 @@ public sealed class GerenciarRecorrenciaTool(
     IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_recorrencia";
-    public string Description => "Gerencia regras de recorrência: pausar, retomar, encerrar (com dataFim escolhível; sem dataFim encerra hoje), gerar_ocorrencias (de uma regra até ateData, ou de todas as regras até o horizonte da família quando recorrenciaId é omitido) e configurar_horizonte (mesesAFrente 1-24 ou gerarTodas, como na tela; aumentar gera as ocorrências que faltam). Apenas administradores. O horizonte atual vem em listar_recorrencias.";
+    public string Description => "Gerencia regras de recorrência: pausar, retomar, encerrar (com dataFim escolhível; sem dataFim encerra hoje), gerar_ocorrencias (de uma regra até ateData, ou de todas as regras até o horizonte da família quando recorrenciaId é omitido) configurar_horizonte (mesesAFrente 1-24 ou gerarTodas, como na tela; aumentar gera as ocorrências que faltam) e definir_codigos_pagamento (recorrência a pagar: códigos Pix/boleto por competência aaaa-mm; a ocorrência em aberto já gerada do mês recebe o código e as próximas nascem com ele; código vazio remove). Apenas administradores. O horizonte atual vem em listar_recorrencias.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
-            "acao":          { "type": "string", "enum": ["pausar", "retomar", "encerrar", "gerar_ocorrencias", "configurar_horizonte"], "description": "Ação a executar" },
-            "recorrenciaId": { "type": "string", "description": "ID da regra de recorrência (obrigatório para pausar/retomar/encerrar; opcional em gerar_ocorrencias)" },
+            "acao":          { "type": "string", "enum": ["pausar", "retomar", "encerrar", "gerar_ocorrencias", "configurar_horizonte", "definir_codigos_pagamento"], "description": "Ação a executar" },
+            "recorrenciaId": { "type": "string", "description": "ID da regra de recorrência (obrigatório para pausar/retomar/encerrar/definir_codigos_pagamento; opcional em gerar_ocorrencias)" },
+            "codigosPorCompetencia": { "type": "array", "items": { "type": "object", "properties": { "competencia": { "type": "string", "description": "Mês aaaa-mm" }, "codigo": { "type": "string", "description": "Pix copia e cola, chave Pix ou linha digitável; vazio remove" } }, "required": ["competencia"] }, "description": "definir_codigos_pagamento: códigos por competência" },
             "dataFim":       { "type": "string", "description": "Encerrar: última data da regra YYYY-MM-DD (opcional; omitido encerra hoje). Ocorrências não liquidadas depois dela são canceladas." },
             "ateData":       { "type": "string", "description": "Gerar ocorrências: gerar até esta data YYYY-MM-DD (obrigatório com recorrenciaId; sem recorrenciaId vale o horizonte da família)" },
             "mesesAFrente":  { "type": "integer", "description": "Configurar horizonte: meses à frente materializados (1-24, padrão 6)" },
@@ -45,7 +46,8 @@ public sealed class GerenciarRecorrenciaTool(
             "encerrar" => await EncerrarAsync(args, cancellationToken),
             "gerar_ocorrencias" => await GerarOcorrenciasAsync(args, cancellationToken),
             "configurar_horizonte" => await ConfigurarHorizonteAsync(args, context, cancellationToken),
-            _ => RespostaFerramenta.AcaoInvalida("pausar", "retomar", "encerrar", "gerar_ocorrencias", "configurar_horizonte")
+            "definir_codigos_pagamento" => await DefinirCodigosPagamentoAsync(args, cancellationToken),
+            _ => RespostaFerramenta.AcaoInvalida("pausar", "retomar", "encerrar", "gerar_ocorrencias", "configurar_horizonte", "definir_codigos_pagamento")
         };
     }
 
@@ -134,6 +136,45 @@ public sealed class GerenciarRecorrenciaTool(
                 horizonteAte = nova.HorizonteAte.ToString("yyyy-MM-dd"),
                 limiteGeracaoManualAte = nova.LimiteGeracaoManualAte.ToString("yyyy-MM-dd"),
                 ocorrenciasGeradas = nova.OcorrenciasGeradas
+            });
+    }
+
+    private async Task<string> DefinirCodigosPagamentoAsync(ArgumentosFerramenta args, CancellationToken ct)
+    {
+        var id = args.IdObrigatorio("recorrenciaId");
+        var lista = args.Lista("codigosPorCompetencia");
+        if (lista is null || lista.Count == 0)
+            throw Common.Validation.ValidationExceptionFactory.Create(
+                "codigosPorCompetencia", "Informe codigosPorCompetencia: lista de { competencia: 'aaaa-mm', codigo }.");
+        var itens = new List<CodigoPagamentoCompetenciaRequest>();
+        foreach (var item in lista)
+        {
+            if (item is not System.Text.Json.Nodes.JsonObject objeto
+                || objeto["competencia"] is not System.Text.Json.Nodes.JsonValue competencia
+                || !competencia.TryGetValue<string>(out var textoCompetencia))
+                throw Common.Validation.ValidationExceptionFactory.Create(
+                    "codigosPorCompetencia", "Cada item deve ser { competencia: 'aaaa-mm', codigo }.");
+            var codigo = objeto["codigo"] is System.Text.Json.Nodes.JsonValue valor && valor.TryGetValue<string>(out var texto) ? texto : null;
+            itens.Add(new CodigoPagamentoCompetenciaRequest(textoCompetencia, codigo));
+        }
+
+        var resultado = await recorrencias.DefinirCodigosPagamentoAsync(id, new DefinirCodigosPagamentoRecorrenciaRequest(itens), ct);
+        return RespostaFerramenta.Sucesso(
+            $"Códigos de pagamento salvos para {itens.Count} competência(s); {resultado.OcorrenciasAtualizadas} ocorrência(s) em aberto atualizada(s).",
+            new
+            {
+                recorrenciaId = id,
+                ocorrenciasAtualizadas = resultado.OcorrenciasAtualizadas,
+                competencias = resultado.Itens.Select(x => new
+                {
+                    competencia = x.Competencia,
+                    codigo = x.Codigo,
+                    tipo = x.Tipo,
+                    contaId = x.ContaId,
+                    vencimento = x.DataVencimento?.ToString("yyyy-MM-dd"),
+                    valor = x.Valor,
+                    status = x.StatusCodigo
+                })
             });
     }
 }

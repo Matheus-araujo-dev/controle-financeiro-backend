@@ -88,7 +88,9 @@ public sealed record CriarContaPagarRequest(
     IReadOnlyList<Guid>? PagadoresAdicionaisIds = null,
     IReadOnlyList<decimal>? ValoresPorPagador = null,
     /// <summary>Com 2+ pessoas: uma conta por pessoa (padrão) ou uma conta única com cotas.</summary>
-    ModoDivisaoConta? ModoDivisao = null);
+    ModoDivisaoConta? ModoDivisao = null,
+    /// <summary>Pix copia-e-cola, chave Pix ou linha digitável/código de barras do boleto (tipo detectado e normalizado).</summary>
+    string? CodigoPagamento = null);
 
 public sealed record AtualizarContaPagarRequest(
     Guid Id,
@@ -116,7 +118,9 @@ public sealed record AtualizarContaPagarRequest(
     /// <summary>Leva descrição, vencimento e valores para a conta vinculada, na mesma transação.</summary>
     bool PropagarParaVinculada = false,
     /// <summary>Cotas da conta única: null não altera, 2+ substitui (soma = valor líquido), vazia remove a divisão.</summary>
-    IReadOnlyCollection<ParticipanteContaRequest>? Participantes = null);
+    IReadOnlyCollection<ParticipanteContaRequest>? Participantes = null,
+    /// <summary>Código de pagamento: null mantém o atual, vazio remove, preenchido substitui.</summary>
+    string? CodigoPagamento = null);
 
 public sealed record LiquidarContaPagarRequest(
     decimal ValorLiquidacao,
@@ -164,7 +168,9 @@ public sealed record ContaPagarResumoResponse(
     /// <summary>Plano que gerou a conta ao adiantar uma parcela.</summary>
     Guid? PlanoId = null,
     /// <summary>Cotas da conta única dividida (vazio quando a conta não é dividida).</summary>
-    IReadOnlyCollection<ParticipanteContaResponse>? Participantes = null)
+    IReadOnlyCollection<ParticipanteContaResponse>? Participantes = null,
+    /// <summary>Código de pagamento da conta e o código efetivo (da conta ou a chave Pix padrão do recebedor).</summary>
+    CodigoPagamentoResponse? Pagamento = null)
 {
     public IReadOnlyCollection<ParticipanteContaResponse> Participantes { get; init; } = Participantes ?? [];
 }
@@ -234,7 +240,9 @@ public sealed record ContaPagarDetalheResponse(
     GrupoReembolsoInfo? GrupoReembolso = null,
     GrupoPagadoresInfo? GrupoPagadores = null,
     /// <summary>Cotas da conta única dividida (vazio quando a conta não é dividida).</summary>
-    IReadOnlyCollection<ParticipanteContaResponse>? Participantes = null)
+    IReadOnlyCollection<ParticipanteContaResponse>? Participantes = null,
+    /// <summary>Código de pagamento da conta e o código efetivo (da conta ou a chave Pix padrão do recebedor).</summary>
+    CodigoPagamentoResponse? Pagamento = null)
 {
     public IReadOnlyCollection<ParticipanteContaResponse> Participantes { get; init; } = Participantes ?? [];
 }

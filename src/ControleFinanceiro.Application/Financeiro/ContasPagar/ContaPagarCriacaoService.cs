@@ -60,6 +60,29 @@ public sealed class ContaPagarCriacaoService(
             cancellationToken,
             request);
 
+    /// <summary>
+    /// Grava o código de pagamento. Chave Pix vale para todas as contas criadas; Pix copia-e-cola
+    /// e boleto identificam um pagamento só, então ficam apenas na primeira parcela de cada pagador.
+    /// </summary>
+    private void AplicarCodigoPagamento(IEnumerable<ContaPagar> contas, string? codigoInformado)
+    {
+        CodigoPagamento? codigo;
+        try
+        {
+            codigo = CodigoPagamentoContaHelper.Interpretar(codigoInformado);
+        }
+        catch (ArgumentException ex)
+        {
+            throw helper.CriarErroValidacao("CodigoPagamento", ex.Message.Split(" (Parameter", 2)[0]);
+        }
+        if (codigo is null) return;
+        foreach (var conta in contas)
+        {
+            if (codigo.Tipo == TipoCodigoPagamento.ChavePix || conta.NumeroParcela <= 1)
+                conta.DefinirCodigoPagamento(codigo);
+        }
+    }
+
     private async Task<ContaPagarDetalheResponse> CriarNaTransacaoAsync(
         CriarContaPagarRequest request, OrigemLancamento origem, CancellationToken cancellationToken)
     {
@@ -128,6 +151,7 @@ public sealed class ContaPagarCriacaoService(
                 request.Observacao, StatusConta.PendenteId, regra is not null, regra?.Id,
                 origem, rateios, DataReferencia.Hoje(clock));
 
+        AplicarCodigoPagamento(contas, request.CodigoPagamento);
         dbContext.ContasPagar.AddRange(contas);
         dbContext.RateiosContaGerencial.AddRange(contas.SelectMany(x => x.Rateios));
         if (cotas is not null)
@@ -234,6 +258,7 @@ public sealed class ContaPagarCriacaoService(
             throw ValidationExceptionFactory.Create("ValoresPorPagador", ex.Message);
         }
 
+        AplicarCodigoPagamento(todasContas, request.CodigoPagamento);
         dbContext.ContasPagar.AddRange(todasContas);
         dbContext.RateiosContaGerencial.AddRange(todasContas.SelectMany(x => x.Rateios));
 

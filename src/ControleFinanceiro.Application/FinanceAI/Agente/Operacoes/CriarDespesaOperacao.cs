@@ -23,7 +23,8 @@ public sealed class CriarDespesaOperacao(
     ISugestaoLancamentoService sugestoes,
     IAppDbContext db,
     IContaPagarCriacaoService criacao,
-    IAtomicOperation atomico) : IOperacaoAgente
+    IAtomicOperation atomico,
+    Financeiro.Recorrencias.RecorrenciaAppService recorrencias) : IOperacaoAgente
 {
     internal const int TamanhoMaximoDescricao = 200;
     internal const int TamanhoMaximoObservacao = 1000;
@@ -65,9 +66,11 @@ public sealed class CriarDespesaOperacao(
         new("formaPagamentoBaixa", TipoCampo.Referencia, "Forma usada na baixa/pagamento, se diferente da forma do título (ex.: boleto pago via Pix). Como na tela, o lançamento guarda uma forma só: a da baixa."),
         new("contaVinculadaOrigemId", TipoCampo.Texto, "ID da conta a receber de origem à qual esta despesa fica vinculada (conta vinculada/reembolso). Use buscar_contas_a_receber para localizar."),
         new("observacao", TipoCampo.Texto, "Observação livre."),
+        new(CodigoPagamentoOperacao.Campo, TipoCampo.Texto, CodigoPagamentoOperacao.DescricaoCampo),
         new("forcarProximaFatura", TipoCampo.Booleano, "true para lançar na próxima fatura quando a da data da compra já estiver paga/fechada."),
         new(PlanejadorLancamento.CampoCadastrar("recebedor"), TipoCampo.Booleano, "true para cadastrar o recebedor informado como novo fornecedor."),
-        .. RecorrenciaOperacao.Campos
+        .. RecorrenciaOperacao.Campos,
+        CodigoPagamentoOperacao.CampoCodigosPorCompetencia
     ];
 
     public async Task<PlanoOperacao> PlanejarAsync(DadosOperacao dados, ToolContext contexto, CancellationToken cancellationToken)
@@ -247,6 +250,8 @@ public sealed class CriarDespesaOperacao(
             plano.Avisar("Com divisão entre pagadores, o vínculo com a conta de origem fica na conta do primeiro pagador, como na tela.");
 
         var recorrencia = RecorrenciaOperacao.Planejar(plano, dados, forma is { EhCartao: true } ? data : vencimento, parcelas);
+        var codigoPagamento = CodigoPagamentoOperacao.Planejar(plano, dados);
+        var codigosPorCompetencia = CodigoPagamentoOperacao.PlanejarCompetencias(plano, dados, recorrencia is not null);
 
         plano.AdicionarPendencias(dados.ErrosFormato);
         if (!plano.Pronto || recebedor is null || forma is null || valor is null || descricao is null || forcarProximaFatura is null
@@ -282,9 +287,10 @@ public sealed class CriarDespesaOperacao(
             ContaVinculadaOrigemId: contaVinculadaOrigemId,
             PagadoresAdicionaisIds: divisao?.PessoaIds,
             ValoresPorPagador: divisao?.Valores,
-            ModoDivisao: divisao is null ? null : modoDivisao);
+            ModoDivisao: divisao is null ? null : modoDivisao,
+            CodigoPagamento: codigoPagamento);
 
-        plano.Comando = new ComandoDespesa(request, recebedor.Nova ? recebedor.Nome : null);
+        plano.Comando = new ComandoDespesa(request, recebedor.Nova ? recebedor.Nome : null, codigosPorCompetencia);
         return plano;
     }
 
@@ -307,7 +313,13 @@ public sealed class CriarDespesaOperacao(
                 request = request with { RecebedorId = pessoa.Id };
             }
 
-            return await criacao.CriarAsync(request, OrigemLancamento.AgenteIA, cancellationToken);
+            var criada = await criacao.CriarAsync(request, OrigemLancamento.AgenteIA, cancellationToken);
+            if (comando.CodigosPorCompetencia is { Count: > 0 } codigos && criada.Recorrencia is { } regraCriada)
+            {
+                await recorrencias.DefinirCodigosPagamentoAsync(
+                    regraCriada.Id, new DefinirCodigosPagamentoRecorrenciaRequest(codigos), cancellationToken);
+            }
+            return criada;
         }, cancellationToken);
 
         return new
@@ -332,6 +344,7 @@ public sealed class CriarDespesaOperacao(
             liquidada = conta.DataLiquidacao.HasValue,
             dataLiquidacao = conta.DataLiquidacao,
             rateios = conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }),
+            codigoPagamento = CodigoPagamentoOperacao.Descrever(conta.Pagamento),
             modoDivisao = comando.Request.ModoDivisao switch
             {
                 ModoDivisaoConta.ContaUnica => PlanejadorLancamento.ModoUnica,
@@ -348,5 +361,8 @@ public sealed class CriarDespesaOperacao(
         };
     }
 
-    internal sealed record ComandoDespesa(CriarContaPagarRequest Request, string? NovoRecebedor);
+    internal sealed record ComandoDespesa(
+        CriarContaPagarRequest Request,
+        string? NovoRecebedor,
+        IReadOnlyList<CodigoPagamentoCompetenciaRequest>? CodigosPorCompetencia = null);
 }

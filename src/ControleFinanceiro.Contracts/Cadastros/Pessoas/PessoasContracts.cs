@@ -83,11 +83,14 @@ public sealed record AtualizarPessoaRequest(
 
 public sealed record PessoaChavePixRequest(
     PessoaChavePixTipo Tipo,
-    string Chave);
+    string Chave,
+    /// <summary>Chave usada como código de pagamento das contas a pagar sem código próprio (no máximo uma).</summary>
+    bool Padrao = false);
 
 public sealed record PessoaChavePixResponse(
     PessoaChavePixTipo Tipo,
-    string Chave);
+    string Chave,
+    bool Padrao = false);
 
 public sealed record PessoaResumoResponse(
     Guid Id,

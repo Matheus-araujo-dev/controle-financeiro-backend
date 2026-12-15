@@ -1,16 +1,18 @@
 using System.Text.Json;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
+using ControleFinanceiro.Application.Financeiro.ContasPagar;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class BuscarContasAPagarTool(IAppDbContext db, IClock clock) : IFinanceTool
+public sealed class BuscarContasAPagarTool(IAppDbContext db, IClock clock, CodigoPagamentoContaHelper codigosPagamento) : IFinanceTool
 {
     public string Name => "buscar_contas_a_pagar";
-    public string Description => "Lista contas a pagar individuais com detalhes (descrição, valor, vencimento, status, recebedor, responsável, forma, categoria). Use para 'detalhe o que tenho a pagar', 'quais contas vencem essa semana', 'liste minhas contas a pagar'. Filtros ricos como na tela (busca, pessoa, responsável, forma, categoria, cartão, documento, datas de vencimento/emissão, faixa de valor, recorrente, status) e paginação (pagina/limite até 1000) para enumerar o período inteiro.";
+    public string Description => "Lista contas a pagar individuais com detalhes (descrição, valor, vencimento, status, recebedor, responsável, forma, categoria, código de pagamento Pix/boleto — o da conta ou a chave Pix padrão do recebedor). Use para 'detalhe o que tenho a pagar', 'quais contas vencem essa semana', 'liste minhas contas a pagar'. Filtros ricos como na tela (busca, pessoa, responsável, forma, categoria, cartão, documento, datas de vencimento/emissão, faixa de valor, recorrente, status) e paginação (pagina/limite até 1000) para enumerar o período inteiro.";
     public string InputSchema => """
         {
           "type": "object",
@@ -109,6 +111,13 @@ public sealed class BuscarContasAPagarTool(IAppDbContext db, IClock clock) : IFi
                 ehRecorrente = x.cp.EhRecorrente
             })
             .ToListAsync(cancellationToken);
+        var codigos = await codigosPagamento.CarregarAsync(contas.Select(x => x.id).ToArray(), cancellationToken);
+        var contasComCodigo = contas.Select(x => new
+        {
+            x.id, x.descricao, x.valor, x.vencimento, x.emissao, x.status, x.recebedor, x.pagador,
+            x.formaPagamento, x.cartao, x.numeroDocumento, x.parcela, x.ehRecorrente,
+            codigoPagamento = CodigoPagamentoOperacao.Descrever(codigos.GetValueOrDefault(x.id))
+        }).ToList();
 
         return JsonSerializer.Serialize(new
         {
@@ -120,7 +129,7 @@ public sealed class BuscarContasAPagarTool(IAppDbContext db, IClock clock) : IFi
             totalPaginas = f.TotalPaginas(total),
             temProximaPagina = f.Pagina < f.TotalPaginas(total),
             totalValor,
-            contas
+            contas = contasComCodigo
         });
     }
 }

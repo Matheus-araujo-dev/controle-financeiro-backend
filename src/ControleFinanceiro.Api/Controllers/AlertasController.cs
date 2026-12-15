@@ -17,8 +17,61 @@ namespace ControleFinanceiro.Api.Controllers;
 [Route("api/v1/alertas")]
 public sealed class AlertasController(
     NotificacaoAppService notificacoes,
+    PreferenciasAlertaAppService preferencias,
     IPushAlertaService pushService) : ApiControllerBase
 {
+    // ── Alertas configuráveis (por tipo, canais, antecedências e horários) ──
+
+    [HttpGet("preferencias")]
+    [RequireFamiliaId]
+    [ProducesResponseType(typeof(PreferenciasAlertaResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PreferenciasAlertaResponse>> ObterPreferencias(CancellationToken cancellationToken) =>
+        Ok(await preferencias.ObterAsync(cancellationToken));
+
+    [HttpPut("preferencias")]
+    [RequireFamiliaId]
+    [ProducesResponseType(typeof(PreferenciasAlertaResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<PreferenciasAlertaResponse>> SalvarPreferencias(
+        [FromBody] SalvarPreferenciasAlertaRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await preferencias.SalvarAsync(request, cancellationToken));
+
+    /// <summary>Alertas vigentes para a tela inicial (tipos com o canal "tela", sem os dispensados).</summary>
+    [HttpGet("ativos")]
+    [RequireFamiliaId]
+    [ProducesResponseType(typeof(List<AlertaAtivoResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<AlertaAtivoResponse>>> ListarAtivos(CancellationToken cancellationToken) =>
+        Ok(await preferencias.ListarAtivosAsync(cancellationToken));
+
+    [HttpPost("ativos/dispensar")]
+    [RequireFamiliaId]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> DispensarAlerta(
+        [FromBody] DispensarAlertaRequest request,
+        CancellationToken cancellationToken)
+    {
+        await preferencias.DispensarAsync(request, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpGet("recorrencias")]
+    [RequireFamiliaId]
+    [ProducesResponseType(typeof(List<RecorrenciaAvisoResponse>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<RecorrenciaAvisoResponse>>> ListarRecorrencias(CancellationToken cancellationToken) =>
+        Ok(await preferencias.ListarRecorrenciasAsync(cancellationToken));
+
+    [HttpPut("recorrencias/{id:guid}/avisar")]
+    [RequireFamiliaId]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DefinirAvisoRecorrencia(
+        Guid id,
+        [FromBody] DefinirAvisoRecorrenciaRequest request,
+        CancellationToken cancellationToken) =>
+        await preferencias.DefinirAvisoRecorrenciaAsync(id, request.Avisar, cancellationToken) ? NoContent() : NotFoundResponse();
+
     // ── Configuração de notificações (email + push) ──────────────────────────
 
     [HttpGet("configuracao")]

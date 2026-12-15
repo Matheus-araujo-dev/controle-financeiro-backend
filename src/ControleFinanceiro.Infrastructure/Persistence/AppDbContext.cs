@@ -191,6 +191,7 @@ public sealed class AppDbContext(
     public DbSet<AlertaWhatsappEnviado> AlertasWhatsappEnviados => Set<AlertaWhatsappEnviado>();
 
     public DbSet<ConfiguracaoNotificacao> ConfiguracoesNotificacao => Set<ConfiguracaoNotificacao>();
+    public DbSet<PreferenciaAlerta> PreferenciasAlerta => Set<PreferenciaAlerta>();
 
     public DbSet<ConfiguracaoLlm> ConfiguracoesLlm => Set<ConfiguracaoLlm>();
     public DbSet<ConsumoLlmDiario> ConsumosLlmDiarios => Set<ConsumoLlmDiario>();

@@ -5,6 +5,7 @@ using ControleFinanceiro.Api.Tests.Infrastructure;
 using ControleFinanceiro.Application.Common.Alertas;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI;
+using ControleFinanceiro.Application.Notificacoes;
 using ControleFinanceiro.Domain.FinanceAI;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.Domain.Identidade;
@@ -49,8 +50,18 @@ public sealed class AlertasEmailPushServiceTests(CustomWebApplicationFactory fac
 
     // ── Helper ───────────────────────────────────────────────────────────────
 
-    private AlertasEmailPushService CriarServico(IAppDbContext db, FakeEmail email, FakePush push) =>
-        new(db, email, push, NullLogger<AlertasEmailPushService>.Instance, _factory.Services.GetRequiredService<IClock>());
+    private sealed class RelogioFixo(DateTime utc) : IClock
+    {
+        public DateTime UtcNow { get; set; } = utc;
+    }
+
+    /// <summary>Hoje às HH:mm em Brasília (UTC-3), em UTC.</summary>
+    internal static DateTime HojeAs(int hora, int minuto) =>
+        DatasNegocio.Hoje.ToDateTime(new TimeOnly(hora, minuto), DateTimeKind.Utc).AddHours(3);
+
+    private static AlertasEmailPushService CriarServico(IAppDbContext db, FakeEmail email, FakePush push, IClock? relogio = null) =>
+        new(db, email, push, NullLogger<AlertasEmailPushService>.Instance, relogio ?? new RelogioFixo(HojeAs(7, 5)),
+            new AlertasCalculador(db), Options.Create(new AlertasConfiguraveisOptions()));
 
     // ── Testes ───────────────────────────────────────────────────────────────
 
@@ -194,12 +205,13 @@ public sealed class AlertasEmailPushServiceTests(CustomWebApplicationFactory fac
         await servico.ProcessarAsync(CancellationToken.None);
 
         push.Enviados.Should().ContainSingle();
-        push.Enviados[0].Titulo.Should().Contain(vencimento.ToString("dd/MM"));
+        push.Enviados[0].Titulo.Should().Contain("amanhã");
+        push.Enviados[0].Corpo.Should().Contain("Conta Push Test");
         email.Enviados.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task ProcessarAsync_EmailJaEnviadoHoje_NaoEnviaNovamente()
+    public async Task ProcessarAsync_MesmoItemNoMesmoHorario_NaoReenvia_ProximoHorarioEnvia()
     {
         await _factory.ResetDatabaseAsync();
         using var client = _factory.CreateClient();
@@ -248,20 +260,33 @@ public sealed class AlertasEmailPushServiceTests(CustomWebApplicationFactory fac
             pushLimiteCategoria: false);
         db.ConfiguracoesNotificacao.Add(cfg);
 
-        // Pre-registrar o envio de hoje para simular deduplicacao
-        var chave = vencimento.ToString("yyyyMMdd");
-        db.AlertasDigitaisEnviados.Add(
-            AlertaDigitalEnviado.Registrar(usuario.Id, AlertaDigitalEnviado.CanalEmail, AlertaDigitalEnviado.TipoVencimento, chave, hoje));
-
         await db.SaveChangesAsync(CancellationToken.None);
 
         var email = new FakeEmail();
         var push = new FakePush();
-        var servico = CriarServico(db, email, push);
+        var relogio = new RelogioFixo(HojeAs(7, 5));
+        var servico = CriarServico(db, email, push, relogio);
         await servico.ProcessarAsync(CancellationToken.None);
+        email.Enviados.Should().ContainSingle();
 
-        // Nao deve enviar de novo, pois ja ha registro de envio para hoje
-        email.Enviados.Should().BeEmpty();
+        // Mesma janela (07:00), outra execução do job: não reenvia o mesmo item.
+        relogio.UtcNow = HojeAs(7, 35);
+        await servico.ProcessarAsync(CancellationToken.None);
+        email.Enviados.Should().ContainSingle();
+
+        // Fora de qualquer horário: nada.
+        relogio.UtcNow = HojeAs(12, 0);
+        await servico.ProcessarAsync(CancellationToken.None);
+        email.Enviados.Should().ContainSingle();
+
+        // Próximo horário do dia (18:00): novo envio, uma vez só.
+        relogio.UtcNow = HojeAs(18, 1);
+        await servico.ProcessarAsync(CancellationToken.None);
+        await servico.ProcessarAsync(CancellationToken.None);
+        email.Enviados.Should().HaveCount(2);
+
+        db.AlertasDigitaisEnviados.Count(a => a.UsuarioId == usuario.Id && a.Canal == AlertaDigitalEnviado.CanalEmail)
+            .Should().Be(2);
     }
 
     [Fact]

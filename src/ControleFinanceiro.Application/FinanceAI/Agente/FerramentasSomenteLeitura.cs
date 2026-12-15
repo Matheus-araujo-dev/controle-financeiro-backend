@@ -14,6 +14,8 @@ public static class FerramentasSomenteLeitura
         "carregar_contexto",
         "descrever_operacoes",
         "buscar_agenda",
+        "buscar_alertas",
+        "buscar_configuracao_alertas",
         "buscar_anexos",
         "buscar_auditoria",
         "buscar_detalhe",

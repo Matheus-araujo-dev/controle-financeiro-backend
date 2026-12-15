@@ -164,6 +164,9 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, BuscarAgendaTool>();
         services.AddScoped<IFinanceTool, SimularCompraTool>();
         services.AddScoped<IFinanceTool, BuscarFamiliaTool>();
+        services.AddScoped<IFinanceTool, BuscarAlertasTool>();
+        services.AddScoped<IFinanceTool, BuscarConfiguracaoAlertasTool>();
+        services.AddScoped<IFinanceTool, AtualizarConfiguracaoAlertasTool>();
         services.AddScoped<IFinanceTool, GerarGraficoTool>();
         services.AddScoped<IFinanceTool, GerarExcelTool>();
         services.AddScoped<IFinanceTool, GerarPdfTool>();
@@ -183,6 +186,8 @@ public static class DependencyInjection
 
         services.Configure<WhatsappBridgeOptions>(configuration.GetSection(WhatsappBridgeOptions.SectionName));
         services.Configure<AlertasWhatsappOptions>(configuration.GetSection(AlertasWhatsappOptions.SectionName));
+        services.Configure<ControleFinanceiro.Application.Notificacoes.AlertasConfiguraveisOptions>(
+            configuration.GetSection(ControleFinanceiro.Application.Notificacoes.AlertasConfiguraveisOptions.SectionName));
 
         // Alertas email/push
         services.Configure<ResendOptions>(configuration.GetSection(ResendOptions.SectionName));

@@ -1221,6 +1221,20 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<Guid>("FamiliaId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("FusoHorario")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasDefaultValue("America/Sao_Paulo");
+
+                    b.Property<string>("HorariosEnvio")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasDefaultValue("07:00,18:00");
+
                     b.Property<bool>("PushAtivo")
                         .HasColumnType("boolean");
 
@@ -1409,6 +1423,64 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasDatabaseName("IX_muse_llm_solicitacoes_status");
 
                     b.ToTable("muse_llm_solicitacoes", (string)null);
+                });
+
+            modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.PreferenciaAlerta", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AntecedenciasDias")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("Ativo")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("Email")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("FamiliaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Push")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("Tela")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FamiliaId")
+                        .HasDatabaseName("IX_preferencias_alerta_familia");
+
+                    b.HasIndex("UsuarioId", "FamiliaId", "Tipo")
+                        .IsUnique()
+                        .HasDatabaseName("IX_preferencias_alerta_usuario_tipo");
+
+                    b.ToTable("PreferenciasAlerta", (string)null);
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.FinanceAI.PushSubscription", b =>
@@ -2565,6 +2637,11 @@ namespace ControleFinanceiro.Infrastructure.Migrations
 
                     b.Property<bool>("Ativa")
                         .HasColumnType("boolean");
+
+                    b.Property<bool>("Avisar")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("CodigosPagamentoJson")
                         .HasColumnType("text");

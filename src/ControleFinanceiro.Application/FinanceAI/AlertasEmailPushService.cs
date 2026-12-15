@@ -2,270 +2,191 @@ using System.Net;
 using System.Text;
 using ControleFinanceiro.Application.Common.Alertas;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Notificacoes;
 using ControleFinanceiro.Domain.FinanceAI;
-using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace ControleFinanceiro.Application.FinanceAI;
 
+/// <summary>
+/// Envio dos alertas configuráveis por push e e-mail. O job chama a cada poucos minutos; para cada
+/// usuário com configuração de notificação, só envia quando um dos horários dele (no fuso dele)
+/// está vencendo (<see cref="AgendaAlertas"/>). Cada item (conta, fatura, meta) é registrado em
+/// <see cref="AlertaDigitalEnviado"/> por canal, dia e horário: rodar de novo na mesma janela não
+/// reenvia. Limite de categoria segue a regra antiga: um aviso por faixa e competência.
+/// </summary>
 public sealed class AlertasEmailPushService(
     IAppDbContext db,
     IEmailAlertaService email,
     IPushAlertaService push,
     ILogger<AlertasEmailPushService> logger,
-    IClock clock)
+    IClock clock,
+    AlertasCalculador calculador,
+    IOptions<AlertasConfiguraveisOptions> opcoes)
 {
     public async Task ProcessarAsync(CancellationToken cancellationToken)
     {
-        var hoje = DataReferencia.Hoje(clock);
-        logger.LogInformation("Processando alertas email/push para {Hoje}", hoje);
+        var agora = clock.UtcNow;
+        var tolerancia = TimeSpan.FromMinutes(Math.Max(1, opcoes.Value.ToleranciaMinutos));
 
-        await ProcessarVencimentosAsync(hoje, cancellationToken);
-        await ProcessarLimitesCategoriaAsync(hoje, cancellationToken);
-    }
-
-    // ─── Alertas de vencimento ────────────────────────────────────────────────
-
-    private async Task ProcessarVencimentosAsync(DateOnly hoje, CancellationToken ct)
-    {
-        var usuariosEmail = await (
-            from cfg in db.ConfiguracoesNotificacao
-            join u in db.Usuarios on cfg.UsuarioId equals u.Id
-            where cfg.EmailAtivo && cfg.EmailVencimento
-            select new
-            {
-                cfg.UsuarioId,
-                cfg.FamiliaId,
-                cfg.EmailDestinatario,
-                cfg.EmailDiasAntecedencia,
-                u.Nome
-            })
-            .AsNoTracking()
-            .ToListAsync(ct);
-
-        var usuariosPush = await (
-            from cfg in db.ConfiguracoesNotificacao
-            join sub in db.PushSubscriptions on cfg.UsuarioId equals sub.UsuarioId
-            where cfg.PushAtivo && cfg.PushVencimento && sub.Ativo
-            select new
-            {
-                cfg.UsuarioId,
-                cfg.FamiliaId,
-                cfg.PushDiasAntecedencia,
-                sub.Endpoint,
-                sub.P256dh,
-                sub.Auth,
-                SubscriptionId = sub.Id,
-                Subscription = sub
-            })
-            .AsNoTracking()
-            .ToListAsync(ct);
-
-        // Email
-        foreach (var u in usuariosEmail.Where(x => !string.IsNullOrWhiteSpace(x.EmailDestinatario)))
+        var configuracoes = await db.ConfiguracoesNotificacao.AsNoTracking().ToListAsync(cancellationToken);
+        foreach (var cfg in configuracoes)
         {
-            var dataAlvo = hoje.AddDays(u.EmailDiasAntecedencia);
-            var chave = dataAlvo.ToString("yyyyMMdd");
-
-            if (await JaEnviouAsync(u.UsuarioId, AlertaDigitalEnviado.CanalEmail, AlertaDigitalEnviado.TipoVencimento, chave, hoje, ct))
+            var slot = AgendaAlertas.SlotDevido(agora, cfg.FusoHorario, cfg.Horarios, tolerancia);
+            if (slot is null)
                 continue;
 
-            var contas = await BuscarContasVencendoAsync(u.FamiliaId, dataAlvo, ct);
-            if (contas.Count == 0) continue;
-
-            var html = ConstruirHtmlVencimento(contas, dataAlvo, u.EmailDiasAntecedencia);
-            var enviado = await email.EnviarAsync(u.EmailDestinatario!, $"🔔 Vencimento em {dataAlvo:dd/MM/yyyy}", html, ct);
-            if (enviado)
-                await RegistrarEnvioAsync(u.UsuarioId, AlertaDigitalEnviado.CanalEmail, AlertaDigitalEnviado.TipoVencimento, chave, hoje, ct);
-        }
-
-        // Push
-        foreach (var u in usuariosPush)
-        {
-            var dataAlvo = hoje.AddDays(u.PushDiasAntecedencia);
-            var chave = $"{u.SubscriptionId}:{dataAlvo:yyyyMMdd}";
-
-            if (await JaEnviouAsync(u.UsuarioId, AlertaDigitalEnviado.CanalPush, AlertaDigitalEnviado.TipoVencimento, chave, hoje, ct))
-                continue;
-
-            var contas = await BuscarContasVencendoAsync(u.FamiliaId, dataAlvo, ct);
-            if (contas.Count == 0) continue;
-
-            var total = contas.Sum(c => c.ValorLiquido);
-            var diasTexto = u.PushDiasAntecedencia == 1 ? "amanhã" : $"em {u.PushDiasAntecedencia} dias";
-            var corpo = $"{contas.Count} conta(s) vencendo {diasTexto} — Total: R$ {total:N2}";
-
-            // A inscrição real (com o Id gravado), carregada sem rastreamento (LOG-29).
-            var sub = u.Subscription;
-            var resultado = await push.EnviarAsync(sub, $"🔔 Vencimento {dataAlvo:dd/MM}", corpo, ct);
-            await TratarResultadoPushAsync(resultado, u.SubscriptionId, u.UsuarioId, AlertaDigitalEnviado.TipoVencimento, chave, hoje, ct);
+            try
+            {
+                await ProcessarUsuarioAsync(cfg, slot, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Falha ao processar alertas do usuário {UsuarioId}.", cfg.UsuarioId);
+            }
         }
     }
 
-    // ─── Alertas de limite de categoria ──────────────────────────────────────
-
-    private async Task ProcessarLimitesCategoriaAsync(DateOnly hoje, CancellationToken ct)
+    private async Task ProcessarUsuarioAsync(ConfiguracaoNotificacao cfg, SlotEnvio slot, CancellationToken ct)
     {
-        var competencia = hoje.ToString("yyyy-MM");
-
-        var usuariosEmail = await (
-            from cfg in db.ConfiguracoesNotificacao
-            where cfg.EmailAtivo && cfg.EmailLimiteCategoria && cfg.EmailDestinatario != null
-            select new { cfg.UsuarioId, cfg.FamiliaId, cfg.EmailDestinatario })
-            .AsNoTracking()
+        var salvas = await db.PreferenciasAlerta.AsNoTracking()
+            .Where(p => p.UsuarioId == cfg.UsuarioId && p.FamiliaId == cfg.FamiliaId)
             .ToListAsync(ct);
+        var prefs = PreferenciasAlertaPadrao.Completar(salvas.Select(p => p.ParaValor()), cfg)
+            .Where(p => p.Ativo && (p.Push || (p.Email && cfg.EmailDestinatario is not null)))
+            .ToList();
+        if (prefs.Count == 0)
+            return;
 
-        var usuariosPush = await (
-            from cfg in db.ConfiguracoesNotificacao
-            join sub in db.PushSubscriptions on cfg.UsuarioId equals sub.UsuarioId
-            where cfg.PushAtivo && cfg.PushLimiteCategoria && sub.Ativo
-            select new { cfg.UsuarioId, cfg.FamiliaId, sub.Endpoint, sub.P256dh, sub.Auth, SubscriptionId = sub.Id, Subscription = sub })
-            .AsNoTracking()
-            .ToListAsync(ct);
+        var alertas = await calculador.CalcularAsync(cfg.FamiliaId, slot.Data, prefs, ct);
+        if (alertas.Count == 0)
+            return;
 
-        var familiaIdsEmail = usuariosEmail.Select(u => u.FamiliaId).Distinct().ToList();
-        var familiaIdsPush = usuariosPush.Select(u => u.FamiliaId).Distinct().ToList();
-        var todasFamilias = familiaIdsEmail.Union(familiaIdsPush).Distinct().ToList();
+        var inscricoes = prefs.Any(p => p.Push)
+            ? await db.PushSubscriptions.AsNoTracking()
+                .Where(s => s.UsuarioId == cfg.UsuarioId && s.FamiliaId == cfg.FamiliaId && s.Ativo)
+                .ToListAsync(ct)
+            : [];
 
-        foreach (var familiaId in todasFamilias)
+        foreach (var pref in prefs)
         {
-            var metas = await MetasOrcamentoEmAlerta.ConsultarAsync(db, familiaId, hoje, ct);
+            var doTipo = alertas.Where(a => a.Tipo == pref.Tipo).ToList();
+            if (doTipo.Count == 0)
+                continue;
+            var nomeTipo = TipoAlerta.Obter(pref.Tipo)!.Nome;
 
-            foreach (var meta in metas)
+            if (pref.Email && cfg.EmailDestinatario is not null)
             {
-                var realizado = meta.Realizado;
-                var percentual = meta.Percentual;
-
-                var chaveBase = meta.ChaveAviso(competencia);
-                var emoji = percentual >= 1m ? "🚨" : "⚠️";
-                var pct = (percentual * 100m).ToString("N0");
-
-                // Email
-                foreach (var u in usuariosEmail.Where(x => x.FamiliaId == familiaId))
+                var novos = await FiltrarNaoEnviadosAsync(cfg.UsuarioId, AlertaDigitalEnviado.CanalEmail, pref.Tipo,
+                    doTipo, a => ChaveRegistro(null, slot, a), slot, ct);
+                if (novos.Count > 0)
                 {
-                    var chave = $"email:{chaveBase}";
-                    if (await JaEnviouAsync(u.UsuarioId, AlertaDigitalEnviado.CanalEmail, AlertaDigitalEnviado.TipoLimiteCategoria, chave, null, ct))
-                        continue;
-
-                    var html = $"<p>{emoji} <strong>Alerta de orçamento — {WebUtility.HtmlEncode(meta.CategoriaNome)}</strong></p>" +
-                               $"<p>Realizado: R$ {realizado:N2} de R$ {meta.ValorMeta:N2} ({pct}%)</p>" +
-                               $"<p>Competência: {competencia}</p>";
-
-                    var enviado = await email.EnviarAsync(u.EmailDestinatario!, $"{emoji} Orçamento — {meta.CategoriaNome}", html, ct);
+                    var assunto = novos.Count == 1 ? $"🔔 {novos[0].Titulo}" : $"🔔 {nomeTipo}: {novos.Count} aviso(s)";
+                    var enviado = await email.EnviarAsync(cfg.EmailDestinatario, assunto, ConstruirHtml(nomeTipo, novos), ct);
                     if (enviado)
-                        await RegistrarEnvioAsync(u.UsuarioId, AlertaDigitalEnviado.CanalEmail, AlertaDigitalEnviado.TipoLimiteCategoria, chave, hoje, ct);
+                        await RegistrarAsync(cfg.UsuarioId, AlertaDigitalEnviado.CanalEmail, pref.Tipo,
+                            novos.Select(a => ChaveRegistro(null, slot, a)), slot.Data, ct);
                 }
+            }
 
-                // Push
-                foreach (var u in usuariosPush.Where(x => x.FamiliaId == familiaId))
+            if (pref.Push)
+            {
+                foreach (var sub in inscricoes)
                 {
-                    var chave = $"push:{u.SubscriptionId}:{chaveBase}";
-                    if (await JaEnviouAsync(u.UsuarioId, AlertaDigitalEnviado.CanalPush, AlertaDigitalEnviado.TipoLimiteCategoria, chave, null, ct))
+                    var novos = await FiltrarNaoEnviadosAsync(cfg.UsuarioId, AlertaDigitalEnviado.CanalPush, pref.Tipo,
+                        doTipo, a => ChaveRegistro(sub.Id, slot, a), slot, ct);
+                    if (novos.Count == 0)
                         continue;
 
-                    var corpo = $"Realizado: R$ {realizado:N2} de R$ {meta.ValorMeta:N2} ({pct}%)";
-                    var sub = u.Subscription;
-                    var resultado = await push.EnviarAsync(sub, $"{emoji} {meta.CategoriaNome}", corpo, ct);
-                    await TratarResultadoPushAsync(resultado, u.SubscriptionId, u.UsuarioId, AlertaDigitalEnviado.TipoLimiteCategoria, chave, hoje, ct);
+                    var (titulo, corpo) = novos.Count == 1
+                        ? ($"🔔 {novos[0].Titulo}", novos[0].Mensagem)
+                        : ($"🔔 {nomeTipo}", $"{novos.Count} aviso(s): " + string.Join("; ", novos.Take(3).Select(a => a.Titulo)));
+                    var resultado = await push.EnviarAsync(sub, titulo, corpo, ct);
+                    if (resultado == ResultadoEnvioPush.Enviado)
+                        await RegistrarAsync(cfg.UsuarioId, AlertaDigitalEnviado.CanalPush, pref.Tipo,
+                            novos.Select(a => ChaveRegistro(sub.Id, slot, a)), slot.Data, ct);
+                    else if (resultado == ResultadoEnvioPush.InscricaoExpirada)
+                        await DesativarInscricaoAsync(sub.Id, ct);
                 }
             }
         }
     }
 
-    // ─── Helpers ──────────────────────────────────────────────────────────────
-
-    private async Task<List<(string Descricao, decimal ValorLiquido, string? RecebedorNome)>> BuscarContasVencendoAsync(
-        Guid familiaId, DateOnly dataAlvo, CancellationToken ct)
+    /// <summary>
+    /// Chave do registro de envio: canal (inscrição, no push) + horário + item. Limite de categoria não
+    /// leva o horário: o aviso de cada faixa sai uma vez por competência.
+    /// </summary>
+    internal static string ChaveRegistro(Guid? inscricaoId, SlotEnvio slot, AlertaCalculado alerta)
     {
-        var result = await (
-            from cp in db.ContasPagar
-            join p in db.Pessoas on cp.RecebedorId equals p.Id into pj
-            from p in pj.DefaultIfEmpty()
-            where cp.FamiliaId == familiaId
-               && cp.DataVencimento == dataAlvo
-               && cp.StatusContaId == StatusConta.PendenteId
-            select new
+        var prefixo = inscricaoId is null ? string.Empty : $"{inscricaoId:N}|";
+        return alerta.Tipo == TipoAlerta.LimiteCategoria
+            ? $"{prefixo}{alerta.Chave}"
+            : $"{prefixo}{slot.Chave}|{alerta.Chave}";
+    }
+
+    private async Task<List<AlertaCalculado>> FiltrarNaoEnviadosAsync(
+        Guid usuarioId, string canal, string tipo, List<AlertaCalculado> alertas,
+        Func<AlertaCalculado, string> chave, SlotEnvio slot, CancellationToken ct)
+    {
+        var chaves = alertas.Select(chave).ToList();
+        var porData = tipo != TipoAlerta.LimiteCategoria;
+        var enviados = (await db.AlertasDigitaisEnviados.AsNoTracking()
+                .Where(a => a.UsuarioId == usuarioId && a.Canal == canal && a.TipoAlerta == tipo
+                    && chaves.Contains(a.ChaveReferencia) && (!porData || a.DataEnvio == slot.Data))
+                .Select(a => a.ChaveReferencia)
+                .ToListAsync(ct))
+            .ToHashSet(StringComparer.Ordinal);
+        return alertas.Where(a => !enviados.Contains(chave(a))).ToList();
+    }
+
+    private async Task RegistrarAsync(
+        Guid usuarioId, string canal, string tipo, IEnumerable<string> chaves, DateOnly data, CancellationToken ct)
+    {
+        foreach (var chave in chaves)
+        {
+            var registro = AlertaDigitalEnviado.Registrar(usuarioId, canal, tipo, chave, data);
+            db.AlertasDigitaisEnviados.Add(registro);
+            try
             {
-                cp.Descricao,
-                cp.ValorLiquido,
-                RecebedorNome = p != null ? p.Nome : null
-            })
-            .AsNoTracking()
-            .ToListAsync(ct);
-
-        return result.Select(r => (r.Descricao, r.ValorLiquido, (string?)r.RecebedorNome)).ToList();
-    }
-
-    internal static string ConstruirHtmlVencimento(
-        List<(string Descricao, decimal ValorLiquido, string? RecebedorNome)> contas,
-        DateOnly dataAlvo,
-        int diasAntecedencia)
-    {
-        var total = contas.Sum(c => c.ValorLiquido);
-        var diasTexto = diasAntecedencia == 1 ? "amanhã" : $"em {diasAntecedencia} dias";
-
-        var sb = new StringBuilder();
-        sb.Append($"<h2>🔔 Lembrete de vencimento — {dataAlvo:dd/MM/yyyy} ({diasTexto})</h2><ul>");
-        foreach (var c in contas)
-        {
-            var recebedor = c.RecebedorNome is not null ? $" → {WebUtility.HtmlEncode(c.RecebedorNome)}" : string.Empty;
-            sb.Append($"<li>{WebUtility.HtmlEncode(c.Descricao)}{recebedor}: <strong>R$ {c.ValorLiquido:N2}</strong></li>");
-        }
-        sb.Append($"</ul><p><strong>Total: R$ {total:N2}</strong></p>");
-        return sb.ToString();
-    }
-
-    private Task<bool> JaEnviouAsync(
-        Guid usuarioId, string canal, string tipo, string chave, DateOnly? dataEnvio, CancellationToken ct) =>
-        // Sem data: o aviso vale para qualquer dia (LOG-16, limite de orçamento por faixa e competência).
-        db.AlertasDigitaisEnviados.AnyAsync(
-            a => a.UsuarioId == usuarioId
-              && a.Canal == canal
-              && a.TipoAlerta == tipo
-              && a.ChaveReferencia == chave
-              && (dataEnvio == null || a.DataEnvio == dataEnvio),
-            ct);
-
-    private async Task RegistrarEnvioAsync(
-        Guid usuarioId, string canal, string tipo, string chave, DateOnly dataEnvio, CancellationToken ct)
-    {
-        var registro = AlertaDigitalEnviado.Registrar(usuarioId, canal, tipo, chave, dataEnvio);
-        db.AlertasDigitaisEnviados.Add(registro);
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex)
-        {
-            // O índice único de deduplicação barrou: outra execução já registrou este alerta.
-            db.AlertasDigitaisEnviados.Entry(registro).State = EntityState.Detached;
-            logger.LogWarning(ex, "Alerta {Canal}/{Tipo} {Chave} já registrado por outra execução.", canal, tipo, chave);
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex)
+            {
+                // O índice único de deduplicação barrou: outra execução já registrou este alerta.
+                db.AlertasDigitaisEnviados.Entry(registro).State = EntityState.Detached;
+                logger.LogWarning(ex, "Alerta {Canal}/{Tipo} {Chave} já registrado por outra execução.", canal, tipo, chave);
+            }
         }
     }
 
-    private async Task TratarResultadoPushAsync(
-        ResultadoEnvioPush resultado, Guid subscriptionId, Guid usuarioId, string tipo, string chave, DateOnly hoje, CancellationToken ct)
+    private async Task DesativarInscricaoAsync(Guid inscricaoId, CancellationToken ct)
     {
-        if (resultado == ResultadoEnvioPush.Enviado)
-        {
-            await RegistrarEnvioAsync(usuarioId, AlertaDigitalEnviado.CanalPush, tipo, chave, hoje, ct);
-            return;
-        }
-
-        if (resultado != ResultadoEnvioPush.InscricaoExpirada)
-        {
-            return;
-        }
-
-        // 404/410 do serviço de push: o navegador cancelou a inscrição. Desativa para não tentar todo dia.
-        var inscricao = await db.PushSubscriptions.IgnoreQueryFilters()
-            .SingleOrDefaultAsync(s => s.Id == subscriptionId, ct);
+        // 404/410 do serviço de push: o navegador cancelou a inscrição. Desativa para não tentar de novo.
+        var inscricao = await db.PushSubscriptions.SingleOrDefaultAsync(s => s.Id == inscricaoId, ct);
         if (inscricao is not null)
         {
             inscricao.Desativar();
             await db.SaveChangesAsync(ct);
         }
+    }
+
+    internal static string ConstruirHtml(string nomeTipo, IReadOnlyList<AlertaCalculado> alertas)
+    {
+        var sb = new StringBuilder();
+        sb.Append($"<h2>🔔 {WebUtility.HtmlEncode(nomeTipo)}</h2><ul>");
+        foreach (var a in alertas)
+            sb.Append($"<li><strong>{WebUtility.HtmlEncode(a.Titulo)}</strong>: {WebUtility.HtmlEncode(a.Mensagem)}</li>");
+        sb.Append("</ul>");
+        var total = alertas.Where(a => a.Valor is not null && a.Tipo != TipoAlerta.LimiteCategoria).Sum(a => a.Valor!.Value);
+        if (total > 0)
+            sb.Append($"<p><strong>Total: R$ {total:N2}</strong></p>");
+        return sb.ToString();
     }
 }

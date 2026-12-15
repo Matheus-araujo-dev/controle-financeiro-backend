@@ -14,9 +14,6 @@ namespace ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
 /// Registra uma despesa (conta a pagar) a partir de uma mensagem livre:
 /// "gastei 45,90 no mercado no cartão Nubank". Usa o mesmo serviço da tela,
 /// então valem as mesmas regras (fatura do cartão, liquidação, rateio).
-/// Paridade com o formulário da tela: desconto/juros/multa, rateio múltiplo
-/// por categoria, divisão entre pagadores, número do documento, conta
-/// vinculada de origem e baixa com data/forma próprias.
 /// </summary>
 public sealed class CriarDespesaOperacao(
     PlanejadorLancamento planejador,
@@ -34,38 +31,27 @@ public sealed class CriarDespesaOperacao(
     public string Titulo => "Registrar despesa";
 
     public string Descricao =>
-        "Registra uma despesa/gasto/conta a pagar (à vista, parcelada, no cartão ou já paga), com os mesmos campos da tela: " +
-        "desconto/juros/multa, rateio em várias categorias, divisão entre pagadores, número do documento, conta vinculada " +
-        "de origem e baixa com data/forma próprias. Categoria, forma de pagamento, cartão e conta são inferidos do cadastro " +
-        "e do histórico do fornecedor quando não informados.";
+        "Registra uma despesa/gasto/conta a pagar (à vista, parcelada, no cartão ou já paga). " +
+        "Categoria, forma de pagamento, cartão e conta são inferidos do cadastro e do histórico do fornecedor quando não informados.";
 
     public IReadOnlyList<CampoOperacao> Campos { get; } =
     [
         new("descricao", TipoCampo.Texto, "O que foi comprado/pago (ex.: 'Mercado', 'Conta de luz').", Obrigatorio: true),
-        new("valor", TipoCampo.Numero, "Valor original total em reais (ex.: 45.90). Se parcelado, o total da compra. Com desconto/juros/multa, o líquido é calculado.", Obrigatorio: true),
-        .. PlanejadorLancamento.CamposComponentes,
+        new("valor", TipoCampo.Numero, "Valor total em reais (ex.: 45.90). Se parcelado, o total da compra.", Obrigatorio: true),
         new("recebedor", TipoCampo.Referencia, "Fornecedor/quem recebeu o dinheiro. Se não existir, é cadastrado (confirme com cadastrarRecebedor=true quando houver nomes parecidos)."),
-        new("categoria", TipoCampo.Referencia, "Categoria de despesa (conta gerencial) única. Padrão: categoria do fornecedor ou do histórico. Para várias categorias use 'rateios'."),
-        new(PlanejadorLancamento.CampoRateios, TipoCampo.Lista,
-            "Rateio do valor líquido em várias categorias: lista de {categoria, valor} somando o líquido, ou {categoria, percentual} somando 100%.",
-            Itens: PlanejadorLancamento.ItensRateio("despesa")),
-        new("formaPagamento", TipoCampo.Referencia, "Forma de pagamento do título (Pix, débito, boleto, cartão de crédito...)."),
+        new("categoria", TipoCampo.Referencia, "Categoria de despesa (conta gerencial). Padrão: categoria do fornecedor ou do histórico."),
+        new("formaPagamento", TipoCampo.Referencia, "Forma de pagamento (Pix, débito, cartão de crédito...)."),
         new("cartao", TipoCampo.Referencia, "Cartão de crédito usado (obrigatório quando a forma é cartão)."),
         new("contaBancaria", TipoCampo.Referencia, "Conta bancária de onde saiu/sairá o dinheiro (necessária se já foi pago fora do cartão)."),
-        new("pagador", TipoCampo.Referencia, "Membro da família responsável pelo gasto (um só; para dividir use 'divisaoEntrePagadores')."),
-        new(PlanejadorLancamento.CampoDivisao, TipoCampo.Lista,
-            "Divisão do gasto entre pagadores (membros da família): lista de {pagador, valor} somando o valor total, {pagador, percentual} somando 100%, ou só {pagador} para dividir igualmente. Cria uma conta por pagador.",
-            Itens: PlanejadorLancamento.ItensDivisao("Membro da família responsável")),
+        new("pagador", TipoCampo.Referencia, "Membro da família responsável pelo gasto."),
         new("data", TipoCampo.Data, "Data da compra/emissão (padrão: hoje). Aceita 'hoje', 'ontem', dd/MM/aaaa."),
         new("vencimento", TipoCampo.Data, "Vencimento (fora do cartão; padrão: a data da compra)."),
         new("parcelas", TipoCampo.Inteiro, "Quantidade de parcelas (padrão: 1)."),
         new("pago", TipoCampo.Booleano, "true se já foi pago (fora do cartão)."),
-        new("dataPagamento", TipoCampo.Data, "Data em que foi pago/baixado, se diferente da emissão/vencimento (implica pago=true; fora do cartão)."),
-        new("formaPagamentoBaixa", TipoCampo.Referencia, "Forma usada na baixa/pagamento, se diferente da forma do título (ex.: boleto pago via Pix). Como na tela, o lançamento guarda uma forma só: a da baixa."),
-        new("contaVinculadaOrigemId", TipoCampo.Texto, "ID da conta a receber de origem à qual esta despesa fica vinculada (conta vinculada/reembolso). Use buscar_contas_a_receber para localizar."),
         new("observacao", TipoCampo.Texto, "Observação livre."),
         new("forcarProximaFatura", TipoCampo.Booleano, "true para lançar na próxima fatura quando a da data da compra já estiver paga/fechada."),
-        new(PlanejadorLancamento.CampoCadastrar("recebedor"), TipoCampo.Booleano, "true para cadastrar o recebedor informado como novo fornecedor.")
+        new(PlanejadorLancamento.CampoCadastrar("recebedor"), TipoCampo.Booleano, "true para cadastrar o recebedor informado como novo fornecedor."),
+        .. RecorrenciaOperacao.Campos
     ];
 
     public async Task<PlanoOperacao> PlanejarAsync(DadosOperacao dados, ToolContext contexto, CancellationToken cancellationToken)
@@ -92,25 +78,15 @@ public sealed class CriarDespesaOperacao(
         else
             plano.Definir("valor", "Valor", Formato.Moeda(valor.Value), valor.Value, OrigemValor.Informado);
 
-        var componentes = planejador.PlanejarComponentes(plano, dados, valor is > 0 ? valor : null);
-        var numeroDocumento = planejador.PlanejarNumeroDocumento(plano, dados);
-
-        // Baixa com data própria: "paguei ontem" sem data de compra usa o dia do pagamento como emissão.
-        var dataPagamento = dados.Data("dataPagamento");
-        if (dataPagamento is { } pagamento && pagamento > hoje)
-            plano.Pendente("dataPagamento", "A data do pagamento não pode ser futura.");
-
-        var data = dados.Data("data") ?? dataPagamento ?? hoje;
+        var data = dados.Data("data") ?? hoje;
         plano.Definir("data", "Data", Formato.Data(data), data, dados.Informado("data") ? OrigemValor.Informado : OrigemValor.Padrao);
-        if (dataPagamento is { } baixa && baixa < data)
-            plano.Pendente("dataPagamento", $"A data do pagamento ({Formato.Data(baixa)}) é anterior à data da compra/emissão ({Formato.Data(data)}). Qual é a data correta?");
 
         var parcelas = dados.Inteiro("parcelas") ?? 1;
         if (parcelas is < 1 or > MaximoParcelas)
             plano.Pendente("parcelas", $"Parcelas deve ficar entre 1 e {MaximoParcelas}.");
         else if (parcelas > 1 || dados.Informado("parcelas"))
             plano.Definir("parcelas", "Parcelas",
-                componentes.Liquido is { } liquidoParcelas && parcelas > 1 ? $"{parcelas}x de {Formato.Moeda(Math.Round(liquidoParcelas / parcelas, 2))}" : parcelas.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                valor is > 0 && parcelas > 1 ? $"{parcelas}x de {Formato.Moeda(Math.Round(valor.Value / parcelas, 2))}" : parcelas.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 parcelas, OrigemValor.Informado);
 
         var observacao = dados.Texto("observacao");
@@ -132,55 +108,18 @@ public sealed class CriarDespesaOperacao(
             ? await sugestoes.SugerirDespesaAsync(recebedorId, descricao, cancellationToken)
             : sugestaoPorDescricao;
 
-        // Rateio múltiplo dispensa a categoria única; se as duas vierem, precisam concordar.
-        var rateios = await planejador.ResolverRateiosAsync(plano, dados, TipoReferencia.CategoriaDespesa, componentes.Liquido, cancellationToken);
-        ItemReferencia? categoria = null;
-        if (rateios is null && !dados.Informado(PlanejadorLancamento.CampoRateios))
-        {
-            categoria = await planejador.Campos.ResolverAsync(plano, dados, "categoria", "Categoria", TipoReferencia.CategoriaDespesa,
-                "Em qual categoria de despesa?", cancellationToken,
-                new Padrao(recebedor?.ContaGerencialDespesaId, OrigemValor.Cadastro),
-                new Padrao(sugestao.ContaGerencialId, OrigemValor.Historico));
-        }
-        else if (dados.Informado("categoria"))
-        {
-            categoria = await planejador.Campos.ResolverInformadoAsync(plano, "categoria", TipoReferencia.CategoriaDespesa,
-                dados.Texto("categoria")!, cancellationToken);
-            if (categoria is not null && rateios is not null && rateios.All(r => r.ContaGerencialId != categoria.Id))
-                plano.Pendente("categoria", $"A categoria '{categoria.Nome}' não está no rateio informado. Ajuste a categoria ou o rateio.");
-            else if (categoria is not null)
-                plano.Definir("categoria", "Categoria", categoria.Nome, categoria.Id, OrigemValor.Informado);
-        }
+        var categoria = await planejador.Campos.ResolverAsync(plano, dados, "categoria", "Categoria", TipoReferencia.CategoriaDespesa,
+            "Em qual categoria de despesa?", cancellationToken,
+            new Padrao(recebedor?.ContaGerencialDespesaId, OrigemValor.Cadastro),
+            new Padrao(sugestao.ContaGerencialId, OrigemValor.Historico));
 
-        var divisao = await planejador.ResolverDivisaoAsync(plano, dados, valor is > 0 ? valor : null,
-            p => p.EhMembro ? null : $"'{p.Nome}' não é um membro da família (pagador e recebedor); na divisão do gasto só entram membros.",
-            cancellationToken);
-
-        // Forma da baixa: como na tela há uma forma só; se vier separada, ela é a forma do lançamento.
-        var formaBaixa = await planejador.ResolverFormaBaixaAsync(plano, dados, "formaPagamentoBaixa", "Forma da baixa", cancellationToken);
         var cartaoInformado = dados.Informado("cartao");
-        var forma = dados.Informado("formaPagamentoBaixa") && !dados.Informado("formaPagamento") && !cartaoInformado
-            ? formaBaixa
-            : await planejador.ResolverFormaPagamentoAsync(plano, dados, cartaoInformado, sugestao.FormaPagamentoId, cancellationToken);
-        if (formaBaixa is not null)
-        {
-            if (dados.Informado("formaPagamento") && forma is not null && forma.Id != formaBaixa.Id)
-            {
-                plano.Pendente("formaPagamentoBaixa",
-                    $"Foram informadas duas formas ('{forma.Nome}' no título e '{formaBaixa.Nome}' na baixa), mas o lançamento guarda uma forma só, como na tela. Qual fica?");
-                forma = null;
-            }
-            else if (!dados.Informado("formaPagamento"))
-            {
-                forma = formaBaixa;
-                plano.Definir("formaPagamento", "Forma de pagamento", forma.Nome, forma.Id, OrigemValor.Informado);
-            }
-        }
+        var forma = await planejador.ResolverFormaPagamentoAsync(plano, dados, cartaoInformado, sugestao.FormaPagamentoId, cancellationToken);
 
         CartaoInfo? cartao = null;
         Guid? contaBancariaId = null;
         bool? forcarProximaFatura = false;
-        var pago = dados.Booleano("pago") ?? dataPagamento is not null;
+        var pago = dados.Booleano("pago") ?? false;
         var vencimento = data;
 
         if (forma is { EhCartao: true })
@@ -188,9 +127,7 @@ public sealed class CriarDespesaOperacao(
             cartao = await planejador.ResolverCartaoAsync(plano, dados, sugestao.CartaoId, cancellationToken);
             if (cartao is not null)
                 forcarProximaFatura = await planejador.PlanejarFaturaAsync(plano, dados, cartao, data, cancellationToken);
-            if (dataPagamento is not null)
-                plano.Pendente("dataPagamento", "Compras no cartão são quitadas pelo pagamento da fatura; não há baixa direta com data própria. Remova 'dataPagamento' ou informe a forma fora do cartão.");
-            else if (pago)
+            if (pago)
                 plano.Avisar("Compras no cartão são quitadas pelo pagamento da fatura; 'pago' foi ignorado.");
             pago = false;
         }
@@ -206,37 +143,24 @@ public sealed class CriarDespesaOperacao(
 
             var precisaConta = pago || forma.BaixarAutomaticamente;
             if (pago)
-            {
                 plano.Definir("pago", "Já pago", Formato.SimNao(true), true, OrigemValor.Informado);
-                if (dataPagamento is { } dataBaixa)
-                    plano.Definir("dataPagamento", "Data do pagamento", Formato.Data(dataBaixa), dataBaixa, OrigemValor.Informado);
-                if (parcelas > 1)
-                    plano.Avisar("Com baixa na criação, todas as parcelas são baixadas (cada uma no seu mês), como no formulário da tela.");
-            }
             contaBancariaId = await planejador.ResolverContaBancariaAsync(plano, dados, precisaConta,
                 "De qual conta bancária saiu o dinheiro?", cancellationToken,
                 new Padrao(sugestao.ContaBancariaId, OrigemValor.Historico),
                 new Padrao(precisaConta ? await sugestoes.ContaBancariaMaisUsadaAsync(cancellationToken) : null, OrigemValor.Historico));
         }
 
-        var categoriaParaMembro = categoria?.Id ?? rateios?.FirstOrDefault()?.ContaGerencialId;
-        var membroPadrao = categoriaParaMembro is null
+        var membroPadrao = categoria is null
             ? null
-            : await db.ContasGerenciais.AsNoTracking().Where(c => c.Id == categoriaParaMembro).Select(c => c.MembroPadraoId).FirstOrDefaultAsync(cancellationToken);
+            : await db.ContasGerenciais.AsNoTracking().Where(c => c.Id == categoria.Id).Select(c => c.MembroPadraoId).FirstOrDefaultAsync(cancellationToken);
         var pagador = await planejador.ResolverMembroAsync(plano, dados, "pagador", "Responsável", cancellationToken,
             new Padrao(membroPadrao, OrigemValor.Cadastro),
             new Padrao(sugestao.PagadorId, OrigemValor.Historico));
-        if (divisao is not null && dados.Informado("pagador") && pagador is not null && !divisao.PessoaIds.Contains(pagador.Id))
-            plano.Pendente("pagador", $"'{pagador.Nome}' foi informado como responsável, mas não está na divisão entre pagadores. Inclua-o na divisão ou remova 'pagador'.");
 
-        var contaVinculadaOrigemId = await planejador.ResolverContaVinculadaOrigemAsync(plano, dados, origemReceber: true, cancellationToken);
-        if (contaVinculadaOrigemId is not null && divisao is not null)
-            plano.Avisar("Com divisão entre pagadores, o vínculo com a conta de origem fica na conta do primeiro pagador, como na tela.");
+        var recorrencia = RecorrenciaOperacao.Planejar(plano, dados, forma is { EhCartao: true } ? data : vencimento, parcelas);
 
         plano.AdicionarPendencias(dados.ErrosFormato);
-        if (!plano.Pronto || recebedor is null || forma is null || valor is null || descricao is null || forcarProximaFatura is null
-            || componentes.Liquido is null || (rateios is null && categoria is null)
-            || (dados.Informado(PlanejadorLancamento.CampoDivisao) && divisao is null))
+        if (!plano.Pronto || recebedor is null || categoria is null || forma is null || valor is null || descricao is null || forcarProximaFatura is null)
             return plano;
 
         var emissao = data <= hoje ? data : hoje;
@@ -244,29 +168,26 @@ public sealed class CriarDespesaOperacao(
             plano.Avisar($"A data {Formato.Data(data)} é futura: o lançamento fica com emissão hoje ({Formato.Data(hoje)}) e vencimento em {(forma.EhCartao ? data : vencimento).ToString("dd/MM", System.Globalization.CultureInfo.InvariantCulture)}.");
         var request = new CriarContaPagarRequest(
             OrigemCompraPlanejadaId: null,
-            NumeroDocumento: numeroDocumento,
+            NumeroDocumento: null,
             DataEmissao: emissao,
-            PagadorId: divisao?.PessoaIds.FirstOrDefault() ?? pagador?.Id,
+            PagadorId: pagador?.Id,
             RecebedorId: recebedor.Id ?? Guid.Empty,
             DataVencimento: forma.EhCartao ? data : vencimento,
             FormaPagamentoId: forma.Id,
             CartaoId: cartao?.Id,
             ContaBancariaId: contaBancariaId,
-            DataLiquidacao: pago ? dataPagamento ?? emissao : null,
+            DataLiquidacao: pago ? emissao : null,
             ValorOriginal: valor.Value,
-            ValorDesconto: componentes.Desconto,
-            ValorJuros: componentes.Juros,
-            ValorMulta: componentes.Multa,
+            ValorDesconto: 0,
+            ValorJuros: 0,
+            ValorMulta: 0,
             QuantidadeParcelas: parcelas,
             Descricao: descricao,
             Observacao: observacao,
-            Rateios: rateios ?? [new RateioRequest(categoria!.Id, componentes.Liquido.Value)],
-            Recorrencia: null,
+            Rateios: [new RateioRequest(categoria.Id, valor.Value)],
+            Recorrencia: recorrencia,
             DataCompra: forma.EhCartao ? data : null,
-            ForcarProximaFatura: forcarProximaFatura.Value,
-            ContaVinculadaOrigemId: contaVinculadaOrigemId,
-            PagadoresAdicionaisIds: divisao?.PessoaIds,
-            ValoresPorPagador: divisao?.Valores);
+            ForcarProximaFatura: forcarProximaFatura.Value);
 
         plano.Comando = new ComandoDespesa(request, recebedor.Nova ? recebedor.Nome : null);
         return plano;
@@ -301,11 +222,6 @@ public sealed class CriarDespesaOperacao(
             recebedor = conta.RecebedorNome,
             recebedorCadastrado = comando.NovoRecebedor is not null,
             valorTotal = comando.Request.ValorOriginal,
-            valorDesconto = conta.ValorDesconto,
-            valorJuros = conta.ValorJuros,
-            valorMulta = conta.ValorMulta,
-            valorLiquido = conta.ValorLiquido,
-            numeroDocumento = conta.NumeroDocumento,
             parcelas = conta.QuantidadeParcelas,
             valorParcela = conta.ValorLiquido,
             primeiroVencimento = conta.DataVencimento,
@@ -314,10 +230,9 @@ public sealed class CriarDespesaOperacao(
             faturaCompetencia = conta.CompetenciaFaturaCartao,
             contaBancaria = conta.ContaBancariaNome,
             liquidada = conta.DataLiquidacao.HasValue,
-            dataLiquidacao = conta.DataLiquidacao,
-            rateios = conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }),
-            divisaoEntrePagadores = conta.GrupoPagadores?.Contas.Select(c => new { id = c.Id, pagador = c.PessoaNome, valor = c.ValorLiquido }),
-            contaVinculada = conta.ContaVinculada is null ? null : new { id = conta.ContaVinculada.Id, descricao = conta.ContaVinculada.Descricao }
+            recorrencia = conta.Recorrencia is { } regra
+                ? (object)new { id = regra.Id, diaVencimento = regra.DiaOrdemMensal, dataInicio = regra.DataInicio, dataFim = regra.DataFim, ativa = regra.Ativa }
+                : null
         };
     }
 

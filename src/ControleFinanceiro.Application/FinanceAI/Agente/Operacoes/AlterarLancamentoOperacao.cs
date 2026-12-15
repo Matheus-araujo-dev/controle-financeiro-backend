@@ -14,19 +14,19 @@ namespace ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
 /// pagar/receber pelo mesmo serviço de edição da tela (<c>AtualizarAsync</c>):
 /// o restante do lançamento é reenviado como está, o rateio em várias categorias
 /// é preservado (ou redistribuído na proporção, se o valor mudar) e o bloqueio de
-/// fatura fechada/paga continua valendo. Com conta vinculada, a alteração pode ser
-/// propagada para ela (PropagarParaVinculada), pelo mesmo AppService da tela.
+/// fatura fechada/paga continua valendo.
 /// </summary>
 public sealed class AlterarLancamentoOperacao(
     ResolucaoCampos campos,
     IContaPagarQueryService consultaPagar,
     IContaReceberQueryService consultaReceber,
-    ContaPagarAppService comandosPagar,
-    ContaReceberAppService comandosReceber,
+    IContaPagarCommandService comandosPagar,
+    IContaReceberCommandService comandosReceber,
     ContaPagarSharedHelper auxiliarPagar,
     ContaReceberSharedHelper auxiliarReceber) : IOperacaoAgente
 {
     private static readonly string[] CamposAlteraveis = ["descricao", "valor", "dataVencimento", "categoria", "observacao"];
+    private static readonly string[] CamposRecorrencia = ["recorrente", "recorrenciaDiaVencimento", "recorrenciaTipoDia", "recorrenciaDataFim"];
 
     public string Nome => "alterar_lancamento";
 
@@ -35,7 +35,8 @@ public sealed class AlterarLancamentoOperacao(
     public string Descricao =>
         "Altera uma conta a pagar ou a receber pelas mesmas regras da tela. Envie o ID e SOMENTE os campos que mudam; " +
         "o resto é mantido (inclusive o rateio em várias categorias, redistribuído na proporção se o valor mudar). " +
-        "Contas liquidadas, canceladas, com pagamento parcial ou compras de fatura fechada/paga não podem ser alteradas. " +
+        "Contas liquidadas, canceladas, com pagamento parcial ou compras de fatura fechada/paga não podem ser alteradas, " +
+        "exceto para vincular recorrência automática (recorrente=true) a um lançamento liquidado sem regra. " +
         "Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
 
     public IReadOnlyList<CampoOperacao> Campos { get; } =
@@ -49,7 +50,8 @@ public sealed class AlterarLancamentoOperacao(
         new("categoria", TipoCampo.Referencia, "Nova categoria (substitui o rateio por 100% nela)."),
         new("observacao", TipoCampo.Texto, "Nova observação."),
         new("atualizarParcelasFuturas", TipoCampo.Booleano,
-            "Conta a pagar parcelada: aplicar também às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece).")
+            "Conta a pagar parcelada: aplicar também às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece)."),
+        .. RecorrenciaOperacao.Campos
     ];
 
     public async Task<PlanoOperacao> PlanejarAsync(DadosOperacao dados, ToolContext contexto, CancellationToken cancellationToken)
@@ -61,10 +63,14 @@ public sealed class AlterarLancamentoOperacao(
 
         plano.Definir("id", lancamento.Rotulo, lancamento.Exibicao, lancamento.Id, OrigemValor.Informado);
 
+        // Vincular recorrência a lançamento já criado (inclusive liquidado, ex.: salário
+        // recebido dia 1º) é a única alteração permitida em conta liquidada: o restante
+        // é reenviado como está e a regra gera as ocorrências futuras.
+        var somenteRecorrencia = CamposRecorrencia.Any(dados.Informado) && !CamposAlteraveis.Any(dados.Informado);
         var motivo = lancamento switch
         {
             { Cancelado: true } => "Lançamento cancelado não pode ser alterado.",
-            { Liquidado: true } => "Lançamento liquidado não pode ser alterado: estorne o pagamento/recebimento antes (pela tela).",
+            { Liquidado: true } when !somenteRecorrencia => "Lançamento liquidado não pode ser alterado: estorne o pagamento/recebimento antes (pela tela). Para só vincular recorrência, envie apenas os campos de recorrência.",
             { Parcial: true } => "Lançamento com pagamento parcial não pode ser alterado pelo assistente; use a tela.",
             _ => null
         };
@@ -74,9 +80,9 @@ public sealed class AlterarLancamentoOperacao(
             return plano;
         }
 
-        if (!CamposAlteraveis.Any(dados.Informado))
+        if (!CamposAlteraveis.Any(dados.Informado) && !CamposRecorrencia.Any(dados.Informado))
         {
-            plano.Pendente("descricao", "O que deve ser alterado? Informe descrição, valor, dataVencimento, categoria ou observação.");
+            plano.Pendente("descricao", "O que deve ser alterado? Informe descrição, valor, dataVencimento, categoria, observação ou recorrente=true para vincular recorrência automática.");
             return plano;
         }
 
@@ -132,17 +138,16 @@ public sealed class AlterarLancamentoOperacao(
             }
         }
 
-        var propagar = dados.Booleano("propagarParaVinculada") ?? false;
-        if (propagar && lancamento.ContaVinculada is null)
-            plano.Pendente("propagarParaVinculada", "Esse lançamento não tem conta vinculada; não há para onde propagar a alteração.");
-        else if (lancamento.ContaVinculada is { } vinculada)
+        RecorrenciaConfigRequest? recorrencia = null;
+        if (CamposRecorrencia.Any(dados.Informado))
         {
-            plano.Definir("propagarParaVinculada", "Propagar para a conta vinculada",
-                propagar ? $"sim ({vinculada.Descricao})" : $"não ({vinculada.Descricao} fica como está)",
-                propagar, dados.Informado("propagarParaVinculada") ? OrigemValor.Informado : OrigemValor.Padrao);
+            if (lancamento.EhRecorrente)
+                plano.Pendente("recorrente", "Este lançamento já tem regra de recorrência. Para pausar, retomar ou encerrar, use gerenciar_recorrencia.");
+            else
+                recorrencia = RecorrenciaOperacao.Planejar(plano, dados, vencimento ?? lancamento.DataVencimento, lancamento.QuantidadeParcelas);
         }
 
-        plano.Comando = new Alteracao(lancamento, descricao, valor is > 0 ? valor : null, vencimento, categoriaId, observacao, parcelasFuturas, propagar);
+        plano.Comando = new Alteracao(lancamento, descricao, valor is > 0 ? valor : null, vencimento, categoriaId, observacao, parcelasFuturas, recorrencia);
         plano.AdicionarPendencias(dados.ErrosFormato);
         return plano;
     }
@@ -163,13 +168,13 @@ public sealed class AlterarLancamentoOperacao(
                 p.Id, p.NumeroDocumento, p.DataEmissao, p.PagadorId, p.RecebedorId,
                 alteracao.Vencimento ?? p.DataVencimento, p.FormaPagamentoId, p.CartaoId, p.ContaBancariaId, p.DataLiquidacao,
                 valorOriginal, p.ValorDesconto, p.ValorJuros, p.ValorMulta, p.QuantidadeParcelas,
-                alteracao.Descricao ?? p.Descricao, alteracao.Observacao ?? p.Observacao, rateios, Recorrencia: null,
-                AtualizarParcelasFuturas: alteracao.ParcelasFuturas, DataCompra: p.DataCompra, PropagarParaVinculada: alteracao.PropagarParaVinculada);
+                alteracao.Descricao ?? p.Descricao, alteracao.Observacao ?? p.Observacao, rateios, Recorrencia: alteracao.Recorrencia,
+                AtualizarParcelasFuturas: alteracao.ParcelasFuturas, DataCompra: p.DataCompra);
 
             var conta = await comandosPagar.AtualizarAsync(p.Id, request, cancellationToken)
                 ?? throw new InvalidOperationException("Conta a pagar não encontrada.");
             return Resultado(conta.Id, lancamento.Tipo, conta.Descricao, conta.ValorLiquido, conta.DataVencimento, conta.StatusNome,
-                conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }));
+                conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }), conta.Recorrencia);
         }
 
         var r = lancamento.Receber!;
@@ -182,13 +187,12 @@ public sealed class AlterarLancamentoOperacao(
             r.Id, r.NumeroDocumento, r.DataEmissao, r.RecebedorId, r.PagadorId,
             alteracao.Vencimento ?? r.DataVencimento, r.FormaPagamentoId, r.CartaoId, r.ContaBancariaId, r.DataLiquidacao,
             valorReceber, r.ValorDesconto, r.ValorJuros, r.ValorMulta, r.QuantidadeParcelas,
-            alteracao.Descricao ?? r.Descricao, alteracao.Observacao ?? r.Observacao, rateiosReceber, Recorrencia: null,
-            PropagarParaVinculada: alteracao.PropagarParaVinculada);
+            alteracao.Descricao ?? r.Descricao, alteracao.Observacao ?? r.Observacao, rateiosReceber, Recorrencia: alteracao.Recorrencia);
 
         var receber = await comandosReceber.AtualizarAsync(r.Id, requestReceber, cancellationToken)
             ?? throw new InvalidOperationException("Conta a receber não encontrada.");
         return Resultado(receber.Id, lancamento.Tipo, receber.Descricao, receber.ValorLiquido, receber.DataVencimento, receber.StatusNome,
-            receber.Rateios.Select(x => new { categoria = x.ContaGerencialDescricao, valor = x.Valor }));
+            receber.Rateios.Select(x => new { categoria = x.ContaGerencialDescricao, valor = x.Valor }), receber.Recorrencia);
     }
 
     /// <summary>
@@ -215,7 +219,8 @@ public sealed class AlterarLancamentoOperacao(
     private static IReadOnlyCollection<RateioResponse> Rateios(LancamentoExistente lancamento) =>
         lancamento.Pagar?.Rateios ?? lancamento.Receber!.Rateios;
 
-    private static object Resultado(Guid id, string tipo, string descricao, decimal valor, DateOnly vencimento, string status, object rateios) => new
+    private static object Resultado(Guid id, string tipo, string descricao, decimal valor, DateOnly vencimento, string status, object rateios,
+        RecorrenciaResponse? regra) => new
     {
         id,
         tipo,
@@ -223,7 +228,10 @@ public sealed class AlterarLancamentoOperacao(
         valor,
         vencimento,
         status,
-        rateios
+        rateios,
+        recorrencia = regra is null
+            ? null
+            : (object)new { id = regra.Id, diaVencimento = regra.DiaOrdemMensal, dataInicio = regra.DataInicio, dataFim = regra.DataFim, ativa = regra.Ativa }
     };
 
     private sealed record Alteracao(
@@ -234,5 +242,5 @@ public sealed class AlterarLancamentoOperacao(
         Guid? CategoriaId,
         string? Observacao,
         bool ParcelasFuturas,
-        bool PropagarParaVinculada);
+        RecorrenciaConfigRequest? Recorrencia);
 }

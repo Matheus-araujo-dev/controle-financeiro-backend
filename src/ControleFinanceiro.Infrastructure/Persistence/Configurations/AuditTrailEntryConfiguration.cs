@@ -23,6 +23,9 @@ public sealed class AuditTrailEntryConfiguration : IEntityTypeConfiguration<Audi
             .HasMaxLength(200)
             .IsRequired();
 
+        builder.Property(x => x.Origem)
+            .HasMaxLength(ControleFinanceiro.SharedKernel.Common.OrigemAuditoria.TamanhoMaximo);
+
         builder.HasIndex(x => new { x.EntityName, x.EntityId });
 
         // Expurgo e anonimização por família (LGPD).

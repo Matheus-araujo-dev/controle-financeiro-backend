@@ -126,7 +126,9 @@ public sealed class ImportacaoFaturaExecutor(
         foreach (var familiaId in familias)
         {
             await using var escopo = scopeFactory.CreateAsyncScope();
-            escopo.ServiceProvider.GetRequiredService<IAppDbContext>().DefinirWorkspaceCorrente(familiaId);
+            var dbExpiracao = escopo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            dbExpiracao.DefinirWorkspaceCorrente(familiaId);
+            dbExpiracao.DefinirOrigemAuditoria(ControleFinanceiro.SharedKernel.Common.OrigemAuditoria.ImportacaoFatura);
             await escopo.ServiceProvider.GetRequiredService<ImportacaoFaturaAppService>().ExpirarAguardandoAsync(ct);
         }
     }
@@ -141,7 +143,9 @@ public sealed class ImportacaoFaturaExecutor(
         try
         {
             await using var escopo = scopeFactory.CreateAsyncScope();
-            escopo.ServiceProvider.GetRequiredService<IAppDbContext>().DefinirWorkspaceCorrente(familiaId);
+            var db = escopo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            db.DefinirWorkspaceCorrente(familiaId);
+            db.DefinirOrigemAuditoria(ControleFinanceiro.SharedKernel.Common.OrigemAuditoria.ImportacaoFatura);
             await escopo.ServiceProvider.GetRequiredService<ImportacaoFaturaAppService>()
                 .ProcessarAsync(id, _options.ValidadeDoProcessamento, ct);
         }

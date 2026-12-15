@@ -58,6 +58,23 @@ public sealed class AppDbContext(
 
     public void LimparChangeTracker() => ChangeTracker.Clear();
 
+    private string? _origemAuditoria;
+
+    /// <inheritdoc />
+    public void DefinirOrigemAuditoria(string origem)
+    {
+        if (!OrigemAuditoria.EhValida(origem))
+        {
+            throw new ArgumentException($"Origem de auditoria desconhecida: {origem}.", nameof(origem));
+        }
+
+        _origemAuditoria = origem;
+    }
+
+    /// <summary>Origem explícita (job, importação) ou o canal da requisição; sem nenhum dos dois, sistema.</summary>
+    internal string OrigemAuditoriaCorrente =>
+        _origemAuditoria ?? _currentUser.CanalRequisicao ?? OrigemAuditoria.Sistema;
+
     public DbSet<MemoriaEstabelecimento> MemoriasEstabelecimento => Set<MemoriaEstabelecimento>();
 
     public DbSet<AuditTrailEntry> AuditTrailEntries => Set<AuditTrailEntry>();
@@ -73,8 +90,42 @@ public sealed class AppDbContext(
             .AsNoTracking()
             .Where(e => e.EntityName == entityName && e.EntityId == entityId)
             .OrderBy(e => e.OccurredAtUtc)
-            .Select(e => new AuditEntryDto(e.Id, e.EntityName, e.EntityId, e.Action, e.ExecutedBy, e.OccurredAtUtc, e.BeforeJson, e.AfterJson))
+            .Select(e => new AuditEntryDto(e.Id, e.EntityName, e.EntityId, e.Action, e.ExecutedBy, e.OccurredAtUtc, e.BeforeJson, e.AfterJson, e.Origem))
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<(IReadOnlyList<AuditEntryDto> Itens, int Total)> ConsultarAuditoriaAsync(
+        FiltroAuditoria filtro,
+        CancellationToken cancellationToken)
+    {
+        // A trilha não tem filtro global de tenant: a família vem sempre explícita no filtro.
+        var query = AuditTrailEntries.AsNoTracking()
+            .Where(e => e.FamiliaId == filtro.FamiliaId && filtro.EntityNames.Contains(e.EntityName));
+
+        if (filtro.EntityId is { } entityId)
+            query = query.Where(e => e.EntityId == entityId);
+        if (filtro.DeUtc is { } de)
+            query = query.Where(e => e.OccurredAtUtc >= de);
+        if (filtro.AteUtc is { } ate)
+            query = query.Where(e => e.OccurredAtUtc < ate);
+        if (filtro.Autores is { Count: > 0 } autores)
+            query = query.Where(e => autores.Contains(e.ExecutedBy));
+        if (!string.IsNullOrWhiteSpace(filtro.Origem))
+            query = filtro.Origem == OrigemAuditoria.Sistema
+                ? query.Where(e => e.Origem == null || e.Origem == OrigemAuditoria.Sistema)
+                : query.Where(e => e.Origem == filtro.Origem);
+        if (!string.IsNullOrWhiteSpace(filtro.Action))
+            query = query.Where(e => e.Action == filtro.Action);
+
+        var total = await query.CountAsync(cancellationToken);
+        var itens = await query
+            .OrderByDescending(e => e.OccurredAtUtc)
+            .ThenByDescending(e => e.Id)
+            .Skip(filtro.Skip)
+            .Take(filtro.Take)
+            .Select(e => new AuditEntryDto(e.Id, e.EntityName, e.EntityId, e.Action, e.ExecutedBy, e.OccurredAtUtc, e.BeforeJson, e.AfterJson, e.Origem))
+            .ToListAsync(cancellationToken);
+        return (itens, total);
     }
 
     public DbSet<Pessoa> Pessoas => Set<Pessoa>();
@@ -624,7 +675,7 @@ public sealed class AppDbContext(
 
             if (!EntidadesSemAuditoria.Contains(entry.Entity.GetType().Name))
             {
-                AuditTrailEntries.Add(CriarAuditTrail(entry, utcNow, userId));
+                AuditTrailEntries.Add(CriarAuditTrail(entry, utcNow, userId, OrigemAuditoriaCorrente));
             }
         }
     }
@@ -748,7 +799,8 @@ public sealed class AppDbContext(
     private static AuditTrailEntry CriarAuditTrail(
         Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<AuditableEntity> entry,
         DateTime occurredAtUtc,
-        string? userId)
+        string? userId,
+        string origem)
     {
         var entityName = entry.Entity.GetType().Name;
 
@@ -786,7 +838,8 @@ public sealed class AppDbContext(
             userId,
             AuditTrailSerializer.Sanitize(entityName, beforeJson),
             AuditTrailSerializer.Sanitize(entityName, afterJson),
-            FamiliaDoRegistro(entry));
+            FamiliaDoRegistro(entry),
+            origem);
     }
 
     /// <summary>Família dona do registro auditado: a coluna FamiliaId da entidade ou a própria família.</summary>

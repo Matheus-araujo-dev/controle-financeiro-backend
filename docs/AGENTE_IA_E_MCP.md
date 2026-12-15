@@ -90,6 +90,11 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   antigo de 50, dá para enumerar o mês inteiro. `buscar_movimentacoes` e
   `buscar_transferencias` paginam do mesmo jeito. A saída continua truncada em 12.000
   caracteres pelo executor: pagine com `limite` menor para não perder itens.
+* `buscar_historico` (qualquer membro) e `buscar_auditoria` (só administrador): trilha de
+  auditoria legível — ação, autor pelo nome (membro, API key do membro, recorrência automática,
+  sistema), origem (tela, MCP, assistente, integração, importação de fatura/WhatsApp, recorrência,
+  sistema) e campos alterados como "antes → depois", com ids trocados por nomes. `buscar_auditoria`
+  filtra por período, autor, origem, tipo e ação, paginada, mais recente primeiro.
 * `buscar_detalhe`: detalhe individual (mesmo DTO da tela) de conta a pagar/receber,
   plano, investimento e compra planejada.
 * `listar_pessoas`/`listar_categorias`: filtros e paginação das telas de cadastro,

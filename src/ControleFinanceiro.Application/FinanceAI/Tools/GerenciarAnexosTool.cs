@@ -123,11 +123,15 @@ public sealed class GerenciarAnexosTool(AnexoAppService anexos) : IFinanceTool
         if (context.FileService is null)
             return AgenteJson.Serializar(new { erro = "Serviço de arquivos não disponível para baixar o anexo." });
 
-        await using var stream = conteudo.Conteudo;
-        using var buffer = new MemoryStream();
-        await stream.CopyToAsync(buffer, ct);
+        byte[] bytes;
+        await using (var stream = conteudo.Conteudo)
+        {
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer, ct);
+            bytes = buffer.ToArray();
+        }
         var arquivo = await context.FileService.SalvarAsync(
-            context.FamiliaId, conteudo.NomeArquivo, conteudo.MimeType, buffer.ToArray(), ct);
+            context.FamiliaId, conteudo.NomeArquivo, conteudo.MimeType, bytes, ct);
         context.ArquivosGerados.Add(arquivo);
 
         return AgenteJson.Serializar(new

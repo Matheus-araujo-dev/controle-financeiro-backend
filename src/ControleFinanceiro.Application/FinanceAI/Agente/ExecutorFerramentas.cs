@@ -53,7 +53,16 @@ public sealed class ExecutorFerramentas(
                 proximoPasso: "Informe ao usuário que o papel dele permite apenas consultas."));
         }
 
-        if (contexto.Papel != PapelFamilia.Administrador && FerramentasApenasAdministrador.Contem(ferramenta.Name))
+        // Decisão do Matheus: chave de API de escrita gerencia contas gerenciais
+        // (categorias) sem papel de administrador. A exceção é só para
+        // gerenciar_categoria e só com escopo de escrita; membro logado pela
+        // tela/chat continua precisando ser administrador, e chave de leitura
+        // ou worker já cai na regra de Visualizador acima.
+        var chaveEscritaGerenciaCategoria = ferramenta.Name == "gerenciar_categoria"
+            && EscopoApiKey.PermiteEscrita(contexto.EscopoApiKey);
+        if (contexto.Papel != PapelFamilia.Administrador
+            && FerramentasApenasAdministrador.Contem(ferramenta.Name)
+            && !chaveEscritaGerenciaCategoria)
         {
             return Falha(ErroFerramenta.Criar(
                 CodigoErroFerramenta.Permissao,

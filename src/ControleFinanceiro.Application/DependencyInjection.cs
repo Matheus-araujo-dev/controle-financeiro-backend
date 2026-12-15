@@ -43,6 +43,7 @@ public static class DependencyInjection
         services.AddScoped<Identidade.SessaoEmissor>();
 
         services.AddScopedComInterfaces<FinanceAI.AlertasEmailPushService>();
+        services.AddScoped<Notificacoes.AlertasCalculador>();
         services.AddScopedComInterfaces<FinanceAI.AlertasVencimentoService>();
         services.AddScopedComInterfaces<FinanceAI.FinanceAgentService>();
         services.AddScopedComInterfaces<FinanceAI.FinanceCategorizacaoService>();

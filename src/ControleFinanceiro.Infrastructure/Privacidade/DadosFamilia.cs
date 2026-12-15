@@ -36,6 +36,7 @@ public sealed class DadosFamilia(AppDbContext db) : IDadosFamilia
         typeof(AiConversa),
         typeof(PushSubscription),
         typeof(ConfiguracaoNotificacao),
+        typeof(PreferenciaAlerta),
         typeof(WhatsappUsuario),
         typeof(WhatsappConfigAlerta),
         typeof(WhatsappMensagemRecebida),

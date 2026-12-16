@@ -42,6 +42,9 @@ public sealed class DashboardAppService(
     public Task<DashboardComparativoMensalResponse> ObterComparativoMensalAsync(DashboardComparativoMensalQueryRequest query, CancellationToken cancellationToken) =>
         comparativoMensal.ObterComparativoMensalAsync(query, cancellationToken);
 
+    public Task<DashboardResultadoMesResponse> ObterResultadoMesAsync(int ano, int mes, CancellationToken cancellationToken) =>
+        comparativoMensal.ObterResultadoMesAsync(ano, mes, cancellationToken);
+
     public Task<DashboardResultadoMesComposicaoResponse> ObterResultadoMesComposicaoAsync(int ano, int mes, string tipo, CancellationToken cancellationToken) =>
         comparativoMensal.ObterComposicaoAsync(ano, mes, tipo, cancellationToken);
 }

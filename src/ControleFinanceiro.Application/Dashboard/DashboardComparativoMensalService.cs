@@ -8,6 +8,7 @@ namespace ControleFinanceiro.Application.Dashboard;
 public interface IDashboardComparativoMensalService
 {
     Task<DashboardComparativoMensalResponse> ObterComparativoMensalAsync(DashboardComparativoMensalQueryRequest query, CancellationToken cancellationToken);
+    Task<DashboardResultadoMesResponse> ObterResultadoMesAsync(int ano, int mes, CancellationToken cancellationToken);
     Task<DashboardResultadoMesComposicaoResponse> ObterComposicaoAsync(int ano, int mes, string tipo, CancellationToken cancellationToken);
 }
 
@@ -62,6 +63,13 @@ public sealed class DashboardComparativoMensalService(IAppDbContext dbContext, I
         }
 
         return new DashboardComparativoMensalResponse(itens);
+    }
+
+    public async Task<DashboardResultadoMesResponse> ObterResultadoMesAsync(int ano, int mes, CancellationToken cancellationToken)
+    {
+        var (inicio, fim) = ResultadoMes.Mes(ano, mes);
+        var totais = await ResultadoMes.TotaisAsync(dbContext, inicio, fim, cancellationToken);
+        return new DashboardResultadoMesResponse($"{ano:D4}-{mes:D2}", totais.Receitas, totais.Despesas, totais.Saldo);
     }
 
     public Task<DashboardResultadoMesComposicaoResponse> ObterComposicaoAsync(int ano, int mes, string tipo, CancellationToken cancellationToken) =>

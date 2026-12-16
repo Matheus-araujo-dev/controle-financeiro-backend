@@ -422,6 +422,7 @@ Regra única, usada por todas as consultas de resultado do mês: tela/widget **R
 - **Cartão**: cada compra/parcela (item da fatura) entra **uma vez**, no mês do seu vencimento. A conta consolidada da fatura é só o instrumento de pagamento e não entra; **pagar a fatura não é despesa nova**.
 - **Transferência entre contas** não é receita nem despesa (não é conta a pagar/receber).
 - **Reembolso** segue a mesma regra dos dois lados: a despesa de origem é despesa e a conta a receber do reembolso é receita, cada uma no mês do seu vencimento.
+- **Tela**: o widget Receitas vs Despesas do dashboard lê `GET /api/v1/dashboard/resultado-mes?competencia=AAAA-MM`. Os gráficos por categoria ("Despesas por categoria") continuam agrupando rateios pela data de emissão e não são o resultado do mês.
 - **Composição**: clicar no total de receitas ou despesas do widget abre a lista de lançamentos que o compõem (`GET /api/v1/dashboard/resultado-mes/composicao`, no MCP `buscar_dashboard` com `consulta: "resultado_mes_composicao"`); a soma da lista é exatamente o total exibido.
 - No `gerar_relatorio`, contas sem rateio de categoria aparecem como "Sem categoria" para que a soma por categoria feche com o total.
 

@@ -142,6 +142,25 @@ public sealed class DashboardController(DashboardAppService service, ISender med
     }
 
     /// <summary>
+    /// Resultado do mês (receitas, despesas e saldo) pela regra única: vencimento, sem canceladas, item de
+    /// cartão uma vez e conta da fatura fora, transferência fora. Alimenta o widget Receitas vs Despesas.
+    /// </summary>
+    [HttpGet("resultado-mes")]
+    [ProducesResponseType(typeof(DashboardResultadoMesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<DashboardResultadoMesResponse>> ObterResultadoMes(
+        [FromQuery] DashboardResultadoMesQueryRequest query,
+        CancellationToken cancellationToken)
+    {
+        var err = ValidateMesReferencia(query.Competencia);
+        if (err is not null) return err;
+        if (!DateOnly.TryParseExact(query.Competencia, "yyyy-MM", out var mes))
+            return BadRequestResponse("Informe a competência no formato yyyy-MM.", "competencia");
+        return Ok(await service.ObterResultadoMesAsync(mes.Year, mes.Month, cancellationToken));
+    }
+
+    /// <summary>
     /// Lançamentos que compõem receitas ou despesas do mês no widget Receitas vs Despesas, pela regra única
     /// do resultado do mês. A soma dos itens é igual ao total exibido.
     /// </summary>

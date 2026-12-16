@@ -128,6 +128,12 @@ public sealed class ResultadoMesReconciliacaoTests(CustomWebApplicationFactory f
             item.GetProperty("despesas").GetDecimal().Should().Be(despesasEsperadas);
             item.GetProperty("saldo").GetDecimal().Should().Be(receitasEsperadas - despesasEsperadas);
 
+            // Widget da tela (Receitas vs Despesas do mês de referência).
+            var tela = await client.GetFromJsonAsync<JsonElement>($"/api/v1/dashboard/resultado-mes?competencia={Competencia}");
+            tela.GetProperty("receitas").GetDecimal().Should().Be(receitasEsperadas);
+            tela.GetProperty("despesas").GetDecimal().Should().Be(despesasEsperadas);
+            tela.GetProperty("saldo").GetDecimal().Should().Be(receitasEsperadas - despesasEsperadas);
+
             // Drill-down: itens somam exatamente o total exibido.
             foreach (var (tipo, esperado) in new[] { ("receitas", receitasEsperadas), ("despesas", despesasEsperadas) })
             {
@@ -170,6 +176,8 @@ public sealed class ResultadoMesReconciliacaoTests(CustomWebApplicationFactory f
         (await client.GetAsync("/api/v1/dashboard/resultado-mes/composicao?competencia=2026-13&tipo=despesas")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await client.GetAsync("/api/v1/dashboard/resultado-mes/composicao?competencia=2026-12&tipo=outros")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await client.GetAsync("/api/v1/dashboard/resultado-mes/composicao?tipo=despesas")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.GetAsync("/api/v1/dashboard/resultado-mes?competencia=x")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.GetAsync("/api/v1/dashboard/resultado-mes")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     private async Task<decimal> ReembolsoNoMesAsync()

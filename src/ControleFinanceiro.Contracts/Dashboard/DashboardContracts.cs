@@ -346,3 +346,15 @@ public sealed record DashboardResultadoMesComposicaoResponse(
     decimal Total,
     int Quantidade,
     IReadOnlyList<DashboardResultadoMesItemResponse> Itens);
+
+public sealed record DashboardResultadoMesQueryRequest
+{
+    /// <summary>Mês no formato yyyy-MM.</summary>
+    public string Competencia { get; init; } = string.Empty;
+}
+
+public sealed record DashboardResultadoMesResponse(
+    string Competencia,
+    decimal Receitas,
+    decimal Despesas,
+    decimal Saldo);

@@ -132,6 +132,20 @@ public sealed class CartaoAppService(IAppDbContext dbContext)
         return PagedResult<CartaoResumoResponse>.Create(items, query.Page, query.PageSize, totalItems);
     }
 
+    /// <summary>
+    /// Ativa ou inativa o cartão (tela PATCH /cartoes/{id}/ativar|inativar e MCP gerenciar_cartao com ativo):
+    /// passa pela mesma atualização, com as mesmas validações, mudando só o campo ativo.
+    /// </summary>
+    public async Task<CartaoDetalheResponse?> DefinirAtivacaoAsync(Guid id, bool ativo, CancellationToken cancellationToken)
+    {
+        var atual = await ObterPorIdAsync(id, cancellationToken);
+        if (atual is null) return null;
+        return await AtualizarAsync(id, new AtualizarCartaoRequest(
+            atual.Nome, atual.Bandeira, atual.NumeroFinal, atual.DiaFechamentoFatura, atual.DiaVencimentoFatura,
+            atual.ContaBancariaPagamentoPadraoId, atual.LimiteCredito, ativo, atual.Icone, atual.Cor,
+            atual.RecebedorPadraoFaturaId, atual.FormaPagamentoPadraoFaturaId, atual.PagadorPadraoId), cancellationToken);
+    }
+
     public async Task<CartaoDetalheResponse?> ObterPorIdAsync(Guid id, CancellationToken cancellationToken)
     {
         var cartao = await dbContext.Cartoes.AsNoTracking()

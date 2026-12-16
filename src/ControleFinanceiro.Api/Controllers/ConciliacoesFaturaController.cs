@@ -11,7 +11,7 @@ namespace ControleFinanceiro.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1/faturas/{faturaId:guid}/conciliacoes")]
-public sealed class ConciliacoesFaturaController(ConciliacaoFaturaAppService service, CriarItemFaturaAppService criacao, ConciliacaoFaturaLoteAppService lote, ControleFinanceiro.SharedKernel.Abstractions.IClock clock) : ApiControllerBase
+public sealed class ConciliacoesFaturaController(ConciliacaoFaturaAppService service, CriarItemFaturaAppService criacao, ConciliacaoFaturaLoteAppService lote, RevisaoFaturaAppService revisao, ControleFinanceiro.SharedKernel.Abstractions.IClock clock) : ApiControllerBase
 {
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(ConciliacaoFaturaResponse), StatusCodes.Status200OK)]
@@ -37,6 +37,18 @@ public sealed class ConciliacoesFaturaController(ConciliacaoFaturaAppService ser
     public async Task<ActionResult<ProcessarLoteFaturaResponse>> Lote(Guid faturaId, Guid id, ProcessarLoteFaturaRequest request, CancellationToken ct)
     {
         var result = await lote.ProcessarAsync(faturaId, id, request, ct);
+        return result is null ? NotFoundResponse() : Ok(result);
+    }
+
+    /// <summary>
+    /// Confirma a revisão numa operação só (a mesma do MCP <c>processar_revisao_fatura</c>): sem limite de
+    /// itens por chamada, exige o aceite da leitura parcial e, com <c>simular</c>, não grava nada.
+    /// </summary>
+    [HttpPost("{id:guid}/revisao")]
+    [ProducesResponseType(typeof(ProcessarRevisaoFaturaResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ProcessarRevisaoFaturaResponse>> ProcessarRevisao(Guid faturaId, Guid id, ProcessarRevisaoFaturaRequest request, CancellationToken ct)
+    {
+        var result = await revisao.ProcessarAsync(faturaId, id, request, ct);
         return result is null ? NotFoundResponse() : Ok(result);
     }
 

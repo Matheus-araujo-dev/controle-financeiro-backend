@@ -26,4 +26,4 @@ Não use para:
 
 ## Sequência de chamadas {#sequencia}
 
-`iniciar_conciliacao_fatura` → `listar_itens_pendentes_conciliacao` → por item: `vincular_item_conciliacao`, `criar_item_conciliacao` ou `ignorar_item_conciliacao`.
+`iniciar_conciliacao_fatura` → `listar_itens_pendentes_conciliacao` → por item: `vincular_item_conciliacao`, `criar_item_conciliacao` ou `ignorar_item_conciliacao`; ou vários de uma vez com `processar_revisao_fatura` (mesma operação do botão Confirmar da tela). Reembolso de item: confira antes com `previa_reembolso_item_fatura`.

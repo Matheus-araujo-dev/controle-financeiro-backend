@@ -143,7 +143,7 @@ Mesma estrutura da conta a pagar, com os papéis invertidos: `PagadorId` (obriga
 | **Conta gerencial / categoria** (`ContaGerencial`) | `Codigo`, `Descricao`, `Tipo` (`Receita`/`Despesa`), `ContaPaiId`, `MembroPadraoId`, `Ativo`, `EhPadraoRecebimentoFaturaCartao` (só receita), `ContaGerencialContrariaId` (conta usada no reembolso), ícone e cor | não pode ser pai nem contrária de si mesma; só filhas recebem rateio |
 | **Conta bancária** (`ContaBancaria`) | `Nome`, `Banco` (obrigatórios), `Agencia`, `NumeroConta`, `TipoConta`, `SaldoInicial`, `DataSaldoInicial`, `LimiteCartoesCompartilhado`, `Ativo`, ícone e cor, `ResponsavelPessoaId` (opcional: pessoa da família responsável pela conta; a resposta traz também `responsavelNome`) | só administrador altera o saldo inicial pelo MCP; o responsável precisa ser pessoa da família não arquivada |
 | **Cartão** (`Cartao`) | `Nome`, `Bandeira`, `NumeroFinal` (exatamente 4 dígitos), `DiaFechamentoFatura`, `DiaVencimentoFatura` (1–31), `ContaBancariaPagamentoPadraoId`, `LimiteCredito`, `Ativo`, ícone/cor, `RecebedorPadraoFaturaId`, `FormaPagamentoPadraoFaturaId`, `PagadorPadraoId` | com recebedor e forma padrão da fatura, fechar a fatura cria a conta a pagar consolidada |
-| **Forma de pagamento** (`FormaPagamento`) | `Nome`, `Tipo` (`Dinheiro`, `Pix`, `Boleto`, `Transferencia`, `Debito`, `Credito`, `Outro`), `EhCartao`, `BaixarAutomaticamente`, `Ativo` | com baixa automática o lançamento nasce pago |
+| **Forma de pagamento** (`FormaPagamento`) | `Nome`, `Tipo` (`Dinheiro`, `Pix`, `Boleto`, `Transferencia`, `Debito`, `Credito`, `Outro`), `EhCartao` (derivado pelo servidor: sempre verdadeiro para `Credito` e falso para `Dinheiro`, `Pix`, `Boleto`, `Transferencia` e `Outro`, qualquer que seja o valor enviado; `Debito` mantém o informado, pois débito automático em conta não é cartão; só forma de cartão abre fatura), `BaixarAutomaticamente`, `Ativo` | com baixa automática o lançamento nasce pago |
 
 ### Recorrência (`RegraRecorrencia`)
 
@@ -312,14 +312,14 @@ Transições:
 2. **Processamento em segundo plano** (`ImportacaoFaturaWorker`): etapas `fila`, `leitura`, `deteccao`, `sugestoes`, `concluida`; até 2 simultâneos, 3 tentativas; envio parado volta à fila após 10 min sem sinal.
 3. **Detecção**: cartão pelo `cartaoId`, pelos 4 dígitos finais lidos ou pelo único cartão ativo; vencimento do arquivo ou calculado pelos dias do cartão; fatura localizada por cartão + competência (criada se não existe).
 4. **Falta algo**: `aguardandoCartao` (com candidatos) ou `aguardandoSenha` (`PDF_SENHA_OBRIGATORIA`/`PDF_SENHA_INVALIDA`) → `POST …/importacoes/{id}/retomar` com `cartaoId` ou `senha` (senha até 128 caracteres, só em memória por até 30 min). Parado > 24 h expira. `POST …/{id}/cancelar` encerra antes da revisão.
-5. **Revisão** (`/faturas/{faturaId}/conciliacoes/{id}`): obrigatória; nunca cria contas sozinha. Cada linha é **vinculada** a uma conta existente, **criada** ou **ignorada**; lote de até 100 itens por chamada (`…/itens/lote`), rascunhos por usuário (`…/rascunhos`), sugestões sob demanda (`…/sugerir`), prévia de reembolso (`…/itens/{itemId}/previa-reembolso`).
+5. **Revisão** (`/faturas/{faturaId}/conciliacoes/{id}`): obrigatória; nunca cria contas sozinha. Cada linha é **vinculada** a uma conta existente, **criada** ou **ignorada**; confirmação numa operação só (`POST …/revisao`, sem limite de itens: o servidor divide em blocos; usada pela tela e pelo MCP `processar_revisao_fatura`), lote de até 100 itens por chamada (`…/itens/lote`), rascunhos por usuário (`…/rascunhos`), sugestões sob demanda (`…/sugerir`), prévia de reembolso (`…/itens/{itemId}/previa-reembolso`; MCP `previa_reembolso_item_fatura`).
 - **Preenchimento automático**: `memoria` (decisões confirmadas do estabelecimento, todos os cartões da família, a do mesmo cartão primeiro) e `historico` (contas anteriores do estabelecimento); sem elas, `sugestao` `cadastro` (nome casa com recebedor) ou `ia` (modelo de linguagem, até 8 s no envio; confiança < 0,5 descartada).
 - **Pagador sugerido**: memória → membro padrão da categoria → sugestão → pagador padrão do cartão ou único pagador ativo.
 - **DE-PARA** com contas já lançadas: mesmo cartão e vencimento, sinal/parcela compatíveis, diferença ≤ R$ 0,05, datas em até 3 dias; pré-seleção só com estabelecimento coincidente ou data idêntica; parcela divergente exige `aceitarParcelaDivergente`.
-- **Leitura parcial**: diferença entre total do documento e soma lida → `leituraParcial: true` e `diferencaLeitura`; vincular/criar exige aceite (`aceitarLeituraParcial` ou `POST …/aceitar-leitura-parcial`). No OCR (Bradesco aberto) e PDF genérico, divergência impede a importação.
+- **Leitura parcial**: diferença entre total do documento e soma lida → `leituraParcial: true` e `diferencaLeitura`; vincular/criar exige aceite (`aceitarLeituraParcial` ou `POST …/aceitar-leitura-parcial`). Em `POST …/revisao` (tela e MCP) o servidor recusa a confirmação inteira sem o aceite. No OCR (Bradesco aberto) e PDF genérico, divergência impede a importação.
 - **Layouts**: CSV (`;`, `,`, tab; UTF-8/Windows-1252), OFX, Bradesco mensal (texto), Bradesco aberto (imagem/OCR Tesseract), Nubank, Mercado Pago, BMG. Pagamentos e saldo anterior entram só na conferência do total; estornos ficam negativos.
 - Reenvio do mesmo arquivo (ou dos mesmos lançamentos) reabre a sessão existente (idempotente). Repetir a confirmação não duplica parcelas.
-- MCP: `importar_fatura_cartao` (prévia, leitura), `confirmar_importacao_fatura` (grava, admin), `iniciar_conciliacao_fatura` + `listar_itens_pendentes_conciliacao` + `vincular_item_conciliacao`/`criar_item_conciliacao`/`ignorar_item_conciliacao`. Duplicatas prováveis voltam em `possivelmenteDuplicadas` e só entram com `importarMesmoSeDuplicata`.
+- MCP: `importar_fatura_cartao` (prévia, leitura), `confirmar_importacao_fatura` (grava, admin), `iniciar_conciliacao_fatura` + `listar_itens_pendentes_conciliacao` + `vincular_item_conciliacao`/`criar_item_conciliacao`/`ignorar_item_conciliacao` (ou vários de uma vez com `processar_revisao_fatura`; prévia de reembolso com `previa_reembolso_item_fatura`). Fatura paga: `gerenciar_fatura` com `acao: estornar` usa o mesmo `FaturaCartaoAppService.EstornarAsync` do `POST /faturas/{id}/estornar`. Duplicatas prováveis voltam em `possivelmenteDuplicadas` e só entram com `importarMesmoSeDuplicata`.
 
 ### Extrato e conciliação bancária
 
@@ -378,6 +378,7 @@ Transições:
 
 - Plano de contas hierárquico com código (ex.: `2.04.01 Veículo > Manutenção`); seed do plano padrão em `POST /api/v1/contas-gerenciais/seed-plano-inicial` ou `POST /familias/minha/seed-contas-gerenciais`.
 - `MembroPadraoId` define o responsável padrão das despesas da categoria; `ContaGerencialContrariaId` é a categoria usada no reembolso; `EhPadraoRecebimentoFaturaCartao` (só receita).
+- **Ativar/inativar cadastros**: `PATCH /{recurso}/{id}/ativar` e `/inativar` para `pessoas`, `cartoes`, `contas-bancarias`, `formas-pagamento` e `contas-gerenciais`. Usam o mesmo serviço do MCP (`gerenciar_cartao`, `gerenciar_conta_bancaria`, `gerenciar_forma_pagamento`, `gerenciar_categoria` com `ativo`), com as mesmas validações.
 - Excluir categoria (lixeira) só sem uso; com vínculo, arquive. Lote: `POST /contas-gerenciais/lote` (criar, editar, excluir, arquivar, ativar).
 - **Orçamento/limites**: meta mensal por categoria de despesa (`PUT /api/v1/orcamentos/metas`, `DELETE /orcamentos/metas/{id}`, `GET /orcamentos?competencia=aaaa-MM`). O alerta "Limite de categoria" dispara quando a categoria atinge 90% ou estoura (100%) a meta do mês.
 
@@ -532,7 +533,7 @@ Atalhos: `N` abre o lançamento rápido; `Ctrl/⌘+Enter` salva; `/` vai para a 
 - **Pagar a fatura**: `buscar_faturas_cartao` → `gerenciar_fatura {acao: "pagar", …}` (admin).
 - **Reembolso parcelado**: `criar_reembolso` (admin) sobre a compra parcelada com parcelamento igual → parcelas futuras `Futuro`.
 - **Reembolso de despesa recorrente**: `criar_reembolso` sobre uma ocorrência → reembolso recorrente (toda a recorrência; `aplicarNaRecorrencia: false` para só esta). Reembolso avulso que deveria ser recorrente: `gerenciar_reembolso_recorrente {acao: "aplicar_na_recorrencia", grupoReembolsoId}`. Mudar valor/pessoas/dia: `gerenciar_reembolso_recorrente {acao: "editar", contaReceberId, escopo: "SoEsta" | "EstaEFuturas", …}`. Ver o mapa: `listar_recorrencias` devolve o reembolso recorrente como item `Receber` com `categoria: "ReembolsoRecorrente"`, `grupoReembolsoId`, `recorrenciaDespesaId`, `proximaContaEmAbertoId` e `ocorrencias` (mesmo que a tela); a despesa traz `reembolsoRecorrente`.
-- **Importar fatura**: `iniciar_conciliacao_fatura {arquivoBase64, nomeArquivo}` → `listar_itens_pendentes_conciliacao` → `vincular_item_conciliacao`/`criar_item_conciliacao`/`ignorar_item_conciliacao`; ou `importar_fatura_cartao` (prévia) → `confirmar_importacao_fatura`.
+- **Importar fatura**: `iniciar_conciliacao_fatura {arquivoBase64, nomeArquivo}` → `listar_itens_pendentes_conciliacao` → `vincular_item_conciliacao`/`criar_item_conciliacao`/`ignorar_item_conciliacao` (ou `processar_revisao_fatura` para vários); ou `importar_fatura_cartao` (prévia) → `confirmar_importacao_fatura`.
 - **Vários lançamentos**: `criar_lancamento {itens: [...], atomico: false}` → uma prévia, um código.
 - **Limpar engano**: `excluir_lancamento` (lixeira) ou `cancelar_lancamento` (histórico); `listar_lixeira` → `restaurar_da_lixeira`.
 
@@ -550,7 +551,7 @@ Base `/api/v1`. Autenticação por JWT (tela) ou API key (`X-Api-Key` / `Authori
 | Recorrências | `GET/PUT recorrencias/configuracao`, `GET recorrencias`, `GET recorrencias/{id}`, `POST {id}/pausar`, `POST {id}/retomar`, `POST {id}/encerrar`, `POST recorrencias/gerar-ocorrencias`, `GET/PUT {id}/codigos-pagamento`, `DELETE recorrencias/{id}`, `POST recorrencias/lote` |
 | Faturas | `GET faturas`, `GET faturas/{id}`, `GET faturas/{id}/itens`, `POST faturas/{id}/pagar`, `/fechar`, `/estornar`, `/reabrir` |
 | Importação de fatura | `POST faturas/importacoes`, `GET faturas/importacoes/{id}`, `POST …/{id}/retomar`, `POST …/{id}/cancelar` |
-| Revisão de fatura | `GET faturas/{faturaId}/conciliacoes`, `GET …/{id}`, `POST …/{id}/itens/{itemId}/vincular`, `/criar`, `/ignorar`, `/previa-reembolso`, `PUT …/{id}/itens/{itemId}/rascunho`, `POST …/{id}/itens/lote`, `PUT …/{id}/rascunhos`, `POST …/{id}/aceitar-leitura-parcial`, `POST …/{id}/sugerir` |
+| Revisão de fatura | `GET faturas/{faturaId}/conciliacoes`, `GET …/{id}`, `POST …/{id}/itens/{itemId}/vincular`, `/criar`, `/ignorar`, `/previa-reembolso`, `PUT …/{id}/itens/{itemId}/rascunho`, `POST …/{id}/revisao`, `POST …/{id}/itens/lote`, `PUT …/{id}/rascunhos`, `POST …/{id}/aceitar-leitura-parcial`, `POST …/{id}/sugerir` |
 | Conciliação bancária | `POST conciliacoes`, `GET conciliacoes`, `GET conciliacoes/paginado`, `GET conciliacoes/{id}`, `POST|PATCH …/itens/{itemId}/conciliar`, `POST …/itens/{itemId}/criar-lancamento`, `POST|PATCH …/itens/{itemId}/ignorar` |
 | Movimentações (extrato) | `GET movimentacoes`, `GET movimentacoes/{id}`, `PUT movimentacoes/{id}/transferencia` (editar transferência) |
 | Transferências | `GET transferencias`, `GET transferencias/{id}`, `POST transferencias`, `POST transferencias/{id}/cancelar` (ou `DELETE`) |
@@ -602,7 +603,7 @@ Gerado automaticamente das ferramentas registradas: para cada uma, o resumo, a t
 
 <!-- INICIO_CATALOGO_GERADO (não edite à mão: CF_UPDATE_MANUAL=1 regrava) -->
 
-Total: 82 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
+Total: 84 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
 
 ### Começo e referência
 
@@ -2974,6 +2975,8 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - `ignorar_item_conciliacao` [escrita] — Marca um item da fatura como não relevante.
 - `iniciar_conciliacao_fatura` [escrita] — Inicia a revisão (conciliação) de uma fatura a partir do arquivo.
 - `listar_itens_pendentes_conciliacao` [leitura] — Itens pendentes de uma conciliação de fatura, com candidatos.
+- `previa_reembolso_item_fatura` [leitura] — Prévia (sem gravar) do reembolso de um item da revisão de fatura, igual à tela.
+- `processar_revisao_fatura` [escrita] — Confirma vários itens da revisão de fatura numa operação só, a mesma do botão Confirmar da tela.
 - `vincular_item_conciliacao` [escrita] — Vincula um item da fatura a um lançamento existente.
 
 #### `confirmar_importacao_fatura` [escrita] [admin]
@@ -3042,6 +3045,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `conciliacaoId` | string | sim | — | — | ID da sessão de conciliação (GUID) |
 | `itemId` | string | sim | — | — | ID do item pendente (GUID) |
 | `descricao` | string | sim | — | — | Descrição para o novo lançamento (ex: 'Mercado Livre - Eletrônicos') |
+| `aceitarLeituraParcial` | boolean | não | — | false | Aceite explícito da leitura parcial da fatura (soma dos itens diferente do total do documento), só depois de o usuário concordar — o mesmo botão "Aceitar leitura parcial" da tela. Sem ele, revisão com leitura parcial recusa o item. Padrão: false. |
 | `formaPagamentoNome` | string | não | — | 'Crédito' | Nome da forma de pagamento. Padrão: 'Crédito'. |
 | `recebedorNome` | string | sim | — | — | Recebedor deste item (sobrepõe memória/IA). Se não existir, vira pessoa avulsa. |
 | `pagadorNome` | string | não | — | — | Pagador deste item (sobrepõe memória/IA/padrão). |
@@ -3062,6 +3066,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 ##### Regras de negócio
 
+- **Leitura parcial**: revisão em que a soma dos itens não fecha com o total do documento recusa o item até o aceite. Depois de o usuário concordar, envie `aceitarLeituraParcial: true` (mesmo aceite do botão "Aceitar leitura parcial" da tela, gravado na revisão).
 - `recebedorNome` que não existe vira **pessoa avulsa** (reaproveitada pelo nome); nunca cria cadastrada.
 - Com `pagadoresAdicionaisNomes`, informe `modoDivisao`: `"unica"` (uma conta com cotas; aceita recorrência) para compra compartilhada; `"cada"` só se cada pessoa tem a própria cobrança.
 
@@ -3222,7 +3227,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 ##### Sequência de chamadas
 
-`iniciar_conciliacao_fatura` → `listar_itens_pendentes_conciliacao` → por item: `vincular_item_conciliacao`, `criar_item_conciliacao` ou `ignorar_item_conciliacao`.
+`iniciar_conciliacao_fatura` → `listar_itens_pendentes_conciliacao` → por item: `vincular_item_conciliacao`, `criar_item_conciliacao` ou `ignorar_item_conciliacao`; ou vários de uma vez com `processar_revisao_fatura` (mesma operação do botão Confirmar da tela). Reembolso de item: confira antes com `previa_reembolso_item_fatura`.
 
 #### `listar_itens_pendentes_conciliacao` [leitura]
 
@@ -3257,6 +3262,100 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 { "conciliacaoId": "<ID>", "faturaId": "<ID>", "apenasProximo": true }
 ```
 
+#### `previa_reembolso_item_fatura` [leitura]
+
+Prévia (sem gravar) do reembolso de um item da revisão de fatura, igual à tela.
+
+##### Para que serve
+
+Mostra como fica o reembolso de um item da revisão de fatura antes de vincular ou criar com reembolso: uma linha por pagador e parcela, com valor e vencimento. Usa o mesmo cálculo da tela e da API (`POST .../conciliacoes/{id}/itens/{itemId}/previa-reembolso`). Somente leitura.
+
+##### Quando usar e quando não usar
+
+Use para: o usuário quer gerar reembolso de um item e precisa ver a divisão antes de confirmar.
+
+Não use para:
+- Gravar o reembolso → `vincular_item_conciliacao`, `criar_item_conciliacao` ou `processar_revisao_fatura` com `reembolso`.
+
+##### Campos (gerado do schema)
+
+Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omitido: vale o padrão indicado; sem padrão indicado, o campo não é aplicado — nas operações guiadas, o que for necessário e não puder ser inferido do cadastro/histórico volta como pergunta em status "incompleto". Campo fora desta lista é recusado.
+
+| Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
+|---|---|---|---|---|---|
+| `faturaId` | string | sim | — | — | ID da fatura (GUID) |
+| `conciliacaoId` | string | sim | — | — | ID da revisão/conciliação (GUID) |
+| `itemId` | string | sim | — | — | ID do item pendente (GUID) |
+| `pagadoresNomes` | array<string> | sim | — | — | Quem deve reembolsar (nomes). |
+| `valorTotal` | number | não | — | valor do item | Valor total do reembolso. Padrão: valor do item. |
+| `parcelarIgual` | boolean | não | — | — | Parcelar igual à compra. Padrão false. |
+| `dataVencimento` | string | não | — | vencimento da fatura | DD/MM/YYYY ou AAAA-MM-DD. Padrão: vencimento da fatura. |
+| `contaPagarId` | string | não | — | — | Lançamento já existente do item (vincular), para parcelar igual a ele. |
+
+##### Regras de negócio
+
+- Só item pendente e com valor positivo (estorno não gera reembolso).
+- `valorTotal` padrão = valor do item; `dataVencimento` padrão = vencimento da fatura.
+- O valor é dividido igualmente entre os pagadores e, com `parcelarIgual`, entre as parcelas da compra (vencimentos da compra; sem `contaPagarId`, o da fatura).
+
+##### Receitas
+
+###### Dois pagadores
+```json
+{ "faturaId": "<ID>", "conciliacaoId": "<ID>", "itemId": "<ID>", "pagadoresNomes": ["Ana", "Bruno"] }
+```
+
+#### `processar_revisao_fatura` [escrita]
+
+Confirma vários itens da revisão de fatura numa operação só, a mesma do botão Confirmar da tela.
+
+##### Para que serve
+
+Processa de uma vez os itens prontos da revisão (conciliação) de uma fatura: cada item é **vinculado** a um lançamento existente, vira **lançamento novo** ou é **ignorado**. É a mesma operação da tela e da API (`POST /api/v1/faturas/{faturaId}/conciliacoes/{id}/revisao`): o servidor divide os itens em blocos, grava cada item na própria transação e devolve o resultado por item.
+
+##### Quando usar e quando não usar
+
+Use para: confirmar vários itens da revisão depois de o usuário conferir a lista.
+
+Não use para:
+- Um item só com nomes em vez de IDs → `vincular_item_conciliacao`, `criar_item_conciliacao` ou `ignorar_item_conciliacao`.
+- Ver os itens e candidatos → `listar_itens_pendentes_conciliacao`.
+
+##### Campos (gerado do schema)
+
+Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omitido: vale o padrão indicado; sem padrão indicado, o campo não é aplicado — nas operações guiadas, o que for necessário e não puder ser inferido do cadastro/histórico volta como pergunta em status "incompleto". Campo fora desta lista é recusado.
+
+| Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
+|---|---|---|---|---|---|
+| `faturaId` | string | sim | — | — | ID da fatura (GUID) |
+| `conciliacaoId` | string | sim | — | — | ID da revisão/conciliação (GUID) |
+| `aceitarLeituraParcial` | boolean | não | — | — | Aceite explícito da leitura parcial, só depois de o usuário concordar. Padrão false. |
+| `itens` | array | sim | — | — | Itens a processar, no mesmo formato da API. |
+| `confirmacao` | string | não | — | — | Código devolvido em "aguardando_confirmacao". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo. |
+
+##### Regras de negócio
+
+- O corpo de cada item é o mesmo da API: `itemId`, `acao` (`vincular`, `criar`, `ignorar`) e os dados de `vincular` ou `criar` com IDs.
+- **Leitura parcial**: se a soma dos itens não fecha com o total do documento, nada é gravado sem `aceitarLeituraParcial=true`. Só envie depois de o usuário aceitar (na tela é o botão "Aceitar leitura parcial"). A regra vale igual para tela, API e MCP.
+- Um item com erro não desfaz os outros; o resultado traz `ok` e `erro` por item.
+- A primeira chamada roda a operação em simulação (nada é gravado) e devolve a prévia por item; só a chamada confirmada grava.
+- Para reembolso de um item, confira antes com `previa_reembolso_item_fatura`.
+
+##### Receitas
+
+###### Vincular um item e ignorar outro
+```json
+{ "faturaId": "<ID>", "conciliacaoId": "<ID>", "itens": [
+  { "itemId": "<ID>", "acao": "vincular", "vincular": { "contaPagarId": "<ID>", "valorEsperadoSistema": 120.5, "usarValorFatura": true } },
+  { "itemId": "<ID>", "acao": "ignorar" }
+] }
+```
+
+###### Aceitando a leitura parcial
+```json
+{ "faturaId": "<ID>", "conciliacaoId": "<ID>", "aceitarLeituraParcial": true, "itens": [ { "itemId": "<ID>", "acao": "ignorar" } ] }
+```
+
 #### `vincular_item_conciliacao` [escrita]
 
 Vincula um item da fatura a um lançamento existente.
@@ -3284,6 +3383,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `contaPagarId` | string | sim | — | — | ID do lançamento existente para vincular (GUID) |
 | `valorEsperadoSistema` | number | sim | — | — | Valor atual do lançamento no sistema (para validação de concorrência) |
 | `usarValorFatura` | boolean | não | — | true | Se true, ajusta o valor do lançamento para o valor da fatura quando há diferença. Padrão: true. |
+| `aceitarLeituraParcial` | boolean | não | — | false | Aceite explícito da leitura parcial da fatura (soma dos itens diferente do total do documento), só depois de o usuário concordar — o mesmo botão "Aceitar leitura parcial" da tela. Sem ele, revisão com leitura parcial recusa o item. Padrão: false. |
 | `aceitarParcelaDivergente` | boolean | não | — | false | Confirmação explícita para vincular quando a parcela do lançamento diverge da parcela do item (candidato a conferir). Sem ela, o vínculo divergente é recusado. Padrão: false. |
 | `aprender` | boolean | não | — | true, como na tela | Lembrar as preferências deste estabelecimento. Padrão: true, como na tela. |
 | `camposParaAprender` | array<string> | não | `descricao`, `pagadorId`, `recebedorId`, `rateios`, `ehRecorrente`, `gerarReembolso`, `reembolsoPagadoresIds`, `pagadoresAdicionaisIds` | — | Quais campos lembrar; omitido = todos. |
@@ -3292,6 +3392,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 ##### Regras de negócio
 
+- **Leitura parcial**: revisão em que a soma dos itens não fecha com o total do documento recusa o item até o aceite. Depois de o usuário concordar, envie `aceitarLeituraParcial: true` (mesmo aceite do botão "Aceitar leitura parcial" da tela, gravado na revisão).
 - Parcela divergente exige `aceitarParcelaDivergente: true`.
 
 ##### Receitas
@@ -3931,7 +4032,7 @@ Cria ou atualiza formas de pagamento (só administrador).
 
 ##### Para que serve
 
-Formas de pagamento, incluindo se é de cartão (`ehCartao`) e se tem baixa automática (`baixarAutomaticamente`: lançamentos nascem pagos).
+Formas de pagamento, incluindo se é de cartão (definido pelo servidor a partir do `tipo`: `credito` é sempre cartão e vai para a fatura; os demais tipos não; não há campo `ehCartao`) e se tem baixa automática (`baixarAutomaticamente`: lançamentos nascem pagos).
 
 ##### Quando usar e quando não usar
 
@@ -3949,8 +4050,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `acao` | string | sim | `criar`, `atualizar` | — | Ação a executar |
 | `formaPagamentoId` | string | não | — | — | ID da forma de pagamento (obrigatório para atualizar) |
 | `nome` | string | não | — | — | Nome da forma de pagamento |
-| `tipo` | string | não | `dinheiro`, `pix`, `boleto`, `transferencia`, `debito`, `credito`, `outro` | — | Tipo |
-| `ehCartao` | boolean | não | — | false | Se é cartão (padrão: false) |
+| `tipo` | string | não | `dinheiro`, `pix`, `boleto`, `transferencia`, `debito`, `credito`, `outro` | — | Tipo. Crédito é sempre cartão (vai para a fatura), definido pelo servidor. |
 | `baixarAutomaticamente` | boolean | não | — | false | Se baixa automaticamente (padrão: false) |
 | `ativo` | boolean | não | — | true | Se está ativa (padrão: true) |
 | `confirmacao` | string | não | — | — | Código devolvido em "aguardando_confirmacao". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo. |

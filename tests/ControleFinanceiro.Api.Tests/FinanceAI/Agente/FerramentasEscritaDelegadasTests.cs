@@ -113,6 +113,40 @@ public sealed class FerramentasEscritaDelegadasTests(CustomWebApplicationFactory
     }
 
     [Fact]
+    public async Task GerenciarFatura_Estornar_Paridade_ApiEMcpDeixamFaturaEComprasNoMesmoEstado()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var compraApi = await CriarCompraCartaoAsync(client, f, "Padaria API", 60m, DateTime.UtcNow.AddMonths(2).ToString("yyyy-MM-05"));
+            var compraMcp = await CriarCompraCartaoAsync(client, f, "Padaria MCP", 60m, DateTime.UtcNow.AddMonths(3).ToString("yyyy-MM-05"));
+            (await client.GetAsync("/api/v1/faturas?pageSize=50")).EnsureSuccessStatusCode();
+            var faturaApi = await FaturaDaCompraAsync(compraApi);
+            var faturaMcp = await FaturaDaCompraAsync(compraMcp);
+            faturaApi.Should().NotBe(faturaMcp);
+            await ConfirmarAsync(scope.ServiceProvider, "gerenciar_fatura", new { acao = "pagar", faturaId = faturaApi });
+            await using (var outro = NovoEscopo())
+                await ConfirmarAsync(outro.ServiceProvider, "gerenciar_fatura", new { acao = "pagar", faturaId = faturaMcp });
+
+            (await client.PostAsync($"/api/v1/faturas/{faturaApi}/estornar", null)).EnsureSuccessStatusCode();
+            await using (var outro = NovoEscopo())
+                await ConfirmarAsync(outro.ServiceProvider, "gerenciar_fatura", new { acao = "estorno", faturaId = faturaMcp });
+
+            await using var leitura = NovoEscopo();
+            var db = leitura.ServiceProvider.GetRequiredService<IAppDbContext>();
+            async Task<object> Estado(Guid faturaId, Guid compraId) => new
+            {
+                (await db.FaturasCartao.AsNoTracking().SingleAsync(x => x.Id == faturaId)).Status,
+                (await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == compraId)).StatusContaId,
+                Ativas = await db.MovimentacoesFinanceiras.AsNoTracking()
+                    .CountAsync(m => m.FaturaCartaoId == faturaId && m.StatusMovimentacaoId != StatusMovimentacao.CanceladaId)
+            };
+            (await Estado(faturaMcp, compraMcp)).Should().BeEquivalentTo(await Estado(faturaApi, compraApi));
+        }
+    }
+
+    [Fact]
     public async Task GerenciarFatura_PorCartaoSemCompetencia_PerguntaAsOpcoes()
     {
         var (scope, f) = await PrepararAsync();

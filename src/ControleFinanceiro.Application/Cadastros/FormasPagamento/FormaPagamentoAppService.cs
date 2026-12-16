@@ -139,7 +139,7 @@ public sealed class FormaPagamentoAppService
             formaPagamento = FormaPagamento.Criar(
                 request.Nome,
                 MapearTipo(request.Tipo),
-                request.EhCartao,
+                EhCartao(request.Tipo, request.EhCartao),
                 request.BaixarAutomaticamente,
                 request.Ativo);
         }
@@ -176,7 +176,7 @@ public sealed class FormaPagamentoAppService
             formaPagamento.Atualizar(
                 request.Nome,
                 MapearTipo(request.Tipo),
-                request.EhCartao,
+                EhCartao(request.Tipo, request.EhCartao),
                 request.BaixarAutomaticamente,
                 request.Ativo);
         }
@@ -206,6 +206,26 @@ public sealed class FormaPagamentoAppService
     /// <summary>CC-07: só o erro do nome vai para "Nome"; o resto fica em "Request".</summary>
     private static Exception ConverterParaValidacao(ArgumentException exception) =>
         ValidationExceptionFactory.Create(exception.ParamName == "nome" ? "Nome" : "Request", exception.Message);
+
+    /// <summary>
+    /// Regra única (tela, API e MCP): crédito é sempre cartão (abre fatura), qualquer que seja o EhCartao enviado;
+    /// dinheiro, Pix, boleto, transferência e outro nunca são. Débito depende do uso ("débito automático" em conta
+    /// não é cartão), então vale o informado.
+    /// </summary>
+    public static bool EhCartao(FormaPagamentoTipo tipo, bool informado = false) => tipo switch
+    {
+        FormaPagamentoTipo.Credito => true,
+        FormaPagamentoTipo.Debito => informado,
+        _ => false
+    };
+
+    /// <summary>Ativa ou inativa (tela PATCH .../ativar|inativar e MCP gerenciar_forma_pagamento com ativo).</summary>
+    public async Task<FormaPagamentoDetalheResponse?> DefinirAtivacaoAsync(Guid id, bool ativo, CancellationToken cancellationToken)
+    {
+        var atual = await ObterPorIdAsync(id, cancellationToken);
+        if (atual is null) return null;
+        return await AtualizarAsync(id, new AtualizarFormaPagamentoRequest(atual.Nome, atual.Tipo, atual.EhCartao, atual.BaixarAutomaticamente, ativo), cancellationToken);
+    }
 
     private static TipoFormaPagamento MapearTipo(FormaPagamentoTipo tipo)
     {

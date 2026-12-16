@@ -77,6 +77,7 @@ O chat, o WhatsApp e o MCP usam **as mesmas ferramentas** e o mesmo pipeline (`E
   - **Fornecedor/estabelecimento** = recebedor de conta a pagar (não precisa ser pagador).
   - **Cliente/fonte pagadora** = pagador de conta a receber.
 - **Situação do cadastro** (`StatusPessoa`): `Cadastrada` (permanente, aparece nas opções), `Avulsa` (criada só com o nome num lançamento ou importação; fica fora das opções e da lista de Pessoas, mas aparece na busca) e `Arquivada` (equivale ao antigo "inativa").
+- **Tela de Pessoas**: por padrão lista só as `Cadastrada` (filtro Situação = Cadastradas); avulsas e arquivadas aparecem ao mudar o filtro. `listar_pessoas` sem busca segue a mesma regra (sem avulsas e só ativas).
 - Sentido dos campos por tipo de conta:
 
 | Campo | Conta a pagar (despesa) | Conta a receber (receita) |

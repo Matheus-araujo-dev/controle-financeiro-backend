@@ -21,7 +21,9 @@ public sealed record CriarReembolsoContaPagarRequest(
     DateOnly DataVencimento,
     string Descricao,
     string? Observacao,
-    IReadOnlyList<RateioRequest> Rateios);
+    IReadOnlyList<RateioRequest> Rateios,
+    /// <summary>Membro que recebe o reembolso. Null herda o pagador (responsável) da conta de origem.</summary>
+    Guid? RecebedorId = null);
 
 /// <summary>Resumo de uma conta gerada no reembolso (para exibição em lote).</summary>
 public sealed record ReembolsoContaResumo(
@@ -32,7 +34,10 @@ public sealed record ReembolsoContaResumo(
     int QuantidadeParcelas,
     decimal ValorLiquido,
     DateOnly DataVencimento,
-    string Descricao);
+    string Descricao,
+    Guid? RecebedorId = null,
+    string? RecebedorNome = null,
+    Guid? StatusContaId = null);
 
 public sealed record CriarReembolsoContaPagarResponse(
     Guid GrupoReembolsoId,
@@ -58,7 +63,9 @@ public sealed record CriarReembolsoContaReceberRequest(
     DateOnly DataVencimento,
     string Descricao,
     string? Observacao,
-    IReadOnlyList<RateioRequest> Rateios);
+    IReadOnlyList<RateioRequest> Rateios,
+    /// <summary>Membro que paga o repasse. Null herda o recebedor (responsável) da conta de origem.</summary>
+    Guid? PagadorId = null);
 
 /// <summary>Resumo de uma conta a pagar gerada no reembolso de uma conta a receber.</summary>
 public sealed record ReembolsoContaPagarResumo(
@@ -69,7 +76,10 @@ public sealed record ReembolsoContaPagarResumo(
     int QuantidadeParcelas,
     decimal ValorLiquido,
     DateOnly DataVencimento,
-    string Descricao);
+    string Descricao,
+    Guid? PagadorId = null,
+    string? PagadorNome = null,
+    Guid? StatusContaId = null);
 
 public sealed record CriarReembolsoContaReceberResponse(
     Guid GrupoReembolsoId,

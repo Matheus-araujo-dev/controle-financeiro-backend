@@ -5,6 +5,7 @@ using ControleFinanceiro.Application.Financeiro.Reembolsos;
 using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.Contracts.Financeiro.Reembolsos;
+using ControleFinanceiro.Domain.Financeiro;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
@@ -24,6 +25,7 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
             "dataVencimento":    { "type": "string",  "description": "Data de vencimento yyyy-MM-dd (usado apenas quando parcelarIgual=false)" },
             "descricao":         { "type": "string",  "description": "Descrição do reembolso" },
             "observacao":        { "type": "string",  "description": "Observação opcional" },
+            "recebedorId":       { "type": "string",  "description": "Membro que recebe o reembolso (ID ou nome). Padrão: o pagador/responsável da conta de origem" },
             "rateios":           { "type": "array", "items": { "type": "object", "properties": { "contaGerencialId": { "type": "string" }, "valor": { "type": "number" } } }, "description": "Rateio por conta gerencial de receita" }
           },
           "required": ["contaOrigemId", "valorTotal", "pagadoresIds", "formaPagamentoId", "descricao", "rateios"]
@@ -65,6 +67,15 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
 
         var observacao = input?["observacao"]?.GetValue<string>();
 
+        Guid? recebedorId = null;
+        var recebedorIdTexto = input?["recebedorId"]?.GetValue<string>();
+        if (!string.IsNullOrWhiteSpace(recebedorIdTexto))
+        {
+            if (!Guid.TryParse(recebedorIdTexto, out var informado))
+                return JsonSerializer.Serialize(new { erro = "recebedorId deve ser um GUID válido (ou o nome do membro)." });
+            recebedorId = informado;
+        }
+
         var dataVencStr = input?["dataVencimento"]?.GetValue<string>();
         DateOnly dataVencimento = default;
         if (!parcelarIgual)
@@ -97,7 +108,8 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
             dataVencimento,
             descricao,
             observacao,
-            rateios);
+            rateios,
+            recebedorId);
 
         try
         {
@@ -115,8 +127,11 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
                     parcela = $"{c.NumeroParcela}/{c.QuantidadeParcelas}",
                     valor = c.ValorLiquido,
                     vencimento = c.DataVencimento.ToString("yyyy-MM-dd"),
-                    descricao = c.Descricao
+                    descricao = c.Descricao,
+                    recebedor = c.RecebedorNome,
+                    status = c.StatusContaId == StatusConta.FuturoId ? "Futuro" : "Pendente"
                 }),
+                dados = new { previaConfirmacao = MontarPrevia(resultado.ContasReceber.Select(c => (c.RecebedorNome, c.NumeroParcela, c.QuantidadeParcelas, c.DataVencimento, c.StatusContaId))) },
                 mensagem = $"Reembolso criado com sucesso: {resultado.ContasReceber.Count} conta(s) a receber gerada(s), valor total R$ {valorTotal:N2}."
             });
         }
@@ -129,5 +144,16 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
         {
             return JsonSerializer.Serialize(new { erro = ex.Message });
         }
+    }
+
+    private static string MontarPrevia(IEnumerable<(string? Responsavel, int Parcela, int Total, DateOnly Vencimento, Guid? Status)> contas)
+    {
+        var lista = contas.ToList();
+        var responsavel = lista.Select(c => c.Responsavel).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
+        var futuras = lista.Count(c => c.Status == StatusConta.FuturoId);
+        var texto = $"Recebedor (quem recebe): {responsavel ?? "(não informado — a origem não tem responsável)"}; {lista.Count} conta(s) a receber";
+        if (futuras > 0)
+            texto += $"; {lista.Count - futuras} Pendente e {futuras} Futuro (viram Pendente quando o mês do vencimento chegar)";
+        return texto + ".";
     }
 }

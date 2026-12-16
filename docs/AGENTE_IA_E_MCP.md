@@ -222,7 +222,16 @@ aos AppServices da tela:
   `GET`/`DELETE` retornam 405.
 * **Protocolo**: JSON-RPC 2.0, versões `2025-06-18`, `2025-03-26`, `2024-11-05`.
   Métodos: `initialize`, `ping`, `tools/list`, `tools/call`,
-  `resources/list`, `prompts/list`. Lotes e notificações (202) suportados.
+  `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`.
+  Lotes e notificações (202) suportados.
+* **Manual completo entregue a todo cliente**: as `instructions` do `initialize`
+  trazem as regras essenciais e a ordem de ler o manual completo antes de operar
+  (texto curto: clientes truncam instruções longas). O manual inteiro
+  (`src/ControleFinanceiro.Application/FinanceAI/Manual/ManualCompleto.md`,
+  embutido) sai no recurso `manual://completo` (`text/markdown`) e na ferramenta
+  `consultar_manual` com `ferramenta=manual_completo` e `parte=1..N`. O catálogo
+  de ferramentas dentro dele é gerado do schema; `ManualCompletoTests` falha se
+  o arquivo divergir — regrave com `CF_UPDATE_MANUAL=1 dotnet test` e revise o diff.
 * **Autenticação**: JWT do app **ou** API key (criada em *Configurações → API keys*):
   * `Authorization: Bearer cfk_...` (formato padrão de clientes MCP), ou
   * `X-Api-Key: cfk_...`.

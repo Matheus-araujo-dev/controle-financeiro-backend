@@ -281,6 +281,9 @@ public sealed class Pessoa : TenantEntityExcluivel
     public PessoaChavePix? ChavePixPadrao =>
         _chavesPix.FirstOrDefault(x => x.Padrao) ?? (_chavesPix.Count == 1 ? _chavesPix[0] : null);
 
+    public const string MensagemChavePadraoObrigatoria =
+        "Com mais de uma chave Pix, marque qual é a padrão. A chave padrão é a que aparece para copiar nas contas a pagar dessa pessoa.";
+
     public void SubstituirChavesPix(IReadOnlyCollection<ChavePixPlano> chavesPix)
     {
         var itens = (chavesPix ?? []).ToArray();
@@ -296,6 +299,16 @@ public sealed class Pessoa : TenantEntityExcluivel
         if (itens.Count(item => item.Padrao) > 1)
         {
             throw new ArgumentException("Só uma chave Pix pode ser a padrão.", nameof(chavesPix));
+        }
+
+        if (itens.Length == 1 && !itens[0].Padrao)
+        {
+            // Com uma única chave, ela é a padrão automaticamente.
+            itens[0] = itens[0] with { Padrao = true };
+        }
+        else if (itens.Length > 1 && !itens.Any(item => item.Padrao))
+        {
+            throw new ArgumentException(MensagemChavePadraoObrigatoria, nameof(chavesPix));
         }
 
         var quantidadeComum = Math.Min(_chavesPix.Count, itens.Length);

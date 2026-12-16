@@ -16,13 +16,18 @@ public sealed class ConsultarManualTool(IServiceProvider servicos) : IFinanceToo
     /// <summary>Margem abaixo do teto de saída do executor (PERF-03) para o envelope JSON.</summary>
     internal const int MaximoConteudo = ExecutorFerramentas.MaximoCaracteresSaida - 2_500;
 
+    /// <summary>Tamanho de cada parte do manual completo (cabe com o índice e o escape do JSON).</summary>
+    public const int TamanhoParteManualCompleto = 7_000;
+
     public string Name => "consultar_manual";
 
     public string Description =>
         "Manual do MCP. Sem argumentos: índice de todas as ferramentas por grupo, com o propósito de cada uma. " +
         "Com 'ferramenta': o manual dela — quando usar e quando NÃO usar, todos os campos (tipo, obrigatório, valores, padrão), " +
         "regras de negócio, diferenças entre opções parecidas, receitas JSON prontas, erros comuns e a sequência de chamadas. " +
-        "Use 'secao' para um trecho. ferramenta='visao_geral' explica os conceitos (membros × recebedores, fatura, parcelas, " +
+        "Use 'secao' para um trecho. ferramenta='manual_completo' devolve o MANUAL COMPLETO do sistema (conceitos, entidades, status, " +
+        "regras de negócio, fluxos, endpoints e catálogo de todas as ferramentas) em partes: chame com parte=1, 2, 3… até 'proximaParte' " +
+        "vir vazio — leia-o antes de qualquer operação (é o mesmo conteúdo do recurso MCP manual://completo). ferramenta='visao_geral' explica os conceitos (membros × recebedores, fatura, parcelas, " +
         "recorrência, divisão \"unica\" × \"cada\", rateio, códigos de pagamento, confirmação, lote, lixeira, desfazer). " +
         "Consulte antes de usar pela primeira vez uma ferramenta que grava.";
 
@@ -30,7 +35,8 @@ public sealed class ConsultarManualTool(IServiceProvider servicos) : IFinanceToo
         """
         {"type":"object","properties":{
           "ferramenta":{"type":"string","description":"Nome da ferramenta (ex.: criar_lancamento) ou 'visao_geral'. Omitido: índice de todas."},
-          "secao":{"type":"string","description":"Chave de uma seção (ex.: divisao, receitas, campos, erros_comuns). Omitido: o manual inteiro (ou as seções que couberem)."}
+          "secao":{"type":"string","description":"Chave de uma seção (ex.: divisao, receitas, campos, erros_comuns). Omitido: o manual inteiro (ou as seções que couberem)."},
+          "parte":{"type":"integer","minimum":1,"description":"Só com ferramenta='manual_completo': número da parte (1, 2, 3…). Padrão: 1."}
         }}
         """;
 
@@ -51,6 +57,10 @@ public sealed class ConsultarManualTool(IServiceProvider servicos) : IFinanceToo
             }));
         }
 
+        if (string.Equals(nome, ManualCompleto.Nome, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(nome, "completo", StringComparison.OrdinalIgnoreCase))
+            return Task.FromResult(ParteManualCompleto(entrada?["parte"]?.ToString()));
+
         ManualFerramenta? manual;
         if (string.Equals(nome, ConteudoManual.VisaoGeral, StringComparison.OrdinalIgnoreCase))
             manual = ManualMcp.VisaoGeral();
@@ -69,6 +79,7 @@ public sealed class ConsultarManualTool(IServiceProvider servicos) : IFinanceToo
                 opcoes: (parecidas.Count > 0 ? parecidas : ferramentas)
                     .Select(f => new OpcaoSugerida(f.Name, f.Name))
                     .Prepend(new OpcaoSugerida(ConteudoManual.VisaoGeral, "Visão geral (conceitos e regras)"))
+                    .Prepend(new OpcaoSugerida(ManualCompleto.Nome, "Manual completo do sistema (em partes)"))
                     .ToList(),
                 proximoPasso: "Chame consultar_manual sem argumentos para ver o índice."));
         }
@@ -123,6 +134,36 @@ public sealed class ConsultarManualTool(IServiceProvider servicos) : IFinanceToo
                 return Task.FromResult(saida);
             incluidas.RemoveAt(incluidas.Count - 1);
         }
+    }
+
+    public static string ParteManualCompleto(string? parteInformada)
+    {
+        var partes = ManualCompleto.Partes(TamanhoParteManualCompleto);
+        var numero = 1;
+        if (!string.IsNullOrWhiteSpace(parteInformada)
+            && (!int.TryParse(parteInformada, out numero) || numero < 1 || numero > partes.Count))
+        {
+            return ErroFerramenta.Criar(
+                CodigoErroFerramenta.EntradaInvalida,
+                $"A parte '{parteInformada}' não existe: o manual completo tem {partes.Count} partes (1 a {partes.Count}).",
+                campo: "parte",
+                proximoPasso: $"Chame consultar_manual com ferramenta '{ManualCompleto.Nome}' e parte entre 1 e {partes.Count}.");
+        }
+
+        var parte = partes[numero - 1];
+        return AgenteJson.Serializar(new
+        {
+            manual = ManualCompleto.Nome,
+            recurso = ManualCompleto.Uri,
+            parte = parte.Numero,
+            totalPartes = partes.Count,
+            titulos = parte.Titulos,
+            conteudo = parte.Conteudo,
+            proximaParte = parte.Numero < partes.Count ? parte.Numero + 1 : (int?)null,
+            proximoPasso = parte.Numero < partes.Count
+                ? $"Continue a leitura: chame consultar_manual com ferramenta '{ManualCompleto.Nome}' e parte {parte.Numero + 1} (de {partes.Count})."
+                : "Fim do manual completo."
+        });
     }
 
     private static string Limitar(string conteudo) =>

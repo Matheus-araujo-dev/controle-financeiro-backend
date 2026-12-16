@@ -257,10 +257,10 @@ public sealed class CodigoPagamentoTests
             [ChavePixPlano.Create(TipoChavePix.Email, "a@b.com")], ativo: true);
         pessoa.ChavePixPadrao!.Chave.Should().Be("a@b.com");
 
-        pessoa.SubstituirChavesPix([
+        var semPadrao = () => pessoa.SubstituirChavesPix([
             ChavePixPlano.Create(TipoChavePix.Email, "a@b.com"),
             ChavePixPlano.Create(TipoChavePix.CpfCnpj, "529.982.247-25")]);
-        pessoa.ChavePixPadrao.Should().BeNull();
+        semPadrao.Should().Throw<ArgumentException>().WithMessage("*marque qual é a padrão*");
 
         pessoa.SubstituirChavesPix([
             ChavePixPlano.Create(TipoChavePix.Email, "a@b.com"),

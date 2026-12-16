@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI;
 using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.FinanceAI.Manual;
 using ControleFinanceiro.Application.FinanceAI.Tools;
 using ControleFinanceiro.Domain.Identidade;
 using ControleFinanceiro.SharedKernel.Abstractions;
@@ -46,15 +47,32 @@ public sealed class McpServidor(
     };
 
 
+    /// <summary>
+    /// Instruções entregues no <c>initialize</c>: o núcleo das regras e a diretiva de ler o manual
+    /// completo antes de operar. O manual inteiro (centenas de KB) não vai aqui porque clientes MCP
+    /// truncam ou descartam instruções longas e ele ocuparia o contexto de toda conversa; ele é
+    /// servido pelo recurso <see cref="ManualCompleto.Uri"/> e pela ferramenta consultar_manual.
+    /// </summary>
     internal const string Instrucoes =
-        "Servidor do Controle Financeiro da família. Comece por carregar_contexto (cadastro: contas, cartões, categorias, membros). " +
-        "Nomes são aceitos no lugar de IDs em todas as ferramentas. TODA ferramenta que grava funciona em duas etapas: chame só com o " +
-        "que o usuário informou; se o status for 'incompleto', pergunte o que está em 'faltando'; se for 'aguardando_confirmacao' " +
-        "(nada foi gravado), mostre o resumo ao usuário e, após o 'sim', chame de novo com os mesmos dados e o código em 'confirmacao'. " +
-        "Erros trazem 'codigo', 'opcoes' e 'proximoPasso'. MANUAL: antes de usar pela primeira vez nesta conversa uma ferramenta que grava, " +
-        "chame consultar_manual com 'ferramenta' (quando usar, campos, regras, receitas JSON e erros comuns); em dúvida sobre conceitos " +
-        "(membros × recebedores, fatura, parcelas, recorrência, divisão \"unica\" × \"cada\", lote, lixeira, desfazer), consulte " +
-        "consultar_manual com ferramenta 'visao_geral'. Não presuma opções: o que o usuário não disse e o manual não resolve, pergunte.";
+        "Servidor MCP do Controle Financeiro da família (contas a pagar/receber, cartões e faturas, recorrências, reembolsos, " +
+        "transferências, cadastros, planejamento, alertas). OBRIGATÓRIO — ANTES DE QUALQUER OPERAÇÃO, leia o manual completo: " +
+        "leia o recurso '" + ManualCompleto.Uri + "' (resources/read) ou, se o seu cliente não lê recursos, chame consultar_manual " +
+        "com ferramenta='" + ManualCompleto.Nome + "' e parte=1, 2, 3… até 'proximaParte' vir vazio. Ele traz conceitos, entidades, " +
+        "status e transições, regras de negócio, fluxos passo a passo, erros comuns e o catálogo de todas as ferramentas com campos e " +
+        "exemplos. Antes de usar pela primeira vez uma ferramenta que grava, chame consultar_manual com 'ferramenta' (e 'secao'); " +
+        "conceitos resumidos em consultar_manual com ferramenta='visao_geral'. " +
+        "REGRAS ESSENCIAIS: (1) Comece por carregar_contexto; nomes valem no lugar de IDs. (2) TODA ferramenta que grava funciona em " +
+        "duas etapas: chame só com o que o usuário informou; 'incompleto' → pergunte o que está em 'faltando'; 'aguardando_confirmacao' " +
+        "→ nada foi gravado: mostre o 'resumo' e, após o 'sim' explícito do usuário, repita a chamada com os MESMOS argumentos e o " +
+        "código em 'confirmacao' (uso único, 15 min, pelo menos 10 s depois do resumo). Nunca invente nem reutilize códigos. " +
+        "(3) Compra no cartão nasce 'Em fatura' e só é quitada pagando a fatura (gerenciar_fatura acao=pagar); compra a partir do dia " +
+        "de fechamento vai para a fatura seguinte. (4) Status de conta: Pendente, Vencida, Parcial, Liquidada, Em fatura, Futuro " +
+        "(parcela de mês posterior; vira Pendente/Em fatura quando o mês chega) e Cancelada. Conta liquidada não se altera, cancela nem " +
+        "exclui: estorne antes. (5) Divisão entre pessoas exige 'modoDivisao': \"unica\" (uma cobrança com cotas; aceita recorrência) × " +
+        "\"cada\" (uma conta por pessoa; sem recorrência). (6) Excluir manda para a lixeira (30 dias); 'operacaoId' desfaz em até 60 s " +
+        "com desfazer_operacao. (7) Mês fechado (gerenciar_fechamento) não aceita escrita em contas que vencem nele. (8) Erros trazem " +
+        "'codigo', 'opcoes' e 'proximoPasso': siga-os e, havendo opções, pergunte ao usuário. Não presuma: o que o usuário não disse e " +
+        "o manual não resolve, pergunte.";
 
     /// <summary>Processa o corpo de um POST. Retorna null quando não há resposta (só notificações).</summary>
     public async Task<JsonNode?> ProcessarAsync(JsonNode? corpo, McpContextoRequisicao requisicao, CancellationToken cancellationToken)
@@ -102,7 +120,9 @@ public sealed class McpServidor(
                 "ping" => Sucesso(id, new JsonObject()),
                 "tools/list" => Sucesso(id, ListarFerramentas()),
                 "tools/call" => await ChamarFerramentaAsync(id, parametros, requisicao, cancellationToken),
-                "resources/list" => Sucesso(id, new JsonObject { ["resources"] = new JsonArray() }),
+                "resources/list" => Sucesso(id, ListarRecursos()),
+                "resources/templates/list" => Sucesso(id, new JsonObject { ["resourceTemplates"] = new JsonArray() }),
+                "resources/read" => LerRecurso(id, parametros),
                 "prompts/list" => Sucesso(id, new JsonObject { ["prompts"] = new JsonArray() }),
                 _ => Erro(id, McpCodigosErro.MetodoNaoEncontrado, $"Método '{metodo}' não suportado.")
             };
@@ -124,7 +144,8 @@ public sealed class McpServidor(
             ["protocolVersion"] = versao,
             ["capabilities"] = new JsonObject
             {
-                ["tools"] = new JsonObject { ["listChanged"] = false }
+                ["tools"] = new JsonObject { ["listChanged"] = false },
+                ["resources"] = new JsonObject { ["subscribe"] = false, ["listChanged"] = false }
             },
             ["serverInfo"] = new JsonObject
             {
@@ -134,6 +155,53 @@ public sealed class McpServidor(
             },
             ["instructions"] = Instrucoes
         };
+    }
+
+    /// <summary>Código JSON-RPC do MCP para recurso inexistente.</summary>
+    public const int CodigoRecursoNaoEncontrado = -32002;
+
+    internal static JsonObject ListarRecursos() => new()
+    {
+        ["resources"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["uri"] = ManualCompleto.Uri,
+                ["name"] = ManualCompleto.Nome,
+                ["title"] = "Manual completo do Controle Financeiro",
+                ["description"] = "Leia antes de qualquer operação: conceitos, entidades, status, regras de negócio, fluxos, " +
+                    "endpoints REST e o catálogo de todas as ferramentas MCP com campos e exemplos.",
+                ["mimeType"] = ManualCompleto.MimeType,
+                ["size"] = System.Text.Encoding.UTF8.GetByteCount(ManualCompleto.Texto),
+                ["annotations"] = new JsonObject
+                {
+                    ["audience"] = new JsonArray { "assistant", "user" },
+                    ["priority"] = 1.0
+                }
+            }
+        }
+    };
+
+    internal static JsonObject LerRecurso(JsonNode id, JsonObject? parametros)
+    {
+        var uri = parametros?["uri"] is JsonValue valorUri && valorUri.TryGetValue<string>(out var u) ? u : null;
+        if (string.IsNullOrWhiteSpace(uri))
+            return Erro(id, McpCodigosErro.ParametrosInvalidos, "Parâmetro 'uri' é obrigatório.");
+        if (!string.Equals(uri, ManualCompleto.Uri, StringComparison.OrdinalIgnoreCase))
+            return Erro(id, CodigoRecursoNaoEncontrado, $"Recurso '{uri}' não existe. Use '{ManualCompleto.Uri}'.");
+
+        return Sucesso(id, new JsonObject
+        {
+            ["contents"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["uri"] = ManualCompleto.Uri,
+                    ["mimeType"] = ManualCompleto.MimeType,
+                    ["text"] = ManualCompleto.Texto
+                }
+            }
+        });
     }
 
     private JsonObject ListarFerramentas()

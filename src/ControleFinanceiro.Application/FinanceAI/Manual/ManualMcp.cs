@@ -54,7 +54,8 @@ public static class ManualMcp
     public const string Instrucoes =
         "Antes de usar pela primeira vez nesta conversa uma ferramenta que grava, chame consultar_manual com 'ferramenta' " +
         "(e 'secao' para um trecho). Em dúvida sobre conceitos (membros × recebedores, fatura, recorrência, divisão \"unica\" × \"cada\", " +
-        "lote, lixeira, desfazer), leia consultar_manual com ferramenta 'visao_geral'.";
+        "lote, lixeira, desfazer), leia consultar_manual com ferramenta 'visao_geral'. O manual completo do sistema (regras, fluxos, " +
+        "status, endpoints e todas as ferramentas) está em consultar_manual com ferramenta 'manual_completo' (por partes) e no recurso MCP manual://completo.";
 
     private static readonly Regex PadraoComDoisPontos = new(@"[Pp]adrão:\s*(?<valor>[^.;)]+)", RegexOptions.Compiled);
     private static readonly Regex PadraoEntreParenteses = new(@"\([Pp]adrão\s+(?<valor>[^):]+)\)", RegexOptions.Compiled);

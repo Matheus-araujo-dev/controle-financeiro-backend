@@ -414,6 +414,19 @@ Tipos (cada usuário escolhe, por tipo: ativo, canais **push**, **e-mail** e **t
 - Entidades com histórico: conta a pagar, conta a receber, transferência, pessoa, categoria, recorrência, fatura, cartão, conta bancária, forma de pagamento.
 - Retenção: 365 dias.
 
+### Resultado do mês (receitas × despesas)
+
+Regra única, usada por todas as consultas de resultado do mês: tela/widget **Receitas vs Despesas**, fechamento mensal (totais), insights da IA, `buscar_metas_orcamento` (gasto real sem a conta da fatura), `buscar_dashboard` (`comparativo_mensal`, `fluxo_caixa` e `resultado_mes_composicao`), `gerar_relatorio` e `comparar_meses`. Nenhuma delas soma de outro jeito.
+
+- **Data**: entra pela **data de vencimento** da conta (a mesma base dos cards a pagar/a receber e de `buscar_resumo_mensal`). A data de emissão não conta: conta emitida em dezembro que vence em janeiro é de janeiro.
+- **Status**: canceladas ficam fora. Liquidadas, parciais, pendentes, vencidas, futuras e em fatura entram pelo **valor líquido** (parcial entra inteira, não só o que já foi pago).
+- **Cartão**: cada compra/parcela (item da fatura) entra **uma vez**, no mês do seu vencimento. A conta consolidada da fatura é só o instrumento de pagamento e não entra; **pagar a fatura não é despesa nova**.
+- **Transferência entre contas** não é receita nem despesa (não é conta a pagar/receber).
+- **Reembolso** segue a mesma regra dos dois lados: a despesa de origem é despesa e a conta a receber do reembolso é receita, cada uma no mês do seu vencimento.
+- **Tela**: o widget Receitas vs Despesas do dashboard lê `GET /api/v1/dashboard/resultado-mes?competencia=AAAA-MM`. Os gráficos por categoria ("Despesas por categoria") continuam agrupando rateios pela data de emissão e não são o resultado do mês.
+- **Composição**: clicar no total de receitas ou despesas do widget abre a lista de lançamentos que o compõem (`GET /api/v1/dashboard/resultado-mes/composicao`, no MCP `buscar_dashboard` com `consulta: "resultado_mes_composicao"`); a soma da lista é exatamente o total exibido.
+- No `gerar_relatorio`, contas sem rateio de categoria aparecem como "Sem categoria" para que a soma por categoria feche com o total.
+
 ### Fechamento mensal
 
 - `GET /api/v1/fechamentos/{competencia}` mostra o diagnóstico; fechar/reabrir são de administrador (`POST …/fechar`, `POST …/reabrir` com justificativa até 500 caracteres; MCP `gerenciar_fechamento`).
@@ -1041,6 +1054,10 @@ Dados do dashboard: anomalias, resumo, fluxo de caixa, categorias, responsáveis
 
 Consulta os blocos do dashboard pela `consulta` escolhida. É somente leitura: não grava nada e não pede confirmação.
 
+##### Regra do resultado do mês
+
+Receitas e despesas seguem a regra única do resultado do mês (manual: "Resultado do mês"): por vencimento, sem canceladas, item de cartão entra uma vez e a conta da fatura não, pagamento de fatura e transferência não são despesa/receita, reembolso é receita e a origem é despesa. Os totais batem com o widget Receitas vs Despesas, `gerar_relatorio`, `comparar_meses` e `buscar_dashboard` (`comparativo_mensal`, `fluxo_caixa`). A lista que compõe o total: `buscar_dashboard` com `consulta: "resultado_mes_composicao"`.
+
 ##### Quando usar e quando não usar
 
 Use para: indicadores e gráficos do painel; gastos por responsável (usa as cotas da conta única).
@@ -1054,10 +1071,10 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `consulta` | string | sim | `anomalias`, `resumo`, `fluxo_caixa`, `contas_gerenciais_resumo`, `contas_gerenciais_serie`, `contas_gerenciais_lancamentos`, `responsaveis_resumo`, `central_previsao_resumo`, `central_previsao_itens`, `comparativo_mensal` | — | Tipo de consulta |
+| `consulta` | string | sim | `anomalias`, `resumo`, `fluxo_caixa`, `contas_gerenciais_resumo`, `contas_gerenciais_serie`, `contas_gerenciais_lancamentos`, `responsaveis_resumo`, `central_previsao_resumo`, `central_previsao_itens`, `comparativo_mensal`, `resultado_mes_composicao` | — | Tipo de consulta. resultado_mes_composicao lista os lançamentos que compõem receitas ou despesas do mês (mesma regra do comparativo_mensal, gerar_relatorio, fluxo_caixa e comparar_meses) |
 | `competencia` | string | não | — | mês atual | Competência YYYY-MM (padrão: mês atual) |
 | `dias` | integer | não | — | 30, máximo 365 | Número de dias para projeção/análise (padrão: 30, máximo 365) |
-| `tipo` | string | não | — | — | Tipo de conta gerencial: Despesa ou Receita (para contas_gerenciais_serie e lancamentos) |
+| `tipo` | string | não | — | — | Tipo de conta gerencial: Despesa ou Receita (para contas_gerenciais_serie, lancamentos e resultado_mes_composicao; padrão Despesa) |
 | `contaGerencialId` | string | não | — | — | ID da conta gerencial (GUID) para filtrar série ou lançamentos |
 | `meses` | integer | não | — | 6, máximo 24 | Número de meses para comparativo mensal (padrão: 6, máximo 24) |
 
@@ -1070,6 +1087,11 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ###### Resumo por responsável
 ```json
 { "consulta": "responsaveis_resumo", "competencia": "2026-12" }
+```
+
+###### Lançamentos que compõem as despesas do mês
+```json
+{ "consulta": "resultado_mes_composicao", "competencia": "2026-12", "tipo": "Despesa" }
 ```
 
 #### `buscar_detalhe` [leitura]
@@ -1604,6 +1626,10 @@ Compara dois meses lado a lado.
 
 Despesas, receitas, saldo e maiores categorias de dois meses. É somente leitura: não grava nada e não pede confirmação.
 
+##### Regra do resultado do mês
+
+Receitas e despesas seguem a regra única do resultado do mês (manual: "Resultado do mês"): por vencimento, sem canceladas, item de cartão entra uma vez e a conta da fatura não, pagamento de fatura e transferência não são despesa/receita, reembolso é receita e a origem é despesa. Os totais batem com o widget Receitas vs Despesas, `gerar_relatorio`, `comparar_meses` e `buscar_dashboard` (`comparativo_mensal`, `fluxo_caixa`). A lista que compõe o total: `buscar_dashboard` com `consulta: "resultado_mes_composicao"`.
+
 ##### Quando usar e quando não usar
 
 Use para: "gastei mais que no mês passado?".
@@ -1636,6 +1662,10 @@ Dados consolidados do relatório mensal.
 ##### Para que serve
 
 Despesas e receitas por categoria, despesas por responsável (cotas da conta única), vencidas e indicadores; formate a resposta. É somente leitura: não grava nada e não pede confirmação.
+
+##### Regra do resultado do mês
+
+Receitas e despesas seguem a regra única do resultado do mês (manual: "Resultado do mês"): por vencimento, sem canceladas, item de cartão entra uma vez e a conta da fatura não, pagamento de fatura e transferência não são despesa/receita, reembolso é receita e a origem é despesa. Os totais batem com o widget Receitas vs Despesas, `gerar_relatorio`, `comparar_meses` e `buscar_dashboard` (`comparativo_mensal`, `fluxo_caixa`). A lista que compõe o total: `buscar_dashboard` com `consulta: "resultado_mes_composicao"`.
 
 ##### Quando usar e quando não usar
 

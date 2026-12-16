@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Dashboard;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Agente;
@@ -103,19 +104,14 @@ public sealed class FinanceInsightsService(
         if (inicioMes == default) inicioMes = new DateOnly(hoje.Year, hoje.Month, 1);
         var fimMes = inicioMes.AddMonths(1).AddDays(-1);
 
-        var contasPagarMes = await db.ContasPagar
-            .AsNoTracking()
-            .Where(c => c.FamiliaId == familiaId
-                     && c.DataVencimento >= inicioMes && c.DataVencimento <= fimMes
-                     && c.StatusContaId != StatusConta.CanceladaId)
+        // Regra única do resultado do mês (vencimento, sem consolidada de fatura, sem canceladas).
+        var contasPagarMes = await ResultadoMes.Despesas(db, inicioMes, fimMes)
+            .Where(c => c.FamiliaId == familiaId)
             .Select(c => new { c.ValorLiquido, c.DataVencimento, StatusId = c.StatusContaId })
             .ToListAsync(ct);
 
-        var contasReceberMes = await db.ContasReceber
-            .AsNoTracking()
-            .Where(c => c.FamiliaId == familiaId
-                     && c.DataVencimento >= inicioMes && c.DataVencimento <= fimMes
-                     && c.StatusContaId != StatusConta.CanceladaId)
+        var contasReceberMes = await ResultadoMes.Receitas(db, inicioMes, fimMes)
+            .Where(c => c.FamiliaId == familiaId)
             .Select(c => new { c.ValorLiquido, StatusId = c.StatusContaId })
             .ToListAsync(ct);
 
@@ -123,8 +119,8 @@ public sealed class FinanceInsightsService(
             .Where(c => c.DataVencimento < hoje && c.StatusId != StatusConta.LiquidadaId)
             .ToList();
 
-        var totalDespesas = contasPagarMes.Where(c => c.StatusId == StatusConta.LiquidadaId).Sum(c => c.ValorLiquido);
-        var totalReceitas = contasReceberMes.Where(c => c.StatusId == StatusConta.LiquidadaId).Sum(c => c.ValorLiquido);
+        var totalDespesas = contasPagarMes.Sum(c => c.ValorLiquido);
+        var totalReceitas = contasReceberMes.Sum(c => c.ValorLiquido);
         var aPagar = contasPagarMes.Where(c => c.StatusId != StatusConta.LiquidadaId).Sum(c => c.ValorLiquido);
         var aReceber = contasReceberMes.Where(c => c.StatusId != StatusConta.LiquidadaId).Sum(c => c.ValorLiquido);
 
@@ -147,8 +143,8 @@ public sealed class FinanceInsightsService(
 
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"Mês: {mesReferencia}");
-        sb.AppendLine($"Despesas realizadas: R$ {totalDespesas:N2}");
-        sb.AppendLine($"Receitas realizadas: R$ {totalReceitas:N2}");
+        sb.AppendLine($"Despesas do mês (por vencimento): R$ {totalDespesas:N2}");
+        sb.AppendLine($"Receitas do mês (por vencimento): R$ {totalReceitas:N2}");
         sb.AppendLine($"Saldo do mês: R$ {totalReceitas - totalDespesas:N2}");
         sb.AppendLine($"A pagar ainda: R$ {aPagar:N2}");
         sb.AppendLine($"A receber ainda: R$ {aReceber:N2}");

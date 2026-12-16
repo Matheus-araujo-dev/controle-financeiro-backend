@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Dashboard;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
@@ -55,10 +56,7 @@ public sealed class BuscarMetasOrcamentoTool(IAppDbContext db, IClock clock) : I
 
         var fimMes = inicioMes.AddMonths(1).AddDays(-1);
 
-        var gastosReais = await db.ContasPagar
-            .AsNoTracking()
-            .Where(cp => cp.DataVencimento >= inicioMes && cp.DataVencimento <= fimMes
-                      && cp.StatusContaId != StatusConta.CanceladaId)
+        var gastosReais = await ResultadoMes.Despesas(db, inicioMes, fimMes)
             .Join(db.RateiosContaGerencial.AsNoTracking(),
                 cp => cp.Id,
                 r => r.ContaPagarId,

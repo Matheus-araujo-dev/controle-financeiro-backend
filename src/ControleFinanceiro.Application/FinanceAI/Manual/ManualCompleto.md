@@ -49,7 +49,7 @@ O chat, o WhatsApp e o MCP usam **as mesmas ferramentas** e o mesmo pipeline (`E
 - **Papéis** (`PapelFamilia`): `Administrador`, `Membro`, `Visualizador`.
   - **Visualizador**: só leitura (GET e as poucas ações sobre a própria conta: sessão, perfil, notificações, privacidade). No agente/MCP só executa ferramentas de leitura.
   - **Membro**: lança, altera, baixa e consulta.
-  - **Administrador**: tudo, inclusive auditoria, fechamento mensal, API keys, convites e papéis, configuração do horizonte de recorrência, exportação/exclusão da família e as ferramentas `[admin]` do MCP (`cancelar_lancamento`, `cancelar_reembolso`, `confirmar_importacao_fatura`, `criar_reembolso`, `criar_reembolso_conta_receber`, `gerenciar_categoria`, `gerenciar_fatura`, `gerenciar_fechamento`, `gerenciar_forma_pagamento`, `gerenciar_meta_orcamento`, `gerenciar_recorrencia`). Exceção: `gerenciar_categoria` também é liberada para API key de escrita.
+  - **Administrador**: tudo, inclusive auditoria, fechamento mensal, API keys, convites e papéis, configuração do horizonte de recorrência, exportação/exclusão da família e as ferramentas `[admin]` do MCP (`cancelar_lancamento`, `cancelar_reembolso`, `confirmar_importacao_fatura`, `criar_reembolso`, `criar_reembolso_conta_receber`, `gerenciar_categoria`, `gerenciar_fatura`, `gerenciar_fechamento`, `gerenciar_forma_pagamento`, `gerenciar_meta_orcamento`, `gerenciar_recorrencia`, `gerenciar_reembolso_recorrente`). Exceção: `gerenciar_categoria` também é liberada para API key de escrita.
   - A família precisa de ao menos um administrador.
 - **Convites**: até 20 convites pendentes por família; o convidado aceita explicitamente (por link/token, que confere o e-mail, ou em "convites recebidos"). Estados do convite: `Pendente`, `Aceito`, `Revogado`, `Expirado`.
 - **Membro da família (pessoa)** ≠ **membro do workspace (usuário)**: o cadastro de *Pessoas* tem as pessoas que aparecem nos lançamentos; "membro da família" no sentido financeiro é a pessoa ativa marcada como pagador **e** recebedor (ver *Pessoas*).
@@ -337,8 +337,18 @@ Transições:
   - `ParcelarIgual: true` em conta parcelada: uma conta a receber por parcela × pagador, nas **mesmas datas** das parcelas, a partir da parcela escolhida e sem as canceladas (reembolsar a 5/10 não espalha nas 1 a 4; parcelas pagas continuam). Parcelas de meses posteriores ao atual nascem **`Futuro`** e viram `Pendente` quando o mês chega. Sem `ParcelarIgual`: uma conta por pagador na `DataVencimento`, **`Pendente`** mesmo em mês futuro.
   - Cada conta gerada fica vinculada à parcela de origem (conta vinculada `Pagar`) e todas (origem e geradas) recebem o mesmo `GrupoReembolsoId`.
   - Uma conta com reembolso **ativo** não recebe outro ("cancele o reembolso existente"); se todas as geradas estiverem canceladas, a origem é liberada automaticamente.
+- **Reembolso recorrente** (origem é ocorrência de despesa recorrente, reembolso não parcelado): por padrão (`AplicarNaRecorrencia` nulo ou `true`; MCP `aplicarNaRecorrencia`) o reembolso **acompanha a recorrência** — o modelo fica guardado na regra da despesa (`GrupoReembolsoRecorrenteId`), todas as ocorrências da competência da origem em diante, já geradas e as geradas depois pelo horizonte, ganham o seu reembolso no mesmo `GrupoReembolsoId`. `AplicarNaRecorrencia: false` reembolsa só esta ocorrência. No MCP pergunte "só esta ocorrência" ou "toda a recorrência" (padrão: toda); a prévia mostra quantos reembolsos, o período e quantos `Pendente`/`Futuro`.
+  - Cada reembolso herda do primeiro: pagador(es), recebedor, forma de pagamento, categoria/rateio, valor e descrição. O valor do reembolso é **independente** do valor da despesa (271,90 × 272,00) e o recebedor pode ser outro que o responsável da despesa.
+  - **Vencimento**: dia fixo = dia do primeiro reembolso, limitado ao último dia nos meses curtos (31 → 28/29 em fevereiro, 30 em abril); mês = mês da competência da ocorrência (mês do vencimento dela) mais o mesmo deslocamento em meses do primeiro (despesa vence dia 20 na fatura de dez, reembolso dia 15 de dez → todo mês dia 15 do mesmo mês da ocorrência).
+  - **Status**: mês atual `Pendente`, meses seguintes `Futuro` (viram `Pendente` quando o mês chega, mesmo mecanismo do reembolso parcelado).
+  - **Idempotente**: ocorrência que já tem reembolso ativo (recorrente ou avulso) não ganha outro; ocorrências canceladas não ganham.
+  - **Encerrar/pausar a despesa**: ocorrências canceladas pelo encerramento levam junto os reembolsos em aberto delas (liquidados ficam); a pausa cancela os reembolsos `Futuro` das ocorrências pausadas e a retomada os reativa. Nunca fica reembolso órfão em aberto.
+  - **Backfill** (`POST /api/v1/reembolsos/{grupoReembolsoId}/aplicar-recorrencia`, MCP `gerenciar_reembolso_recorrente {acao: "aplicar_na_recorrencia", grupoReembolsoId | lancamentoId}`, tela "Aplicar a toda a recorrência"): transforma um reembolso avulso de uma ocorrência em recorrente (modelo tirado dele) e gera os que faltam nas ocorrências seguintes. Idempotente: rodar de novo não duplica.
+  - **Edição** (`POST /api/v1/reembolsos/{grupo}/recorrencia/previa` e `…/recorrencia/propagar`, MCP `gerenciar_reembolso_recorrente {acao: "editar", contaReceberId, escopo, …}`): campos valor, pagador, recebedor, forma, categoria (`ContaGerencialId`) e dia de vencimento. Escopo `SoEsta` (só esta ocorrência) ou `EstaEFuturas` (esta e as futuras em aberto + o modelo, então as ocorrências geradas depois já nascem com os valores novos). Liquidados nunca mudam. Futuras **editadas individualmente são sobrescritas** — a prévia as lista como "editada individualmente, será sobrescrita". Mudar o reembolso nunca muda a despesa (e vice-versa). Dia novo mantém o mês de cada conta, com o limite de fim de mês. Tela e MCP mostram o mesmo resumo (o da prévia).
+  - **Cancelar** reembolso recorrente: cancela os em aberto, **mantém os liquidados** (não recusa) e tira o modelo da regra (ocorrências novas deixam de ganhar reembolso).
+  - A tela de recorrências e o detalhe da despesa mostram o reembolso recorrente (`ReembolsoRecorrente` em `GET /recorrencias`, `GrupoReembolso.Recorrente` no detalhe).
 - **Reembolso de conta a receber** (`POST /api/v1/reembolsos/contas-receber`, MCP `criar_reembolso_conta_receber`, admin): sentido inverso — gera **contas a pagar** (repasse) para `RecebedoresIds`, rateios de **despesa**, `PagadorId` opcional (membro que paga; padrão = recebedor da origem).
-- **Cancelar reembolso** (`POST /api/v1/reembolsos/{grupoReembolsoId}/cancelar`, MCP `cancelar_reembolso`, admin): cancela as contas geradas abertas e libera a origem; recusado se alguma gerada tem liquidação ("Estorne as liquidações antes").
+- **Cancelar reembolso** (`POST /api/v1/reembolsos/{grupoReembolsoId}/cancelar`, MCP `cancelar_reembolso`, admin): cancela as contas geradas abertas e libera a origem; recusado se alguma gerada tem liquidação ("Estorne as liquidações antes") — exceto no reembolso recorrente, que mantém as liquidadas.
 - Remover da fatura uma compra cujo reembolso já foi recebido é recusado. Na revisão de fatura, a memória guarda também os campos do reembolso.
 
 ### Pessoas (inclusive avulsa)
@@ -512,6 +522,7 @@ Atalhos: `N` abre o lançamento rápido; `Ctrl/⌘+Enter` salva; `/` vai para a 
 - **Pagar uma conta**: `buscar_contas_a_pagar` → `liquidar_lancamento {id, valor?, dataPagamento?, contaBancaria}`.
 - **Pagar a fatura**: `buscar_faturas_cartao` → `gerenciar_fatura {acao: "pagar", …}` (admin).
 - **Reembolso parcelado**: `criar_reembolso` (admin) sobre a compra parcelada com parcelamento igual → parcelas futuras `Futuro`.
+- **Reembolso de despesa recorrente**: `criar_reembolso` sobre uma ocorrência → reembolso recorrente (toda a recorrência; `aplicarNaRecorrencia: false` para só esta). Reembolso avulso que deveria ser recorrente: `gerenciar_reembolso_recorrente {acao: "aplicar_na_recorrencia", grupoReembolsoId}`. Mudar valor/pessoas/dia: `gerenciar_reembolso_recorrente {acao: "editar", contaReceberId, escopo: "SoEsta" | "EstaEFuturas", …}`.
 - **Importar fatura**: `iniciar_conciliacao_fatura {arquivoBase64, nomeArquivo}` → `listar_itens_pendentes_conciliacao` → `vincular_item_conciliacao`/`criar_item_conciliacao`/`ignorar_item_conciliacao`; ou `importar_fatura_cartao` (prévia) → `confirmar_importacao_fatura`.
 - **Vários lançamentos**: `criar_lancamento {itens: [...], atomico: false}` → uma prévia, um código.
 - **Limpar engano**: `excluir_lancamento` (lixeira) ou `cancelar_lancamento` (histórico); `listar_lixeira` → `restaurar_da_lixeira`.
@@ -526,7 +537,7 @@ Base `/api/v1`. Autenticação por JWT (tela) ou API key (`X-Api-Key` / `Authori
 | Famílias | `GET familias`, `POST familias` (novo espaço), `GET/PUT familias/minha`, `POST familias/{id}/selecionar`, `POST familias/convites`, `DELETE familias/convites/{id}`, `POST familias/convites/{id}/regenerar-link`, `GET familias/convites/{token}`, `POST familias/convites/{token}/aceitar`, `GET familias/convites-recebidos`, `POST familias/convites-recebidos/{id}/aceitar`, `POST familias/minha/seed-contas-gerenciais`, `PUT familias/membros/{id}/papel`, `DELETE familias/membros/{id}` |
 | Contas a pagar | `GET contas-pagar` (filtros: busca, documento, descrição, recebedor(es), pagadores, forma(s), status, emissão/vencimento, valor mín./máx., recorrente; paginado), `GET contas-pagar/cursor`, `GET contas-pagar/{id}`, `POST contas-pagar`, `PUT contas-pagar/{id}`, `POST {id}/alterar-futuras`, `POST {id}/gerar-ocorrencias`, `POST {id}/pausar-recorrencia`, `POST {id}/encerrar-recorrencia`, `POST {id}/liquidar`, `POST liquidar-lote`, `POST {id}/estornar`, `POST {id}/cancelar`, `POST|DELETE {id}/remover-da-fatura`, `GET {id}/historico`, `DELETE contas-pagar/{id}` (lixeira), `POST contas-pagar/lote` |
 | Contas a receber | as mesmas rotas em `contas-receber` (sem cursor e sem remover-da-fatura) |
-| Reembolsos | `POST reembolsos/contas-pagar`, `POST reembolsos/contas-receber`, `POST reembolsos/{grupoReembolsoId}/cancelar` |
+| Reembolsos | `POST reembolsos/contas-pagar`, `POST reembolsos/contas-receber`, `POST reembolsos/{grupoReembolsoId}/cancelar`, `POST reembolsos/{grupoReembolsoId}/aplicar-recorrencia`, `POST reembolsos/{grupoReembolsoId}/recorrencia/previa`, `POST reembolsos/{grupoReembolsoId}/recorrencia/propagar` |
 | Recorrências | `GET/PUT recorrencias/configuracao`, `GET recorrencias`, `GET recorrencias/{id}`, `POST {id}/pausar`, `POST {id}/retomar`, `POST {id}/encerrar`, `POST recorrencias/gerar-ocorrencias`, `GET/PUT {id}/codigos-pagamento`, `DELETE recorrencias/{id}`, `POST recorrencias/lote` |
 | Faturas | `GET faturas`, `GET faturas/{id}`, `GET faturas/{id}/itens`, `POST faturas/{id}/pagar`, `/fechar`, `/estornar`, `/reabrir` |
 | Importação de fatura | `POST faturas/importacoes`, `GET faturas/importacoes/{id}`, `POST …/{id}/retomar`, `POST …/{id}/cancelar` |
@@ -582,7 +593,7 @@ Gerado automaticamente das ferramentas registradas: para cada uma, o resumo, a t
 
 <!-- INICIO_CATALOGO_GERADO (não edite à mão: CF_UPDATE_MANUAL=1 regrava) -->
 
-Total: 81 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
+Total: 82 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
 
 ### Começo e referência
 
@@ -3248,6 +3259,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - `criar_reembolso` [escrita] [admin] — Gera contas a receber de reembolso a partir de uma conta a pagar (só administrador).
 - `criar_reembolso_conta_receber` [escrita] [admin] — Gera contas a pagar de reembolso a partir de uma conta a receber (só administrador).
 - `gerenciar_recorrencia` [escrita] [lote] [admin] — Pausa, retoma, encerra, exclui regras de recorrência, gera ocorrências, configura horizonte e códigos por mês.
+- `gerenciar_reembolso_recorrente` [escrita] [admin] — Reembolso recorrente de despesa recorrente: aplicar a toda a recorrência (backfill) e editar com propagação (só administrador).
 
 #### `cancelar_reembolso` [escrita] [admin]
 
@@ -3327,6 +3339,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `descricao` | string | sim | — | — | Descrição do reembolso |
 | `observacao` | string | não | — | — | Observação opcional |
 | `recebedorId` | string | não | — | o pagador/responsável da conta de origem | Membro que recebe o reembolso (ID ou nome). Padrão: o pagador/responsável da conta de origem |
+| `aplicarNaRecorrencia` | boolean | não | — | — | Origem recorrente: true (padrão) = reembolso recorrente para toda a recorrência; false = só esta ocorrência |
 | `rateios` | array | sim | — | — | Rateio por conta gerencial de receita |
 | `rateios[].contaGerencialId` | string | não | — | — |  |
 | `rateios[].valor` | number | não | — | — |  |
@@ -3336,6 +3349,8 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 - `recebedorId` é o membro que recebe o reembolso (nome ou ID). Sem informar, herda o pagador/responsável da conta de origem; o resumo de confirmação mostra quem recebe.
 - Com `parcelarIgual: true` numa compra parcelada, a parcela do mês atual nasce *Pendente* e as dos meses seguintes nascem *Futuro*, virando *Pendente* quando o mês chega (como a recorrência). Reembolso de parcela única fica *Pendente* mesmo vencendo no mês seguinte.
+- **Despesa recorrente**: pergunte "só esta ocorrência" ou "toda a recorrência" (padrão: toda). Com toda a recorrência (`aplicarNaRecorrencia` omitido ou `true`) o reembolso vira recorrente: cada ocorrência, já gerada ou futura, ganha o seu, com o mesmo pagador, recebedor, forma, categoria e valor (independente do valor da despesa). Vencimento: o dia do primeiro reembolso, no mês da ocorrência (último dia nos meses curtos); mês atual *Pendente*, seguintes *Futuro*. O resumo mostra quantos reembolsos, o período e Pendente/Futuro. `aplicarNaRecorrencia: false` reembolsa só esta.
+- Editar ou aplicar depois à recorrência → `gerenciar_reembolso_recorrente`.
 - Cancelar depois → `cancelar_reembolso`.
 
 ##### Receitas
@@ -3348,6 +3363,11 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ###### Reembolso parcelado igual à compra, com recebedor
 ```json
 { "contaOrigemId": "<ID de uma parcela da compra>", "parcelarIgual": true, "valorTotal": 3566.00, "pagadoresIds": ["Ana"], "recebedorId": "Matheus", "formaPagamentoId": "Pix", "descricao": "Reembolso impressora", "rateios": [ { "contaGerencialId": "Reembolsos", "valor": 3566.00 } ] }
+```
+
+###### Reembolso de despesa recorrente (toda a recorrência)
+```json
+{ "contaOrigemId": "<ID da ocorrência>", "valorTotal": 272.00, "pagadoresIds": ["Atitude Pilates"], "recebedorId": "Michelle", "formaPagamentoId": "Pix", "dataVencimento": "2026-12-15", "descricao": "Reembolso Nextfit", "rateios": [ { "contaGerencialId": "Reembolsos", "valor": 272.00 } ] }
 ```
 
 #### `criar_reembolso_conta_receber` [escrita] [admin]
@@ -3488,6 +3508,68 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ##### Sequência de chamadas
 
 `listar_recorrencias` (pegar o ID) → `gerenciar_recorrencia` → "sim" → `confirmacao`.
+
+#### `gerenciar_reembolso_recorrente` [escrita] [admin]
+
+Reembolso recorrente de despesa recorrente: aplicar a toda a recorrência (backfill) e editar com propagação (só administrador).
+
+##### Para que serve
+
+Reembolso ligado à recorrência de uma despesa (ex.: mensalidade que outra pessoa devolve todo mês).
+- `acao: "aplicar_na_recorrencia"`: um reembolso avulso de uma ocorrência passa a valer para toda a recorrência; gera os reembolsos que faltam nas ocorrências seguintes, com o mesmo pagador, recebedor, forma, valor, categoria e dia de vencimento. Idempotente.
+- `acao: "editar"`: muda valor, pagador, recebedor, forma, categoria (`contaGerencialId`) ou dia de vencimento a partir de uma conta do reembolso, no escopo escolhido.
+
+##### Quando usar e quando não usar
+
+Use para: "o reembolso da Nextfit devia ser todo mês"; "a partir de março o reembolso é R$ 280".
+
+Não use para:
+- Criar o reembolso → `criar_reembolso` (sobre ocorrência recorrente já cria o recorrente, por padrão).
+- Cancelar → `cancelar_reembolso` (no recorrente, cancela os em aberto e mantém os liquidados).
+
+##### Campos (gerado do schema)
+
+Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omitido: vale o padrão indicado; sem padrão indicado, o campo não é aplicado — nas operações guiadas, o que for necessário e não puder ser inferido do cadastro/histórico volta como pergunta em status "incompleto". Campo fora desta lista é recusado.
+
+| Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
+|---|---|---|---|---|---|
+| `acao` | string | sim | `aplicar_na_recorrencia`, `editar` | — |  |
+| `grupoReembolsoId` | string | não | — | — | ID do grupo do reembolso (vem no detalhe do lançamento) |
+| `lancamentoId` | string | não | — | — | ID de qualquer conta do reembolso ou da despesa de origem, se não souber o grupo |
+| `contaReceberId` | string | não | — | lancamentoId | editar: conta a receber do reembolso a partir da qual editar (padrão: lancamentoId) |
+| `escopo` | string | não | `SoEsta`, `EstaEFuturas` | — | editar: só esta ocorrência ou esta e as futuras em aberto |
+| `valor` | number | não | — | — | editar: valor novo de cada conta do reembolso |
+| `pagadorId` | string | não | — | — | editar: novo pagador (GUID) |
+| `recebedorId` | string | não | — | — | editar: novo recebedor (GUID) |
+| `formaPagamentoId` | string | não | — | — | editar: nova forma de pagamento (GUID) |
+| `contaGerencialId` | string | não | — | — | editar: nova categoria de receita (GUID) |
+| `diaVencimento` | integer | não | — | — | editar: novo dia de vencimento (1–31; meses curtos usam o último dia) |
+| `confirmacao` | string | não | — | — | Código devolvido em "aguardando_confirmacao". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo. |
+
+##### Regras de negócio
+
+- Informe `grupoReembolsoId` ou `lancamentoId` (qualquer conta do reembolso ou a despesa de origem).
+- Editar: pergunte ao usuário o escopo — `SoEsta` (só esta ocorrência) ou `EstaEFuturas` (esta e as futuras em aberto, e o modelo, para as ocorrências geradas depois). O resumo de confirmação diz quantos reembolsos mudam e quais meses — é o mesmo da prévia da tela.
+- Reembolsos liquidados nunca mudam. Futuros editados individualmente **são sobrescritos** e aparecem no resumo como "editada individualmente, será sobrescrita".
+- O valor do reembolso é independente do valor da despesa: mudar um não muda o outro.
+- Dia de vencimento novo vale no mesmo mês de cada conta; nos meses curtos vale o último dia (31 → 28/29 em fevereiro).
+
+##### Receitas
+
+###### Aplicar um reembolso avulso a toda a recorrência
+```json
+{ "acao": "aplicar_na_recorrencia", "grupoReembolsoId": "<ID do grupo do reembolso>" }
+```
+
+###### Mudar o valor desta e das próximas
+```json
+{ "acao": "editar", "contaReceberId": "<ID da conta a receber do reembolso>", "escopo": "EstaEFuturas", "valor": 280.00 }
+```
+
+###### Mudar o dia só desta ocorrência
+```json
+{ "acao": "editar", "contaReceberId": "<ID da conta a receber do reembolso>", "escopo": "SoEsta", "diaVencimento": 10 }
+```
 
 ### Lote, lixeira e desfazer
 

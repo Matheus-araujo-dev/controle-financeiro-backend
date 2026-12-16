@@ -51,4 +51,40 @@ public sealed class ReembolsosController(IReembolsoAppService service) : ApiCont
         var response = await service.CancelarReembolsoAsync(grupoReembolsoId, cancellationToken);
         return response is null ? NotFoundResponse("Reembolso não encontrado.") : Ok(response);
     }
+    /// <summary>
+    /// Backfill (idempotente): liga um reembolso avulso de uma ocorrência de despesa recorrente à recorrência
+    /// e gera os reembolsos que faltam nas ocorrências seguintes (mesmo pagador, recebedor, forma, valor,
+    /// rateio e padrão de vencimento). Rodar de novo não duplica.
+    /// </summary>
+    [HttpPost("{grupoReembolsoId:guid}/aplicar-recorrencia")]
+    [ProducesResponseType(typeof(CriarReembolsoContaPagarResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CriarReembolsoContaPagarResponse>> AplicarNaRecorrencia(
+        Guid grupoReembolsoId,
+        CancellationToken cancellationToken)
+    {
+        var response = await service.AplicarNaRecorrenciaAsync(grupoReembolsoId, cancellationToken);
+        return response is null ? NotFoundResponse("Reembolso não encontrado.") : Ok(response);
+    }
+
+    /// <summary>Prévia da edição de um reembolso recorrente: quantos reembolsos mudam e em quais meses.</summary>
+    [HttpPost("{grupoReembolsoId:guid}/recorrencia/previa")]
+    [ProducesResponseType(typeof(PropagacaoReembolsoResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<PropagacaoReembolsoResponse>> PreverPropagacao(
+        Guid grupoReembolsoId,
+        [FromBody] PropagarReembolsoRecorrenteRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await service.PreverPropagacaoAsync(grupoReembolsoId, request, cancellationToken));
+
+    /// <summary>Edita um reembolso recorrente: só esta ocorrência ou esta e as futuras em aberto (e o modelo).</summary>
+    [HttpPost("{grupoReembolsoId:guid}/recorrencia/propagar")]
+    [ProducesResponseType(typeof(PropagacaoReembolsoResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<PropagacaoReembolsoResponse>> Propagar(
+        Guid grupoReembolsoId,
+        [FromBody] PropagarReembolsoRecorrenteRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await service.PropagarAsync(grupoReembolsoId, request, cancellationToken));
 }

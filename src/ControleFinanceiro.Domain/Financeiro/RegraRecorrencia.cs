@@ -51,6 +51,33 @@ public sealed class RegraRecorrencia : TenantEntityExcluivel
             : JsonSerializer.Deserialize<Dictionary<string, string>>(CodigosPagamentoJson)
               ?? new Dictionary<string, string>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Reembolso recorrente da regra (só conta a pagar): grupo de reembolso compartilhado por todas as
+    /// ocorrências e o modelo (JSON) que cada ocorrência copia — pagadores, recebedor, forma, valor,
+    /// rateio e o padrão de vencimento. Nulo quando a despesa recorrente não tem reembolso recorrente.
+    /// </summary>
+    public Guid? GrupoReembolsoRecorrenteId { get; private set; }
+
+    public string? ReembolsoRecorrenteJson { get; private set; }
+
+    public void DefinirReembolsoRecorrente(Guid grupoReembolsoId, string modeloJson)
+    {
+        if (TipoLancamento != TipoLancamentoRecorrencia.ContaPagar)
+            throw new InvalidOperationException("Reembolso recorrente só existe em recorrência de conta a pagar.");
+        if (grupoReembolsoId == Guid.Empty)
+            throw new ArgumentException("Grupo do reembolso é obrigatório.", nameof(grupoReembolsoId));
+        if (string.IsNullOrWhiteSpace(modeloJson))
+            throw new ArgumentException("Modelo do reembolso é obrigatório.", nameof(modeloJson));
+        GrupoReembolsoRecorrenteId = grupoReembolsoId;
+        ReembolsoRecorrenteJson = modeloJson;
+    }
+
+    public void RemoverReembolsoRecorrente()
+    {
+        GrupoReembolsoRecorrenteId = null;
+        ReembolsoRecorrenteJson = null;
+    }
+
     public static string ChaveCompetencia(DateOnly data) => $"{data.Year:D4}-{data.Month:D2}";
 
     public string? ObterCodigoPagamento(DateOnly competencia) =>

@@ -46,3 +46,25 @@ Regras do ciclo mensal de recorrência (antes em `RECORRENCIA_CICLO_20260912.md`
   fatura), preserva o vencimento e a competência de cada ocorrência, não toca em ocorrências liquidadas,
   parciais ou canceladas e grava tudo em uma transação.
 - Regra encerrada não é reescrita pela edição de uma ocorrência antiga.
+
+## Reembolso recorrente
+
+Reembolso criado sobre uma ocorrência de despesa recorrente (não parcelado) acompanha a recorrência por
+padrão (`AplicarNaRecorrencia` nulo/true). O modelo fica na regra da despesa (`GrupoReembolsoRecorrenteId`,
+`ReembolsoRecorrenteJson`) e o `ReembolsoRecorrenteService.GerarAsync` roda ao fim de toda geração da regra
+(`ContaPagarRecorrenciaService.GerarPorRegraAsync`: worker, criação, retomada, "gerar ocorrências"), criando o
+reembolso de cada ocorrência não cancelada, da competência da origem em diante, que ainda não tenha reembolso
+ativo (idempotente).
+
+- **Vencimento**: dia fixo do primeiro reembolso, limitado ao último dia do mês; mês = competência da ocorrência
+  + o deslocamento em meses que o primeiro reembolso tinha em relação à ocorrência de origem.
+- **Status**: mês atual `Pendente`, seguintes `Futuro` (o `TransicaoStatusFuturoService` promove).
+- **Encerrar** a despesa cancela, junto com as ocorrências posteriores à data fim, os reembolsos em aberto delas
+  (liquidados ficam). **Pausar** cancela os reembolsos `Futuro` das ocorrências pausadas
+  (`CanceladaPorPausaRecorrencia`); **retomar** os reativa. Mesmo comportamento das ocorrências da despesa.
+- **Editar** (`/reembolsos/{grupo}/recorrencia/previa|propagar`): `SoEsta` ou `EstaEFuturas`; liquidados nunca
+  mudam; futuras editadas individualmente são sobrescritas (marcadas na prévia); `EstaEFuturas` muda também o
+  modelo.
+- **Cancelar** o reembolso recorrente cancela os em aberto, mantém os liquidados e remove o modelo.
+- **Backfill** (`POST /reembolsos/{grupo}/aplicar-recorrencia`): liga um reembolso avulso à recorrência e gera os
+  que faltam.

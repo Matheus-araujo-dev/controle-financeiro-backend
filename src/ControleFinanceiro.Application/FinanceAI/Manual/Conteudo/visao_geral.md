@@ -37,7 +37,7 @@ Os nomes dos campos mudam de sentido conforme o tipo de conta:
 ## Contas a pagar e a receber {#contas}
 
 - **Conta a pagar** = despesa (`criar_lancamento`). **Conta a receber** = receita (`criar_recebimento`). Cada parcela é uma conta.
-- Status: *Pendente* (em aberto), *Vencida*, *Parcial* (pagamento parcial), *Liquidada* (baixada), *Em fatura* (compra no cartão aguardando a fatura), *Futuro* e *Cancelada*.
+- Status: *Pendente* (em aberto), *Vencida*, *Parcial* (pagamento parcial), *Liquidada* (baixada), *Em fatura* (compra no cartão aguardando a fatura), *Futuro* e *Cancelada*. *Futuro* é a parcela de mês posterior ao atual de recorrência, compra parcelada fora do cartão ou reembolso parcelado igual à compra; vira *Pendente* quando o mês chega.
 - **Valor original** é o informado em `valor`; o **valor líquido** = original − desconto + juros + multa (ver *Componentes do valor*).
 - `data` é a emissão/compra (padrão: hoje). Data futura vira emissão hoje e vencimento na data informada (aviso no resumo).
 - `vencimento` (fora do cartão) é o vencimento do título; padrão: a própria data.

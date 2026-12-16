@@ -13,9 +13,20 @@ Use para: repassar parte de um recebimento.
 Não use para:
 - A partir de conta a pagar → `criar_reembolso`.
 
+## Regras de negócio {#regras}
+
+- `pagadorId` é o membro que paga o repasse (nome ou ID). Sem informar, herda o recebedor/responsável da conta a receber de origem; o resumo de confirmação mostra quem paga.
+- Com `parcelarIgual: true` numa receita parcelada, a parcela do mês atual nasce *Pendente* e as seguintes *Futuro*, virando *Pendente* quando o mês chega.
+- Cancelar depois → `cancelar_reembolso`.
+
 ## Receitas {#receitas}
 
 ### Repasse
 ```json
 { "contaOrigemId": "<ID da conta a receber>", "valorTotal": 500.00, "recebedoresIds": ["Pedro"], "formaPagamentoId": "Pix", "descricao": "Repasse aluguel", "rateios": [ { "contaGerencialId": "Repasses", "valor": 500.00 } ] }
+```
+
+### Repasse parcelado igual, com pagador
+```json
+{ "contaOrigemId": "<ID de uma parcela da receita>", "parcelarIgual": true, "valorTotal": 500.00, "recebedoresIds": ["Pedro"], "pagadorId": "Matheus", "formaPagamentoId": "Pix", "descricao": "Repasse aluguel", "rateios": [ { "contaGerencialId": "Repasses", "valor": 500.00 } ] }
 ```

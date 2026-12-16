@@ -26,6 +26,12 @@ public sealed class McpManualController(IEnumerable<IFinanceTool> ferramentas) :
     [ProducesResponseType(typeof(IndiceManual), StatusCodes.Status200OK)]
     public ActionResult<IndiceManual> Indice() => Ok(ManualMcp.Indice(DoMcp()));
 
+    /// <summary>Manual completo do sistema em markdown (o mesmo do recurso MCP manual://completo).</summary>
+    [HttpGet("completo")]
+    [Produces(ManualCompleto.MimeType)]
+    [ProducesResponseType(typeof(string), StatusCodes.Status200OK)]
+    public ContentResult Completo() => Content(ManualCompleto.Texto, ManualCompleto.MimeType + "; charset=utf-8");
+
     [HttpGet("{ferramenta}")]
     [ProducesResponseType(typeof(ManualFerramenta), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]

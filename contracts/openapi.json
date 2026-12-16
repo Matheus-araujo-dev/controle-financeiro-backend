@@ -16121,6 +16121,39 @@
         ]
       }
     },
+    "/api/v1/mcp/manual/completo": {
+      "get": {
+        "tags": [
+          "McpManual"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
     "/api/v1/mcp/manual/{ferramenta}": {
       "get": {
         "tags": [

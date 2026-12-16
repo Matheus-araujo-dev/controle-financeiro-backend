@@ -301,7 +301,7 @@ Transições:
 - **Total da fatura**: soma do líquido dos itens (compras e estornos negativos) = `ValorConferido`; com documento importado, o `ValorTotal` é o total do documento (`ValorDocumento`). Fatura paga nunca muda de valor.
 - **Conta consolidada da fatura**: criada ao fechar (cartão com recebedor e forma padrão) ou ao aprovar importação; acompanha o total enquanto não paga; reabrir cancela; nunca é item da fatura; não entra nos totais do fechamento mensal.
 - **Remover da fatura** (`POST /contas-pagar/{id}/remover-da-fatura`): recusado se algum reembolso das parcelas já foi recebido; remover parcelas do meio apaga só os reembolsos e anexos delas; compra recorrente removida fica cancelada.
-- Ações da fatura: pagar, fechar, estornar (pagamento) e reabrir (`/api/v1/faturas/{id}/…` ou `gerenciar_fatura`). Listar itens: `GET /faturas/{id}/itens` (cada item traz `gerouReembolso`, `reembolsoContaReceberIds` — contas a receber ativas do reembolso gerado pelo item — e `reembolsoContaReceberId`, a primeira delas).
+- Ações da fatura: pagar, fechar, estornar (pagamento) e reabrir (`/api/v1/faturas/{id}/…` ou `gerenciar_fatura`). Listar itens: `GET /faturas/{id}/itens` (cada item traz `gerouReembolso`, `reembolsoContaReceberIds` — contas a receber ativas do reembolso gerado pelo item — e `reembolsoContaReceberId`, a primeira delas; na tela é a coluna **Gerou reembolso**, com link para o reembolso). MCP: `buscar_faturas_cartao` com `incluirLancamentos: true` traz `gerouReembolso` e `reembolsoContaReceberIds` em cada compra.
 
 ### Importação de fatura (PDF, CSV, OFX) e revisão
 
@@ -320,7 +320,7 @@ Transições:
 
 ### Extrato e conciliação bancária
 
-- **Extrato/movimentações**: `GET /api/v1/movimentacoes` (filtros por conta, período, tipo, `responsavelIds`…) e `buscar_movimentacoes`/`buscar_saldo_atual`. Cada item traz `responsavelId`/`responsavelNome` (pagador da conta a pagar, recebedor da conta a receber) e `transferenciaId`. Em **transferência**, o responsável é calculado pela conta bancária: perna de **saída** → responsável da conta de **origem**; perna de **entrada** → responsável da conta de **destino** (vale também para transferências antigas, pois é lido da conta no momento da consulta). O filtro `responsavelIds` e a ordenação por `responsavelNome` usam a mesma regra. O saldo atual de uma conta considera o saldo inicial e as movimentações **realizadas até hoje** (movimentação com data futura ainda não entra).
+- **Extrato/movimentações**: `GET /api/v1/movimentacoes` (filtros por conta, período, tipo, `responsavelIds`…) e `buscar_movimentacoes`/`buscar_saldo_atual`. Cada item traz `responsavelId`/`responsavelNome` (pagador da conta a pagar, recebedor da conta a receber) e `transferenciaId`. Em **transferência**, o responsável é calculado pela conta bancária: perna de **saída** → responsável da conta de **origem**; perna de **entrada** → responsável da conta de **destino** (vale também para transferências antigas, pois é lido da conta no momento da consulta). O filtro `responsavelIds` e a ordenação por `responsavelNome` usam a mesma regra. A tela do extrato agrupa por **conta bancária** e, dentro dela, por **dia**; o filtro **Tipo** tem só Entrada e Saída. MCP: `buscar_movimentacoes` traz `conta`, `responsavelId`/`responsavel` e `transferenciaId` em cada item, filtra por `responsavelId` (mesma regra) e, com `movimentacaoId`, devolve o detalhe da tela (contas de origem e destino da transferência, a outra perna e `podeEditar`); `listar_contas_bancarias` mostra o responsável de cada conta. O saldo atual de uma conta considera o saldo inicial e as movimentações **realizadas até hoje** (movimentação com data futura ainda não entra).
 - **Conciliação bancária**: `POST /api/v1/conciliacoes` com arquivo OFX ou CSV (até 5 MB, até 5.000 linhas) para uma conta bancária. Cada item do extrato é conciliado com uma movimentação existente (da mesma conta, não cancelada e ainda não vinculada a outro item), ignorado, ou vira lançamento (`…/itens/{itemId}/criar-lancamento`: cria a conta já liquidada na conta do extrato e conciliada). Lista paginada em `GET /conciliacoes/paginado`. MCP: `iniciar_conciliacao_bancaria`, `buscar_conciliacoes_bancarias`, `gerenciar_item_conciliacao_bancaria`.
 
 ### Transferências
@@ -361,6 +361,8 @@ Transições:
 - **Arquivar** (`PATCH /pessoas/{id}/inativar`) / **ativar** (`PATCH …/ativar`). **Candidatas a arquivamento** (`GET /pessoas/candidatas-arquivamento`): não arquivadas, sem conta nos últimos 12 meses nem com vencimento futuro, sem recorrência ativa, sem chave Pix e que não são membro da família.
 - **Excluir** (lixeira): só sem nenhum vínculo financeiro (lançamento, reembolso, recorrência, plano, compra planejada, item de importação, padrão de cartão/categoria, rascunho de conciliação); memórias de estabelecimento saem junto. Com vínculo: inative.
 - **Resumo financeiro** da pessoa: `GET /pessoas/{id}/resumo-financeiro`.
+- **Lista de Pessoas** (tela e `GET /pessoas`): coluna **Papel** (Pagador, Recebedor ou Ambos, de `ehPagador`/`ehRecebedor`), **categorias padrão** com o nome (`contaGerencialDespesaNome`/`contaGerencialReceitaNome`) e a **chave Pix padrão** (`chavePixPadrao`: a marcada como padrão ou a única chave), copiada pela ação **Copiar Pix** do menu da linha. MCP `listar_pessoas` devolve os mesmos dados (`papel`, `contaGerencialDespesa`/`contaGerencialReceita`, `chavePixPadrao`, além de `chavesPix`).
+- **Cadastro (tela)**: cada chave Pix tem tipo, chave e a marcação **Padrão** (mesma caixa de seleção dos outros campos do sistema); com mais de uma chave, exatamente uma é a padrão.
 
 ### Membros, participantes e cotas
 
@@ -477,6 +479,8 @@ Menu: **Geral** (Dashboard, Orçamento, Relatórios, Agenda, Pendências, Fecham
 
 Atalhos: `N` abre o lançamento rápido; `Ctrl/⌘+Enter` salva; `/` vai para a busca da lista; `Ctrl/⌘+K` vai para qualquer tela; `G` + `D`/`P`/`R`/`E`/`F` vai para Dashboard/Contas a pagar/Contas a receber/Movimentações/Faturas; na revisão de fatura `J`/`K` navegam, `X` marca e `Ctrl/⌘+Enter` confirma os itens prontos; `Esc` fecha; `?` mostra os atalhos.
 
+- **Nova versão (PWA)**: quando há versão nova publicada aparece o aviso com o botão **Atualizar**, que aplica a versão nova e recarrega o app (não é preciso fechar e abrir).
+
 ### Editar transferência (tela e MCP)
 
 1. Abra a movimentação (saída ou entrada) da transferência em Movimentações. O botão **Editar** aparece quando `podeEditar` = true.
@@ -564,7 +568,7 @@ Base `/api/v1`. Autenticação por JWT (tela) ou API key (`X-Api-Key` / `Authori
 | LLM | `GET/PUT/DELETE llm/configuracao` (sem API key) |
 | API keys | `POST api-keys`, `GET api-keys`, `DELETE api-keys/{id}` (admin, sem API key) |
 | Privacidade | `GET privacidade/exportacao`, `GET privacidade/exportacao/familia`, `POST privacidade/exclusao-conta`, `POST privacidade/exclusao-familia` |
-| MCP | `POST mcp` (JSON-RPC; `GET`/`DELETE` → 405); `GET mcp/manual`, `GET mcp/manual/{ferramenta}` |
+| MCP | `POST mcp` (JSON-RPC; `GET`/`DELETE` → 405); `GET mcp/manual`, `GET mcp/manual/{ferramenta}`, `GET mcp/manual/completo` (este manual em markdown, o mesmo do recurso `manual://completo`) |
 | Infra | `GET /health`, `/health/live`, `/health/ready`; `GET bootstrap/status`, `bootstrap/modules`, `POST bootstrap/echo` |
 
 ### Servidor MCP
@@ -1145,11 +1149,11 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `mes` | integer | não | — | mês atual | Mês (1-12) da competência; padrão: mês atual |
 | `ano` | integer | não | — | ano atual | Ano (ex: 2026); padrão: ano atual |
 | `cartaoId` | string | não | — | — | ID do cartão para filtrar (opcional) |
-| `incluirLancamentos` | boolean | não | — | false | Se true, inclui os lançamentos da fatura (padrão false) |
+| `incluirLancamentos` | boolean | não | — | false | Se true, inclui os lançamentos da fatura (padrão false), com gerouReembolso/reembolsoContaReceberIds por compra |
 
 ##### Regras de negócio
 
-- `incluirLancamentos: true` traz as compras.
+- `incluirLancamentos: true` traz as compras (até 50, as mesmas da tela de itens da fatura, inclusive o par compra + estorno das canceladas), cada uma com `id`, `dataCompra`, `parcela`, recebedor, pagador, `gerouReembolso` e `reembolsoContaReceberIds` (contas a receber ativas do reembolso gerado pela compra), a mesma informação da coluna "Gerou reembolso" dos itens da fatura na tela. Para gerar um reembolso de uma compra, use `criar_reembolso` com `contaOrigemId` = `id` dela.
 
 ##### Receitas
 
@@ -1390,7 +1394,7 @@ Extrato: movimentações financeiras com filtros e paginação.
 
 ##### Para que serve
 
-Movimentações (entradas/saídas efetivas) por período, conta, tipo e busca. É somente leitura: não grava nada e não pede confirmação.
+Movimentações (entradas/saídas efetivas) por período, conta, tipo, responsável e busca. É somente leitura: não grava nada e não pede confirmação.
 
 ##### Quando usar e quando não usar
 
@@ -1398,6 +1402,7 @@ Use para: "extrato do Itaú", "o que saiu da conta".
 
 Não use para:
 - Contas em aberto → `buscar_contas_a_pagar`.
+- Alterar uma transferência → `editar_transferencia`.
 
 ##### Campos (gerado do schema)
 
@@ -1410,16 +1415,35 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `contaBancariaId` | string | não | — | — | ID da conta bancária para filtrar (opcional) |
 | `tipo` | string | não | — | — | Filtrar por tipo: entrada ou saida (opcional) |
 | `busca` | string | não | — | — | Busca parcial na observação |
+| `responsavelId` | string | não | — | — | ID da pessoa responsável (mesma regra do filtro Responsável do extrato) |
+| `movimentacaoId` | string | não | — | — | ID de uma movimentação: devolve só o detalhe dela (ignora os outros filtros) |
 | `dataDe` | string | não | — | — | Data a partir de (DD/MM/YYYY ou YYYY-MM-DD); com dataAte, substitui mes/ano |
 | `dataAte` | string | não | — | — | Data até |
 | `pagina` | integer | não | — | — | Página (a partir de 1, padrão 1) |
 | `limite` | integer | não | — | — | Registros por página (1-1000, padrão 30) |
+
+##### Regras de negócio
+
+- Cada item traz `conta`, `responsavelId`/`responsavel` e `transferenciaId`. Responsável, como no extrato da tela: pagador da conta a pagar, recebedor da conta a receber; em **transferência**, o responsável da conta bancária da perna (saída → conta de origem, entrada → conta de destino). O filtro `responsavelId` usa a mesma regra.
+- O filtro `tipo` aceita só `entrada` ou `saida` (como o filtro Tipo do extrato); outro valor é recusado.
+- A tela do extrato agrupa por banco e depois por dia; aqui a lista vem plana (mais recente primeiro) com o nome da `conta` em cada item — agrupe por `conta` e `data` para reproduzir a tela.
+- `movimentacaoId` devolve o detalhe da tela: em transferência, `transferencia` com conta de origem e destino e a outra perna, mais `podeEditar` (true quando a transferência pode ser editada com `editar_transferencia`: não cancelada, não conciliada e com os meses abertos).
 
 ##### Receitas
 
 ###### Do mês
 ```json
 { "mes": 12, "ano": 2026 }
+```
+
+###### Extrato de um responsável
+```json
+{ "mes": 12, "ano": 2026, "responsavelId": "<id da pessoa>" }
+```
+
+###### Detalhe de uma transferência
+```json
+{ "movimentacaoId": "<id da movimentação>" }
 ```
 
 #### `buscar_planos` [leitura]
@@ -1726,7 +1750,7 @@ Detalhes das contas bancárias.
 
 ##### Para que serve
 
-Banco, agência, número, saldo inicial. É somente leitura: não grava nada e não pede confirmação.
+Banco, agência, número, saldo inicial e responsável (`responsavelPessoaId`/`responsavel`: a pessoa que responde pelas transferências da conta no extrato — perna de saída usa o responsável da origem, de entrada o do destino; defina com `gerenciar_conta_bancaria`). É somente leitura: não grava nada e não pede confirmação.
 
 ##### Quando usar e quando não usar
 
@@ -1790,6 +1814,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ##### Regras de negócio
 
 - Sem busca, avulsas ficam fora da lista (como nas opções da tela); com `nome`/`busca` elas aparecem marcadas com `avulsa: true`. `incluirAvulsas` ou `status` = avulsa mostram todas.
+- Cada pessoa traz, como a lista da tela: `papel` (pagador, recebedor ou ambos), as categorias padrão com id e nome (`contaGerencialDespesaId`/`contaGerencialDespesa`, `contaGerencialReceitaId`/`contaGerencialReceita`) e `chavePixPadrao` (a chave copiada pelo botão "Copiar Pix": a marcada como padrão, ou a única chave; `null` sem chave ou com várias sem padrão), além de `chavesPix` com todas.
 - Candidatas a arquivar: sem conta nos últimos 12 meses (nem vencimento futuro), sem recorrência ativa, sem chave Pix e fora da família. Arquive com `gerenciar_pessoa` (`acao` = arquivar, em lote com `itens`).
 
 ##### Receitas

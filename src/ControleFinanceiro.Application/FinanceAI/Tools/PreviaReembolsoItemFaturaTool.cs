@@ -1,12 +1,11 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Exceptions;
-using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Application.Conciliacao;
 using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
 using ControleFinanceiro.Contracts.Conciliacao;
-using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
@@ -15,7 +14,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// (<see cref="ConciliacaoFaturaAppService.PreviaReembolsoAsync"/>, <c>POST .../itens/{itemId}/previa-reembolso</c>):
 /// uma linha por pagador e parcela, com valor e vencimento. Somente leitura.
 /// </summary>
-public sealed class PreviaReembolsoItemFaturaTool(ConciliacaoFaturaAppService conciliacao, IAppDbContext db, IReferenciaResolver referencias) : IFinanceTool
+public sealed class PreviaReembolsoItemFaturaTool(ConciliacaoFaturaAppService conciliacao, FaturaCartaoAppService faturas, IReferenciaResolver referencias) : IFinanceTool
 {
     public string Name => "previa_reembolso_item_fatura";
     public string Description => "Mostra, sem gravar, como fica o reembolso de um item da revisão de fatura antes de vincular ou criar com reembolso: uma linha por pagador e parcela (valor e vencimento), igual à prévia da tela. Valor padrão = valor do item; vencimento padrão = vencimento da fatura; parcelarIgual repete as parcelas da compra (exige contaPagarId para compra parcelada já lançada).";
@@ -46,12 +45,9 @@ public sealed class PreviaReembolsoItemFaturaTool(ConciliacaoFaturaAppService co
         if (!Guid.TryParse(input?["itemId"]?.GetValue<string>(), out var itemId))
             return RespostaFerramenta.NaoEncontrado("itemId", "itemId inválido.");
 
-        var item = await db.ItensConciliacao.AsNoTracking()
-            .Where(i => i.Id == itemId && i.ConciliacaoId == conciliacaoId)
-            .Select(i => new { i.Valor })
-            .FirstOrDefaultAsync(cancellationToken);
-        var vencimentoFatura = await db.FaturasCartao.AsNoTracking().Where(f => f.Id == faturaId)
-            .Select(f => (DateOnly?)f.DataVencimento).FirstOrDefaultAsync(cancellationToken);
+        var sessao = await conciliacao.ObterAsync(faturaId, conciliacaoId, cancellationToken);
+        var item = sessao?.Itens.FirstOrDefault(i => i.Id == itemId);
+        var vencimentoFatura = (await faturas.ObterPorIdAsync(faturaId, cancellationToken))?.DataVencimento;
         if (item is null || vencimentoFatura is null)
             return RespostaFerramenta.NaoEncontrado("itemId", "Item ou revisão não encontrados nesta fatura.");
 

@@ -16,10 +16,17 @@ Não use para:
 ## Regras de negócio {#regras}
 
 - `incluirLancamentos: true` traz as compras (até 50, as mesmas da tela de itens da fatura, inclusive o par compra + estorno das canceladas), cada uma com `id`, `dataCompra`, `parcela`, recebedor, pagador, `gerouReembolso` e `reembolsoContaReceberIds` (contas a receber ativas do reembolso gerado pela compra), a mesma informação da coluna "Gerou reembolso" dos itens da fatura na tela. Para gerar um reembolso de uma compra, use `criar_reembolso` com `contaOrigemId` = `id` dela.
+- Cada compra traz também `ehRecorrente` (gerada por/ligada a uma regra de recorrência), a mesma informação da coluna/selo **Recorrente** dos itens da fatura na tela.
+- Os lançamentos aceitam os mesmos filtros da tela de itens da fatura (só valem com `incluirLancamentos: true`): `descricao` (contém, sem diferenciar maiúsculas/acentos), `recebedorIds` e `pagadorIds` (listas de IDs), `dataInicial`/`dataFinal` (data da compra, `yyyy-MM-dd`), `valorMinimo`/`valorMaximo` (valor líquido), `gerouReembolso`, `parcelado` (true = parcela de compra parcelada; false = à vista) e `recorrente`.
 
 ## Receitas {#receitas}
 
 ### Do mês com compras
 ```json
 { "mes": 12, "ano": 2026, "incluirLancamentos": true }
+```
+
+### Compras recorrentes acima de R$ 30 da fatura
+```json
+{ "mes": 12, "ano": 2026, "incluirLancamentos": true, "recorrente": true, "valorMinimo": 30 }
 ```

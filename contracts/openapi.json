@@ -30336,6 +30336,17 @@
           },
           "status": {
             "$ref": "#/components/schemas/PessoaStatus"
+          },
+          "chavePixPadrao": {
+            "$ref": "#/components/schemas/PessoaChavePixResponse"
+          },
+          "contaGerencialDespesaNome": {
+            "type": "string",
+            "nullable": true
+          },
+          "contaGerencialReceitaNome": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false

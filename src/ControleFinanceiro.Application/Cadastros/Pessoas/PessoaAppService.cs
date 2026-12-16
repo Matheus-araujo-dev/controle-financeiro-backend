@@ -131,6 +131,33 @@ public sealed class PessoaAppService(IAppDbContext dbContext, ControleFinanceiro
             .ApplyPagination(query)
             .ToListAsync(cancellationToken);
 
+        // Dados auxiliares da página em consultas em lote (sem N+1): chave Pix padrão e nomes das contas gerenciais.
+        var pessoaIds = entidades.Select(x => x.Id).ToArray();
+        var chavesPorPessoa = pessoaIds.Length == 0
+            ? new Dictionary<Guid, PessoaChavePixResponse>()
+            : (await dbContext.PessoasChavesPix.AsNoTracking()
+                .Where(x => pessoaIds.Contains(x.PessoaId))
+                .Select(x => new { x.PessoaId, x.Tipo, x.Chave, x.Padrao })
+                .ToListAsync(cancellationToken))
+                .GroupBy(x => x.PessoaId)
+                .Select(g => new { g.Key, Chave = g.FirstOrDefault(x => x.Padrao) ?? (g.Count() == 1 ? g.First() : null) })
+                .Where(x => x.Chave is not null)
+                .ToDictionary(x => x.Key, x => new PessoaChavePixResponse(MapearTipoChavePix(x.Chave!.Tipo), x.Chave.Chave, x.Chave.Padrao));
+
+        var contaIds = entidades
+            .SelectMany(x => new[] { x.ContaGerencialDespesaId, x.ContaGerencialReceitaId })
+            .Where(x => x.HasValue)
+            .Select(x => x!.Value)
+            .Distinct()
+            .ToArray();
+        var nomesContas = contaIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await dbContext.ContasGerenciais.AsNoTracking()
+                .Where(x => contaIds.Contains(x.Id))
+                .ToDictionaryAsync(x => x.Id, x => x.Descricao, cancellationToken);
+
+        string? NomeConta(Guid? id) => id.HasValue && nomesContas.TryGetValue(id.Value, out var nome) ? nome : null;
+
         var items = entidades
             .Select(x => new PessoaResumoResponse(
                 x.Id,
@@ -144,7 +171,10 @@ public sealed class PessoaAppService(IAppDbContext dbContext, ControleFinanceiro
                 x.EhRecebedor,
                 x.ContaGerencialDespesaId,
                 x.ContaGerencialReceitaId,
-                PessoaAvulsaAppService.MapearStatus(x.Status)))
+                PessoaAvulsaAppService.MapearStatus(x.Status),
+                chavesPorPessoa.GetValueOrDefault(x.Id),
+                NomeConta(x.ContaGerencialDespesaId),
+                NomeConta(x.ContaGerencialReceitaId)))
             .ToArray();
 
         var paged = PagedResult<PessoaResumoResponse>.Create(items, query.Page, query.PageSize, totalItems);

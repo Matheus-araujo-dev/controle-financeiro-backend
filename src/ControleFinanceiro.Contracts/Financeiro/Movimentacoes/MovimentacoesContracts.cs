@@ -90,4 +90,16 @@ public sealed record MovimentacaoDetalheResponse(
     Guid? FaturaCartaoId,
     string? Observacao,
     DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc);
+    DateTime UpdatedAtUtc,
+    /// <summary>Transferência entre contas à qual a movimentação pertence (null quando não é transferência).</summary>
+    Guid? TransferenciaId = null,
+    /// <summary>true quando é transferência não cancelada, não conciliada e com competência aberta (pode ser editada).</summary>
+    bool PodeEditar = false);
+
+/// <summary>Edição de uma transferência entre contas a partir de qualquer uma das duas movimentações (saída ou entrada).</summary>
+public sealed record EditarTransferenciaRequest(
+    DateOnly Data,
+    decimal Valor,
+    Guid ContaBancariaOrigemId,
+    Guid ContaBancariaDestinoId,
+    string? Observacao);

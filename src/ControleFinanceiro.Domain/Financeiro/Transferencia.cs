@@ -43,6 +43,29 @@ public sealed class Transferencia : TenantEntity
         };
     }
 
+    public void Atualizar(
+        Guid contaBancariaOrigemId,
+        Guid contaBancariaDestinoId,
+        decimal valor,
+        DateOnly dataTransferencia,
+        string? descricao)
+    {
+        if (Cancelada)
+            throw new InvalidOperationException("Transferência cancelada não pode ser editada.");
+
+        if (contaBancariaOrigemId == contaBancariaDestinoId)
+            throw new ArgumentException("Conta de origem e destino nao podem ser iguais.");
+
+        if (valor <= 0)
+            throw new ArgumentException("Valor da transferencia deve ser maior que zero.", nameof(valor));
+
+        ContaBancariaOrigemId = contaBancariaOrigemId;
+        ContaBancariaDestinoId = contaBancariaDestinoId;
+        Valor = decimal.Round(valor, 2, MidpointRounding.AwayFromZero);
+        DataTransferencia = dataTransferencia;
+        Descricao = string.IsNullOrWhiteSpace(descricao) ? null : descricao.Trim();
+    }
+
     public void Cancelar()
     {
         if (Cancelada)

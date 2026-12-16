@@ -113,7 +113,7 @@ public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory fa
             var escrita = registradas.Where(f => !FerramentasSomenteLeitura.Contem(f.Name)).ToList();
 
             escrita.Select(f => f.Name).Should().Contain([
-                "criar_lancamento", "criar_recebimento", "liquidar_lancamento", "criar_transferencia",
+                "criar_lancamento", "criar_recebimento", "liquidar_lancamento", "criar_transferencia", "editar_transferencia",
                 "alterar_lancamento", "cancelar_lancamento", "criar_reembolso", "criar_reembolso_conta_receber", "confirmar_importacao_fatura",
                 "criar_item_conciliacao", "vincular_item_conciliacao", "ignorar_item_conciliacao",
                 "iniciar_conciliacao_bancaria", "iniciar_conciliacao_fatura", "gerenciar_item_conciliacao_bancaria",

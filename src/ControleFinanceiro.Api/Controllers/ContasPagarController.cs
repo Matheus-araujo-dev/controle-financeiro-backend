@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Financeiro.Common;
 using ControleFinanceiro.Application.Financeiro.ContasPagar;
 using ControleFinanceiro.Application.Financeiro.ContasPagar.Queries;
 using ControleFinanceiro.Contracts.Common;
@@ -55,6 +56,24 @@ public sealed class ContasPagarController(ContaPagarAppService service, ISender 
     {
         var response = await service.CriarAsync(request, idempotencyKey, cancellationToken);
         return CreatedAtAction(nameof(ObterPorId), new { id = response.Id }, response);
+    }
+
+    /// <summary>
+    /// Corrige só a categoria (rateio). Aceita conta liquidada, item de fatura fechada/paga e mês
+    /// fechado: a categoria é classificação e não muda valor, saldo, status nem vencimento.
+    /// </summary>
+    [HttpPut("{id:guid}/categoria")]
+    [ProducesResponseType(typeof(ContaPagarDetalheResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ContaPagarDetalheResponse>> AlterarCategoria(
+        Guid id,
+        [FromBody] AlterarCategoriaLancamentoRequest request,
+        [FromServices] ReclassificacaoCategoriaService reclassificacao,
+        CancellationToken cancellationToken)
+    {
+        var response = await reclassificacao.AlterarCategoriaContaPagarAsync(id, request, cancellationToken);
+        return response is null ? NotFoundResponse() : Ok(response);
     }
 
     [HttpPut("{id:guid}")]

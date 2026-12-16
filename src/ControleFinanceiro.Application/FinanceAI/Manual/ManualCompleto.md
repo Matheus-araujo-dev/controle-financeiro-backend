@@ -260,6 +260,7 @@ Transições:
 - **Avisar**: marca a regra como importante (alerta "Recorrências importantes"); Visualizador e chave de leitura não alteram.
 - Recorrência não combina com parcelas nem com divisão `"cada"`; com divisão use `"unica"` (as ocorrências copiam as cotas).
 - Vincular recorrência a um lançamento existente: editar com recorrência (conta liquidada pode receber a regra sem editar os campos; conta cancelada não).
+- Corrigir só a categoria (rateio por conta gerencial): `PUT /contas-pagar/{id}/categoria` ou `/contas-receber/{id}/categoria`. Vale para conta liquidada, item de fatura fechada/paga e mês fechado, sem estorno — a categoria é classificação e não muda valor, saldo, status, vencimento, fatura, pessoas nem descrição. O rateio tem de fechar o valor líquido, a troca fica na auditoria, e conta cancelada ou a conta da fatura não aceitam. Na tela, o campo categoria continua editável no detalhe desses lançamentos.
 - Excluir a regra (lixeira) leva junto as ocorrências ainda por vir (em aberto, vencimento de hoje em diante); passadas e pagas ficam. Restaurar devolve tudo.
 
 ### Divisão entre pessoas: `"unica"` × `"cada"`
@@ -1989,7 +1990,8 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ##### Regras de negócio
 
 - Envie o `id` e **somente os campos que mudam**; o resto é mantido. Ache o ID com `buscar_contas_a_pagar` / `buscar_contas_a_receber`.
-- Bloqueado para conta **liquidada**, **cancelada**, com **pagamento parcial** ou compra em **fatura fechada/paga** — exceto vincular recorrência (`recorrente: true`) a um lançamento liquidado sem regra. Para alterar um lançamento pago, estorne antes.
+- Bloqueado para conta **liquidada**, **cancelada**, com **pagamento parcial** ou compra em **fatura fechada/paga** — exceto (a) corrigir **só a categoria** (envie apenas `categoria` ou `rateios`) e (b) vincular recorrência (`recorrente: true`) a um lançamento liquidado sem regra. Para alterar outro campo de um lançamento pago, estorne antes.
+- **Só categoria/rateio** vale também para conta liquidada, com pagamento parcial, item de fatura fechada/paga e mês fechado, sem estorno: a categoria é classificação e não muda valor, saldo, status, vencimento, fatura, pessoas nem descrição. O rateio continua tendo de fechar o valor líquido, e a troca fica na auditoria. Qualquer outro campo junto volta para a edição comum, com as travas acima.
 - Líquido (valor − desconto + juros + multa) precisa continuar > 0. `desconto`/`juros`/`multa` 0 limpa.
 - `categoria` substitui o rateio por 100% nela; `rateios` substitui o rateio inteiro (itens `{categoria, valor}` somando o líquido); não envie os dois. Sem mexer no rateio, mudar o valor redistribui o rateio na mesma proporção.
 - Cartão: `cartao` exige forma de cartão; `removerCartao: true` exige uma forma que não seja cartão; compra no cartão não tem conta bancária (`removerContaBancaria: true` limpa) e o vencimento é o da fatura — para mudar de fatura, altere `dataCompra` ou o cartão.
@@ -2074,7 +2076,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ##### Erros comuns
 
 - Reenviar todos os campos do lançamento: envie só o que muda.
-- Alterar conta liquidada → `estornar_lancamento` antes (e baixe de novo depois, se for o caso).
+- Alterar conta liquidada → `estornar_lancamento` antes (e baixe de novo depois, se for o caso). Só a categoria não precisa: envie apenas `categoria`/`rateios`.
 - `parcelas` diferente do atual → não é permitido; cancele e lance de novo.
 - `categoria` e `rateios` juntos → escolha um.
 - `divisaoEntrePagadores` e `removerDivisao` juntos → escolha um.
@@ -4739,7 +4741,7 @@ HTTP: 401 sem credencial (ou dono da API key fora da família), 403 sem permiss�
 
 | Mensagem | Causa | Saída |
 |---|---|---|
-| "Não é permitido editar contas liquidadas ou canceladas." | edição de conta baixada/cancelada | estornar a baixa (`estornar_lancamento`) e editar |
+| "Não é permitido editar contas liquidadas ou canceladas." | edição de conta baixada/cancelada | estornar a baixa (`estornar_lancamento`) e editar; para só trocar a categoria, envie apenas `categoria`/`rateios` (sem estorno) |
 | "Conta liquidada não pode ser cancelada." | cancelar conta paga | estornar antes |
 | "Conta com pagamento parcial não pode ser cancelada; cancele apenas o valor restante." | cancelar conta `Parcial` | cancelar o restante (opção da baixa `CancelarValorRestante`) |
 | "Apenas contas liquidadas ou com pagamento parcial podem ser estornadas." | estornar conta em aberto | nada a estornar |

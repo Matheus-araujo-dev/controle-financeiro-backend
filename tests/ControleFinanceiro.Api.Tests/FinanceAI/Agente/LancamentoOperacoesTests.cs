@@ -540,6 +540,46 @@ public sealed class LancamentoOperacoesTests(CustomWebApplicationFactory factory
         }
     }
 
+    [Fact]
+    public async Task Alterar_DespesaLiquidada_SomenteCategoria_DeveReclassificar_EValorContinuaBloqueado()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var vencimento = new DateOnly(Hoje.Year, Hoje.Month, 1);
+            var criado = await ConfirmarAsync(scope.ServiceProvider, "criar_lancamento", new
+            {
+                descricao = "Compra paga categoria errada",
+                valor = 120,
+                recebedor = "Fornecedor Fase 3",
+                categoria = "Administrativo",
+                formaPagamento = "Pix manual",
+                pago = true,
+                data = vencimento.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                vencimento = vencimento.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+            });
+            var id = criado["resultado"]!["id"]!.GetValue<string>();
+
+            var valor = await ChamarAsync(scope.ServiceProvider, "alterar_lancamento", new { id, tipo = "pagar", valor = 130 });
+            valor["status"]!.GetValue<string>().Should().Be("incompleto");
+            valor.ToJsonString().Should().Contain("liquidado");
+
+            var args = new { id, tipo = "pagar", categoria = "despesa operacional" };
+            var resumo = await ChamarAsync(scope.ServiceProvider, "alterar_lancamento", args);
+            resumo["status"]!.GetValue<string>().Should().Be("aguardando_confirmacao", resumo.ToJsonString());
+            await ConfirmarAsync(scope.ServiceProvider, "alterar_lancamento", args);
+
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var conta = await db.ContasPagar.AsNoTracking().SingleAsync(c => c.Id == Guid.Parse(id));
+            conta.StatusContaId.Should().Be(StatusConta.LiquidadaId);
+            conta.ValorLiquido.Should().Be(120m);
+            var rateio = await db.RateiosContaGerencial.AsNoTracking().SingleAsync(r => r.ContaPagarId == conta.Id);
+            var categoria = await db.ContasGerenciais.AsNoTracking().SingleAsync(c => c.Id == rateio.ContaGerencialId);
+            categoria.Descricao.Should().Be("Despesa Operacional");
+            rateio.Valor.Should().Be(120m);
+        }
+    }
+
     [Theory]
     [InlineData("Conta de luz", "luz")]
     [InlineData("Pagamento da conta de água", "agua")]

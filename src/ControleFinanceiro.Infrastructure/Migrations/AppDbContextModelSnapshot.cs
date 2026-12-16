@@ -263,6 +263,9 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<Guid?>("ResponsavelPessoaId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal>("SaldoInicial")
                         .HasColumnType("decimal(18,2)");
 
@@ -279,6 +282,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("FamiliaId");
+
+                    b.HasIndex("ResponsavelPessoaId");
 
                     b.ToTable("contas_bancarias", (string)null);
                 });
@@ -3664,6 +3669,14 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("RecebedorPadraoFaturaId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("ControleFinanceiro.Domain.Cadastros.ContasBancarias.ContaBancaria", b =>
+                {
+                    b.HasOne("ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa", null)
+                        .WithMany()
+                        .HasForeignKey("ResponsavelPessoaId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("ControleFinanceiro.Domain.Cadastros.ContasGerenciais.ContaGerencial", b =>

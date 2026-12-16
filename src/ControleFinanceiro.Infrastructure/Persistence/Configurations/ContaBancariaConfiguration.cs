@@ -45,5 +45,12 @@ public sealed class ContaBancariaConfiguration : IEntityTypeConfiguration<ContaB
 
         builder.Property(x => x.Cor)
             .HasMaxLength(20);
+
+        builder.HasOne<ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa>()
+            .WithMany()
+            .HasForeignKey(x => x.ResponsavelPessoaId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasIndex(x => x.ResponsavelPessoaId);
     }
 }

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ControleFinanceiro.Api.Tests.FinanceAI.Agente;
 using ControleFinanceiro.Api.Tests.Infrastructure;
 using ControleFinanceiro.Application.Common.Persistence;
@@ -431,6 +432,102 @@ public sealed class ReembolsoRecorrenteTests(CustomWebApplicationFactory factory
                 new { acao = "aplicar_na_recorrencia", lancamentoId = origem.ToString() });
             concluido.ToJsonString().Should().Contain(avulso.GrupoReembolsoId.ToString());
             (await LerAsync()).Reembolsos.Should().HaveCount(ocorrencias.Count);
+        }
+    }
+
+    [Fact]
+    public async Task TelaDeRecorrencias_MostraReembolsoComoReceita_LigadoADespesa_EMcpIgual()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var origem = await CriarDespesaRecorrenteAsync(client, f);
+            var criado = await CriarReembolsoAsync(client, ReembolsoPayload(f, origem));
+
+            var lista = JsonNode.Parse(await client.GetStringAsync("/api/v1/recorrencias?pageSize=50"))!["items"]!.AsArray();
+            var despesa = lista.Single(x => x!["contaOrigemTipo"]!.GetValue<string>() == "ContaPagar")!;
+            var reembolso = lista.Single(x => x!["contaOrigemTipo"]!.GetValue<string>() == "ReembolsoRecorrente")!;
+            despesa["descricao"]!.GetValue<string>().Should().Be("Nextfit");
+            despesa["valorLiquido"]!.GetValue<decimal>().Should().Be(271.90m);
+            despesa["reembolsoRecorrente"]!["grupoReembolsoId"]!.GetValue<Guid>().Should().Be(criado.GrupoReembolsoId);
+            reembolso["id"]!.GetValue<Guid>().Should().Be(criado.GrupoReembolsoId);
+            reembolso["descricao"]!.GetValue<string>().Should().Be("Reembolso Nextfit");
+            reembolso["valorLiquido"]!.GetValue<decimal>().Should().Be(272.00m);
+            reembolso["diaOrdemMensal"]!.GetValue<int>().Should().Be(15);
+            reembolso["recorrenciaDespesaId"]!.GetValue<Guid>().Should().Be(despesa["id"]!.GetValue<Guid>());
+            reembolso["recorrenciaDespesaDescricao"]!.GetValue<string>().Should().Be("Nextfit");
+            reembolso["pessoaSecundariaId"]!.GetValue<Guid>().Should().Be(f.RecebedorId);
+            reembolso["dataFim"].Should().NotBeNull();
+
+            // Filtro "Pagar" esconde; busca pela despesa de origem acha o reembolso.
+            var soPagar = JsonNode.Parse(await client.GetStringAsync("/api/v1/recorrencias?tipo=Pagar"))!["items"]!.AsArray();
+            soPagar.Should().OnlyContain(x => x!["contaOrigemTipo"]!.GetValue<string>() == "ContaPagar");
+            var inativas = JsonNode.Parse(await client.GetStringAsync("/api/v1/recorrencias?ativa=false"))!["items"]!.AsArray();
+            inativas.Should().BeEmpty();
+
+            var detalhe = await client.GetFromJsonAsync<ReembolsoRecorrenteDetalheResponse>(
+                $"/api/v1/reembolsos/{criado.GrupoReembolsoId}/recorrencia", Json);
+            var (ocorrencias, reembolsos) = await LerAsync();
+            detalhe!.RecorrenciaDespesaDescricao.Should().Be("Nextfit");
+            detalhe.Ocorrencias.Should().HaveCount(reembolsos.Count);
+            detalhe.ProximaContaEmAbertoId.Should().Be(reembolsos[0].Id);
+            detalhe.DataInicio.Should().Be(reembolsos[0].DataVencimento);
+            detalhe.DataFim.Should().Be(reembolsos[^1].DataVencimento);
+            (await client.GetAsync($"/api/v1/reembolsos/{Guid.NewGuid()}/recorrencia")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            var mcp = await ChamarAsync(scope.ServiceProvider, "listar_recorrencias", new { });
+            var itens = mcp["recorrencias"]!.AsArray();
+            var mcpReembolso = itens.Single(x => x!["categoria"]?.GetValue<string>() == "ReembolsoRecorrente")!;
+            mcpReembolso["tipo"]!.GetValue<string>().Should().Be("Receber");
+            mcpReembolso["valor"]!.GetValue<decimal>().Should().Be(272.00m);
+            mcpReembolso["diaVencimento"]!.GetValue<int>().Should().Be(15);
+            mcpReembolso["recorrenciaDespesaId"]!.GetValue<Guid>().Should().Be(despesa["id"]!.GetValue<Guid>());
+            mcpReembolso["ocorrencias"]!.AsArray().Should().HaveCount(ocorrencias.Count);
+            itens.Single(x => x!["tipo"]!.GetValue<string>() == "Pagar")!["reembolsoRecorrente"]!["grupoReembolsoId"]!
+                .GetValue<Guid>().Should().Be(criado.GrupoReembolsoId);
+            (await ChamarAsync(scope.ServiceProvider, "listar_recorrencias", new { tipo = "pagar" }))["recorrencias"]!.AsArray()
+                .Should().HaveCount(1);
+
+            // Cancelar os futuros em aberto: some do mapa (tela e MCP).
+            (await client.PostAsync($"/api/v1/reembolsos/{criado.GrupoReembolsoId}/cancelar", null)).EnsureSuccessStatusCode();
+            JsonNode.Parse(await client.GetStringAsync("/api/v1/recorrencias"))!["items"]!.AsArray()
+                .Should().OnlyContain(x => x!["contaOrigemTipo"]!.GetValue<string>() == "ContaPagar");
+        }
+    }
+
+    [Fact]
+    public async Task FluxoDeCaixa_ReembolsoRecorrenteEntraUmaVez_NoMesGeradoENoProjetado()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var origem = await CriarDespesaRecorrenteAsync(client, f);
+            await CriarReembolsoAsync(client, ReembolsoPayload(f, origem));
+            var (ocorrencias, _) = await LerAsync();
+            var ultimaGerada = ocorrencias[^1].DataVencimento;
+
+            async Task<(decimal Entrada15, decimal Saida20)> MesAsync(DateOnly mes)
+            {
+                var r = await client.GetFromJsonAsync<JsonNode>(
+                    $"/api/v1/dashboard/fluxo-caixa?mesReferencia={mes:yyyy-MM}&visao=Caixa");
+                var dias = r!["itens"]!.AsArray();
+                decimal Valor(int dia, string campo) => dias
+                    .Single(d => DateOnly.Parse(d!["data"]!.GetValue<string>()) == new DateOnly(mes.Year, mes.Month, dia))!
+                    [campo]!.GetValue<decimal>();
+                return (Valor(15, "entradasPrevistas"), Valor(20, "saidasPrevistas"));
+            }
+
+            // Mês já gerado: a conta a receber do reembolso conta uma vez (a regra não projeta de novo).
+            var gerado = await MesAsync(ultimaGerada);
+            gerado.Entrada15.Should().Be(272.00m);
+            gerado.Saida20.Should().Be(271.90m);
+
+            // Mês além do horizonte: a despesa projetada traz a entrada do reembolso, uma vez.
+            var projetado = await MesAsync(ultimaGerada.AddMonths(3));
+            projetado.Entrada15.Should().Be(272.00m);
+            projetado.Saida20.Should().Be(271.90m);
         }
     }
 }

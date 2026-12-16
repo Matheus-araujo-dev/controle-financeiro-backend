@@ -109,6 +109,7 @@ public sealed class RecorrenciaAppService(
         if (incluiReceber)
         {
             rows.AddRange(await ConsultarOrigensReceberAsync(query, termo, cancellationToken));
+            rows.AddRange(await ConsultarReembolsosRecorrentesAsync(query, cancellationToken));
         }
 
         var ordenadas = ((query.SortBy ?? string.Empty).ToLowerInvariant() switch
@@ -336,6 +337,47 @@ public sealed class RecorrenciaAppService(
         return resultado;
     }
 
+    /// <summary>
+    /// Reembolsos recorrentes entram no mapa como receita (um item por despesa com modelo), ligados à
+    /// recorrência da despesa de origem. Mesmos filtros das demais (busca, situação, início).
+    /// </summary>
+    private async Task<List<RecorrenciaRow>> ConsultarReembolsosRecorrentesAsync(
+        RecorrenciaListQueryRequest query, CancellationToken cancellationToken)
+    {
+        var itens = await Reembolsos.ReembolsoRecorrenteVisao.ListarAsync(dbContext, cancellationToken);
+        var busca = query.Search?.Trim();
+        return itens
+            .Select(ParaRow)
+            .Where(r => string.IsNullOrEmpty(busca)
+                        || r.Descricao.Contains(busca, StringComparison.CurrentCultureIgnoreCase)
+                        || r.PessoaPrincipalNome.Contains(busca, StringComparison.CurrentCultureIgnoreCase)
+                        || (r.PessoaSecundariaNome?.Contains(busca, StringComparison.CurrentCultureIgnoreCase) ?? false)
+                        || (r.RecorrenciaDespesaDescricao?.Contains(busca, StringComparison.CurrentCultureIgnoreCase) ?? false))
+            .Where(r => query.Ativa == null || r.Ativa == query.Ativa)
+            .Where(r => query.DataReferenciaInicial == null || r.DataInicio >= query.DataReferenciaInicial)
+            .Where(r => query.DataReferenciaFinal == null || r.DataInicio <= query.DataReferenciaFinal)
+            .ToList();
+    }
+
+    internal static RecorrenciaRow ParaRow(Reembolsos.ReembolsoRecorrenteVisao.Item item)
+    {
+        var m = item.Modelo;
+        var competencia = DateOnly.ParseExact(m.CompetenciaInicial + "-01", "yyyy-MM-dd");
+        return new RecorrenciaRow(
+            item.GrupoReembolsoId, DomainTipoPeriodicidade.Mensal, DomainTipoDia.DiaFixo, m.DiaVencimento,
+            item.DataInicio ?? competencia, item.DataFim, item.Ativa, item.Encerrada, true, null,
+            Reembolsos.ReembolsoRecorrenteVisao.ContaOrigemTipo,
+            item.ProximaContaEmAbertoId ?? item.Ocorrencias.FirstOrDefault()?.ContaReceberId ?? Guid.Empty,
+            m.Descricao, m.ValorTotal,
+            string.Join(", ", m.PagadoresNomes.Where(n => n.Length > 0)), m.RecebedorNome,
+            m.PagadoresIds.FirstOrDefault(), m.RecebedorId)
+        {
+            GrupoReembolsoId = item.GrupoReembolsoId,
+            RecorrenciaDespesaId = item.RegraId,
+            RecorrenciaDespesaDescricao = item.DespesaDescricao
+        };
+    }
+
     private Task<int> ContarOcorrenciasAsync(Guid regraId, string contaOrigemTipo, CancellationToken cancellationToken) =>
         contaOrigemTipo == "ContaPagar"
             ? dbContext.ContasPagar.CountAsync(x => x.RegraRecorrenciaId == regraId, cancellationToken)
@@ -441,10 +483,13 @@ public sealed class RecorrenciaAppService(
             row.PessoaSecundariaNome,
             row.Encerrada,
             row.PessoaPrincipalId,
-            row.PessoaSecundariaId);
+            row.PessoaSecundariaId,
+            GrupoReembolsoId: row.GrupoReembolsoId,
+            RecorrenciaDespesaId: row.RecorrenciaDespesaId,
+            RecorrenciaDespesaDescricao: row.RecorrenciaDespesaDescricao);
     }
 
-    private sealed record RecorrenciaRow(
+    internal sealed record RecorrenciaRow(
         Guid Id,
         DomainTipoPeriodicidade TipoPeriodicidade,
         DomainTipoDia TipoDia,
@@ -462,7 +507,12 @@ public sealed class RecorrenciaAppService(
         string PessoaPrincipalNome,
         string? PessoaSecundariaNome,
         Guid PessoaPrincipalId,
-        Guid? PessoaSecundariaId);
+        Guid? PessoaSecundariaId)
+    {
+        public Guid? GrupoReembolsoId { get; init; }
+        public Guid? RecorrenciaDespesaId { get; init; }
+        public string? RecorrenciaDespesaDescricao { get; init; }
+    }
 
     private static readonly Guid[] StatusEmAberto =
     [

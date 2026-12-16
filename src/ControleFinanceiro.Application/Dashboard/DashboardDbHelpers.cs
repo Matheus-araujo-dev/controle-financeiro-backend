@@ -222,6 +222,20 @@ public sealed class DashboardDbHelpers(
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>Última conta a receber de cada reembolso recorrente: a categoria da entrada projetada sai dela.</summary>
+    private async Task<Dictionary<Guid, Guid>> TemplatesReembolsoAsync(
+        IEnumerable<RegraRecorrencia> regras, CancellationToken cancellationToken)
+    {
+        var grupos = regras.Where(r => r.GrupoReembolsoRecorrenteId != null)
+            .Select(r => r.GrupoReembolsoRecorrenteId!.Value).ToArray();
+        return (await dbContext.ContasReceber.AsNoTracking()
+                .Where(c => c.GrupoReembolsoId != null && grupos.Contains(c.GrupoReembolsoId.Value) && c.ContaVinculadaId != null)
+                .Select(c => new { Grupo = c.GrupoReembolsoId!.Value, c.Id, c.DataVencimento })
+                .ToListAsync(cancellationToken))
+            .GroupBy(c => c.Grupo)
+            .ToDictionary(g => g.Key, g => g.OrderBy(c => c.DataVencimento).Last().Id);
+    }
+
     internal async Task<List<RecorrenciaProjetada>> ProjetarRecorrenciasAsync(
         DateOnly dataInicial,
         DateOnly dataFinal,
@@ -287,6 +301,7 @@ public sealed class DashboardDbHelpers(
         }
 
         var projecoes = new List<RecorrenciaProjetada>();
+        Dictionary<Guid, Guid>? templatesReembolso = null;
 
         foreach (var regra in regras)
         {
@@ -303,6 +318,7 @@ public sealed class DashboardDbHelpers(
                 .Select(c => new DateOnly(c.DataVencimento.Year, c.DataVencimento.Month, 1))
                 .ToHashSet();
 
+            var reembolso = ehContaPagar ? Financeiro.Reembolsos.ModeloReembolsoRecorrente.Ler(regra.ReembolsoRecorrenteJson) : null;
             foreach (var data in DashboardHelpers.CalcularDatasProjetadas(regra, mesesComOcorrencia, dataInicial, dataFinal))
             {
                 projecoes.Add(new RecorrenciaProjetada(
@@ -311,6 +327,18 @@ public sealed class DashboardDbHelpers(
                     template.ValorLiquido, template.Descricao,
                     template.PessoaId, template.ResponsavelId,
                     template.Id, ehContaPagar));
+
+                // Reembolso recorrente: a ocorrência projetada da despesa (mês ainda sem conta) também ganha a
+                // entrada do reembolso — uma vez só. Meses já gerados têm a conta a receber, contada como conta.
+                if (reembolso is null) continue;
+                var vencimento = reembolso.VencimentoDaOcorrencia(Financeiro.Reembolsos.ModeloReembolsoRecorrente.Competencia(data));
+                if (vencimento < dataInicial || vencimento > dataFinal) continue;
+                templatesReembolso ??= await TemplatesReembolsoAsync(regras, cancellationToken);
+                projecoes.Add(new RecorrenciaProjetada(
+                    regra.Id, vencimento, TipoMovimentacao.Entrada,
+                    reembolso.ValorTotal, reembolso.Descricao,
+                    reembolso.PagadoresIds.FirstOrDefault(), reembolso.RecebedorId,
+                    templatesReembolso.GetValueOrDefault(reembolso.GrupoReembolsoId), EhContaPagar: false));
             }
         }
 

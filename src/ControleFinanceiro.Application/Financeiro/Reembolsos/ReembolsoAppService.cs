@@ -31,6 +31,7 @@ public interface IReembolsoAppService
 
     /// <summary>Prévia da edição de um reembolso recorrente (o que muda, em quais meses); não grava.</summary>
     Task<PropagacaoReembolsoResponse> PreverPropagacaoAsync(Guid grupoReembolsoId, PropagarReembolsoRecorrenteRequest request, CancellationToken cancellationToken);
+    Task<ReembolsoRecorrenteDetalheResponse?> ObterRecorrenteAsync(Guid grupoReembolsoId, CancellationToken cancellationToken);
 
     /// <summary>Aplica a edição de um reembolso recorrente no escopo pedido (e no modelo, com "EstaEFuturas").</summary>
     Task<PropagacaoReembolsoResponse> PropagarAsync(Guid grupoReembolsoId, PropagarReembolsoRecorrenteRequest request, CancellationToken cancellationToken);
@@ -396,6 +397,14 @@ public sealed class ReembolsoAppService(
             cp.StatusContaId)).ToList();
 
         return new CriarReembolsoContaReceberResponse(grupoReembolsoId, resumos);
+    }
+
+    /// <summary>Reembolso recorrente para a tela de recorrências: modelo, despesa de origem e ocorrências geradas.</summary>
+    public async Task<ReembolsoRecorrenteDetalheResponse?> ObterRecorrenteAsync(
+        Guid grupoReembolsoId, CancellationToken cancellationToken)
+    {
+        var itens = await ReembolsoRecorrenteVisao.ListarAsync(dbContext, cancellationToken, grupoReembolsoId);
+        return itens.Count == 0 ? null : ReembolsoRecorrenteVisao.ParaDetalhe(itens[0]);
     }
 
     public async Task<CancelarReembolsoResponse?> CancelarReembolsoAsync(Guid grupoReembolsoId, CancellationToken cancellationToken)

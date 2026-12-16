@@ -303,7 +303,8 @@ Transições:
 - **Total da fatura**: soma do líquido dos itens (compras e estornos negativos) = `ValorConferido`; com documento importado, o `ValorTotal` é o total do documento (`ValorDocumento`). Fatura paga nunca muda de valor.
 - **Conta consolidada da fatura**: criada ao fechar (cartão com recebedor e forma padrão) ou ao aprovar importação; acompanha o total enquanto não paga; reabrir cancela; nunca é item da fatura; não entra nos totais do fechamento mensal.
 - **Remover da fatura** (`POST /contas-pagar/{id}/remover-da-fatura`): recusado se algum reembolso das parcelas já foi recebido; remover parcelas do meio apaga só os reembolsos e anexos delas; compra recorrente removida fica cancelada.
-- Ações da fatura: pagar, fechar, estornar (pagamento) e reabrir (`/api/v1/faturas/{id}/…` ou `gerenciar_fatura`). Listar itens: `GET /faturas/{id}/itens` (cada item traz `gerouReembolso`, `reembolsoContaReceberIds` — contas a receber ativas do reembolso gerado pelo item — e `reembolsoContaReceberId`, a primeira delas; na tela é a coluna **Gerou reembolso**, com link para o reembolso). MCP: `buscar_faturas_cartao` com `incluirLancamentos: true` traz `gerouReembolso` e `reembolsoContaReceberIds` em cada compra.
+- Ações da fatura: pagar, fechar, estornar (pagamento) e reabrir (`/api/v1/faturas/{id}/…` ou `gerenciar_fatura`). Listar itens: `GET /faturas/{id}/itens` (cada item traz `gerouReembolso`, `reembolsoContaReceberIds` — contas a receber ativas do reembolso gerado pelo item — e `reembolsoContaReceberId`, a primeira delas; na tela é a coluna **Gerou reembolso**, com link para o reembolso). MCP: `buscar_faturas_cartao` com `incluirLancamentos: true` traz `gerouReembolso`, `reembolsoContaReceberIds` e `ehRecorrente` em cada compra.
+- **Filtros dos itens da fatura** (painel de filtros da tela de detalhe da fatura, no mesmo padrão das demais listas): descrição (contém, sem diferenciar maiúsculas/acentos), recebedor, pagador, intervalo de data da compra, intervalo de valor, gerou reembolso (sim/não), parcelado (sim/não) e recorrente (sim/não). API: `GET /faturas/{id}/itens` com `descricao`, `recebedorIds`, `pagadorIds`, `dataInicial`, `dataFinal`, `valorMinimo`, `valorMaximo`, `gerouReembolso`, `parcelado`, `ehRecorrente`; cada item traz `ehRecorrente` (na tela, coluna/selo **Recorrente**). MCP: `buscar_faturas_cartao` com `incluirLancamentos: true` aceita `descricao`, `recebedorIds`, `pagadorIds`, `dataInicial`, `dataFinal`, `valorMinimo`, `valorMaximo`, `gerouReembolso`, `parcelado` e `recorrente`.
 
 ### Importação de fatura (PDF, CSV, OFX) e revisão
 
@@ -1153,17 +1154,34 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `mes` | integer | não | — | mês atual | Mês (1-12) da competência; padrão: mês atual |
 | `ano` | integer | não | — | ano atual | Ano (ex: 2026); padrão: ano atual |
 | `cartaoId` | string | não | — | — | ID do cartão para filtrar (opcional) |
-| `incluirLancamentos` | boolean | não | — | false | Se true, inclui os lançamentos da fatura (padrão false), com gerouReembolso/reembolsoContaReceberIds por compra |
+| `incluirLancamentos` | boolean | não | — | false | Se true, inclui os lançamentos da fatura (padrão false), com gerouReembolso/reembolsoContaReceberIds/ehRecorrente por compra |
+| `descricao` | string | não | — | — | Filtro dos lançamentos: contém na descrição (sem diferenciar maiúsculas/acentos) |
+| `recebedorIds` | array<string> | não | — | — | Filtro dos lançamentos: IDs dos recebedores |
+| `pagadorIds` | array<string> | não | — | — | Filtro dos lançamentos: IDs dos pagadores (responsáveis) |
+| `dataInicial` | string | não | — | — | Filtro dos lançamentos: data da compra a partir de (yyyy-MM-dd) |
+| `dataFinal` | string | não | — | — | Filtro dos lançamentos: data da compra até (yyyy-MM-dd) |
+| `valorMinimo` | number | não | — | — | Filtro dos lançamentos: valor líquido mínimo |
+| `valorMaximo` | number | não | — | — | Filtro dos lançamentos: valor líquido máximo |
+| `gerouReembolso` | boolean | não | — | — | Filtro dos lançamentos: true só os que geraram reembolso; false só os que não geraram |
+| `parcelado` | boolean | não | — | — | Filtro dos lançamentos: true só parcelas de compras parceladas; false só à vista |
+| `recorrente` | boolean | não | — | — | Filtro dos lançamentos: true só compras recorrentes; false só não recorrentes |
 
 ##### Regras de negócio
 
 - `incluirLancamentos: true` traz as compras (até 50, as mesmas da tela de itens da fatura, inclusive o par compra + estorno das canceladas), cada uma com `id`, `dataCompra`, `parcela`, recebedor, pagador, `gerouReembolso` e `reembolsoContaReceberIds` (contas a receber ativas do reembolso gerado pela compra), a mesma informação da coluna "Gerou reembolso" dos itens da fatura na tela. Para gerar um reembolso de uma compra, use `criar_reembolso` com `contaOrigemId` = `id` dela.
+- Cada compra traz também `ehRecorrente` (gerada por/ligada a uma regra de recorrência), a mesma informação da coluna/selo **Recorrente** dos itens da fatura na tela.
+- Os lançamentos aceitam os mesmos filtros da tela de itens da fatura (só valem com `incluirLancamentos: true`): `descricao` (contém, sem diferenciar maiúsculas/acentos), `recebedorIds` e `pagadorIds` (listas de IDs), `dataInicial`/`dataFinal` (data da compra, `yyyy-MM-dd`), `valorMinimo`/`valorMaximo` (valor líquido), `gerouReembolso`, `parcelado` (true = parcela de compra parcelada; false = à vista) e `recorrente`.
 
 ##### Receitas
 
 ###### Do mês com compras
 ```json
 { "mes": 12, "ano": 2026, "incluirLancamentos": true }
+```
+
+###### Compras recorrentes acima de R$ 30 da fatura
+```json
+{ "mes": 12, "ano": 2026, "incluirLancamentos": true, "recorrente": true, "valorMinimo": 30 }
 ```
 
 #### `buscar_fechamentos_mensais` [leitura]

@@ -12391,6 +12391,88 @@
             }
           },
           {
+            "name": "PagadorIds",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "name": "RecebedorIds",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "name": "Descricao",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "DataInicial",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "DataFinal",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "ValorMinimo",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "ValorMaximo",
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "GerouReembolso",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "Parcelado",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "EhRecorrente",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "Search",
             "in": "query",
             "schema": {
@@ -27884,6 +27966,19 @@
               "type": "string",
               "format": "uuid"
             },
+            "nullable": true
+          },
+          "ehRecorrente": {
+            "type": "boolean"
+          },
+          "recebedorId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "pagadorId": {
+            "type": "string",
+            "format": "uuid",
             "nullable": true
           },
           "reembolsoContaReceberId": {

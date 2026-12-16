@@ -72,6 +72,30 @@ public sealed record FaturaListResponse(
 public sealed record FaturaItensQueryRequest : ListQueryRequest
 {
     public Guid? PagadorId { get; init; }
+
+    public IReadOnlyCollection<Guid>? PagadorIds { get; init; }
+
+    public IReadOnlyCollection<Guid>? RecebedorIds { get; init; }
+
+    /// <summary>Contém (sem diferenciar maiúsculas nem acentos) na descrição do item.</summary>
+    public string? Descricao { get; init; }
+
+    /// <summary>Data da compra (inclusive).</summary>
+    public DateOnly? DataInicial { get; init; }
+
+    public DateOnly? DataFinal { get; init; }
+
+    public decimal? ValorMinimo { get; init; }
+
+    public decimal? ValorMaximo { get; init; }
+
+    public bool? GerouReembolso { get; init; }
+
+    /// <summary>true: parcela de compra parcelada (mais de uma parcela); false: compra à vista.</summary>
+    public bool? Parcelado { get; init; }
+
+    /// <summary>true: compra gerada por/ligada a uma regra de recorrência.</summary>
+    public bool? EhRecorrente { get; init; }
 }
 
 public sealed record FaturaItemResponse(
@@ -86,7 +110,10 @@ public sealed record FaturaItemResponse(
     int QuantidadeParcelas,
     bool EhEstorno = false,
     bool GerouReembolso = false,
-    IReadOnlyList<Guid>? ReembolsoContaReceberIds = null)
+    IReadOnlyList<Guid>? ReembolsoContaReceberIds = null,
+    bool EhRecorrente = false,
+    Guid? RecebedorId = null,
+    Guid? PagadorId = null)
 {
     /// <summary>Primeira conta a receber ativa do reembolso gerado por este item (atalho para a tela).</summary>
     public Guid? ReembolsoContaReceberId => ReembolsoContaReceberIds is { Count: > 0 } ids ? ids[0] : null;

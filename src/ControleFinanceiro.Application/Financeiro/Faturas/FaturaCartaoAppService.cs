@@ -590,6 +590,8 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                 .ToArray();
         }
 
+        ordenados = AplicarFiltrosItens(ordenados, query);
+
         var totalItems = ordenados.Length;
         var pageSize = query.NormalizedPageSize > 0 ? query.NormalizedPageSize : 50;
         var page = query.NormalizedPage;
@@ -597,6 +599,51 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
         var items = ordenados.Skip((page - 1) * pageSize).Take(pageSize).ToArray();
 
         return new FaturaItensResponse(items, page, pageSize, totalItems, totalPages);
+    }
+
+    private static FaturaItemResponse[] AplicarFiltrosItens(FaturaItemResponse[] itens, FaturaItensQueryRequest query)
+    {
+        IEnumerable<FaturaItemResponse> filtrados = itens;
+
+        if (!string.IsNullOrWhiteSpace(query.Descricao))
+        {
+            var termo = SemAcentoMinusculo(query.Descricao.Trim());
+            filtrados = filtrados.Where(x => SemAcentoMinusculo(x.Descricao).Contains(termo, StringComparison.Ordinal));
+        }
+
+        var recebedorIds = query.RecebedorIds?.Where(id => id != Guid.Empty).ToHashSet() ?? [];
+        if (recebedorIds.Count > 0)
+            filtrados = filtrados.Where(x => x.RecebedorId.HasValue && recebedorIds.Contains(x.RecebedorId.Value));
+
+        var pagadorIds = query.PagadorIds?.Where(id => id != Guid.Empty).ToHashSet() ?? [];
+        if (pagadorIds.Count > 0)
+            filtrados = filtrados.Where(x => x.PagadorId.HasValue && pagadorIds.Contains(x.PagadorId.Value));
+
+        if (query.DataInicial.HasValue)
+            filtrados = filtrados.Where(x => x.DataCompra >= query.DataInicial.Value);
+        if (query.DataFinal.HasValue)
+            filtrados = filtrados.Where(x => x.DataCompra <= query.DataFinal.Value);
+        if (query.ValorMinimo.HasValue)
+            filtrados = filtrados.Where(x => x.ValorLiquido >= query.ValorMinimo.Value);
+        if (query.ValorMaximo.HasValue)
+            filtrados = filtrados.Where(x => x.ValorLiquido <= query.ValorMaximo.Value);
+        if (query.GerouReembolso.HasValue)
+            filtrados = filtrados.Where(x => x.GerouReembolso == query.GerouReembolso.Value);
+        if (query.Parcelado.HasValue)
+            filtrados = filtrados.Where(x => (x.QuantidadeParcelas > 1) == query.Parcelado.Value);
+        if (query.EhRecorrente.HasValue)
+            filtrados = filtrados.Where(x => x.EhRecorrente == query.EhRecorrente.Value);
+
+        return filtrados as FaturaItemResponse[] ?? filtrados.ToArray();
+    }
+
+    private static string SemAcentoMinusculo(string texto)
+    {
+        var decomposto = texto.Normalize(System.Text.NormalizationForm.FormD);
+        var semMarcas = new string(decomposto
+            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+            .ToArray());
+        return semMarcas.ToLowerInvariant();
     }
 
     private async Task<IReadOnlyCollection<FaturaItemResponse>> ListarItensAsync(
@@ -624,6 +671,8 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                 RecebedorNome = recebedor.Nome,
                 PagadorNome = (string?)pagador.Nome,
                 conta.PagadorId,
+                conta.RecebedorId,
+                EhRecorrente = conta.EhRecorrente || conta.RegraRecorrenciaId != null,
                 conta.DataEmissao,
                 conta.DataCompra,
                 conta.DataVencimento,
@@ -663,7 +712,10 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                 conta.NumeroParcela,
                 conta.QuantidadeParcelas,
                 GerouReembolso: reembolsoIds is { Count: > 0 },
-                ReembolsoContaReceberIds: reembolsoIds ?? []));
+                ReembolsoContaReceberIds: reembolsoIds ?? [],
+                EhRecorrente: conta.EhRecorrente,
+                RecebedorId: conta.RecebedorId,
+                PagadorId: conta.PagadorId));
 
             if (conta.EhCancelada)
             {
@@ -677,7 +729,10 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                     "ESTORNO",
                     conta.NumeroParcela,
                     conta.QuantidadeParcelas,
-                    EhEstorno: true));
+                    EhEstorno: true,
+                    EhRecorrente: conta.EhRecorrente,
+                    RecebedorId: conta.RecebedorId,
+                    PagadorId: conta.PagadorId));
             }
         }
 

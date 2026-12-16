@@ -9,10 +9,48 @@ namespace ControleFinanceiro.Application.Dashboard;
 public interface IDashboardResumoService
 {
     Task<DashboardResumoResponse> ObterResumoAsync(DashboardResumoQueryRequest query, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Lista completa das pendências (vencidas e a vencer) que compõem os totais do resumo e os blocos
+    /// Agenda e Pendências do dashboard. O resumo devolve só as 5/10 primeiras; aqui vêm todas.
+    /// </summary>
+    Task<DashboardPendenciasResultado> ListarPendenciasAsync(DashboardResumoQueryRequest query, CancellationToken cancellationToken);
 }
 
 public sealed class DashboardResumoService(IAppDbContext dbContext, DashboardDbHelpers db, IClock clock) : IDashboardResumoService
 {
+    public async Task<DashboardPendenciasResultado> ListarPendenciasAsync(DashboardResumoQueryRequest query, CancellationToken cancellationToken)
+    {
+        var hoje = DataReferencia.Hoje(clock);
+        var (dataReferencia, dataFinal) = ResolverJanela(query, hoje);
+        var aPagar = await CarregarPendenciasAPagarAsync(dataFinal, query.ContaBancariaIds, cancellationToken);
+        var aReceber = await CarregarPendenciasAReceberAsync(dataFinal, query.ContaBancariaIds, cancellationToken);
+        var pendencias = aPagar.Concat(aReceber).ToList();
+        var corteVencidas = dataReferencia < hoje ? dataReferencia : hoje;
+        var pessoas = await db.CarregarPessoasAsync(
+            pendencias.Where(p => p.PessoaId.HasValue).Select(p => p.PessoaId!.Value).Distinct().ToArray(),
+            cancellationToken);
+        var vencidas = pendencias.Where(p => p.DataVencimento < corteVencidas)
+            .OrderBy(p => p.DataVencimento).ThenBy(p => p.Descricao)
+            .Select(p => MapearPendencia(p, pessoas, vencida: true)).ToList();
+        var aVencer = pendencias.Where(p => p.DataVencimento >= corteVencidas)
+            .OrderBy(p => p.DataVencimento).ThenBy(p => p.Descricao)
+            .Select(p => MapearPendencia(p, pessoas, vencida: false)).ToList();
+        return new DashboardPendenciasResultado(dataReferencia, dataFinal, corteVencidas, vencidas, aVencer);
+    }
+
+    private static (DateOnly DataReferencia, DateOnly DataFinal) ResolverJanela(DashboardResumoQueryRequest query, DateOnly hoje)
+    {
+        if (!string.IsNullOrWhiteSpace(query.MesReferencia))
+        {
+            var inicioMes = DashboardHelpers.ParseMesReferencia(query.MesReferencia);
+            var fimMes = inicioMes.AddMonths(1).AddDays(-1);
+            return (hoje >= inicioMes && hoje <= fimMes ? hoje : inicioMes, fimMes);
+        }
+        var dataReferencia = query.DataReferencia ?? hoje;
+        return (dataReferencia, dataReferencia.AddDays(query.DiasProjetados));
+    }
+
     public async Task<DashboardResumoResponse> ObterResumoAsync(DashboardResumoQueryRequest query, CancellationToken cancellationToken)
     {
         var hoje = DataReferencia.Hoje(clock);
@@ -236,3 +274,11 @@ public sealed class DashboardResumoService(IAppDbContext dbContext, DashboardDbH
             m.ContaPagarId, m.ContaReceberId, m.FaturaCartaoId)).ToList();
     }
 }
+
+/// <summary>Pendências completas do dashboard (mesma lista dos totais do resumo).</summary>
+public sealed record DashboardPendenciasResultado(
+    DateOnly DataReferencia,
+    DateOnly DataFinal,
+    DateOnly CorteVencidas,
+    IReadOnlyList<DashboardContaResumoResponse> Vencidas,
+    IReadOnlyList<DashboardContaResumoResponse> AVencer);

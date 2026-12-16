@@ -25,6 +25,18 @@ public sealed class NotificacaoAppService(IAppDbContext db, ICurrentUser current
         return Projetar(cfg ?? ConfiguracaoNotificacao.CriarPadrao(currentUser.ExigirFamiliaId(), usuarioId));
     }
 
+    /// <summary>
+    /// Mesma leitura da tela para canais sem HttpContext (MCP/chat/WhatsApp), pelo usuário do contexto
+    /// da ferramenta. Sem configuração salva devolve os padrões do domínio.
+    /// </summary>
+    public async Task<ConfiguracaoNotificacaoResponse> ObterConfiguracaoAsync(Guid familiaId, Guid usuarioId, CancellationToken cancellationToken)
+    {
+        var cfg = await db.ConfiguracoesNotificacao
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.UsuarioId == usuarioId, cancellationToken);
+        return Projetar(cfg ?? ConfiguracaoNotificacao.CriarPadrao(familiaId, usuarioId));
+    }
+
     public async Task<ConfiguracaoNotificacaoResponse> SalvarConfiguracaoAsync(
         SalvarConfiguracaoNotificacaoRequest request,
         CancellationToken cancellationToken)

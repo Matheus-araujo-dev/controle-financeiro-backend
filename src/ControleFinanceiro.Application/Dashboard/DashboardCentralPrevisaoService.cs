@@ -15,12 +15,12 @@ public sealed class DashboardCentralPrevisaoService(DashboardDbHelpers db, ICloc
     public async Task<DashboardCentralPrevisaoResumoResponse> ObterCentralPrevisaoResumoAsync(
         DashboardCentralPrevisaoQueryRequest query, CancellationToken cancellationToken)
     {
+        var (origens, status) = CentralPrevisaoFiltros.Normalizar(query.Origem, query.Status);
         var (dataInicial, dias, mesReferenciaEhMesAtual) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias, DataReferencia.Hoje(clock));
         var itens = await ConstruirItensPrevisaoAsync(dataInicial, dias, !mesReferenciaEhMesAtual, cancellationToken);
 
         var grupos = itens
-            .Where(item => (!query.Origem.HasValue || item.Origem == query.Origem.Value) &&
-                           (!query.Status.HasValue || item.Status == query.Status.Value))
+            .Where(item => CentralPrevisaoFiltros.Aceita(item, origens, status))
             .GroupBy(item => new { item.Data, item.Tipo, item.Origem, item.Status })
             .OrderBy(g => g.Key.Data).ThenBy(g => g.Key.Origem).ThenBy(g => g.Key.Status)
             .Select(g => new DashboardCentralPrevisaoResumoItemResponse(
@@ -31,20 +31,20 @@ public sealed class DashboardCentralPrevisaoService(DashboardDbHelpers db, ICloc
                 decimal.Round(g.Sum(item => item.Valor), 2, MidpointRounding.AwayFromZero)))
             .ToList();
 
-        return new DashboardCentralPrevisaoResumoResponse(dataInicial, dias, query.Origem, query.Status, grupos);
+        return new DashboardCentralPrevisaoResumoResponse(dataInicial, dias, origens, status, grupos);
     }
 
     public async Task<DashboardCentralPrevisaoItensResponse> ObterCentralPrevisaoItensAsync(
         DashboardCentralPrevisaoItensQueryRequest query, CancellationToken cancellationToken)
     {
+        var (origens, status) = CentralPrevisaoFiltros.Normalizar(query.Origem, query.Status);
         var (dataInicial, dias, mesReferenciaEhMesAtual) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias, DataReferencia.Hoje(clock));
         var itensPrevisao = await ConstruirItensPrevisaoAsync(dataInicial, dias, !mesReferenciaEhMesAtual, cancellationToken);
         var contasGerenciais = await db.CarregarContasGerenciaisAsync(cancellationToken);
 
         var itens = itensPrevisao
             .Where(item => (!query.Data.HasValue || item.Data == query.Data.Value) &&
-                           (!query.Origem.HasValue || item.Origem == query.Origem.Value) &&
-                           (!query.Status.HasValue || item.Status == query.Status.Value))
+                           CentralPrevisaoFiltros.Aceita(item, origens, status))
             .OrderBy(item => item.Data).ThenBy(item => item.Descricao)
             .Select(item =>
             {
@@ -58,7 +58,7 @@ public sealed class DashboardCentralPrevisaoService(DashboardDbHelpers db, ICloc
             })
             .ToList();
 
-        return new DashboardCentralPrevisaoItensResponse(dataInicial, dias, query.Data, query.Origem, query.Status, itens);
+        return new DashboardCentralPrevisaoItensResponse(dataInicial, dias, query.Data, origens, status, itens);
     }
 
     private async Task<List<PrevisaoItem>> ConstruirItensPrevisaoAsync(
@@ -155,4 +155,43 @@ public sealed class DashboardCentralPrevisaoService(DashboardDbHelpers db, ICloc
             : regraRecorrenciaId.HasValue
                 ? DashboardCentralPrevisaoOrigem.Recorrencia
                 : DashboardCentralPrevisaoOrigem.Parcela;
+}
+
+/// <summary>
+/// Filtros de origem e status da central de previsão (aba Previsões e MCP): aceitam vários valores,
+/// sem repetição; valor fora da lista é recusado aqui, no backend, para tela, API e MCP.
+/// </summary>
+public static class CentralPrevisaoFiltros
+{
+    public static (IReadOnlyCollection<DashboardCentralPrevisaoOrigem> Origens, IReadOnlyCollection<DashboardCentralPrevisaoStatus> Status) Normalizar(
+        IEnumerable<DashboardCentralPrevisaoOrigem>? origens, IEnumerable<DashboardCentralPrevisaoStatus>? status)
+    {
+        var o = (origens ?? []).Distinct().OrderBy(x => x).ToArray();
+        var s = (status ?? []).Distinct().OrderBy(x => x).ToArray();
+        var origemInvalida = o.Where(x => !Enum.IsDefined(x)).Select(x => ((int)x).ToString()).FirstOrDefault();
+        if (origemInvalida is not null)
+            throw new ArgumentException($"Origem '{origemInvalida}' inválida. Use: {string.Join(", ", Enum.GetNames<DashboardCentralPrevisaoOrigem>())}.", "origem");
+        var statusInvalido = s.Where(x => !Enum.IsDefined(x)).Select(x => ((int)x).ToString()).FirstOrDefault();
+        if (statusInvalido is not null)
+            throw new ArgumentException($"Status '{statusInvalido}' inválido. Use: {string.Join(", ", Enum.GetNames<DashboardCentralPrevisaoStatus>())}.", "status");
+        return (o, s);
+    }
+
+    /// <summary>Converte textos (MCP) nos valores do filtro, recusando os desconhecidos.</summary>
+    public static IReadOnlyCollection<TEnum> Parse<TEnum>(IEnumerable<string>? valores, string campo) where TEnum : struct, Enum
+    {
+        var resultado = new List<TEnum>();
+        foreach (var v in valores ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(v)) continue;
+            if (int.TryParse(v, out _) || !Enum.TryParse<TEnum>(v.Trim(), ignoreCase: true, out var e))
+                throw new ArgumentException($"{campo} '{v}' inválido. Use: {string.Join(", ", Enum.GetNames<TEnum>())}.", campo);
+            resultado.Add(e);
+        }
+        return resultado;
+    }
+
+    internal static bool Aceita(PrevisaoItem item,
+        IReadOnlyCollection<DashboardCentralPrevisaoOrigem> origens, IReadOnlyCollection<DashboardCentralPrevisaoStatus> status) =>
+        (origens.Count == 0 || origens.Contains(item.Origem)) && (status.Count == 0 || status.Contains(item.Status));
 }

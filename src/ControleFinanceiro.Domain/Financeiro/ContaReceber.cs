@@ -475,6 +475,20 @@ public sealed class ContaReceber : TenantEntityExcluivel
         TipoContaVinculada = null;
     }
 
+    /// <summary>
+    /// Reclassifica a categoria (rateio por conta gerencial) sem mexer em valor, saldo, status,
+    /// vencimento, fatura, pessoas ou descrição. Vale também para conta liquidada, item de fatura
+    /// fechada/paga e mês fechado: a categoria é só classificação e não pede estorno. O rateio
+    /// continua tendo de fechar exatamente o valor líquido. Conta cancelada segue barrada.
+    /// </summary>
+    public void ReclassificarRateios(IReadOnlyCollection<RateioPlano> rateios)
+    {
+        if (StatusContaId == StatusConta.CanceladaId)
+            throw new InvalidOperationException("Não é permitido alterar a categoria de contas canceladas.");
+
+        SubstituirRateios(rateios);
+    }
+
     private void SubstituirRateios(IReadOnlyCollection<RateioPlano> rateios)
     {
         ValidarRateios(rateios, ValorLiquido);

@@ -1,6 +1,7 @@
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
 using ControleFinanceiro.Application.FinanceAI.Tools;
+using ControleFinanceiro.Application.Financeiro.Common;
 using ControleFinanceiro.Application.Financeiro.ContasPagar;
 using ControleFinanceiro.Application.Financeiro.ContasReceber;
 using ControleFinanceiro.Contracts.Financeiro.Common;
@@ -35,7 +36,8 @@ public sealed class AlterarLancamentoOperacao(
     ContaReceberAppService comandosReceber,
     ContaPagarSharedHelper auxiliarPagar,
     ContaReceberSharedHelper auxiliarReceber,
-    PlanejadorLancamento planejador) : IOperacaoAgente
+    PlanejadorLancamento planejador,
+    ReclassificacaoCategoriaService reclassificacao) : IOperacaoAgente
 {
     public const string CampoRemoverDivisao = "removerDivisao";
 
@@ -60,7 +62,8 @@ public sealed class AlterarLancamentoOperacao(
         "cartão (removerCartao=true tira do cartão), conta bancária (removerContaBancaria=true limpa), emissão, " +
         "data da compra, número do documento, desconto/juros/multa e o rateio detalhado (rateios). " +
         "Contas liquidadas, canceladas, com pagamento parcial ou compras de fatura fechada/paga não podem ser alteradas, " +
-        "exceto para vincular recorrência automática (recorrente=true) a um lançamento liquidado sem regra; " +
+        "exceto para corrigir só a categoria (envie apenas categoria ou rateios: vale para liquidado, fatura fechada/paga e mês fechado, sem estorno; " +
+        "valor, status e vencimento não mudam) ou para vincular recorrência automática (recorrente=true) a um lançamento liquidado sem regra; " +
         "a quantidade de parcelas não muda na edição (regra da tela). " +
         "Conta única com participantes: 'divisaoEntrePagadores' substitui a divisão (2+ pessoas, cotas por valor, percentual ou iguais, " +
         "fechando o valor líquido) e removerDivisao=true desfaz a divisão; em conta recorrente ou parcelada a nova divisão vale também " +
@@ -131,10 +134,17 @@ public sealed class AlterarLancamentoOperacao(
         // recebido dia 1º) é a única alteração permitida em conta liquidada: o restante
         // é reenviado como está e a regra gera as ocorrências futuras.
         var somenteRecorrencia = CamposRecorrencia.Any(dados.Informado) && !CamposAlteraveis.Any(dados.Informado);
+        // Corrigir só a categoria/rateio é classificação: vale para liquidado, pagamento parcial,
+        // item de fatura fechada/paga e mês fechado, sem estorno (caminho próprio na execução).
+        var somenteCategoria = (dados.Informado("categoria") || dados.Informado("rateios"))
+            && !CamposAlteraveis.Where(c => c is not ("categoria" or "rateios")).Any(dados.Informado)
+            && !CamposRecorrencia.Any(dados.Informado)
+            && !dados.Presente(CodigoPagamentoOperacao.Campo);
         var motivo = lancamento switch
         {
             { Cancelado: true } => "Lançamento cancelado não pode ser alterado.",
-            { Liquidado: true } when !somenteRecorrencia => "Lançamento liquidado não pode ser alterado: estorne o pagamento/recebimento antes (estornar_lancamento). Para só vincular recorrência, envie apenas os campos de recorrência.",
+            _ when somenteCategoria => null,
+            { Liquidado: true } when !somenteRecorrencia => "Lançamento liquidado não pode ser alterado: estorne o pagamento/recebimento antes (estornar_lancamento). Para só corrigir a categoria, envie apenas categoria ou rateios; para só vincular recorrência, envie apenas os campos de recorrência.",
             { Parcial: true } => "Lançamento com pagamento parcial não pode ser alterado; estorne a baixa antes (estornar_lancamento) ou use a tela.",
             _ => null
         };
@@ -323,7 +333,7 @@ public sealed class AlterarLancamentoOperacao(
             lancamento, descricao, valor, desconto, juros, multa, vencimento, emissao, dataCompra,
             numeroDocumento, recebedorId, pagadorId, formaId, cartaoId, removerCartao,
             contaBancariaId, removerContaBancaria, categoriaId, rateiosInformados, observacao,
-            parcelasFuturas, propagar, recorrencia, codigoPagamento, divisao?.Participantes);
+            parcelasFuturas, propagar, recorrencia, codigoPagamento, divisao?.Participantes, somenteCategoria);
         plano.AdicionarPendencias(dados.ErrosFormato);
         return plano;
     }
@@ -332,6 +342,9 @@ public sealed class AlterarLancamentoOperacao(
     {
         var alteracao = (Alteracao)plano.Comando!;
         var lancamento = alteracao.Lancamento;
+
+        if (alteracao.SomenteCategoria)
+            return await AlterarSomenteCategoriaAsync(alteracao, cancellationToken);
 
         if (lancamento.Pagar is { } p)
         {
@@ -523,6 +536,34 @@ public sealed class AlterarLancamentoOperacao(
     /// rateio atual intacto; líquido novo → redistribuição proporcional pela mesma
     /// regra da liquidação com valor diferente.
     /// </summary>
+    /// <summary>
+    /// Só categoria/rateio: grava pelo caminho de reclassificação (o mesmo da tela), que não toca
+    /// valor, status, vencimento nem fatura e por isso vale para liquidado e mês/fatura fechados.
+    /// </summary>
+    private async Task<object> AlterarSomenteCategoriaAsync(Alteracao alteracao, CancellationToken cancellationToken)
+    {
+        var lancamento = alteracao.Lancamento;
+        var liquido = lancamento.Pagar?.ValorLiquido ?? lancamento.Receber!.ValorLiquido;
+        IReadOnlyCollection<RateioRequest> rateios = alteracao.Rateios
+            ?? [new RateioRequest(alteracao.CategoriaId!.Value, liquido)];
+        var request = new AlterarCategoriaLancamentoRequest(rateios);
+
+        if (lancamento.Pagar is { } p)
+        {
+            var conta = await reclassificacao.AlterarCategoriaContaPagarAsync(p.Id, request, cancellationToken)
+                ?? throw new InvalidOperationException("Conta a pagar não encontrada.");
+            return Resultado(conta.Id, lancamento.Tipo, conta.Descricao, conta.ValorLiquido, conta.DataVencimento, conta.StatusNome,
+                conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }), conta.Recorrencia,
+                conta.Participantes);
+        }
+
+        var receber = await reclassificacao.AlterarCategoriaContaReceberAsync(lancamento.Receber!.Id, request, cancellationToken)
+            ?? throw new InvalidOperationException("Conta a receber não encontrada.");
+        return Resultado(receber.Id, lancamento.Tipo, receber.Descricao, receber.ValorLiquido, receber.DataVencimento, receber.StatusNome,
+            receber.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }), receber.Recorrencia,
+            receber.Participantes);
+    }
+
     private static async Task<IReadOnlyCollection<RateioRequest>> RateiosAsync(
         Alteracao alteracao,
         IReadOnlyCollection<RateioResponse> atuais,
@@ -702,7 +743,8 @@ public sealed class AlterarLancamentoOperacao(
         bool PropagarParaVinculada,
         RecorrenciaConfigRequest? Recorrencia,
         string? CodigoPagamento = null,
-        IReadOnlyList<ParticipanteContaRequest>? Participantes = null);
+        IReadOnlyList<ParticipanteContaRequest>? Participantes = null,
+        bool SomenteCategoria = false);
 
     /// <summary>Nova divisão (vazia = remover) e, quando muda, o novo pagador principal.</summary>
     private sealed record DivisaoAlterada(IReadOnlyList<ParticipanteContaRequest> Participantes, Guid? PrincipalId);

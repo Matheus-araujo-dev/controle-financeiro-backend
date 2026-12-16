@@ -60,6 +60,7 @@ public static class DependencyInjection
         services.AddScopedComInterfaces<Financeiro.ContasPagar.ContaPagarCriacaoService>();
         services.AddScopedComInterfaces<Financeiro.ContasPagar.ContaPagarLiquidacaoService>();
         services.AddScopedComInterfaces<Financeiro.ContasPagar.ContaPagarRecorrenciaService>();
+        services.AddScoped<Financeiro.Common.ReclassificacaoCategoriaService>();
         services.AddScopedComInterfaces<Financeiro.ContasReceber.ContaReceberCriacaoService>();
         services.AddScopedComInterfaces<Financeiro.ContasReceber.ContaReceberLiquidacaoService>();
         services.AddScopedComInterfaces<Financeiro.ContasReceber.ContaReceberRecorrenciaService>();

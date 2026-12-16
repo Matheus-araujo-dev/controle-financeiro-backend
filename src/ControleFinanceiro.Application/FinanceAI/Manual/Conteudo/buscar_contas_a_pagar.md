@@ -16,6 +16,10 @@ Não use para:
 
 ## Regras de negócio {#regras}
 
+- Sem período e sem status, o padrão é o da tela: todos os vencimentos, Pendente+Vencida. Filtros multi-ID `pessoaIds`, `responsavelIds`, `formaPagamentoIds`; ordenação `ordenarPor`/`direcao`. Cada item traz `valorPago`/`saldo` (parcial), `contaVinculadaId` (reembolso) e `participantes`.
+- **Mesma consulta da tela/API** (`ContaPagarQueryService`, `GET /contas-pagar`): mesmos filtros, mesma regra de status (pendente com vencimento passado aparece como Vencida), mesma ordenação (vencimento, descrição) e o mesmo `resumo` (total, pendente, vencido, vence hoje, liquidado). O `totalValor` é o `summary.valorTotal` da tela.
+- Compra de cartão só aparece com status `em_fatura` (as já pagas estão na conta da fatura), como na tela.
+- Filtros de texto (descrição, pessoa, responsável, forma, cartão, categoria, busca) não diferenciam maiúsculas. `parcelado` (true/false) filtra parceladas ou à vista.
 - Filtros: mês/ano, `status`/`statuses`, pessoa, responsável, forma, categoria, cartão, documento, faixas de vencimento/emissão e de valor, `recorrente`, `busca`.
 - `pagina`/`limite` (até 1000) para enumerar o período inteiro.
 

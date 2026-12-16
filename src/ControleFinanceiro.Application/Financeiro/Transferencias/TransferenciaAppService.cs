@@ -1,8 +1,11 @@
+using ControleFinanceiro.Application.Common.Extensions;
+using ControleFinanceiro.Contracts.Common;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Application.Financeiro.Fechamentos;
 using ControleFinanceiro.Contracts.Financeiro.Movimentacoes;
 using ControleFinanceiro.Contracts.Financeiro.Transferencias;
+using ControleFinanceiro.Domain.Conciliacao;
 using ControleFinanceiro.Domain.Financeiro;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,12 +13,17 @@ namespace ControleFinanceiro.Application.Financeiro.Transferencias;
 
 public sealed class TransferenciaAppService(IAppDbContext dbContext)
 {
+    public const string MensagemConciliadaCancelamento =
+        "Transferência conciliada com o extrato bancário não pode ser cancelada; desfaça a conciliação antes.";
+
     public async Task<TransferenciaResumoResponse> CriarAsync(
         CriarTransferenciaRequest request,
         CancellationToken cancellationToken)
     {
         // R2-BE-42: conta inativa não recebe nem origina transferência nova.
         await ValidarContasAsync(request.ContaBancariaOrigemId, request.ContaBancariaDestinoId, [], cancellationToken);
+        // Mês fechado não recebe lançamento novo (mesma guarda das contas e da edição de transferência).
+        await CompetenciaFechadaGuarda.GarantirAbertasAsync(dbContext, [request.DataTransferencia], cancellationToken);
 
         var transferencia = Transferencia.Criar(
             request.ContaBancariaOrigemId,
@@ -175,8 +183,18 @@ public sealed class TransferenciaAppService(IAppDbContext dbContext)
         if (query.Cancelada.HasValue)
             q = q.Where(x => x.Cancelada == query.Cancelada.Value);
 
+        if (query.ContaBancariaId.HasValue)
+            q = q.Where(x => x.ContaBancariaOrigemId == query.ContaBancariaId.Value || x.ContaBancariaDestinoId == query.ContaBancariaId.Value);
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var termo = PadraoLike.Contem(query.Search);
+            q = q.Where(x => x.Descricao != null && EF.Functions.Like(x.Descricao.ToLower(), termo, PadraoLike.Escape));
+        }
+
         var total = await q.CountAsync(cancellationToken);
-        var pageSize = Math.Clamp(query.PageSize, 1, 100);
+        var totalTransferido = await q.Where(x => !x.Cancelada).SumAsync(x => (decimal?)x.Valor, cancellationToken) ?? 0m;
+        var pageSize = Math.Clamp(query.PageSize, 1, PageRequest.MaxPageSize);
         var page = Math.Max(1, query.Page);
         var totalPages = (int)Math.Ceiling(total / (double)pageSize);
 
@@ -189,7 +207,7 @@ public sealed class TransferenciaAppService(IAppDbContext dbContext)
                 .Take(pageSize))
             .ToListAsync(cancellationToken);
 
-        return new TransferenciaListResponse(items, page, pageSize, total, totalPages);
+        return new TransferenciaListResponse(items, page, pageSize, total, totalPages, decimal.Round(totalTransferido, 2, MidpointRounding.AwayFromZero));
     }
 
     public async Task<TransferenciaResumoResponse?> ObterPorIdAsync(
@@ -208,6 +226,17 @@ public sealed class TransferenciaAppService(IAppDbContext dbContext)
 
         if (transferencia.Cancelada)
             throw ValidationExceptionFactory.Create("Id", "Transferência já está cancelada.");
+
+        // Mesmas guardas da edição: transferência conciliada com o extrato e mês fechado não são canceladas.
+        var pernaIds = await dbContext.MovimentacoesFinanceiras.AsNoTracking()
+            .Where(x => x.TransferenciaId == id).Select(x => x.Id).ToListAsync(cancellationToken);
+        var conciliada = await dbContext.ItensConciliacao.AsNoTracking()
+            .AnyAsync(x => x.MovimentacaoVinculadaId.HasValue
+                && pernaIds.Contains(x.MovimentacaoVinculadaId.Value)
+                && x.StatusItem == StatusItemConciliacao.Conciliado, cancellationToken);
+        if (conciliada)
+            throw new InvalidOperationException(MensagemConciliadaCancelamento);
+        await CompetenciaFechadaGuarda.GarantirAbertasAsync(dbContext, [transferencia.DataTransferencia], cancellationToken);
 
         transferencia.Cancelar();
 

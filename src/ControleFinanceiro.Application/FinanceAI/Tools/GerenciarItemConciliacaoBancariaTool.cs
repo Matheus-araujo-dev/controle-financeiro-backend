@@ -1,19 +1,16 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Conciliacao;
 using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
 using ControleFinanceiro.Contracts.Conciliacao;
 using ControleFinanceiro.Contracts.Financeiro.Common;
-using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 public sealed class GerenciarItemConciliacaoBancariaTool(
     ConciliacaoAppService conciliacao,
     LancamentoItemExtratoAppService lancamentos,
-    IAppDbContext db,
     IReferenciaResolver referencias) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_item_conciliacao_bancaria";
@@ -90,10 +87,8 @@ public sealed class GerenciarItemConciliacaoBancariaTool(
 
     private async Task<string> CriarLancamentoAsync(JsonNode input, Guid conciliacaoId, Guid itemId, CancellationToken ct)
     {
-        var item = await db.ItensConciliacao.AsNoTracking()
-            .Where(i => i.Id == itemId && i.ConciliacaoId == conciliacaoId)
-            .Select(i => new { i.Valor, i.Descricao })
-            .FirstOrDefaultAsync(ct);
+        // Item lido pelo mesmo serviço da tela (só conciliação bancária, não de fatura).
+        var item = (await conciliacao.ObterAsync(conciliacaoId, ct))?.Itens.FirstOrDefault(i => i.Id == itemId);
         if (item is null)
             return JsonSerializer.Serialize(new { erro = "Conciliação ou item não encontrado." });
 

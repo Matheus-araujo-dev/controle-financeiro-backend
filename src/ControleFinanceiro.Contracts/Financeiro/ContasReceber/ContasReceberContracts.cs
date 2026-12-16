@@ -38,6 +38,23 @@ public sealed record ContaReceberListQueryRequest : ListQueryRequest
     public decimal? ValorMaximo { get; init; }
 
     public bool? EhRecorrente { get; init; }
+
+    /// <summary>true = só parceladas (mais de uma parcela); false = só à vista.</summary>
+    public bool? EhParcelado { get; init; }
+
+    /// <summary>Filtro parcial (sem diferenciar maiúsculas) pelo nome do pagador.</summary>
+    public string? PagadorNome { get; init; }
+
+    /// <summary>Filtro parcial pelo nome do recebedor (membro responsável).</summary>
+    public string? RecebedorNome { get; init; }
+
+    /// <summary>Filtro parcial pelo nome da forma de pagamento.</summary>
+    public string? FormaPagamentoNome { get; init; }
+
+    public IReadOnlyCollection<Guid>? ContaGerencialIds { get; init; }
+
+    /// <summary>Filtro parcial pela categoria (conta gerencial de algum rateio).</summary>
+    public string? ContaGerencialNome { get; init; }
 }
 
 public sealed record CriarContaReceberRequest(
@@ -129,7 +146,9 @@ public sealed record ContaReceberResumoResponse(
     Guid? GrupoParcelamentoId,
     bool EhRecorrente,
     /// <summary>Cotas da conta única dividida (vazio quando a conta não é dividida).</summary>
-    IReadOnlyCollection<ParticipanteContaResponse>? Participantes = null)
+    IReadOnlyCollection<ParticipanteContaResponse>? Participantes = null,
+    /// <summary>Conta do outro lado do reembolso (link "Ver reembolso" da lista).</summary>
+    Guid? ContaVinculadaId = null)
 {
     public IReadOnlyCollection<ParticipanteContaResponse> Participantes { get; init; } = Participantes ?? [];
 }

@@ -79,6 +79,55 @@ public sealed class AppDbContext(
 
     public DbSet<AuditTrailEntry> AuditTrailEntries => Set<AuditTrailEntry>();
 
+    /// <summary>
+    /// Registra na trilha um evento de negócio que não é a alteração de um único registro (ex.: junção
+    /// de cadastro duplicado), com o autor, a origem e a família correntes. Gravado no próximo SaveChanges.
+    /// </summary>
+    internal void RegistrarEventoAuditoria(string entityName, Guid entityId, string action, string? beforeJson, string afterJson)
+    {
+        AuditTrailEntries.Add(AuditTrailEntry.Create(
+            entityName, entityId, action, _clock.UtcNow, _currentUser.UserEmail ?? _currentUser.UserId,
+            beforeJson, afterJson, _workspaceCorrente, OrigemAuditoriaCorrente));
+    }
+
+    private int _reatribuicoesDePessoa;
+
+    /// <summary>
+    /// Propriedades que só dizem QUEM é a pessoa da conta (pagador/recebedor). Com a reatribuição
+    /// aberta (junção de cadastro duplicado), uma conta de mês fechado em que SÓ estas mudaram não
+    /// é recusada: valor, vencimento, status e fatura continuam iguais. Qualquer outra alteração na
+    /// mesma conta segue a guarda do mês fechado normalmente.
+    /// </summary>
+    private static readonly HashSet<string> PropriedadesDePessoaDaConta = new(StringComparer.Ordinal)
+    {
+        nameof(ContaPagar.RecebedorId),
+        nameof(ContaPagar.PagadorId)
+    };
+
+    /// <summary>Abre (até o Dispose) a janela de reatribuição de pessoa em competência fechada.</summary>
+    internal IDisposable PermitirReatribuicaoDePessoa()
+    {
+        _reatribuicoesDePessoa++;
+        return new Liberacao(() => _reatribuicoesDePessoa--);
+    }
+
+    private sealed class Liberacao(Action liberar) : IDisposable
+    {
+        private Action? _liberar = liberar;
+
+        public void Dispose()
+        {
+            _liberar?.Invoke();
+            _liberar = null;
+        }
+    }
+
+    private bool SoReatribuiuPessoa(EntityEntry entry) =>
+        _reatribuicoesDePessoa > 0 &&
+        entry.State == EntityState.Modified &&
+        entry.Properties.Where(p => p.IsModified)
+            .All(p => PropriedadesDePessoaDaConta.Contains(p.Metadata.Name) || PropriedadeVolatil(p.Metadata.Name));
+
     public DbSet<RegistroDesfazer> RegistrosDesfazer => Set<RegistroDesfazer>();
 
     public async Task<IReadOnlyList<AuditEntryDto>> GetAuditEntriesAsync(
@@ -360,6 +409,12 @@ public sealed class AppDbContext(
 
                 if (entry.State == EntityState.Modified &&
                     entry.Property<Guid>(nameof(ContaPagar.StatusContaId)).OriginalValue == StatusConta.FuturoId)
+                {
+                    continue;
+                }
+
+                // Junção de cadastro duplicado: trocar só a pessoa não mexe em valores do mês fechado.
+                if (SoReatribuiuPessoa(entry))
                 {
                     continue;
                 }

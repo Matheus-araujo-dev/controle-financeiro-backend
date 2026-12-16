@@ -43,7 +43,9 @@ public sealed record CriarContaBancariaRequest(
     decimal? LimiteCartoesCompartilhado,
     bool Ativo,
     string? Icone = null,
-    string? Cor = null);
+    string? Cor = null,
+    /// <summary>Pessoa (cadastrada, do tenant) responsável pela conta; null = sem responsável.</summary>
+    Guid? ResponsavelPessoaId = null);
 
 public sealed record AtualizarContaBancariaRequest(
     string Nome,
@@ -56,7 +58,9 @@ public sealed record AtualizarContaBancariaRequest(
     decimal? LimiteCartoesCompartilhado,
     bool Ativo,
     string? Icone = null,
-    string? Cor = null);
+    string? Cor = null,
+    /// <summary>Pessoa (cadastrada, do tenant) responsável pela conta; null = sem responsável.</summary>
+    Guid? ResponsavelPessoaId = null);
 
 public sealed record ContaBancariaResumoResponse(
     Guid Id,
@@ -73,7 +77,9 @@ public sealed record ContaBancariaResumoResponse(
     decimal? LimiteCartoesDisponivel,
     bool Ativo,
     string? Icone,
-    string? Cor);
+    string? Cor,
+    Guid? ResponsavelPessoaId = null,
+    string? ResponsavelNome = null);
 
 public sealed record ContaBancariaDetalheResponse(
     Guid Id,
@@ -92,4 +98,6 @@ public sealed record ContaBancariaDetalheResponse(
     string? Icone,
     string? Cor,
     DateTime CreatedAtUtc,
-    DateTime UpdatedAtUtc);
+    DateTime UpdatedAtUtc,
+    Guid? ResponsavelPessoaId = null,
+    string? ResponsavelNome = null);

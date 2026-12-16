@@ -1,5 +1,6 @@
 using ControleFinanceiro.Application.Cadastros.ContasBancarias;
 using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.FinanceAI.Agente.Referencias;
 using ControleFinanceiro.Contracts.Cadastros.ContasBancarias;
 using ControleFinanceiro.Domain.Identidade;
 using ControleFinanceiro.SharedKernel.Abstractions;
@@ -7,7 +8,7 @@ using ControleFinanceiro.SharedKernel.Abstractions;
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 /// <summary>Adaptador do agente para contas bancárias: delega ao <see cref="ContaBancariaAppService"/> (ARQ-01).</summary>
-public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
+public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, IClock clock, IReferenciaResolver referencias) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_conta_bancaria";
     public string Description => "Gerencia contas bancárias: criar nova ou atualizar existente, inclusive ícone e cor, como na tela. Na atualização, campo omitido mantém o atual e null ou \"\" limpa campo anulável. As contas cadastradas vêm em carregar_contexto.";
@@ -27,7 +28,9 @@ public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, I
             "limiteCartoesCompartilhado":  { "type": "number",  "description": "Limite compartilhado de cartões (opcional)" },
             "ativo":                       { "type": "boolean", "description": "Se a conta está ativa (padrão: true)" },
             "icone":                       { "type": "string",  "description": "Ícone do banco (opcional; null limpa na atualização)" },
-            "cor":                         { "type": "string",  "description": "Cor da conta (opcional; null limpa na atualização)" }
+            "cor":                         { "type": "string",  "description": "Cor da conta (opcional; null limpa na atualização)" },
+            "responsavelPessoaId":         { "type": "string",  "description": "ID da pessoa responsável pela conta (opcional; null limpa na atualização). Define o responsável das transferências: saída → responsável da conta de origem; entrada → da conta de destino." },
+            "responsavelNome":             { "type": "string",  "description": "Nome da pessoa responsável (alternativa a responsavelPessoaId; resolvido entre as pessoas cadastradas)" }
           },
           "required": ["acao"]
         }
@@ -44,8 +47,33 @@ public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, I
         };
     }
 
+    private sealed record ResultadoResponsavel(Guid? Id, string? Erro);
+
+    /// <summary>Lê o responsável: responsavelPessoaId (GUID) tem precedência; senão resolve responsavelNome.</summary>
+    private async Task<ResultadoResponsavel?> LerResponsavelAsync(ArgumentosFerramenta args, CancellationToken ct)
+    {
+        if (args.Presente("responsavelPessoaId"))
+            return new ResultadoResponsavel(args.Nulo("responsavelPessoaId") ? null : args.Id("responsavelPessoaId"), null);
+
+        if (!args.Presente("responsavelNome"))
+            return null;
+
+        var nome = args.Texto("responsavelNome");
+        if (string.IsNullOrWhiteSpace(nome))
+            return new ResultadoResponsavel(null, null);
+
+        var resolucao = await referencias.ResolverAsync(TipoReferencia.Pessoa, nome, ct);
+        return resolucao.Status == StatusResolucao.Resolvida && resolucao.Item is not null
+            ? new ResultadoResponsavel(resolucao.Item.Id, null)
+            : new ResultadoResponsavel(null, $"Responsável '{nome}' não encontrado ou ambíguo; informe responsavelPessoaId.");
+    }
+
     private async Task<string> CriarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
+        var responsavel = await LerResponsavelAsync(args, ct);
+        if (responsavel?.Erro is { } erroResp)
+            return ErroFerramenta.Criar(CodigoErroFerramenta.ReferenciaNaoEncontrada, erroResp, "responsavelNome");
+
         var conta = await contas.CriarAsync(new CriarContaBancariaRequest(
             args.TextoObrigatorio("nome", "Nome da conta é obrigatório."),
             args.TextoObrigatorio("banco", "Banco é obrigatório."),
@@ -57,9 +85,10 @@ public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, I
             args.Decimal("limiteCartoesCompartilhado", 0),
             args.Booleano("ativo") ?? true,
             args.Texto("icone"),
-            args.Texto("cor")), ct);
+            args.Texto("cor"),
+            responsavel?.Id), ct);
 
-        return RespostaFerramenta.Sucesso($"Conta bancária '{conta.Nome}' criada com sucesso.", new { contaBancariaId = conta.Id });
+        return RespostaFerramenta.Sucesso($"Conta bancária '{conta.Nome}' criada com sucesso.", new { contaBancariaId = conta.Id, responsavelPessoaId = conta.ResponsavelPessoaId, responsavelNome = conta.ResponsavelNome });
     }
 
     private async Task<string> AtualizarAsync(ArgumentosFerramenta args, ToolContext context, CancellationToken ct)
@@ -82,6 +111,10 @@ public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, I
                 "saldoInicial");
         }
 
+        var responsavel = await LerResponsavelAsync(args, ct);
+        if (responsavel?.Erro is { } erroResp)
+            return ErroFerramenta.Criar(CodigoErroFerramenta.ReferenciaNaoEncontrada, erroResp, "responsavelNome");
+
         var conta = await contas.AtualizarAsync(id, new AtualizarContaBancariaRequest(
             args.Texto("nome") ?? atual.Nome,
             args.Texto("banco") ?? atual.Banco,
@@ -93,10 +126,11 @@ public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, I
             args.OuAtual("limiteCartoesCompartilhado", atual.LimiteCartoesCompartilhado, () => args.Decimal("limiteCartoesCompartilhado", 0)),
             args.Booleano("ativo") ?? atual.Ativo,
             args.OuAtual("icone", atual.Icone, () => args.Texto("icone")),
-            args.OuAtual("cor", atual.Cor, () => args.Texto("cor"))), ct);
+            args.OuAtual("cor", atual.Cor, () => args.Texto("cor")),
+            responsavel is null ? atual.ResponsavelPessoaId : responsavel.Id), ct);
 
         return conta is null
             ? RespostaFerramenta.NaoEncontrado("contaBancariaId", "Conta bancária não encontrada.")
-            : RespostaFerramenta.Sucesso($"Conta bancária '{conta.Nome}' atualizada com sucesso.", new { contaBancariaId = conta.Id });
+            : RespostaFerramenta.Sucesso($"Conta bancária '{conta.Nome}' atualizada com sucesso.", new { contaBancariaId = conta.Id, responsavelPessoaId = conta.ResponsavelPessoaId, responsavelNome = conta.ResponsavelNome });
     }
 }

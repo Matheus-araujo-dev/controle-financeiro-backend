@@ -121,7 +121,9 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext, ControleFin
                 x.Icone,
                 x.Cor,
                 x.CreatedAtUtc,
-                x.UpdatedAtUtc))
+                x.UpdatedAtUtc,
+                x.ResponsavelPessoaId,
+                dbContext.Pessoas.Where(p => p.Id == x.ResponsavelPessoaId).Select(p => p.Nome).FirstOrDefault()))
             .ToListAsync(cancellationToken);
 
         var items = selecionadas
@@ -143,7 +145,9 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext, ControleFin
                     CalcularDisponivel(x.LimiteCartoesCompartilhado, valorComprometido),
                     x.Ativo,
                     x.Icone,
-                    x.Cor);
+                    x.Cor,
+                    x.ResponsavelPessoaId,
+                    x.ResponsavelNome);
             })
             .ToList();
 
@@ -176,7 +180,9 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext, ControleFin
                 x.Icone,
                 x.Cor,
                 x.CreatedAtUtc,
-                x.UpdatedAtUtc))
+                x.UpdatedAtUtc,
+                x.ResponsavelPessoaId,
+                dbContext.Pessoas.Where(p => p.Id == x.ResponsavelPessoaId).Select(p => p.Nome).FirstOrDefault()))
             .SingleOrDefaultAsync(cancellationToken);
 
         if (conta is null)
@@ -205,7 +211,9 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext, ControleFin
             conta.Icone,
             conta.Cor,
             conta.CreatedAtUtc,
-            conta.UpdatedAtUtc);
+            conta.UpdatedAtUtc,
+            conta.ResponsavelPessoaId,
+            conta.ResponsavelNome);
     }
 
     public async Task<ContaBancariaDetalheResponse> CriarAsync(
@@ -213,6 +221,7 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext, ControleFin
         CancellationToken cancellationToken)
     {
         await ValidarNomeDuplicadoAsync(null, request.Nome, cancellationToken);
+        await ValidarResponsavelAsync(request.ResponsavelPessoaId, cancellationToken);
 
         ContaBancaria conta;
 
@@ -236,6 +245,7 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext, ControleFin
             throw ConverterParaValidacao(exception);
         }
 
+        conta.DefinirResponsavel(request.ResponsavelPessoaId);
         dbContext.ContasBancarias.Add(conta);
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -256,6 +266,8 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext, ControleFin
         }
 
         await ValidarNomeDuplicadoAsync(id, request.Nome, cancellationToken);
+        if (NormalizarResponsavel(request.ResponsavelPessoaId) != conta.ResponsavelPessoaId)
+            await ValidarResponsavelAsync(request.ResponsavelPessoaId, cancellationToken);
 
         try
         {
@@ -277,6 +289,7 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext, ControleFin
             throw ConverterParaValidacao(exception);
         }
 
+        conta.DefinirResponsavel(request.ResponsavelPessoaId);
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return await ObterPorIdAsync(id, cancellationToken);
@@ -361,6 +374,25 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext, ControleFin
             throw ValidationExceptionFactory.Create("Nome", "Já existe uma conta bancária com este nome.");
     }
 
+    private static Guid? NormalizarResponsavel(Guid? id) => id == Guid.Empty ? null : id;
+
+    /// <summary>
+    /// O responsável precisa ser uma pessoa do tenant corrente (filtro global) e não arquivada.
+    /// Não há marcação de "membro da família" em Pessoa: qualquer pessoa cadastrada ou avulsa ativa serve.
+    /// </summary>
+    private async Task ValidarResponsavelAsync(Guid? responsavelPessoaId, CancellationToken cancellationToken)
+    {
+        var id = NormalizarResponsavel(responsavelPessoaId);
+        if (id is null)
+            return;
+
+        var valido = await dbContext.Pessoas.AsNoTracking()
+            .AnyAsync(p => p.Id == id.Value && p.Status != ControleFinanceiro.Domain.Cadastros.Pessoas.StatusPessoa.Arquivada, cancellationToken);
+
+        if (!valido)
+            throw ValidationExceptionFactory.Create("ResponsavelPessoaId", "Responsável não encontrado ou arquivado.");
+    }
+
     private static Exception ConverterParaValidacao(Exception exception)
     {
         var campo = exception switch
@@ -389,5 +421,7 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext, ControleFin
         string? Icone,
         string? Cor,
         DateTime CreatedAtUtc,
-        DateTime UpdatedAtUtc);
+        DateTime UpdatedAtUtc,
+        Guid? ResponsavelPessoaId,
+        string? ResponsavelNome);
 }

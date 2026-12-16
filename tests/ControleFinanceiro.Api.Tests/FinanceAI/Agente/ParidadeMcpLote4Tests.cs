@@ -205,6 +205,51 @@ public sealed class ParidadeMcpLote4Tests(CustomWebApplicationFactory factory) :
     }
 
     [Fact]
+    public async Task ContaBancaria_Responsavel_PorIdNomeELimpeza()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            var conta = await ExecutarConfirmadoAsync(scope.ServiceProvider, "gerenciar_conta_bancaria", new
+            {
+                acao = "criar",
+                nome = "Conta Resp",
+                banco = "Banco",
+                responsavelPessoaId = f.MembroId
+            });
+            DeveTerSucesso(conta);
+            var contaId = DadoId(conta, "contaBancariaId");
+
+            await using var e1 = NovoEscopo();
+            DeveTerSucesso(await ExecutarConfirmadoAsync(e1.ServiceProvider, "gerenciar_conta_bancaria",
+                $$"""{"acao":"atualizar","contaBancariaId":"{{contaId}}","nome":"Conta Resp 2"}"""));
+            var db1 = e1.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db1.ContasBancarias.AsNoTracking().SingleAsync(c => c.Id == contaId)).ResponsavelPessoaId.Should().Be(f.MembroId, "omitido mantém");
+
+            await using var e2 = NovoEscopo();
+            DeveTerSucesso(await ExecutarConfirmadoAsync(e2.ServiceProvider, "gerenciar_conta_bancaria",
+                $$"""{"acao":"atualizar","contaBancariaId":"{{contaId}}","responsavelNome":"Cliente Fase 3"}"""));
+            (await e2.ServiceProvider.GetRequiredService<IAppDbContext>().ContasBancarias.AsNoTracking().SingleAsync(c => c.Id == contaId))
+                .ResponsavelPessoaId.Should().Be(f.PagadorId);
+
+            await using var e3 = NovoEscopo();
+            var erro = await ChamarAsync(e3.ServiceProvider, "gerenciar_conta_bancaria",
+                $$"""{"acao":"atualizar","contaBancariaId":"{{contaId}}","responsavelNome":"Ninguém Existente XYZ"}""");
+            erro.ToJsonString().Should().Contain("REFERENCIA_NAO_ENCONTRADA");
+
+            await using var e4 = NovoEscopo();
+            DeveTerSucesso(await ExecutarConfirmadoAsync(e4.ServiceProvider, "gerenciar_conta_bancaria",
+                $$"""{"acao":"atualizar","contaBancariaId":"{{contaId}}","responsavelPessoaId":null}"""));
+            (await e4.ServiceProvider.GetRequiredService<IAppDbContext>().ContasBancarias.AsNoTracking().SingleAsync(c => c.Id == contaId))
+                .ResponsavelPessoaId.Should().BeNull();
+
+            await using var e5 = NovoEscopo();
+            DeveTerSucesso(await ExecutarConfirmadoAsync(e5.ServiceProvider, "gerenciar_conta_bancaria",
+                $$"""{"acao":"criar","nome":"Conta Resp Nome","banco":"Banco","responsavelNome":""}"""));
+        }
+    }
+
+    [Fact]
     public async Task Plano_CriarComContaPagarEAtualizar_InvestimentoAtualizarCadastro()
     {
         var (scope, f) = await PrepararAsync();

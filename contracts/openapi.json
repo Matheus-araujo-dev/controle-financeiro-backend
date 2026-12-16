@@ -21839,6 +21839,11 @@
           "cor": {
             "type": "string",
             "nullable": true
+          },
+          "responsavelPessoaId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -23688,6 +23693,15 @@
           "updatedAtUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "responsavelPessoaId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "responsavelNome": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -23807,6 +23821,15 @@
             "nullable": true
           },
           "cor": {
+            "type": "string",
+            "nullable": true
+          },
+          "responsavelPessoaId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "responsavelNome": {
             "type": "string",
             "nullable": true
           }
@@ -25164,6 +25187,11 @@
           },
           "cor": {
             "type": "string",
+            "nullable": true
+          },
+          "responsavelPessoaId": {
+            "type": "string",
+            "format": "uuid",
             "nullable": true
           }
         },
@@ -28953,6 +28981,45 @@
           },
           "podeEditar": {
             "type": "boolean"
+          },
+          "responsavelId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "responsavelNome": {
+            "type": "string",
+            "nullable": true
+          },
+          "contaBancariaOrigemId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "contaBancariaOrigemNome": {
+            "type": "string",
+            "nullable": true
+          },
+          "contaBancariaDestinoId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "contaBancariaDestinoNome": {
+            "type": "string",
+            "nullable": true
+          },
+          "movimentacaoVinculadaId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "movimentacaoVinculadaTipo": {
+            "$ref": "#/components/schemas/TipoMovimentacaoResponse"
+          },
+          "movimentacaoVinculadaContaBancariaNome": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -29108,6 +29175,16 @@
           },
           "responsavelNome": {
             "type": "string",
+            "nullable": true
+          },
+          "responsavelId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "transferenciaId": {
+            "type": "string",
+            "format": "uuid",
             "nullable": true
           }
         },

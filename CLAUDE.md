@@ -17,6 +17,9 @@ O comportamento do sistema é **um só**, seja usado pela tela, pela API ou pelo
 - O MCP tem que ser **idêntico** ao uso da tela: cada botão, cada filtro, cada ação, cada regra de negócio, cada validação, cada aviso/prévia/confirmação e cada efeito colateral que existe na tela existe no MCP, com o mesmo resultado.
 - **Toda mudança no sistema** atualiza, no mesmo PR: o manual do sistema (`ManualCompleto.md`), o manual do MCP (páginas em `FinanceAI/Manual/Conteudo` e descrições das ferramentas) e os testes de paridade tela/API/MCP.
 
+
+### Exceções à paridade MCP (decididas pelo dono)
+Ficam **fora do MCP** por segurança, só na tela: gestão de **Família** (criar espaço, renomear, convidar, remover membro, mudar papel, links de convite, aceitar convite), **chaves de API e configuração da IA**, e **privacidade/LGPD** (exportar e excluir dados/conta). Essas exceções devem estar documentadas no manual do MCP.
 ## PWA = Web (obrigatória)
 - Toda funcionalidade nova ou alteração na versão web tem que ser refletida no PWA/mobile no mesmo PR (layout mobile, bottom sheets, cards, ações, filtros). Nada entra só no web.
 

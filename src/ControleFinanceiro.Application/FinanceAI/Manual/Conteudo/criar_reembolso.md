@@ -16,6 +16,8 @@ Não use para:
 
 ## Regras de negócio {#regras}
 
+- `recebedorId` é o membro que recebe o reembolso (nome ou ID). Sem informar, herda o pagador/responsável da conta de origem; o resumo de confirmação mostra quem recebe.
+- Com `parcelarIgual: true` numa compra parcelada, a parcela do mês atual nasce *Pendente* e as dos meses seguintes nascem *Futuro*, virando *Pendente* quando o mês chega (como a recorrência). Reembolso de parcela única fica *Pendente* mesmo vencendo no mês seguinte.
 - Cancelar depois → `cancelar_reembolso`.
 
 ## Receitas {#receitas}
@@ -23,4 +25,9 @@ Não use para:
 ### Reembolso de metade
 ```json
 { "contaOrigemId": "<ID da conta a pagar>", "valorTotal": 150.00, "pagadoresIds": ["Ana"], "formaPagamentoId": "Pix", "descricao": "Reembolso mercado", "rateios": [ { "contaGerencialId": "Reembolsos", "valor": 150.00 } ] }
+```
+
+### Reembolso parcelado igual à compra, com recebedor
+```json
+{ "contaOrigemId": "<ID de uma parcela da compra>", "parcelarIgual": true, "valorTotal": 3566.00, "pagadoresIds": ["Ana"], "recebedorId": "Matheus", "formaPagamentoId": "Pix", "descricao": "Reembolso impressora", "rateios": [ { "contaGerencialId": "Reembolsos", "valor": 3566.00 } ] }
 ```

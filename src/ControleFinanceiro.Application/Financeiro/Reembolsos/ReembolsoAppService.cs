@@ -97,6 +97,11 @@ public sealed class ReembolsoAppService(
 
         var quantidadeParcelas = request.ParcelarIgual ? parcelasOrigem.Count : 1;
 
+        // Recebedor (membro que recebe): o informado ou, por padrão, o pagador/responsável da origem.
+        var (recebedorId, recebedorNome) = await ResolverResponsavelAsync(
+            request.RecebedorId, contaOrigem.PagadorId, "RecebedorId", cancellationToken);
+        var hoje = DataReferencia.Hoje(clock);
+
         // Validar rateios
         var rateioIds = request.Rateios.Select(r => r.ContaGerencialId).Distinct().ToArray();
         await ContaGerencialLancamentoValidator.ValidarContasLancaveisPorTipoAsync(
@@ -137,8 +142,8 @@ public sealed class ReembolsoAppService(
 
                 var conta = ContaReceber.Criar(
                     null,
-                    DataReferencia.Hoje(clock),
-                    null,
+                    hoje,
+                    recebedorId,
                     pagadorId,
                     dataVenc,
                     request.FormaPagamentoId,
@@ -151,7 +156,7 @@ public sealed class ReembolsoAppService(
                     quantidadeParcelas > 1 ? grupoResponsaveisId : (Guid?)null,
                     descricaoParcela,
                     request.Observacao,
-                    StatusConta.PendenteId,
+                    StatusInicialParcela(quantidadeParcelas, dataVenc, hoje),
                     false,
                     null,
                     OrigemLancamento.Manual,
@@ -184,7 +189,10 @@ public sealed class ReembolsoAppService(
             cr.QuantidadeParcelas,
             cr.ValorLiquido,
             cr.DataVencimento,
-            cr.Descricao)).ToList();
+            cr.Descricao,
+            cr.RecebedorId,
+            recebedorNome,
+            cr.StatusContaId)).ToList();
 
         return new CriarReembolsoContaPagarResponse(grupoReembolsoId, resumos);
     }
@@ -251,6 +259,11 @@ public sealed class ReembolsoAppService(
 
         var quantidadeParcelas = request.ParcelarIgual ? parcelasOrigem.Count : 1;
 
+        // Pagador do repasse (membro que paga): o informado ou, por padrão, o recebedor/responsável da origem.
+        var (pagadorRepasseId, pagadorRepasseNome) = await ResolverResponsavelAsync(
+            request.PagadorId, contaOrigem.RecebedorId, "PagadorId", cancellationToken);
+        var hoje = DataReferencia.Hoje(clock);
+
         var rateioIds = request.Rateios.Select(r => r.ContaGerencialId).Distinct().ToArray();
         await ContaGerencialLancamentoValidator.ValidarContasLancaveisPorTipoAsync(
             dbContext,
@@ -288,8 +301,8 @@ public sealed class ReembolsoAppService(
 
                 var conta = ContaPagar.Criar(
                     null,
-                    DataReferencia.Hoje(clock),
-                    null,
+                    hoje,
+                    pagadorRepasseId,
                     recebedorId,
                     dataVenc,
                     request.FormaPagamentoId,
@@ -303,7 +316,7 @@ public sealed class ReembolsoAppService(
                     null,
                     descricaoParcela,
                     request.Observacao,
-                    StatusConta.PendenteId,
+                    StatusInicialParcela(quantidadeParcelas, dataVenc, hoje),
                     false,
                     null,
                     OrigemLancamento.Manual,
@@ -333,7 +346,10 @@ public sealed class ReembolsoAppService(
             cp.QuantidadeParcelas,
             cp.ValorLiquido,
             cp.DataVencimento,
-            cp.Descricao)).ToList();
+            cp.Descricao,
+            cp.PagadorId,
+            pagadorRepasseNome,
+            cp.StatusContaId)).ToList();
 
         return new CriarReembolsoContaReceberResponse(grupoReembolsoId, resumos);
     }
@@ -417,6 +433,44 @@ public sealed class ReembolsoAppService(
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Reembolso parcelado igual à compra segue a recorrência: parcela de mês posterior ao atual nasce
+    /// Futuro e vira Pendente quando o mês chega (TransicaoStatusFuturoService). Reembolso de parcela
+    /// única fica Pendente mesmo vencendo no mês seguinte (igual à conta manual).
+    /// </summary>
+    internal static Guid StatusInicialParcela(int quantidadeParcelas, DateOnly dataVencimento, DateOnly hoje) =>
+        quantidadeParcelas > 1 &&
+        (dataVencimento.Year > hoje.Year || (dataVencimento.Year == hoje.Year && dataVencimento.Month > hoje.Month))
+            ? StatusConta.FuturoId
+            : StatusConta.PendenteId;
+
+    /// <summary>
+    /// Responsável (membro) do lado gerado: o informado é validado como na tela; sem informar, herda o
+    /// da origem — e se ele não existir mais ou estiver inativo, fica vazio em vez de barrar o reembolso.
+    /// </summary>
+    private async Task<(Guid? Id, string? Nome)> ResolverResponsavelAsync(
+        Guid? informado, Guid? daOrigem, string campo, CancellationToken cancellationToken)
+    {
+        var id = informado ?? daOrigem;
+        if (id is null)
+            return (null, null);
+
+        var pessoa = await dbContext.Pessoas
+            .Where(x => x.Id == id)
+            .Select(x => new { x.Nome, x.Ativo })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (informado is null)
+            return pessoa is { Ativo: true } ? (id, pessoa.Nome) : (null, null);
+
+        if (pessoa is null)
+            throw ValidationExceptionFactory.Create(campo, "Responsável do reembolso não encontrado.");
+        if (!pessoa.Ativo)
+            throw ValidationExceptionFactory.Create(campo,
+                $"A pessoa '{pessoa.Nome}' está inativa e não pode ser usada em lançamentos. Reative-a no cadastro ou escolha outra pessoa.");
+        return (id, pessoa.Nome);
+    }
 
     private static decimal[] DistribuirValorPorPagador(decimal valorTotal, int quantidade)
     {

@@ -2,8 +2,10 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Exceptions;
 using ControleFinanceiro.Application.Financeiro.Reembolsos;
+using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.Contracts.Financeiro.Reembolsos;
+using ControleFinanceiro.Domain.Financeiro;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
@@ -13,7 +15,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// responsáveis — o mesmo "Gerar Reembolso" da tela no formulário de conta a receber, chamando o
 /// mesmo serviço da API. A confirmação em duas etapas é a genérica das escritas.
 /// </summary>
-public sealed class CriarReembolsoContaReceberTool(IReembolsoAppService reembolsoService) : IFinanceTool
+public sealed class CriarReembolsoContaReceberTool(IReembolsoAppService reembolsoService) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "criar_reembolso_conta_receber";
     public string Description => "Cria reembolso a partir de uma conta a receber existente (inclusive já recebida). Gera contas a pagar para os recebedores responsáveis. Quando parcelarIgual=true, distribui o reembolso nas mesmas datas das parcelas originais. Para reembolso a partir de conta a pagar, use criar_reembolso.";
@@ -29,6 +31,7 @@ public sealed class CriarReembolsoContaReceberTool(IReembolsoAppService reembols
             "dataVencimento":    { "type": "string",  "description": "Data de vencimento yyyy-MM-dd (usado apenas quando parcelarIgual=false)" },
             "descricao":         { "type": "string",  "description": "Descrição do reembolso" },
             "observacao":        { "type": "string",  "description": "Observação opcional" },
+            "pagadorId":         { "type": "string",  "description": "Membro que paga o repasse (ID ou nome). Padrão: o recebedor/responsável da conta de origem" },
             "rateios":           { "type": "array", "items": { "type": "object", "properties": { "contaGerencialId": { "type": "string" }, "valor": { "type": "number" } } }, "description": "Rateio por conta gerencial de despesa" }
           },
           "required": ["contaOrigemId", "valorTotal", "recebedoresIds", "formaPagamentoId", "descricao", "rateios"]
@@ -70,6 +73,15 @@ public sealed class CriarReembolsoContaReceberTool(IReembolsoAppService reembols
 
         var observacao = input?["observacao"]?.GetValue<string>();
 
+        Guid? pagadorId = null;
+        var pagadorIdTexto = input?["pagadorId"]?.GetValue<string>();
+        if (!string.IsNullOrWhiteSpace(pagadorIdTexto))
+        {
+            if (!Guid.TryParse(pagadorIdTexto, out var informado))
+                return JsonSerializer.Serialize(new { erro = "pagadorId deve ser um GUID válido (ou o nome do membro)." });
+            pagadorId = informado;
+        }
+
         var dataVencStr = input?["dataVencimento"]?.GetValue<string>();
         DateOnly dataVencimento = default;
         if (!parcelarIgual)
@@ -102,7 +114,8 @@ public sealed class CriarReembolsoContaReceberTool(IReembolsoAppService reembols
             dataVencimento,
             descricao,
             observacao,
-            rateios);
+            rateios,
+            pagadorId);
 
         try
         {
@@ -120,8 +133,11 @@ public sealed class CriarReembolsoContaReceberTool(IReembolsoAppService reembols
                     parcela = $"{c.NumeroParcela}/{c.QuantidadeParcelas}",
                     valor = c.ValorLiquido,
                     vencimento = c.DataVencimento.ToString("yyyy-MM-dd"),
-                    descricao = c.Descricao
+                    descricao = c.Descricao,
+                    pagador = c.PagadorNome,
+                    status = c.StatusContaId == StatusConta.FuturoId ? "Futuro" : "Pendente"
                 }),
+                dados = new { previaConfirmacao = MontarPrevia(resultado.ContasPagar.Select(c => (c.PagadorNome, c.NumeroParcela, c.QuantidadeParcelas, c.DataVencimento, c.StatusContaId))) },
                 mensagem = $"Reembolso criado com sucesso: {resultado.ContasPagar.Count} conta(s) a pagar gerada(s), valor total R$ {valorTotal:N2}."
             });
         }
@@ -134,5 +150,16 @@ public sealed class CriarReembolsoContaReceberTool(IReembolsoAppService reembols
         {
             return JsonSerializer.Serialize(new { erro = ex.Message });
         }
+    }
+
+    private static string MontarPrevia(IEnumerable<(string? Responsavel, int Parcela, int Total, DateOnly Vencimento, Guid? Status)> contas)
+    {
+        var lista = contas.ToList();
+        var responsavel = lista.Select(c => c.Responsavel).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
+        var futuras = lista.Count(c => c.Status == StatusConta.FuturoId);
+        var texto = $"Pagador (quem paga): {responsavel ?? "(não informado — a origem não tem responsável)"}; {lista.Count} conta(s) a pagar";
+        if (futuras > 0)
+            texto += $"; {lista.Count - futuras} Pendente e {futuras} Futuro (viram Pendente quando o mês do vencimento chegar)";
+        return texto + ".";
     }
 }

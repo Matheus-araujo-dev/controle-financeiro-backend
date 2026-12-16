@@ -18,8 +18,7 @@ public sealed class GerenciarFormaPagamentoTool(FormaPagamentoAppService formas,
             "acao":                   { "type": "string",  "enum": ["criar", "atualizar"], "description": "Ação a executar" },
             "formaPagamentoId":       { "type": "string",  "description": "ID da forma de pagamento (obrigatório para atualizar)" },
             "nome":                   { "type": "string",  "description": "Nome da forma de pagamento" },
-            "tipo":                   { "type": "string",  "enum": ["dinheiro", "pix", "boleto", "transferencia", "debito", "credito", "outro"], "description": "Tipo" },
-            "ehCartao":               { "type": "boolean", "description": "Se é cartão (padrão: false)" },
+            "tipo":                   { "type": "string",  "enum": ["dinheiro", "pix", "boleto", "transferencia", "debito", "credito", "outro"], "description": "Tipo. Crédito é sempre cartão (vai para a fatura), definido pelo servidor." },
             "baixarAutomaticamente":  { "type": "boolean", "description": "Se baixa automaticamente (padrão: false)" },
             "ativo":                  { "type": "boolean", "description": "Se está ativa (padrão: true)" }
           },
@@ -47,7 +46,7 @@ public sealed class GerenciarFormaPagamentoTool(FormaPagamentoAppService formas,
         var forma = await formas.CriarAsync(new CriarFormaPagamentoRequest(
             nome,
             tipo,
-            args.Booleano("ehCartao") ?? false,
+            FormaPagamentoAppService.EhCartao(tipo),
             args.Booleano("baixarAutomaticamente") ?? false,
             args.Booleano("ativo") ?? true), ct);
 
@@ -64,7 +63,7 @@ public sealed class GerenciarFormaPagamentoTool(FormaPagamentoAppService formas,
         var forma = await formas.AtualizarAsync(id, new AtualizarFormaPagamentoRequest(
             args.Texto("nome") ?? atual.Nome,
             args.Opcao<FormaPagamentoTipo>("tipo") ?? atual.Tipo,
-            args.Booleano("ehCartao") ?? atual.EhCartao,
+            atual.EhCartao, // o servidor deriva do tipo (crédito = cartão); débito mantém o atual
             args.Booleano("baixarAutomaticamente") ?? atual.BaixarAutomaticamente,
             args.Booleano("ativo") ?? atual.Ativo), ct);
 

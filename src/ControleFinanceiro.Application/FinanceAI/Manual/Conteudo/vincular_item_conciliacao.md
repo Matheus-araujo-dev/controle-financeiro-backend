@@ -15,6 +15,7 @@ Não use para:
 
 ## Regras de negócio {#regras}
 
+- **Leitura parcial**: revisão em que a soma dos itens não fecha com o total do documento recusa o item até o aceite. Depois de o usuário concordar, envie `aceitarLeituraParcial: true` (mesmo aceite do botão "Aceitar leitura parcial" da tela, gravado na revisão).
 - Parcela divergente exige `aceitarParcelaDivergente: true`.
 
 ## Receitas {#receitas}

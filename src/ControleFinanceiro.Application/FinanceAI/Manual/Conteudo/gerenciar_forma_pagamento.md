@@ -4,7 +4,7 @@ resumo: Cria ou atualiza formas de pagamento (só administrador).
 ---
 ## Para que serve {#para_que_serve}
 
-Formas de pagamento, incluindo se é de cartão (`ehCartao`) e se tem baixa automática (`baixarAutomaticamente`: lançamentos nascem pagos).
+Formas de pagamento, incluindo se é de cartão (definido pelo servidor a partir do `tipo`: `credito` é sempre cartão e vai para a fatura; os demais tipos não; não há campo `ehCartao`) e se tem baixa automática (`baixarAutomaticamente`: lançamentos nascem pagos).
 
 ## Quando usar e quando não usar {#quando_usar}
 

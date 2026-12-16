@@ -151,6 +151,8 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, VincularItemConciliacaoTool>();
         services.AddScoped<IFinanceTool, CriarItemConciliacaoTool>();
         services.AddScoped<IFinanceTool, IgnorarItemConciliacaoTool>();
+        services.AddScoped<IFinanceTool, ProcessarRevisaoFaturaTool>();
+        services.AddScoped<IFinanceTool, PreviaReembolsoItemFaturaTool>();
         services.AddScoped<IFinanceTool, CriarReembolsoTool>();
         services.AddScoped<IFinanceTool, CriarReembolsoContaReceberTool>();
         services.AddScoped<IFinanceTool, GerenciarReembolsoRecorrenteTool>();

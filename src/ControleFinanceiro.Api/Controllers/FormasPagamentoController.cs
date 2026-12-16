@@ -52,4 +52,22 @@ public sealed class FormasPagamentoController(FormaPagamentoAppService service) 
         var response = await service.AtualizarAsync(id, request, cancellationToken);
         return response is null ? NotFoundResponse() : Ok(response);
     }
+
+    [HttpPatch("{id:guid}/ativar")]
+    [ProducesResponseType(typeof(FormaPagamentoDetalheResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<FormaPagamentoDetalheResponse>> Ativar(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await service.DefinirAtivacaoAsync(id, true, cancellationToken);
+        return response is null ? NotFoundResponse() : Ok(response);
+    }
+
+    [HttpPatch("{id:guid}/inativar")]
+    [ProducesResponseType(typeof(FormaPagamentoDetalheResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<FormaPagamentoDetalheResponse>> Inativar(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await service.DefinirAtivacaoAsync(id, false, cancellationToken);
+        return response is null ? NotFoundResponse() : Ok(response);
+    }
 }

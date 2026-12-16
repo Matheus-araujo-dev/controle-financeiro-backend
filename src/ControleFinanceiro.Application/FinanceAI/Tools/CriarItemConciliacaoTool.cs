@@ -23,6 +23,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class CriarItemConciliacaoTool(
     IAppDbContext db,
     CriarItemFaturaAppService criarItem,
+    ConciliacaoFaturaAppService conciliacao,
     PessoaAvulsaAppService avulsas,
     IReferenciaResolver referencias,
     IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
@@ -37,6 +38,7 @@ public sealed class CriarItemConciliacaoTool(
             "conciliacaoId": { "type": "string", "description": "ID da sessão de conciliação (GUID)" },
             "itemId": { "type": "string", "description": "ID do item pendente (GUID)" },
             "descricao": { "type": "string", "description": "Descrição para o novo lançamento (ex: 'Mercado Livre - Eletrônicos')" },
+            "aceitarLeituraParcial": { "type": "boolean", "description": "Aceite explícito da leitura parcial da fatura (soma dos itens diferente do total do documento), só depois de o usuário concordar — o mesmo botão \"Aceitar leitura parcial\" da tela. Sem ele, revisão com leitura parcial recusa o item. Padrão: false." },
             "formaPagamentoNome": { "type": "string", "description": "Nome da forma de pagamento. Padrão: 'Crédito'." },
         """ + LeitorOpcoesItemFatura.SchemaOpcoes + """
           },
@@ -111,6 +113,8 @@ public sealed class CriarItemConciliacaoTool(
             ValoresPorPagador: opcoes.ValoresPorPagador,
             ModoDivisao: opcoes.ModoDivisao);
 
+        if (args.Booleano("aceitarLeituraParcial") == true)
+            await conciliacao.AceitarLeituraParcialAsync(faturaId, conciliacaoId, clock.UtcNow, cancellationToken);
         if (!await criarItem.CriarAsync(faturaId, conciliacaoId, itemId, request, cancellationToken))
             return RespostaFerramenta.NaoEncontrado("conciliacaoId", "Item ou sessão de conciliação não encontrados.");
 

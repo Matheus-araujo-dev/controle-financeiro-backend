@@ -52,4 +52,22 @@ public sealed class CartoesController(CartaoAppService service) : ApiControllerB
         var response = await service.AtualizarAsync(id, request, cancellationToken);
         return response is null ? NotFoundResponse() : Ok(response);
     }
+
+    [HttpPatch("{id:guid}/ativar")]
+    [ProducesResponseType(typeof(CartaoDetalheResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CartaoDetalheResponse>> Ativar(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await service.DefinirAtivacaoAsync(id, true, cancellationToken);
+        return response is null ? NotFoundResponse() : Ok(response);
+    }
+
+    [HttpPatch("{id:guid}/inativar")]
+    [ProducesResponseType(typeof(CartaoDetalheResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CartaoDetalheResponse>> Inativar(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await service.DefinirAtivacaoAsync(id, false, cancellationToken);
+        return response is null ? NotFoundResponse() : Ok(response);
+    }
 }

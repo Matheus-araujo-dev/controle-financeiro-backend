@@ -53,6 +53,23 @@ public sealed class AuditoriaQueryService(IAppDbContext db)
         return await MapearAsync(itens, cancellationToken);
     }
 
+    /// <summary>
+    /// Histórico de uma entidade paginado (mais recente primeiro), com o total de eventos —
+    /// usado pela tela para carregar aos poucos (rolagem infinita).
+    /// </summary>
+    public async Task<AuditoriaListResponse> ObterHistoricoPaginadoAsync(
+        string tipo, Guid id, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        var definicao = CatalogoAuditoria.ObterPorSlug(tipo) ?? throw TipoInvalido(tipo);
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, TamanhoMaximoPagina);
+        var (itens, total) = await db.ConsultarAuditoriaAsync(
+            new FiltroAuditoria(Familia, [definicao.EntityName], EntityId: id, Skip: (page - 1) * pageSize, Take: pageSize),
+            cancellationToken);
+        var mapeados = await MapearAsync(itens, cancellationToken);
+        return new AuditoriaListResponse(mapeados, page, pageSize, total, total == 0 ? 0 : (int)Math.Ceiling(total / (double)pageSize));
+    }
+
     public async Task<AuditoriaListResponse> ConsultarAsync(ConsultaAuditoria consulta, CancellationToken cancellationToken)
     {
         var familia = Familia;

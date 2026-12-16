@@ -73,6 +73,43 @@ public sealed class AuditoriaEndpointsTests
     }
 
     [Fact]
+    public async Task HistoricoPaginado_DevolvePaginasETotal_EValidaTipo()
+    {
+        await using var host = await HostVariasFamilias.CriarAsync();
+        var (admin, _) = await host.EntrarAsync("ana");
+        var pessoaId = await CriarPessoaAsync(admin, "Pessoa Paginada");
+        for (var i = 0; i < 3; i++)
+        {
+            var r = await admin.PutAsJsonAsync($"/api/v1/pessoas/{pessoaId}", new
+            {
+                nome = $"Pessoa Paginada {i}",
+                tipoPessoa = "Fisica",
+                ehPagador = true,
+                ehRecebedor = true
+            });
+            r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+        }
+
+        var completo = (await admin.GetFromJsonAsync<List<AuditoriaEntradaResponse>>($"/api/v1/auditoria/pessoas/{pessoaId}"))!;
+        completo.Should().HaveCount(4);
+
+        var p1 = (await admin.GetFromJsonAsync<AuditoriaListResponse>($"/api/v1/auditoria/pessoas/{pessoaId}/paginado?page=1&pageSize=3"))!;
+        p1.TotalItems.Should().Be(4);
+        p1.TotalPages.Should().Be(2);
+        p1.Items.Select(i => i.Id).Should().Equal(completo.Take(3).Select(i => i.Id));
+
+        var p2 = (await admin.GetFromJsonAsync<AuditoriaListResponse>($"/api/v1/auditoria/pessoas/{pessoaId}/paginado?page=2&pageSize=3"))!;
+        p2.Items.Select(i => i.Id).Should().Equal(completo.Skip(3).Select(i => i.Id));
+
+        var padrao = (await admin.GetFromJsonAsync<AuditoriaListResponse>($"/api/v1/auditoria/pessoas/{pessoaId}/paginado?page=0&pageSize=0"))!;
+        padrao.Page.Should().Be(1);
+        padrao.PageSize.Should().Be(1);
+
+        var invalido = await admin.GetAsync($"/api/v1/auditoria/nada/{pessoaId}/paginado");
+        invalido.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task ConsultaGeral_SoAdministrador_FiltraEPagina_EMembroVeHistorico()
     {
         await using var host = await HostVariasFamilias.CriarAsync();

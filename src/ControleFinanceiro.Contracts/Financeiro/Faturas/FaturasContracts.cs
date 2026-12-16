@@ -84,7 +84,13 @@ public sealed record FaturaItemResponse(
     string StatusCodigo,
     int NumeroParcela,
     int QuantidadeParcelas,
-    bool EhEstorno = false);
+    bool EhEstorno = false,
+    bool GerouReembolso = false,
+    IReadOnlyList<Guid>? ReembolsoContaReceberIds = null)
+{
+    /// <summary>Primeira conta a receber ativa do reembolso gerado por este item (atalho para a tela).</summary>
+    public Guid? ReembolsoContaReceberId => ReembolsoContaReceberIds is { Count: > 0 } ids ? ids[0] : null;
+}
 
 public sealed record FaturaItensResponse(
     IReadOnlyCollection<FaturaItemResponse> Items,

@@ -1,4 +1,5 @@
 using ControleFinanceiro.Api.Authentication;
+using ControleFinanceiro.Api.Configuration;
 using ControleFinanceiro.Application.Identidade;
 using ControleFinanceiro.Contracts.Auth;
 using ControleFinanceiro.Contracts.Errors;
@@ -10,7 +11,8 @@ namespace ControleFinanceiro.Api.Controllers;
 
 [ApiController]
 [ControleFinanceiro.Api.Filters.PermiteVisualizador]
-[EnableRateLimiting("Strict")]
+// Login e sessão têm cotas separadas: refreshes de várias abas ou de outro usuário no
+// mesmo IP não podem bloquear o login (429 no primeiro login).
 [Route("api/v1/auth")]
 public sealed class AuthController(
     AuthAppService authAppService,
@@ -19,6 +21,7 @@ public sealed class AuthController(
 {
     [AllowAnonymous]
     [HttpPost("google")]
+    [EnableRateLimiting(RateLimitPolicies.LoginPolicy)]
     [ProducesResponseType(typeof(AuthTokenResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<AuthTokenResponse>> LoginComGoogle(
@@ -32,6 +35,7 @@ public sealed class AuthController(
 
     [AllowAnonymous]
     [HttpPost("refresh")]
+    [EnableRateLimiting(RateLimitPolicies.SessaoPolicy)]
     [ProducesResponseType(typeof(AuthTokenResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<AuthTokenResponse>> Refresh(CancellationToken cancellationToken)
@@ -44,6 +48,7 @@ public sealed class AuthController(
 
     [AllowAnonymous]
     [HttpPost("logout")]
+    [EnableRateLimiting(RateLimitPolicies.SessaoPolicy)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)

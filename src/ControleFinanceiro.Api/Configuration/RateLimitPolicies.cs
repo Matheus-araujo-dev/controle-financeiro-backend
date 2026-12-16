@@ -17,6 +17,12 @@ public static class RateLimitPolicies
     /// <summary>Requisições ao servidor MCP; cada tools/call ainda conta em <see cref="ChamadasMcpPorMinuto"/> (SEG-15).</summary>
     public const string McpPolicy = "Mcp";
 
+    /// <summary>Login (<c>POST /auth/google</c>): 10 por minuto por IP, só para o login, para que refresh e logout não consumam a cota.</summary>
+    public const string LoginPolicy = "Login";
+
+    /// <summary>Refresh e logout: 30 por minuto por IP. Vários usuários atrás do mesmo IP (casa, NAT) e várias abas não esgotam a cota.</summary>
+    public const string SessaoPolicy = "Sessao";
+
     /// <summary>Chamadas de ferramenta via MCP por credencial e minuto, somando todos os lotes.</summary>
     public const int ChamadasMcpPorMinuto = 60;
 
@@ -54,6 +60,20 @@ public static class RateLimitPolicies
         {
             AutoReplenishment = true,
             PermitLimit = 10,
+            QueueLimit = 0,
+            Window = TimeSpan.FromMinutes(1)
+        },
+        [LoginPolicy] = new()
+        {
+            AutoReplenishment = true,
+            PermitLimit = 10,
+            QueueLimit = 0,
+            Window = TimeSpan.FromMinutes(1)
+        },
+        [SessaoPolicy] = new()
+        {
+            AutoReplenishment = true,
+            PermitLimit = 30,
             QueueLimit = 0,
             Window = TimeSpan.FromMinutes(1)
         },

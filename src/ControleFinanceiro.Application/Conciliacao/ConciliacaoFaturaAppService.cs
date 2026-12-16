@@ -323,6 +323,19 @@ public sealed class ConciliacaoFaturaAppService(IAppDbContext db, ContaPagarShar
         return new(persistedVersion);
     }
 
+    /// <summary>Valor do item da revisão e vencimento da fatura, para a prévia de reembolso do MCP.</summary>
+    public async Task<(decimal Valor, DateOnly Vencimento)?> ObterItemParaPreviaReembolsoAsync(
+        Guid faturaId, Guid conciliacaoId, Guid itemId, CancellationToken ct)
+    {
+        var item = await db.ItensConciliacao.AsNoTracking()
+            .Where(i => i.Id == itemId && i.ConciliacaoId == conciliacaoId)
+            .Select(i => new { i.Valor })
+            .FirstOrDefaultAsync(ct);
+        var vencimento = await db.FaturasCartao.AsNoTracking().Where(f => f.Id == faturaId)
+            .Select(f => (DateOnly?)f.DataVencimento).FirstOrDefaultAsync(ct);
+        return item is null || vencimento is null ? null : (item.Valor, vencimento.Value);
+    }
+
     public async Task<IReadOnlyList<PreviaReembolsoFaturaResponse>?> PreviaReembolsoAsync(
         Guid faturaId, Guid id, Guid itemId, PreviaReembolsoFaturaRequest request, CancellationToken ct)
     {

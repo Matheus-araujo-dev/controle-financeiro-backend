@@ -18,7 +18,7 @@ public sealed class FaturaItensFiltrosTests(CustomWebApplicationFactory factory)
         int parcelas = 1, bool recorrente = false, Guid? pagadorId = null) => new
     {
         dataEmissao = MesAtual.AddDays(dia - 1), dataCompra = MesAtual.AddDays(dia - 1),
-        dataVencimento = MesAtual.AddDays(dia - 1), recebedorId = f.RecebedorId, pagadorId,
+        dataVencimento = MesAtual.AddDays(dia - 1), recebedorId = f.RecebedorId, pagadorId = pagadorId ?? (recorrente ? f.MembroId : (Guid?)null),
         formaPagamentoId = f.FormaPagamentoCartaoId, cartaoId = f.CartaoId,
         valorOriginal = valor, quantidadeParcelas = parcelas, descricao,
         rateios = new[] { new { contaGerencialId = f.ContaGerencialDespesaId, valor } },

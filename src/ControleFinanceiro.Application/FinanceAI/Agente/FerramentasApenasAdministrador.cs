@@ -25,7 +25,8 @@ public static class FerramentasApenasAdministrador
         "gerenciar_fechamento",
         "gerenciar_forma_pagamento",
         "gerenciar_meta_orcamento",
-        "gerenciar_recorrencia"
+        "gerenciar_recorrencia",
+        "gerenciar_reembolso_recorrente"
     };
 
     public static bool Contem(string nomeFerramenta) => Nomes.Contains(nomeFerramenta);

@@ -132,7 +132,7 @@ public sealed class Lote5ImportacaoConciliacaoTests : IAsyncLifetime
         rateios.Sum(r => r.Valor).Should().Be(100m);
 
         var reembolso = await db.ContasReceber.AsNoTracking()
-            .SingleAsync(c => c.GrupoReembolsoId == conta.GrupoReembolsoId);
+            .SingleAsync(c => c.GrupoReembolsoId == conta.GrupoReembolsoId && c.ContaVinculadaId == conta.Id);
         reembolso.PagadorId.Should().Be(f.MembroId);
         reembolso.ValorLiquido.Should().Be(50m);
 

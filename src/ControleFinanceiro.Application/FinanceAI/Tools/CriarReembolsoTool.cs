@@ -12,7 +12,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "criar_reembolso";
-    public string Description => "Cria reembolso a partir de uma conta a pagar existente. Gera contas a receber para os pagadores responsáveis. Quando parcelarIgual=true, distribui o reembolso nas mesmas datas das parcelas originais. Para reembolso a partir de conta a receber, use criar_reembolso_conta_receber.";
+    public string Description => "Cria reembolso a partir de uma conta a pagar existente. Gera contas a receber para os pagadores responsáveis. Quando parcelarIgual=true, distribui o reembolso nas mesmas datas das parcelas originais. Se a conta é ocorrência de despesa recorrente, pergunte ao usuário 'só esta ocorrência' ou 'toda a recorrência' (padrão: toda a recorrência — o reembolso vira recorrente e cada ocorrência, já gerada ou futura, ganha o seu; aplicarNaRecorrencia=false reembolsa só esta). Para reembolso a partir de conta a receber, use criar_reembolso_conta_receber.";
     public string InputSchema => """
         {
           "type": "object",
@@ -26,6 +26,7 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
             "descricao":         { "type": "string",  "description": "Descrição do reembolso" },
             "observacao":        { "type": "string",  "description": "Observação opcional" },
             "recebedorId":       { "type": "string",  "description": "Membro que recebe o reembolso (ID ou nome). Padrão: o pagador/responsável da conta de origem" },
+            "aplicarNaRecorrencia": { "type": "boolean", "description": "Origem recorrente: true (padrão) = reembolso recorrente para toda a recorrência; false = só esta ocorrência" },
             "rateios":           { "type": "array", "items": { "type": "object", "properties": { "contaGerencialId": { "type": "string" }, "valor": { "type": "number" } } }, "description": "Rateio por conta gerencial de receita" }
           },
           "required": ["contaOrigemId", "valorTotal", "pagadoresIds", "formaPagamentoId", "descricao", "rateios"]
@@ -99,6 +100,10 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
             rateios.Add(new RateioRequest(cgId, valor));
         }
 
+        bool? aplicarNaRecorrencia = input?["aplicarNaRecorrencia"] is JsonValue aplicarNode && aplicarNode.TryGetValue<bool>(out var aplicar)
+            ? aplicar
+            : null;
+
         var request = new CriarReembolsoContaPagarRequest(
             contaOrigemId,
             parcelarIgual,
@@ -109,7 +114,8 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
             descricao,
             observacao,
             rateios,
-            recebedorId);
+            recebedorId,
+            aplicarNaRecorrencia);
 
         try
         {
@@ -119,6 +125,7 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
             {
                 sucesso = true,
                 grupoReembolsoId = resultado.GrupoReembolsoId,
+                recorrente = resultado.Recorrente,
                 totalContasGeradas = resultado.ContasReceber.Count,
                 contasReceber = resultado.ContasReceber.Select(c => new
                 {
@@ -131,7 +138,7 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
                     recebedor = c.RecebedorNome,
                     status = c.StatusContaId == StatusConta.FuturoId ? "Futuro" : "Pendente"
                 }),
-                dados = new { previaConfirmacao = MontarPrevia(resultado.ContasReceber.Select(c => (c.RecebedorNome, c.NumeroParcela, c.QuantidadeParcelas, c.DataVencimento, c.StatusContaId))) },
+                dados = new { previaConfirmacao = MontarPrevia(resultado.ContasReceber.Select(c => (c.RecebedorNome, c.NumeroParcela, c.QuantidadeParcelas, c.DataVencimento, c.StatusContaId)), resultado.Recorrente) },
                 mensagem = $"Reembolso criado com sucesso: {resultado.ContasReceber.Count} conta(s) a receber gerada(s), valor total R$ {valorTotal:N2}."
             });
         }
@@ -146,7 +153,7 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
         }
     }
 
-    private static string MontarPrevia(IEnumerable<(string? Responsavel, int Parcela, int Total, DateOnly Vencimento, Guid? Status)> contas)
+    internal static string MontarPrevia(IEnumerable<(string? Responsavel, int Parcela, int Total, DateOnly Vencimento, Guid? Status)> contas, bool recorrente = false)
     {
         var lista = contas.ToList();
         var responsavel = lista.Select(c => c.Responsavel).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
@@ -154,6 +161,13 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
         var texto = $"Recebedor (quem recebe): {responsavel ?? "(não informado — a origem não tem responsável)"}; {lista.Count} conta(s) a receber";
         if (futuras > 0)
             texto += $"; {lista.Count - futuras} Pendente e {futuras} Futuro (viram Pendente quando o mês do vencimento chegar)";
+        if (recorrente && lista.Count > 0)
+        {
+            var datas = lista.Select(c => c.Vencimento).OrderBy(d => d).ToList();
+            texto += $"; reembolso RECORRENTE (toda a recorrência da despesa): {lista.Count} reembolso(s) de " +
+                     $"{datas[0]:MM/yyyy} a {datas[^1]:MM/yyyy}, {lista.Count - futuras} Pendente e {futuras} Futuro; " +
+                     "as próximas ocorrências da despesa ganham o reembolso automaticamente. Para só esta ocorrência, envie aplicarNaRecorrencia=false";
+        }
         return texto + ".";
     }
 }

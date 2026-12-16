@@ -2696,12 +2696,18 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<DateOnly?>("GerarAPartirDe")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("GrupoReembolsoRecorrenteId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Observacao")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
 
                     b.Property<bool>("PermiteEdicaoOcorrenciaIndividual")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("ReembolsoRecorrenteJson")
+                        .HasColumnType("text");
 
                     b.Property<string>("TemplateJson")
                         .IsRequired()
@@ -2729,6 +2735,8 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("GrupoReembolsoRecorrenteId");
 
                     b.HasIndex("FamiliaId", "ExcluidoEmUtc");
 

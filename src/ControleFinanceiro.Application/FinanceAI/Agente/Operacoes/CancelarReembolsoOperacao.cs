@@ -24,7 +24,8 @@ public sealed class CancelarReembolsoOperacao(
     public string Descricao =>
         "Cancela um reembolso existente pelas mesmas regras da tela: as contas geradas pelo reembolso que ainda estão " +
         "abertas são canceladas e a conta de origem é liberada (pode gerar um novo reembolso depois). Se alguma conta " +
-        "gerada já foi liquidada ou paga parcialmente, o cancelamento é recusado até estornar a liquidação. " +
+        "gerada já foi liquidada ou paga parcialmente, o cancelamento é recusado até estornar a liquidação — exceto no " +
+        "reembolso recorrente, em que as liquidadas ficam e só as em aberto são canceladas. " +
         "Informe o grupoReembolsoId ou o lancamentoId de qualquer conta do grupo (origem ou gerada). Apenas administradores.";
 
     public IReadOnlyList<CampoOperacao> Campos { get; } =
@@ -66,14 +67,20 @@ public sealed class CancelarReembolsoOperacao(
 
         var liquidadas = geradas.Count(c =>
             c.StatusContaId == StatusConta.LiquidadaId || c.StatusContaId == StatusConta.ParcialId);
-        if (liquidadas > 0)
+        var recorrente = await db.RegrasRecorrencia.AsNoTracking()
+            .AnyAsync(x => x.GrupoReembolsoRecorrenteId == grupoId, cancellationToken);
+        if (recorrente)
+            plano.Avisar($"Reembolso recorrente: as contas em aberto são canceladas, {liquidadas} já liquidada(s) fica(m), " +
+                         "e as próximas ocorrências da despesa deixam de ganhar reembolso.");
+        if (liquidadas > 0 && !recorrente)
         {
             plano.Pendente("grupoReembolsoId",
                 $"O reembolso já tem liquidação registrada em {liquidadas} conta(s) gerada(s). Estorne as liquidações antes de cancelá-lo.");
             return plano;
         }
 
-        var abertas = geradas.Count(c => c.StatusContaId != StatusConta.CanceladaId);
+        var abertas = geradas.Count(c => c.StatusContaId != StatusConta.CanceladaId &&
+            c.StatusContaId != StatusConta.LiquidadaId && c.StatusContaId != StatusConta.ParcialId);
         plano.Definir("contasGeradasACancelar", "Contas geradas a cancelar", abertas.ToString(), abertas, OrigemValor.Padrao);
         if (abertas == 0)
             plano.Avisar("Todas as contas geradas já estão canceladas; o cancelamento só libera a conta de origem.");

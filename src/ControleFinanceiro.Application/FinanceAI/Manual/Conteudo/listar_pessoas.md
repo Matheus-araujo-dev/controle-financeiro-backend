@@ -8,7 +8,7 @@ Pessoas (membros, fornecedores, clientes) com documento, contatos, papéis pagad
 
 ## Quando usar e quando não usar {#quando_usar}
 
-Use para: conferir se alguém é membro (pagador e recebedor) ou fornecedor; ver a chave Pix padrão; achar avulsas frequentes (`modo` = sugestoes_promocao) ou pessoas sem uso para arquivar (`modo` = candidatas_arquivamento).
+Use para: conferir se alguém é membro (pagador e recebedor) ou fornecedor; ver a chave Pix padrão (a que é copiada nas contas a pagar; com uma ou mais chaves, sempre há exatamente uma padrão — exceto cadastros antigos com várias chaves ainda sem escolha); achar avulsas frequentes (`modo` = sugestoes_promocao) ou pessoas sem uso para arquivar (`modo` = candidatas_arquivamento).
 
 Não use para:
 - Lançar → basta o nome na ferramenta de lançamento.

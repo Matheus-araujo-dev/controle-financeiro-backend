@@ -56,8 +56,8 @@ public sealed class ParidadeMcpLote4Tests(CustomWebApplicationFactory factory) :
                 email = "pix@exemplo.com",
                 chavesPix = new[]
                 {
-                    new { tipo = "email", chave = "pix@exemplo.com" },
-                    new { tipo = "aleatoria", chave = "123e4567-e89b-12d3-a456-426614174000" }
+                    new { tipo = "email", chave = "pix@exemplo.com", padrao = false },
+                    new { tipo = "aleatoria", chave = "123e4567-e89b-12d3-a456-426614174000", padrao = true }
                 }
             });
             DeveTerSucesso(criada);
@@ -91,6 +91,36 @@ public sealed class ParidadeMcpLote4Tests(CustomWebApplicationFactory factory) :
             var dbFinal = final.ServiceProvider.GetRequiredService<IAppDbContext>();
             (await dbFinal.Pessoas.AsNoTracking().Include(p => p.ChavesPix).SingleAsync(p => p.Id == pessoaId))
                 .ChavesPix.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task Pessoa_ChavesPix_VariasSemPadrao_RecusaAntesDeConfirmar_EUnicaViraPadrao()
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            var recusada = await ChamarAsync(scope.ServiceProvider, "gerenciar_pessoa", new
+            {
+                acao = "criar",
+                nome = "Fornecedor Sem Padrao",
+                chavesPix = new[]
+                {
+                    new { tipo = "email", chave = "a@exemplo.com" },
+                    new { tipo = "telefone", chave = "11999998888" }
+                }
+            });
+            Status(recusada).Should().NotBe("aguardando_confirmacao");
+            recusada.ToJsonString().Should().Contain("marque qual");
+
+            var criada = await ExecutarConfirmadoAsync(scope.ServiceProvider, "gerenciar_pessoa", new
+            {
+                acao = "criar",
+                nome = "Fornecedor Uma Chave",
+                chavesPix = new[] { new { tipo = "email", chave = "unica@exemplo.com" } }
+            });
+            DeveTerSucesso(criada);
+            criada["dados"]!["chavesPix"]!.AsArray().Single()!["padrao"]!.GetValue<bool>().Should().BeTrue();
         }
     }
 

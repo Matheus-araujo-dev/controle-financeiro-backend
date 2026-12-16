@@ -4,7 +4,7 @@ resumo: Lista contas a pagar com filtros ricos e paginação (inclui código de 
 ---
 ## Para que serve {#para_que_serve}
 
-Lista contas a pagar individuais (descrição, valor, vencimento, status, recebedor, responsável, forma, categoria, código de pagamento efetivo — o da conta ou a chave Pix padrão do recebedor), com os filtros da tela e paginação. É somente leitura: não grava nada e não pede confirmação.
+Lista contas a pagar individuais (descrição, valor, vencimento, status, recebedor, responsável, forma, categoria, código de pagamento efetivo — o da conta ou a chave Pix padrão do recebedor; se o recebedor tem várias chaves e nenhuma padrão, não há código efetivo até escolher a padrão em `gerenciar_pessoa`), com os filtros da tela e paginação. É somente leitura: não grava nada e não pede confirmação.
 
 ## Quando usar e quando não usar {#quando_usar}
 

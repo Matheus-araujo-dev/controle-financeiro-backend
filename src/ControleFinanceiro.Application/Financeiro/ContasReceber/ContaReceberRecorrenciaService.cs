@@ -69,6 +69,7 @@ public sealed class ContaReceberRecorrenciaService(
             // R2-BE-33: regra encerrada não é reescrita pela edição de uma ocorrência antiga.
             if (request.Recorrencia is not null && !regra.Encerrada)
             {
+                ContaReceberSharedHelper.GarantirResponsavelRecorrencia(request.RecebedorId);
                 regra.Atualizar(
                     ContaReceberSharedHelper.MapearTipoPeriodicidadeDominio(request.Recorrencia.TipoPeriodicidade),
                     ContaReceberSharedHelper.MapearTipoDiaDominio(request.Recorrencia.TipoDia),
@@ -200,6 +201,7 @@ public sealed class ContaReceberRecorrenciaService(
             request.CartaoId, request.ContaBancariaId, request.DataLiquidacao,
             request.QuantidadeParcelas, request.Rateios, cancellationToken);
 
+        ContaReceberSharedHelper.GarantirResponsavelRecorrencia(request.RecebedorId);
         regra.Atualizar(
             ContaReceberSharedHelper.MapearTipoPeriodicidadeDominio(recorrencia.TipoPeriodicidade),
             ContaReceberSharedHelper.MapearTipoDiaDominio(recorrencia.TipoDia),

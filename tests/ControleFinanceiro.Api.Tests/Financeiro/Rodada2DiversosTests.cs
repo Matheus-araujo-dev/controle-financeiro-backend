@@ -219,6 +219,7 @@ public sealed class Rodada2DiversosTests(CustomWebApplicationFactory factory)
         {
             dataEmissao = inicio,
             pagadorId = fixture.PagadorId,
+            recebedorId = fixture.MembroId,
             dataVencimento = inicio,
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = 100m,

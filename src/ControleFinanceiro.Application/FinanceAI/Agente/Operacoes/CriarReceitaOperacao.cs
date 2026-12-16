@@ -233,6 +233,9 @@ public sealed class CriarReceitaOperacao(
         var recorrencia = RecorrenciaOperacao.Planejar(plano, dados, vencimento, parcelas);
         PlanejadorLancamento.ValidarRecorrenciaComDivisao(plano, dados, modoDivisao,
             recorrencia is not null || dados.Booleano("recorrente") == true, "criar_recebimento");
+        // Mesma regra da tela/API: recorrência não nasce sem membro responsável.
+        if ((recorrencia is not null || dados.Booleano("recorrente") == true) && recebedor is null)
+            plano.Pendente("recebedor", "Recorrência precisa de um membro responsável (recebedor): quem da família recebe este valor?");
 
         plano.AdicionarPendencias(dados.ErrosFormato);
         if (!plano.Pronto || pagador is null || forma is null || valor is null || descricao is null

@@ -4,6 +4,7 @@ using ControleFinanceiro.Application.FinanceAI.Tools;
 using ControleFinanceiro.Application.Financeiro.Common;
 using ControleFinanceiro.Application.Financeiro.ContasPagar;
 using ControleFinanceiro.Application.Financeiro.ContasReceber;
+using ControleFinanceiro.Application.Financeiro.Recorrencias;
 using ControleFinanceiro.Contracts.Financeiro.Common;
 using ControleFinanceiro.Contracts.Financeiro.ContasPagar;
 using ControleFinanceiro.Contracts.Financeiro.ContasReceber;
@@ -37,9 +38,11 @@ public sealed class AlterarLancamentoOperacao(
     ContaPagarSharedHelper auxiliarPagar,
     ContaReceberSharedHelper auxiliarReceber,
     PlanejadorLancamento planejador,
-    ReclassificacaoCategoriaService reclassificacao) : IOperacaoAgente
+    ReclassificacaoCategoriaService reclassificacao,
+    PreviaAlteracaoRecorrenciaService previaRecorrencia) : IOperacaoAgente
 {
     public const string CampoRemoverDivisao = "removerDivisao";
+    public const string CampoEscopoRecorrencia = "escopoRecorrencia";
 
     private static readonly string[] CamposAlteraveis =
     [
@@ -49,6 +52,8 @@ public sealed class AlterarLancamentoOperacao(
         "propagarParaVinculada", CodigoPagamentoOperacao.Campo,
         PlanejadorLancamento.CampoDivisao, CampoRemoverDivisao
     ];
+    private static readonly string[] EscoposRecorrencia =
+        [PreviaAlteracaoRecorrenciaService.EscopoSoEsta, PreviaAlteracaoRecorrenciaService.EscopoEstaEFuturas];
     private static readonly string[] CamposRecorrencia = ["recorrente", "recorrenciaDiaVencimento", "recorrenciaTipoDia", "recorrenciaDataFim"];
 
     public string Nome => "alterar_lancamento";
@@ -67,7 +72,13 @@ public sealed class AlterarLancamentoOperacao(
         "a quantidade de parcelas não muda na edição (regra da tela). " +
         "Conta única com participantes: 'divisaoEntrePagadores' substitui a divisão (2+ pessoas, cotas por valor, percentual ou iguais, " +
         "fechando o valor líquido) e removerDivisao=true desfaz a divisão; em conta recorrente ou parcelada a nova divisão vale também " +
-        "para as ocorrências/parcelas futuras em aberto. Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
+        "para as ocorrências/parcelas futuras em aberto. " +
+        "Ocorrência de recorrência (igual à tela): pergunte ao usuário e envie escopoRecorrencia='SoEsta' (só esta ocorrência; o modelo " +
+        "da recorrência não muda) ou 'EstaEFuturas' (esta e as futuras em aberto + o modelo da recorrência: valor, pagador/divisão, " +
+        "categoria, forma de pagamento e dia; as próximas ocorrências do horizonte já nascem com os valores novos). A confirmação traz o " +
+        "resumo de alcance calculado no backend (quantas mudam, quais meses, liquidadas intocadas, futuras editadas à mão sobrescritas). " +
+        "Não edite as ocorrências futuras uma a uma em lote: o modelo ficaria com o valor antigo. " +
+        "Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
 
     public IReadOnlyList<CampoOperacao> Campos { get; } =
     [
@@ -103,6 +114,11 @@ public sealed class AlterarLancamentoOperacao(
         new(CodigoPagamentoOperacao.Campo, TipoCampo.Texto, "Só conta a pagar. " + CodigoPagamentoOperacao.DescricaoCampo),
         new("atualizarParcelasFuturas", TipoCampo.Booleano,
             "Lançamento parcelado: aplicar também às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece)."),
+        new(CampoEscopoRecorrencia, TipoCampo.Texto,
+            "Ocorrência de recorrência: 'SoEsta' (só esta ocorrência) ou 'EstaEFuturas' (esta e as futuras em aberto, e o modelo da " +
+            "recorrência para as próximas geradas). Obrigatório quando o lançamento é recorrente (pergunte ao usuário, como a tela). " +
+            "Liquidadas nunca mudam; futuras editadas à mão são sobrescritas (o resumo avisa).",
+            Valores: EscoposRecorrencia),
         new("propagarParaVinculada", TipoCampo.Booleano,
             "Conta com vinculada (reembolso): levar descrição, vencimento e valores para a conta vinculada, na mesma transação. Padrão: não."),
         new(PlanejadorLancamento.CampoDivisao, TipoCampo.Lista,
@@ -320,6 +336,9 @@ public sealed class AlterarLancamentoOperacao(
                 recorrencia = RecorrenciaOperacao.Planejar(plano, dados, vencimento ?? lancamento.DataVencimento, lancamento.QuantidadeParcelas);
         }
 
+        var escopoRecorrencia = await PlanejarEscopoRecorrenciaAsync(
+            plano, dados, lancamento, ehPagar, somenteCategoria || CamposRecorrencia.Any(dados.Informado), cancellationToken);
+
         string? codigoPagamento = null;
         if (dados.Presente(CodigoPagamentoOperacao.Campo))
         {
@@ -333,7 +352,8 @@ public sealed class AlterarLancamentoOperacao(
             lancamento, descricao, valor, desconto, juros, multa, vencimento, emissao, dataCompra,
             numeroDocumento, recebedorId, pagadorId, formaId, cartaoId, removerCartao,
             contaBancariaId, removerContaBancaria, categoriaId, rateiosInformados, observacao,
-            parcelasFuturas, propagar, recorrencia, codigoPagamento, divisao?.Participantes, somenteCategoria);
+            parcelasFuturas, propagar, recorrencia, codigoPagamento, divisao?.Participantes, somenteCategoria,
+            escopoRecorrencia);
         plano.AdicionarPendencias(dados.ErrosFormato);
         return plano;
     }
@@ -378,7 +398,9 @@ public sealed class AlterarLancamentoOperacao(
                 CodigoPagamento: alteracao.CodigoPagamento,
                 Participantes: alteracao.Participantes);
 
-            var conta = await comandosPagar.AtualizarAsync(p.Id, request, cancellationToken)
+            var conta = (alteracao.EscopoRecorrencia == PreviaAlteracaoRecorrenciaService.EscopoEstaEFuturas
+                    ? await comandosPagar.AlterarFuturasAsync(p.Id, request, cancellationToken)
+                    : await comandosPagar.AtualizarAsync(p.Id, request, cancellationToken))
                 ?? throw new InvalidOperationException("Conta a pagar não encontrada.");
             return Resultado(conta.Id, lancamento.Tipo, conta.Descricao, conta.ValorLiquido, conta.DataVencimento, conta.StatusNome,
                 conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }), conta.Recorrencia,
@@ -413,11 +435,58 @@ public sealed class AlterarLancamentoOperacao(
             PropagarParaVinculada: alteracao.PropagarParaVinculada,
             Participantes: alteracao.Participantes);
 
-        var receber = await comandosReceber.AtualizarAsync(r.Id, requestReceber, cancellationToken)
+        var receber = (alteracao.EscopoRecorrencia == PreviaAlteracaoRecorrenciaService.EscopoEstaEFuturas
+                ? await comandosReceber.AlterarFuturasAsync(r.Id, requestReceber, cancellationToken)
+                : await comandosReceber.AtualizarAsync(r.Id, requestReceber, cancellationToken))
             ?? throw new InvalidOperationException("Conta a receber não encontrada.");
         return Resultado(receber.Id, lancamento.Tipo, receber.Descricao, receber.ValorLiquido, receber.DataVencimento, receber.StatusNome,
             receber.Rateios.Select(x => new { categoria = x.ContaGerencialDescricao, valor = x.Valor }), receber.Recorrencia,
             receber.Participantes);
+    }
+
+    /// <summary>
+    /// Ocorrência de recorrência: o escopo é obrigatório (a tela pergunta "só esta" ou "esta e as futuras") e a
+    /// confirmação mostra o resumo de alcance calculado no backend — o mesmo da prévia da tela.
+    /// </summary>
+    private async Task<string?> PlanejarEscopoRecorrenciaAsync(
+        PlanoOperacao plano, DadosOperacao dados, LancamentoExistente lancamento, bool ehPagar, bool ignorar,
+        CancellationToken cancellationToken)
+    {
+        var texto = dados.Texto(CampoEscopoRecorrencia);
+        if (!lancamento.EhRecorrente)
+        {
+            if (texto is not null)
+                plano.Pendente(CampoEscopoRecorrencia, "Este lançamento não pertence a uma recorrência; não há escopo de recorrência a escolher.");
+            return null;
+        }
+        if (ignorar)
+            return null;
+        if (texto is null)
+        {
+            plano.Pendente(CampoEscopoRecorrencia,
+                "Este lançamento pertence a uma recorrência. Alterar apenas esta ocorrência (SoEsta) ou esta e todas as futuras em aberto " +
+                "(EstaEFuturas, que também atualiza o modelo da recorrência)?");
+            return null;
+        }
+        if (!EscoposRecorrencia.Contains(texto, StringComparer.OrdinalIgnoreCase))
+        {
+            plano.Pendente(CampoEscopoRecorrencia, "escopoRecorrencia deve ser 'SoEsta' ou 'EstaEFuturas'.");
+            return null;
+        }
+
+        var escopo = PreviaAlteracaoRecorrenciaService.NormalizarEscopo(texto);
+        var previa = ehPagar
+            ? await previaRecorrencia.PreverContaPagarAsync(lancamento.Id, escopo, cancellationToken)
+            : await previaRecorrencia.PreverContaReceberAsync(lancamento.Id, escopo, cancellationToken);
+        plano.Definir(CampoEscopoRecorrencia, "Escopo da recorrência",
+            previa?.Resumo ?? (escopo == PreviaAlteracaoRecorrenciaService.EscopoSoEsta ? "só esta ocorrência" : "esta e as futuras em aberto"),
+            escopo, OrigemValor.Informado);
+        if (previa is { EditadasSobrescritas: > 0 })
+            plano.Avisar($"{previa.EditadasSobrescritas} ocorrência(s) futura(s) editada(s) à mão será(ão) sobrescrita(s): " +
+                string.Join(", ", previa.Itens.Where(i => i.EditadaIndividualmente).Select(i => i.Competencia[5..] + "/" + i.Competencia[..4])) + ".");
+        if (previa is { LiquidadasIgnoradas: > 0 })
+            plano.Avisar($"{previa.LiquidadasIgnoradas} ocorrência(s) já liquidada(s) não muda(m).");
+        return escopo;
     }
 
     private static decimal? ComponenteValor(
@@ -744,7 +813,8 @@ public sealed class AlterarLancamentoOperacao(
         RecorrenciaConfigRequest? Recorrencia,
         string? CodigoPagamento = null,
         IReadOnlyList<ParticipanteContaRequest>? Participantes = null,
-        bool SomenteCategoria = false);
+        bool SomenteCategoria = false,
+        string? EscopoRecorrencia = null);
 
     /// <summary>Nova divisão (vazia = remover) e, quando muda, o novo pagador principal.</summary>
     private sealed record DivisaoAlterada(IReadOnlyList<ParticipanteContaRequest> Participantes, Guid? PrincipalId);

@@ -227,7 +227,7 @@ public sealed class Rodada2ContasPagarTests(CustomWebApplicationFactory factory)
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
         var inicio = new DateOnly(DatasNegocio.Hoje.Year, DatasNegocio.Hoje.Month, 15);
         var criar = await client.PostAsJsonAsync("/api/v1/contas-receber", new
-        {
+        { recebedorId = fixture.MembroId,
             dataEmissao = inicio, pagadorId = fixture.PagadorId, dataVencimento = inicio,
             formaPagamentoId = fixture.FormaPagamentoManualId, valorOriginal = 500m, quantidadeParcelas = 1,
             descricao = "Mensalidade",

@@ -1849,7 +1849,7 @@ Regras de recorrência, horizonte e códigos por competência.
 
 ##### Para que serve
 
-Regras (descrição, valor, tipo, dia, status) e o horizonte da família; códigos de pagamento por mês das recorrências a pagar. Reembolsos recorrentes vêm como itens a receber (`categoria: "ReembolsoRecorrente"`) ligados à despesa de origem (`recorrenciaDespesaId`), com as ocorrências geradas — o mesmo mapa da tela de recorrências. É somente leitura: não grava nada e não pede confirmação.
+Regras (descrição, valor, tipo, dia, status) e o horizonte da família; códigos de pagamento por mês das recorrências a pagar. Reembolsos recorrentes vêm como itens a receber (`categoria: "ReembolsoRecorrente"`) ligados à despesa de origem (`recorrenciaDespesaId`), com as ocorrências geradas — o mesmo mapa da tela de recorrências. O valor, a descrição e o responsável vêm do **modelo** da regra (de onde nascem as próximas ocorrências), não da conta de origem. Verificador de saúde: regras cujo modelo não tem membro responsável (pagador da conta a pagar / recebedor da conta a receber) vêm com `semResponsavel: true` e entram em `alertas`; corrija com `alterar_lancamento` numa ocorrência em aberto, informando o responsável e `escopoRecorrencia: "EstaEFuturas"`. É somente leitura: não grava nada e não pede confirmação.
 
 ##### Quando usar e quando não usar
 
@@ -2001,6 +2001,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `observacao` | string | não | — | — | Nova observação. Envie "-" para limpar. |
 | `codigoPagamento` | string | não | — | — | Só conta a pagar. Código para pagar a conta: Pix copia e cola, chave Pix (CPF, CNPJ, e-mail, telefone ou aleatória) ou linha digitável/código de barras do boleto. O tipo é detectado. Na alteração, null ou "" remove o código. |
 | `atualizarParcelasFuturas` | boolean | não | — | — | Lançamento parcelado: aplicar também às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece). |
+| `escopoRecorrencia` | string | não | `SoEsta`, `EstaEFuturas` | — | Ocorrência de recorrência: 'SoEsta' (só esta ocorrência) ou 'EstaEFuturas' (esta e as futuras em aberto, e o modelo da recorrência para as próximas geradas). Obrigatório quando o lançamento é recorrente (pergunte ao usuário, como a tela). Liquidadas nunca mudam; futuras editadas à mão são sobrescritas (o resumo avisa). |
 | `propagarParaVinculada` | boolean | não | — | não | Conta com vinculada (reembolso): levar descrição, vencimento e valores para a conta vinculada, na mesma transação. Padrão: não. |
 | `divisaoEntrePagadores` | array | não | — | — | Nova divisão da conta única entre participantes (2 ou mais; substitui a divisão atual, incluindo/removendo pessoas). Sem valor/percentual em nenhuma parte, divide igualmente; com valor, a soma fecha o valor líquido (o novo, se valor/desconto/juros/multa também mudarem); com percentual, a soma é 100. Se o pagador principal atual não estiver na lista, o principal passa a ser o 'pagador' informado (se estiver na lista) ou o primeiro da lista. Em conta recorrente/parcelada vale também para as ocorrências/parcelas futuras em aberto. |
 | `divisaoEntrePagadores[].pagador` | string | sim | — | — | Pessoa participante desta cota (membro da família na conta a pagar; pagador na conta a receber). Aceita o nome (como o usuário falou) ou o ID. |
@@ -2027,7 +2028,15 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - `numeroDocumento` e `observacao`: `"-"` limpa. `codigoPagamento`: `""` remove (só conta a pagar).
 - Parcelado: `atualizarParcelasFuturas: true` aplica às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece).
 - `propagarParaVinculada: true` leva descrição, vencimento e valores à conta vinculada (reembolso) na mesma transação.
-- Recorrência: `recorrente: true` (+ dia/tipo/data fim) cria a regra para um lançamento que ainda não tem; se já tem, use `gerenciar_recorrencia`.
+- Recorrência: `recorrente: true` (+ dia/tipo/data fim) cria a regra para um lançamento que ainda não tem; se já tem, use `gerenciar_recorrencia`. A recorrência exige membro responsável (pagador na conta a pagar, recebedor na conta a receber).
+
+##### Ocorrência de recorrência: escopo
+
+- Igual à tela ("apenas esta ou esta e todas as futuras?"): editar uma ocorrência de recorrência exige `escopoRecorrencia`. Sem ele a resposta volta `incompleto` pedindo o escopo — pergunte ao usuário.
+- `SoEsta`: muda só esta ocorrência; as futuras e o modelo da recorrência ficam como estão.
+- `EstaEFuturas`: muda esta e as futuras em aberto **e o modelo da recorrência** (valor, pagador/divisão, categoria, forma de pagamento, dia). As próximas ocorrências geradas pelo horizonte já nascem com os valores novos. Vale para conta a pagar e a receber.
+- O resumo da confirmação traz o alcance calculado no backend (o mesmo de `GET /contas-pagar|contas-receber/{id}/alterar-futuras/previa`): quantas contas mudam, de quais meses, quantas liquidadas ficam intocadas e quais futuras editadas à mão serão sobrescritas (aviso).
+- Não corrija uma recorrência editando as ocorrências futuras em lote: o modelo ficaria com o valor antigo e as próximas ocorrências nasceriam erradas de novo.
 
 ##### Divisão da conta única
 
@@ -2096,6 +2105,11 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 { "id": "<ID da conta>", "tipo": "pagar", "codigoPagamento": "" }
 ```
 
+###### Corrigir valor e responsável desta e das próximas ocorrências (e do modelo)
+```json
+{ "id": "<ID da ocorrência de janeiro>", "valor": 869.22, "pagador": "Ana", "escopoRecorrencia": "EstaEFuturas" }
+```
+
 ###### Lote: corrigir dois valores
 ```json
 { "itens": [ { "id": "<ID 1>", "valor": 99.90 }, { "id": "<ID 2>", "valor": 59.90 } ], "atomico": true }
@@ -2112,6 +2126,8 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - Mandar `modoDivisao` na alteração → campo não existe aqui; a divisão na alteração é sempre da conta única.
 - `dataVencimento` em compra no cartão → altere `dataCompra` ou o cartão.
 - `recorrente: true` num lançamento que já tem regra → `gerenciar_recorrencia`.
+- Ocorrência de recorrência sem `escopoRecorrencia` → pergunte "só esta" (`SoEsta`) ou "esta e as futuras" (`EstaEFuturas`).
+- Editar as futuras uma a uma para corrigir uma recorrência → use uma única alteração com `EstaEFuturas`.
 
 ##### Sequência de chamadas
 

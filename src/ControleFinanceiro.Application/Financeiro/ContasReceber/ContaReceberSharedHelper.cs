@@ -253,11 +253,27 @@ public sealed class ContaReceberSharedHelper(IAppDbContext dbContext, ILookupCac
     internal static DateOnly? ResolveDataFimRecorrencia(RecorrenciaConfigRequest recorrencia) =>
         RecorrenciaContaConfiguracao.DataFim(recorrencia);
 
-    internal static RegraRecorrencia CriarRegraRecorrencia(CriarContaReceberRequest request, RecorrenciaConfigRequest recorrencia) =>
-        BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
+    internal static RegraRecorrencia CriarRegraRecorrencia(CriarContaReceberRequest request, RecorrenciaConfigRequest recorrencia)
+    {
+        GarantirResponsavelRecorrencia(request.RecebedorId);
+        return BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
+    }
 
-    internal static RegraRecorrencia CriarRegraRecorrencia(AtualizarContaReceberRequest request, RecorrenciaConfigRequest recorrencia) =>
-        BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
+    internal static RegraRecorrencia CriarRegraRecorrencia(AtualizarContaReceberRequest request, RecorrenciaConfigRequest recorrencia)
+    {
+        GarantirResponsavelRecorrencia(request.RecebedorId);
+        return BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
+    }
+
+    internal const string MensagemRecorrenciaSemResponsavel =
+        "Recorrência precisa de um membro responsável (recebedor): sem ele as próximas ocorrências nascem sem responsável.";
+
+    /// <summary>Recorrência a receber não nasce (nem tem o modelo regravado) sem membro responsável.</summary>
+    internal static void GarantirResponsavelRecorrencia(Guid? recebedorId)
+    {
+        if (recebedorId is null || recebedorId == Guid.Empty)
+            throw ValidationExceptionFactory.Create("RecebedorId", MensagemRecorrenciaSemResponsavel);
+    }
 
     private static RegraRecorrencia BuildRegraRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest recorrencia, string templateJson) =>
         RecorrenciaContaConfiguracao.CriarRegra(TipoLancamentoRecorrencia.ContaReceber, dataEmissao, recorrencia, templateJson);

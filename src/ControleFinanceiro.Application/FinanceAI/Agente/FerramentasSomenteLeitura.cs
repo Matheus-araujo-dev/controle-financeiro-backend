@@ -50,6 +50,7 @@ public static class FerramentasSomenteLeitura
         "listar_categorias",
         "listar_contas_bancarias",
         "listar_itens_pendentes_conciliacao",
+        "previa_reembolso_item_fatura",
         "listar_pessoas",
         "listar_lixeira",
         "listar_recorrencias",

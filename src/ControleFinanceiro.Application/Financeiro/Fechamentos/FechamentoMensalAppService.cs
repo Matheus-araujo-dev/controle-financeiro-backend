@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Dashboard;
 using System.Globalization;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Financeiro.Faturas;
@@ -99,8 +100,10 @@ public sealed class FechamentoMensalAppService(IAppDbContext db, ICurrentUser cu
         var pendentesPagar = despesas.Where(x => x.StatusContaId == StatusConta.PendenteId || x.StatusContaId == StatusConta.ParcialId || x.StatusContaId == StatusConta.EmFaturaId);
         var pendentesReceber = contasReceber.Where(x => x.StatusContaId == StatusConta.PendenteId || x.StatusContaId == StatusConta.ParcialId);
 
-        var totalDespesas = await despesas.SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m;
-        var totalReceitas = await contasReceber.SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m;
+        // Resultado do mês pela regra única (inclui Futuro do mês, igual widget/relatório/MCP).
+        var totais = await ResultadoMes.TotaisAsync(db, inicio, fim, ct);
+        var totalDespesas = totais.Despesas;
+        var totalReceitas = totais.Receitas;
         var totalPendente = (await pendentesPagar.SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m)
             + (await pendentesReceber.SumAsync(x => (decimal?)x.ValorLiquido, ct) ?? 0m);
         // R2-BE-11: mesma base dos pendentes (sem a conta consolidada da fatura): a fatura vencida já

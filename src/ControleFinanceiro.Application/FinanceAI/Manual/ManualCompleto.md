@@ -143,7 +143,7 @@ Mesma estrutura da conta a pagar, com os papéis invertidos: `PagadorId` (obriga
 | **Conta gerencial / categoria** (`ContaGerencial`) | `Codigo`, `Descricao`, `Tipo` (`Receita`/`Despesa`), `ContaPaiId`, `MembroPadraoId`, `Ativo`, `EhPadraoRecebimentoFaturaCartao` (só receita), `ContaGerencialContrariaId` (conta usada no reembolso), ícone e cor | não pode ser pai nem contrária de si mesma; só filhas recebem rateio |
 | **Conta bancária** (`ContaBancaria`) | `Nome`, `Banco` (obrigatórios), `Agencia`, `NumeroConta`, `TipoConta`, `SaldoInicial`, `DataSaldoInicial`, `LimiteCartoesCompartilhado`, `Ativo`, ícone e cor, `ResponsavelPessoaId` (opcional: pessoa da família responsável pela conta; a resposta traz também `responsavelNome`) | só administrador altera o saldo inicial pelo MCP; o responsável precisa ser pessoa da família não arquivada |
 | **Cartão** (`Cartao`) | `Nome`, `Bandeira`, `NumeroFinal` (exatamente 4 dígitos), `DiaFechamentoFatura`, `DiaVencimentoFatura` (1–31), `ContaBancariaPagamentoPadraoId`, `LimiteCredito`, `Ativo`, ícone/cor, `RecebedorPadraoFaturaId`, `FormaPagamentoPadraoFaturaId`, `PagadorPadraoId` | com recebedor e forma padrão da fatura, fechar a fatura cria a conta a pagar consolidada |
-| **Forma de pagamento** (`FormaPagamento`) | `Nome`, `Tipo` (`Dinheiro`, `Pix`, `Boleto`, `Transferencia`, `Debito`, `Credito`, `Outro`), `EhCartao`, `BaixarAutomaticamente`, `Ativo` | com baixa automática o lançamento nasce pago |
+| **Forma de pagamento** (`FormaPagamento`) | `Nome`, `Tipo` (`Dinheiro`, `Pix`, `Boleto`, `Transferencia`, `Debito`, `Credito`, `Outro`), `EhCartao` (derivado pelo servidor: sempre verdadeiro para `Credito` e falso para `Dinheiro`, `Pix`, `Boleto`, `Transferencia` e `Outro`, qualquer que seja o valor enviado; `Debito` mantém o informado, pois débito automático em conta não é cartão; só forma de cartão abre fatura), `BaixarAutomaticamente`, `Ativo` | com baixa automática o lançamento nasce pago |
 
 ### Recorrência (`RegraRecorrencia`)
 
@@ -226,6 +226,7 @@ Transições:
 - **Obrigatórios**: descrição, recebedor (pagar) / pagador (receber), forma de pagamento, valor. Valor líquido > 0.
 - **Datas**: `data` = emissão/compra (padrão hoje). Data futura vira emissão hoje e vencimento na data informada (aviso no resumo). `vencimento` padrão = a própria data.
 - **Pessoa inativa/arquivada** não pode ser usada em lançamentos ("A pessoa 'X' está inativa…"): reative ou escolha outra.
+- **Listagem igual em todos os canais**: `GET /contas-pagar` / `GET /contas-receber` (tela) e `buscar_contas_a_pagar` / `buscar_contas_a_receber` (MCP) usam a mesma consulta do backend (`ContaPagarQueryService`/`ContaReceberQueryService`): mesmos filtros (inclusive `recebedorNome`/`pagadorNome`, `formaPagamentoNome`, `cartaoIds`/`cartaoNome`, `contaGerencialIds`/`contaGerencialNome` e `ehParcelado`), status efetivo (pendente vencida aparece como Vencida), compra de cartão só com o status EM_FATURA, ordenação e totais do `summary`. Filtros de texto não diferenciam maiúsculas. Sem filtros, tela e MCP usam o mesmo padrão: todos os vencimentos, status Pendente+Vencida. Filtros multi-ID (`pessoaIds`, `responsavelIds`, `formaPagamentoIds`), ordenação, cards do resumo (pendente, vencido, vence hoje, liquidado), `valorPago`/saldo das parciais, `contaVinculadaId` (reembolso) e participantes vêm do mesmo serviço.
 - **Pessoa nova pelo nome**: um recebedor (despesa) ou pagador (receita) que não existe é criado como **avulsa** (reaproveita pessoa ativa de mesmo nome normalizado — sem diferença de maiúsculas, acentos e espaços — primeiro cadastrada, depois avulsa). Nas operações guiadas, nome parecido gera pergunta; confirme que é novo com `cadastrarRecebedor: true` / `cadastrarPagador: true`. Ao criar uma recorrência, as avulsas envolvidas são promovidas a cadastradas.
 - **Responsável padrão** (despesa sem `pagador`): membro padrão da categoria, depois o histórico do fornecedor e, com um único membro na família, ele.
 - **Categoria padrão**: a do fornecedor (despesa) / do pagador (receita), depois a do histórico.
@@ -303,7 +304,8 @@ Transições:
 - **Total da fatura**: soma do líquido dos itens (compras e estornos negativos) = `ValorConferido`; com documento importado, o `ValorTotal` é o total do documento (`ValorDocumento`). Fatura paga nunca muda de valor.
 - **Conta consolidada da fatura**: criada ao fechar (cartão com recebedor e forma padrão) ou ao aprovar importação; acompanha o total enquanto não paga; reabrir cancela; nunca é item da fatura; não entra nos totais do fechamento mensal.
 - **Remover da fatura** (`POST /contas-pagar/{id}/remover-da-fatura`): recusado se algum reembolso das parcelas já foi recebido; remover parcelas do meio apaga só os reembolsos e anexos delas; compra recorrente removida fica cancelada.
-- Ações da fatura: pagar, fechar, estornar (pagamento) e reabrir (`/api/v1/faturas/{id}/…` ou `gerenciar_fatura`). Listar itens: `GET /faturas/{id}/itens` (cada item traz `gerouReembolso`, `reembolsoContaReceberIds` — contas a receber ativas do reembolso gerado pelo item — e `reembolsoContaReceberId`, a primeira delas; na tela é a coluna **Gerou reembolso**, com link para o reembolso). MCP: `buscar_faturas_cartao` com `incluirLancamentos: true` traz `gerouReembolso` e `reembolsoContaReceberIds` em cada compra.
+- Ações da fatura: pagar, fechar, estornar (pagamento) e reabrir (`/api/v1/faturas/{id}/…` ou `gerenciar_fatura`). Listar itens: `GET /faturas/{id}/itens` (cada item traz `gerouReembolso`, `reembolsoContaReceberIds` — contas a receber ativas do reembolso gerado pelo item — e `reembolsoContaReceberId`, a primeira delas; na tela é a coluna **Gerou reembolso**, com link para o reembolso). MCP: `buscar_faturas_cartao` com `incluirLancamentos: true` traz `gerouReembolso`, `reembolsoContaReceberIds` e `ehRecorrente` em cada compra.
+- **Filtros dos itens da fatura** (painel de filtros da tela de detalhe da fatura, no mesmo padrão das demais listas): descrição (contém, sem diferenciar maiúsculas/acentos), recebedor, pagador, intervalo de data da compra, intervalo de valor, gerou reembolso (sim/não), parcelado (sim/não) e recorrente (sim/não). API: `GET /faturas/{id}/itens` com `descricao`, `recebedorIds`, `pagadorIds`, `dataInicial`, `dataFinal`, `valorMinimo`, `valorMaximo`, `gerouReembolso`, `parcelado`, `ehRecorrente`; cada item traz `ehRecorrente` (na tela, coluna/selo **Recorrente**). MCP: `buscar_faturas_cartao` com `incluirLancamentos: true` aceita `descricao`, `recebedorIds`, `pagadorIds`, `dataInicial`, `dataFinal`, `valorMinimo`, `valorMaximo`, `gerouReembolso`, `parcelado` e `recorrente`.
 
 ### Importação de fatura (PDF, CSV, OFX) e revisão
 
@@ -311,23 +313,23 @@ Transições:
 2. **Processamento em segundo plano** (`ImportacaoFaturaWorker`): etapas `fila`, `leitura`, `deteccao`, `sugestoes`, `concluida`; até 2 simultâneos, 3 tentativas; envio parado volta à fila após 10 min sem sinal.
 3. **Detecção**: cartão pelo `cartaoId`, pelos 4 dígitos finais lidos ou pelo único cartão ativo; vencimento do arquivo ou calculado pelos dias do cartão; fatura localizada por cartão + competência (criada se não existe).
 4. **Falta algo**: `aguardandoCartao` (com candidatos) ou `aguardandoSenha` (`PDF_SENHA_OBRIGATORIA`/`PDF_SENHA_INVALIDA`) → `POST …/importacoes/{id}/retomar` com `cartaoId` ou `senha` (senha até 128 caracteres, só em memória por até 30 min). Parado > 24 h expira. `POST …/{id}/cancelar` encerra antes da revisão.
-5. **Revisão** (`/faturas/{faturaId}/conciliacoes/{id}`): obrigatória; nunca cria contas sozinha. Cada linha é **vinculada** a uma conta existente, **criada** ou **ignorada**; lote de até 100 itens por chamada (`…/itens/lote`), rascunhos por usuário (`…/rascunhos`), sugestões sob demanda (`…/sugerir`), prévia de reembolso (`…/itens/{itemId}/previa-reembolso`).
+5. **Revisão** (`/faturas/{faturaId}/conciliacoes/{id}`): obrigatória; nunca cria contas sozinha. Cada linha é **vinculada** a uma conta existente, **criada** ou **ignorada**; confirmação numa operação só (`POST …/revisao`, sem limite de itens: o servidor divide em blocos; usada pela tela e pelo MCP `processar_revisao_fatura`), lote de até 100 itens por chamada (`…/itens/lote`), rascunhos por usuário (`…/rascunhos`), sugestões sob demanda (`…/sugerir`), prévia de reembolso (`…/itens/{itemId}/previa-reembolso`; MCP `previa_reembolso_item_fatura`).
 - **Preenchimento automático**: `memoria` (decisões confirmadas do estabelecimento, todos os cartões da família, a do mesmo cartão primeiro) e `historico` (contas anteriores do estabelecimento); sem elas, `sugestao` `cadastro` (nome casa com recebedor) ou `ia` (modelo de linguagem, até 8 s no envio; confiança < 0,5 descartada).
 - **Pagador sugerido**: memória → membro padrão da categoria → sugestão → pagador padrão do cartão ou único pagador ativo.
 - **DE-PARA** com contas já lançadas: mesmo cartão e vencimento, sinal/parcela compatíveis, diferença ≤ R$ 0,05, datas em até 3 dias; pré-seleção só com estabelecimento coincidente ou data idêntica; parcela divergente exige `aceitarParcelaDivergente`.
-- **Leitura parcial**: diferença entre total do documento e soma lida → `leituraParcial: true` e `diferencaLeitura`; vincular/criar exige aceite (`aceitarLeituraParcial` ou `POST …/aceitar-leitura-parcial`). No OCR (Bradesco aberto) e PDF genérico, divergência impede a importação.
+- **Leitura parcial**: diferença entre total do documento e soma lida → `leituraParcial: true` e `diferencaLeitura`; vincular/criar exige aceite (`aceitarLeituraParcial` ou `POST …/aceitar-leitura-parcial`). Em `POST …/revisao` (tela e MCP) o servidor recusa a confirmação inteira sem o aceite. No OCR (Bradesco aberto) e PDF genérico, divergência impede a importação.
 - **Layouts**: CSV (`;`, `,`, tab; UTF-8/Windows-1252), OFX, Bradesco mensal (texto), Bradesco aberto (imagem/OCR Tesseract), Nubank, Mercado Pago, BMG. Pagamentos e saldo anterior entram só na conferência do total; estornos ficam negativos.
 - Reenvio do mesmo arquivo (ou dos mesmos lançamentos) reabre a sessão existente (idempotente). Repetir a confirmação não duplica parcelas.
-- MCP: `importar_fatura_cartao` (prévia, leitura), `confirmar_importacao_fatura` (grava, admin), `iniciar_conciliacao_fatura` + `listar_itens_pendentes_conciliacao` + `vincular_item_conciliacao`/`criar_item_conciliacao`/`ignorar_item_conciliacao`. Duplicatas prováveis voltam em `possivelmenteDuplicadas` e só entram com `importarMesmoSeDuplicata`.
+- MCP: `importar_fatura_cartao` (prévia, leitura), `confirmar_importacao_fatura` (grava, admin), `iniciar_conciliacao_fatura` + `listar_itens_pendentes_conciliacao` + `vincular_item_conciliacao`/`criar_item_conciliacao`/`ignorar_item_conciliacao` (ou vários de uma vez com `processar_revisao_fatura`; prévia de reembolso com `previa_reembolso_item_fatura`). Fatura paga: `gerenciar_fatura` com `acao: estornar` usa o mesmo `FaturaCartaoAppService.EstornarAsync` do `POST /faturas/{id}/estornar`. Duplicatas prováveis voltam em `possivelmenteDuplicadas` e só entram com `importarMesmoSeDuplicata`.
 
 ### Extrato e conciliação bancária
 
-- **Extrato/movimentações**: `GET /api/v1/movimentacoes` (filtros por conta, período, tipo, `responsavelIds`…) e `buscar_movimentacoes`/`buscar_saldo_atual`. Cada item traz `responsavelId`/`responsavelNome` (pagador da conta a pagar, recebedor da conta a receber) e `transferenciaId`. Em **transferência**, o responsável é calculado pela conta bancária: perna de **saída** → responsável da conta de **origem**; perna de **entrada** → responsável da conta de **destino** (vale também para transferências antigas, pois é lido da conta no momento da consulta). O filtro `responsavelIds` e a ordenação por `responsavelNome` usam a mesma regra. A tela do extrato agrupa por **conta bancária** e, dentro dela, por **dia**; o filtro **Tipo** tem só Entrada e Saída. MCP: `buscar_movimentacoes` traz `conta`, `responsavelId`/`responsavel` e `transferenciaId` em cada item, filtra por `responsavelId` (mesma regra) e, com `movimentacaoId`, devolve o detalhe da tela (contas de origem e destino da transferência, a outra perna e `podeEditar`); `listar_contas_bancarias` mostra o responsável de cada conta. O saldo atual de uma conta considera o saldo inicial e as movimentações **realizadas até hoje** (movimentação com data futura ainda não entra).
+- **Extrato/movimentações**: `GET /api/v1/movimentacoes` (filtros por conta, período, tipo, `responsavelIds`…) e `buscar_movimentacoes`/`buscar_saldo_atual`. Cada item traz `responsavelId`/`responsavelNome` (pagador da conta a pagar, recebedor da conta a receber) e `transferenciaId`. Em **transferência**, o responsável é calculado pela conta bancária: perna de **saída** → responsável da conta de **origem**; perna de **entrada** → responsável da conta de **destino** (vale também para transferências antigas, pois é lido da conta no momento da consulta). O filtro `responsavelIds` e a ordenação por `responsavelNome` usam a mesma regra. A tela do extrato agrupa por **conta bancária** e, dentro dela, por **dia**; o filtro **Tipo** tem só Entrada e Saída. MCP: `buscar_movimentacoes` traz `conta`, `responsavelId`/`responsavel` e `transferenciaId` em cada item, filtra por `responsavelId` (mesma regra) e, com `movimentacaoId`, devolve o detalhe da tela (contas de origem e destino da transferência, a outra perna e `podeEditar`); `listar_contas_bancarias` mostra o responsável de cada conta. Os totais de `buscar_movimentacoes` são os do extrato (`summary`): entradas e saídas sem transferências entre contas; o saldo por conta (`porContaBancaria`) inclui as transferências. `buscar_movimentacoes` aceita os filtros da tela (`contaBancariaIds`, `pessoaIds`, `responsavelIds`, `statusCodigo`, `natureza`, `ordenarPor`/`direcao`) e traz a origem (`contaPagarId`/`contaReceberId`/`faturaCartaoId`) e a natureza. O total do XLSX do extrato segue o card Saldo Líquido (sem transferências). `listar_contas_bancarias` usa a mesma listagem da tela (mesmos filtros, campos e resumo). Conciliação bancária só em **conta ativa** (tela, API e MCP). O saldo atual de uma conta considera o saldo inicial e as movimentações **realizadas até hoje** (movimentação com data futura ainda não entra).
 - **Conciliação bancária**: `POST /api/v1/conciliacoes` com arquivo OFX ou CSV (até 5 MB, até 5.000 linhas) para uma conta bancária. Cada item do extrato é conciliado com uma movimentação existente (da mesma conta, não cancelada e ainda não vinculada a outro item), ignorado, ou vira lançamento (`…/itens/{itemId}/criar-lancamento`: cria a conta já liquidada na conta do extrato e conciliada). Lista paginada em `GET /conciliacoes/paginado`. MCP: `iniciar_conciliacao_bancaria`, `buscar_conciliacoes_bancarias`, `gerenciar_item_conciliacao_bancaria`.
 
 ### Transferências
 
-- Entre duas contas bancárias **diferentes** e **ativas**, valor > 0. Gera saída na origem e entrada no destino. Cancelar (`POST /transferencias/{id}/cancelar` ou `DELETE`) cancela as movimentações; transferência já cancelada não cancela de novo. MCP: `criar_transferencia`, `editar_transferencia`, `buscar_transferencias`.
+- Entre duas contas bancárias **diferentes** e **ativas**, valor > 0. Gera saída na origem e entrada no destino. Cancelar (`POST /transferencias/{id}/cancelar` ou `DELETE`) cancela as movimentações; transferência já cancelada não cancela de novo. MCP: `criar_transferencia`, `editar_transferencia`, `buscar_transferencias`. **Criar e cancelar** seguem as guardas da edição: mês fechado recusa criar ou cancelar ("O mês AAAA-MM está fechado…") e transferência **conciliada** com o extrato não é cancelada (desfaça a conciliação antes); vale para tela, API e MCP. A listagem (`GET /transferencias`, com `contaBancariaId` = origem ou destino, `search` na descrição e `totalTransferido` do filtro inteiro sem as canceladas) é a mesma do `buscar_transferencias`.
 - **Edição** (`PUT /api/v1/movimentacoes/{id}/transferencia`, aceita o ID da saída ou da entrada; MCP `editar_transferencia`, que também aceita o ID da transferência): muda data, valor, conta de origem, conta de destino e observação/descrição; as duas movimentações e a transferência mudam juntas (o histórico fica na auditoria da transferência). Regras: só movimentação de **transferência** (movimentação de conta a pagar/receber, fatura ou compra no cartão → "Movimentações vinculadas a contas/faturas não podem ser editadas; use o estorno."); transferência **cancelada** não é editada; transferência **conciliada** com item de extrato não é editada (desfaça a conciliação antes); o mês da data **antiga** e o da data **nova** precisam estar abertos; origem ≠ destino, valor > 0, contas existentes na família; conta nova precisa estar ativa (a conta que já era da transferência pode continuar mesmo inativa). O detalhe `GET /movimentacoes/{id}` traz `transferenciaId` e `podeEditar` (true quando a edição é permitida).
 - **Vínculo entre as pernas**: o detalhe `GET /movimentacoes/{id}` de uma transferência traz `contaBancariaOrigemId`/`contaBancariaOrigemNome`, `contaBancariaDestinoId`/`contaBancariaDestinoNome` e a outra perna em `movimentacaoVinculadaId` (com `movimentacaoVinculadaTipo` e `movimentacaoVinculadaContaBancariaNome`), além de `responsavelId`/`responsavelNome` (saída → responsável da conta de origem; entrada → da conta de destino). Fora de transferência esses campos de vínculo vêm `null`.
 - **Responsável da conta bancária**: `responsavelPessoaId` em `POST`/`PUT /api/v1/contas-bancarias` (null limpa); lista e detalhe trazem `responsavelPessoaId` e `responsavelNome`. As pessoas elegíveis são as pessoas da família não arquivadas (`GET /api/v1/pessoas?ativo=true`; não há marcação específica de "membro"). MCP: `gerenciar_conta_bancaria` com `responsavelPessoaId` ou `responsavelNome`.
@@ -377,6 +379,7 @@ Transições:
 
 - Plano de contas hierárquico com código (ex.: `2.04.01 Veículo > Manutenção`); seed do plano padrão em `POST /api/v1/contas-gerenciais/seed-plano-inicial` ou `POST /familias/minha/seed-contas-gerenciais`.
 - `MembroPadraoId` define o responsável padrão das despesas da categoria; `ContaGerencialContrariaId` é a categoria usada no reembolso; `EhPadraoRecebimentoFaturaCartao` (só receita).
+- **Ativar/inativar cadastros**: `PATCH /{recurso}/{id}/ativar` e `/inativar` para `pessoas`, `cartoes`, `contas-bancarias`, `formas-pagamento` e `contas-gerenciais`. Usam o mesmo serviço do MCP (`gerenciar_cartao`, `gerenciar_conta_bancaria`, `gerenciar_forma_pagamento`, `gerenciar_categoria` com `ativo`), com as mesmas validações.
 - Excluir categoria (lixeira) só sem uso; com vínculo, arquive. Lote: `POST /contas-gerenciais/lote` (criar, editar, excluir, arquivar, ativar).
 - **Orçamento/limites**: meta mensal por categoria de despesa (`PUT /api/v1/orcamentos/metas`, `DELETE /orcamentos/metas/{id}`, `GET /orcamentos?competencia=aaaa-MM`). O alerta "Limite de categoria" dispara quando a categoria atinge 90% ou estoura (100%) a meta do mês.
 
@@ -412,6 +415,19 @@ Tipos (cada usuário escolhe, por tipo: ativo, canais **push**, **e-mail** e **t
 - `GET /api/v1/auditoria` (só administrador; filtros período, autor, origem, tipo, ação; paginado), `GET /auditoria/opcoes`, `GET /auditoria/{tipo}/{id}` (lista completa, até 500) e `GET /auditoria/{tipo}/{id}/paginado?page=&pageSize=` (paginado, padrão 10, com total); histórico de uma conta em `…/{id}/historico` (qualquer membro). MCP: `buscar_historico` (qualquer membro) e `buscar_auditoria` (admin).
 - Entidades com histórico: conta a pagar, conta a receber, transferência, pessoa, categoria, recorrência, fatura, cartão, conta bancária, forma de pagamento.
 - Retenção: 365 dias.
+
+### Resultado do mês (receitas × despesas)
+
+Regra única, usada por todas as consultas de resultado do mês: tela/widget **Receitas vs Despesas**, fechamento mensal (totais), insights da IA, `buscar_metas_orcamento` (gasto real sem a conta da fatura), `buscar_dashboard` (`comparativo_mensal`, `fluxo_caixa` e `resultado_mes_composicao`), `gerar_relatorio` e `comparar_meses`. Nenhuma delas soma de outro jeito.
+
+- **Data**: entra pela **data de vencimento** da conta (a mesma base dos cards a pagar/a receber e de `buscar_resumo_mensal`). A data de emissão não conta: conta emitida em dezembro que vence em janeiro é de janeiro.
+- **Status**: canceladas ficam fora. Liquidadas, parciais, pendentes, vencidas, futuras e em fatura entram pelo **valor líquido** (parcial entra inteira, não só o que já foi pago).
+- **Cartão**: cada compra/parcela (item da fatura) entra **uma vez**, no mês do seu vencimento. A conta consolidada da fatura é só o instrumento de pagamento e não entra; **pagar a fatura não é despesa nova**.
+- **Transferência entre contas** não é receita nem despesa (não é conta a pagar/receber).
+- **Reembolso** segue a mesma regra dos dois lados: a despesa de origem é despesa e a conta a receber do reembolso é receita, cada uma no mês do seu vencimento.
+- **Tela**: o widget Receitas vs Despesas do dashboard lê `GET /api/v1/dashboard/resultado-mes?competencia=AAAA-MM`. Os gráficos por categoria ("Despesas por categoria") continuam agrupando rateios pela data de emissão e não são o resultado do mês.
+- **Composição**: clicar no total de receitas ou despesas do widget abre a lista de lançamentos que o compõem (`GET /api/v1/dashboard/resultado-mes/composicao`, no MCP `buscar_dashboard` com `consulta: "resultado_mes_composicao"`); a soma da lista é exatamente o total exibido.
+- No `gerar_relatorio`, contas sem rateio de categoria aparecem como "Sem categoria" para que a soma por categoria feche com o total.
 
 ### Fechamento mensal
 
@@ -531,7 +547,7 @@ Atalhos: `N` abre o lançamento rápido; `Ctrl/⌘+Enter` salva; `/` vai para a 
 - **Pagar a fatura**: `buscar_faturas_cartao` → `gerenciar_fatura {acao: "pagar", …}` (admin).
 - **Reembolso parcelado**: `criar_reembolso` (admin) sobre a compra parcelada com parcelamento igual → parcelas futuras `Futuro`.
 - **Reembolso de despesa recorrente**: `criar_reembolso` sobre uma ocorrência → reembolso recorrente (toda a recorrência; `aplicarNaRecorrencia: false` para só esta). Reembolso avulso que deveria ser recorrente: `gerenciar_reembolso_recorrente {acao: "aplicar_na_recorrencia", grupoReembolsoId}`. Mudar valor/pessoas/dia: `gerenciar_reembolso_recorrente {acao: "editar", contaReceberId, escopo: "SoEsta" | "EstaEFuturas", …}`. Ver o mapa: `listar_recorrencias` devolve o reembolso recorrente como item `Receber` com `categoria: "ReembolsoRecorrente"`, `grupoReembolsoId`, `recorrenciaDespesaId`, `proximaContaEmAbertoId` e `ocorrencias` (mesmo que a tela); a despesa traz `reembolsoRecorrente`.
-- **Importar fatura**: `iniciar_conciliacao_fatura {arquivoBase64, nomeArquivo}` → `listar_itens_pendentes_conciliacao` → `vincular_item_conciliacao`/`criar_item_conciliacao`/`ignorar_item_conciliacao`; ou `importar_fatura_cartao` (prévia) → `confirmar_importacao_fatura`.
+- **Importar fatura**: `iniciar_conciliacao_fatura {arquivoBase64, nomeArquivo}` → `listar_itens_pendentes_conciliacao` → `vincular_item_conciliacao`/`criar_item_conciliacao`/`ignorar_item_conciliacao` (ou `processar_revisao_fatura` para vários); ou `importar_fatura_cartao` (prévia) → `confirmar_importacao_fatura`.
 - **Vários lançamentos**: `criar_lancamento {itens: [...], atomico: false}` → uma prévia, um código.
 - **Limpar engano**: `excluir_lancamento` (lixeira) ou `cancelar_lancamento` (histórico); `listar_lixeira` → `restaurar_da_lixeira`.
 
@@ -549,7 +565,7 @@ Base `/api/v1`. Autenticação por JWT (tela) ou API key (`X-Api-Key` / `Authori
 | Recorrências | `GET/PUT recorrencias/configuracao`, `GET recorrencias`, `GET recorrencias/{id}`, `POST {id}/pausar`, `POST {id}/retomar`, `POST {id}/encerrar`, `POST recorrencias/gerar-ocorrencias`, `GET/PUT {id}/codigos-pagamento`, `DELETE recorrencias/{id}`, `POST recorrencias/lote` |
 | Faturas | `GET faturas`, `GET faturas/{id}`, `GET faturas/{id}/itens`, `POST faturas/{id}/pagar`, `/fechar`, `/estornar`, `/reabrir` |
 | Importação de fatura | `POST faturas/importacoes`, `GET faturas/importacoes/{id}`, `POST …/{id}/retomar`, `POST …/{id}/cancelar` |
-| Revisão de fatura | `GET faturas/{faturaId}/conciliacoes`, `GET …/{id}`, `POST …/{id}/itens/{itemId}/vincular`, `/criar`, `/ignorar`, `/previa-reembolso`, `PUT …/{id}/itens/{itemId}/rascunho`, `POST …/{id}/itens/lote`, `PUT …/{id}/rascunhos`, `POST …/{id}/aceitar-leitura-parcial`, `POST …/{id}/sugerir` |
+| Revisão de fatura | `GET faturas/{faturaId}/conciliacoes`, `GET …/{id}`, `POST …/{id}/itens/{itemId}/vincular`, `/criar`, `/ignorar`, `/previa-reembolso`, `PUT …/{id}/itens/{itemId}/rascunho`, `POST …/{id}/revisao`, `POST …/{id}/itens/lote`, `PUT …/{id}/rascunhos`, `POST …/{id}/aceitar-leitura-parcial`, `POST …/{id}/sugerir` |
 | Conciliação bancária | `POST conciliacoes`, `GET conciliacoes`, `GET conciliacoes/paginado`, `GET conciliacoes/{id}`, `POST|PATCH …/itens/{itemId}/conciliar`, `POST …/itens/{itemId}/criar-lancamento`, `POST|PATCH …/itens/{itemId}/ignorar` |
 | Movimentações (extrato) | `GET movimentacoes`, `GET movimentacoes/{id}`, `PUT movimentacoes/{id}/transferencia` (editar transferência) |
 | Transferências | `GET transferencias`, `GET transferencias/{id}`, `POST transferencias`, `POST transferencias/{id}/cancelar` (ou `DELETE`) |
@@ -601,7 +617,7 @@ Gerado automaticamente das ferramentas registradas: para cada uma, o resumo, a t
 
 <!-- INICIO_CATALOGO_GERADO (não edite à mão: CF_UPDATE_MANUAL=1 regrava) -->
 
-Total: 82 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
+Total: 84 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
 
 ### Começo e referência
 
@@ -938,9 +954,9 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `mes` | integer | não | — | mês atual | Mês (1-12); padrão: mês atual |
-| `ano` | integer | não | — | ano atual | Ano (ex: 2026); padrão: ano atual |
-| `status` | string | não | — | — | Filtrar por status: pendente, vencida, parcial, liquidada, em_fatura, futuro, cancelada (opcional) |
+| `mes` | integer | não | — | da tela | Mês (1-12) de vencimento; sem mes/ano/vencimentoDe, lista todos os vencimentos (padrão da tela) |
+| `ano` | integer | não | — | — | Ano (ex: 2026); com mes |
+| `status` | string | não | — | — | Status: pendente, vencida, parcial, liquidada, em_fatura, futuro, cancelada. Padrão (como a tela): pendente + vencida |
 | `pessoaId` | string | não | — | — | ID do recebedor para filtrar (opcional; nome também é aceito) |
 | `cartaoNome` | string | não | — | — | Filtro parcial pelo nome do cartão |
 | `busca` | string | não | — | — | Busca parcial em descrição, pessoa e número do documento |
@@ -951,18 +967,28 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `formaPagamentoNome` | string | não | — | — | Filtro parcial pela forma de pagamento |
 | `categoriaNome` | string | não | — | — | Filtro parcial pela categoria (rateio) |
 | `statuses` | array<string> | não | — | — | Vários status de uma vez (pendente, vencida, parcial, liquidada, em_fatura, futuro, cancelada) |
-| `vencimentoDe` | string | não | — | — | Vencimento a partir de (DD/MM/YYYY ou YYYY-MM-DD); com vencimentoAte, substitui mes/ano |
+| `vencimentoDe` | string | não | — | da tela | Vencimento a partir de (DD/MM/YYYY ou YYYY-MM-DD); substitui mes/ano. Sem período nenhum, lista todos os vencimentos (padrão da tela) |
 | `vencimentoAte` | string | não | — | — | Vencimento até (DD/MM/YYYY ou YYYY-MM-DD) |
 | `emissaoDe` | string | não | — | — | Emissão a partir de |
 | `emissaoAte` | string | não | — | — | Emissão até |
 | `valorMinimo` | number | não | — | — | Valor líquido mínimo |
 | `valorMaximo` | number | não | — | — | Valor líquido máximo |
 | `recorrente` | boolean | não | — | — | true = só recorrentes; false = só não recorrentes |
+| `parcelado` | boolean | não | — | — | true = só parceladas; false = só à vista |
+| `pessoaIds` | array<string> | não | — | — | Várias contrapartes (filtro Pessoa da tela) |
+| `responsavelIds` | array<string> | não | — | — | Vários membros responsáveis (filtro Membro da tela) |
+| `formaPagamentoIds` | array<string> | não | — | — | Várias formas de pagamento |
+| `ordenarPor` | string | não | `dataVencimento`, `descricao`, `recebedorNome`, `formaPagamentoNome`, `statusCodigo`, `valorLiquido` | dataVencimento | Ordenação, como as colunas da tela (padrão dataVencimento) |
+| `direcao` | string | não | `asc`, `desc` | asc | Direção (padrão asc) |
 | `pagina` | integer | não | — | — | Página (a partir de 1, padrão 1) |
 | `limite` | integer | não | — | — | Registros por página (1-1000, padrão 30); pagine com 'pagina' para enumerar tudo |
 
 ##### Regras de negócio
 
+- Sem período e sem status, o padrão é o da tela: todos os vencimentos, Pendente+Vencida. Filtros multi-ID `pessoaIds`, `responsavelIds`, `formaPagamentoIds`; ordenação `ordenarPor`/`direcao`. Cada item traz `valorPago`/`saldo` (parcial), `contaVinculadaId` (reembolso) e `participantes`.
+- **Mesma consulta da tela/API** (`ContaPagarQueryService`, `GET /contas-pagar`): mesmos filtros, mesma regra de status (pendente com vencimento passado aparece como Vencida), mesma ordenação (vencimento, descrição) e o mesmo `resumo` (total, pendente, vencido, vence hoje, liquidado). O `totalValor` é o `summary.valorTotal` da tela.
+- Compra de cartão só aparece com status `em_fatura` (as já pagas estão na conta da fatura), como na tela.
+- Filtros de texto (descrição, pessoa, responsável, forma, cartão, categoria, busca) não diferenciam maiúsculas. `parcelado` (true/false) filtra parceladas ou à vista.
 - Filtros: mês/ano, `status`/`statuses`, pessoa, responsável, forma, categoria, cartão, documento, faixas de vencimento/emissão e de valor, `recorrente`, `busca`.
 - `pagina`/`limite` (até 1000) para enumerar o período inteiro.
 
@@ -999,9 +1025,9 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `mes` | integer | não | — | mês atual | Mês (1-12); padrão: mês atual |
-| `ano` | integer | não | — | ano atual | Ano (ex: 2026); padrão: ano atual |
-| `status` | string | não | — | — | Filtrar por status: pendente, vencida, parcial, liquidada, em_fatura, futuro, cancelada (opcional) |
+| `mes` | integer | não | — | da tela | Mês (1-12) de vencimento; sem mes/ano/vencimentoDe, lista todos os vencimentos (padrão da tela) |
+| `ano` | integer | não | — | — | Ano (ex: 2026); com mes |
+| `status` | string | não | — | — | Status: pendente, vencida, parcial, liquidada, em_fatura, futuro, cancelada. Padrão (como a tela): pendente + vencida |
 | `pessoaId` | string | não | — | — | ID do pagador para filtrar (opcional; nome também é aceito) |
 | `busca` | string | não | — | — | Busca parcial em descrição, pessoa e número do documento |
 | `descricao` | string | não | — | — | Filtro parcial pela descrição |
@@ -1011,18 +1037,27 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `formaPagamentoNome` | string | não | — | — | Filtro parcial pela forma de pagamento |
 | `categoriaNome` | string | não | — | — | Filtro parcial pela categoria (rateio) |
 | `statuses` | array<string> | não | — | — | Vários status de uma vez (pendente, vencida, parcial, liquidada, em_fatura, futuro, cancelada) |
-| `vencimentoDe` | string | não | — | — | Vencimento a partir de (DD/MM/YYYY ou YYYY-MM-DD); com vencimentoAte, substitui mes/ano |
+| `vencimentoDe` | string | não | — | da tela | Vencimento a partir de (DD/MM/YYYY ou YYYY-MM-DD); substitui mes/ano. Sem período nenhum, lista todos os vencimentos (padrão da tela) |
 | `vencimentoAte` | string | não | — | — | Vencimento até (DD/MM/YYYY ou YYYY-MM-DD) |
 | `emissaoDe` | string | não | — | — | Emissão a partir de |
 | `emissaoAte` | string | não | — | — | Emissão até |
 | `valorMinimo` | number | não | — | — | Valor líquido mínimo |
 | `valorMaximo` | number | não | — | — | Valor líquido máximo |
 | `recorrente` | boolean | não | — | — | true = só recorrentes; false = só não recorrentes |
+| `parcelado` | boolean | não | — | — | true = só parceladas; false = só à vista |
+| `pessoaIds` | array<string> | não | — | — | Várias contrapartes (filtro Pessoa da tela) |
+| `responsavelIds` | array<string> | não | — | — | Vários membros responsáveis (filtro Membro da tela) |
+| `formaPagamentoIds` | array<string> | não | — | — | Várias formas de pagamento |
+| `ordenarPor` | string | não | `dataVencimento`, `descricao`, `recebedorNome`, `formaPagamentoNome`, `statusCodigo`, `valorLiquido` | dataVencimento | Ordenação, como as colunas da tela (padrão dataVencimento) |
+| `direcao` | string | não | `asc`, `desc` | asc | Direção (padrão asc) |
 | `pagina` | integer | não | — | — | Página (a partir de 1, padrão 1) |
 | `limite` | integer | não | — | — | Registros por página (1-1000, padrão 30); pagine com 'pagina' para enumerar tudo |
 
 ##### Regras de negócio
 
+- Sem período e sem status, o padrão é o da tela: todos os vencimentos, Pendente+Vencida. Filtros multi-ID `pessoaIds`, `responsavelIds`, `formaPagamentoIds`; ordenação `ordenarPor`/`direcao`. Cada item traz `valorPago`/`saldo`, `contaVinculadaId` e `participantes`.
+- **Mesma consulta da tela/API** (`ContaReceberQueryService`, `GET /contas-receber`): mesmos filtros, regra de status, ordenação e `resumo`; `totalValor` é o `summary.valorTotal` da tela.
+- Filtros de texto não diferenciam maiúsculas. `parcelado` (true/false) filtra parceladas ou à vista.
 - Mesmos filtros de `buscar_contas_a_pagar` (sem cartão).
 
 ##### Receitas
@@ -1040,6 +1075,10 @@ Dados do dashboard: anomalias, resumo, fluxo de caixa, categorias, responsáveis
 
 Consulta os blocos do dashboard pela `consulta` escolhida. É somente leitura: não grava nada e não pede confirmação.
 
+##### Regra do resultado do mês
+
+Receitas e despesas seguem a regra única do resultado do mês (manual: "Resultado do mês"): por vencimento, sem canceladas, item de cartão entra uma vez e a conta da fatura não, pagamento de fatura e transferência não são despesa/receita, reembolso é receita e a origem é despesa. Os totais batem com o widget Receitas vs Despesas, `gerar_relatorio`, `comparar_meses` e `buscar_dashboard` (`comparativo_mensal`, `fluxo_caixa`). A lista que compõe o total: `buscar_dashboard` com `consulta: "resultado_mes_composicao"`.
+
 ##### Quando usar e quando não usar
 
 Use para: indicadores e gráficos do painel; gastos por responsável (usa as cotas da conta única).
@@ -1053,10 +1092,10 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `consulta` | string | sim | `anomalias`, `resumo`, `fluxo_caixa`, `contas_gerenciais_resumo`, `contas_gerenciais_serie`, `contas_gerenciais_lancamentos`, `responsaveis_resumo`, `central_previsao_resumo`, `central_previsao_itens`, `comparativo_mensal` | — | Tipo de consulta |
+| `consulta` | string | sim | `anomalias`, `resumo`, `fluxo_caixa`, `contas_gerenciais_resumo`, `contas_gerenciais_serie`, `contas_gerenciais_lancamentos`, `responsaveis_resumo`, `central_previsao_resumo`, `central_previsao_itens`, `comparativo_mensal`, `resultado_mes_composicao` | — | Tipo de consulta. resultado_mes_composicao lista os lançamentos que compõem receitas ou despesas do mês (mesma regra do comparativo_mensal, gerar_relatorio, fluxo_caixa e comparar_meses) |
 | `competencia` | string | não | — | mês atual | Competência YYYY-MM (padrão: mês atual) |
 | `dias` | integer | não | — | 30, máximo 365 | Número de dias para projeção/análise (padrão: 30, máximo 365) |
-| `tipo` | string | não | — | — | Tipo de conta gerencial: Despesa ou Receita (para contas_gerenciais_serie e lancamentos) |
+| `tipo` | string | não | — | — | Tipo de conta gerencial: Despesa ou Receita (para contas_gerenciais_serie, lancamentos e resultado_mes_composicao; padrão Despesa) |
 | `contaGerencialId` | string | não | — | — | ID da conta gerencial (GUID) para filtrar série ou lançamentos |
 | `meses` | integer | não | — | 6, máximo 24 | Número de meses para comparativo mensal (padrão: 6, máximo 24) |
 
@@ -1069,6 +1108,11 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ###### Resumo por responsável
 ```json
 { "consulta": "responsaveis_resumo", "competencia": "2026-12" }
+```
+
+###### Lançamentos que compõem as despesas do mês
+```json
+{ "consulta": "resultado_mes_composicao", "competencia": "2026-12", "tipo": "Despesa" }
 ```
 
 #### `buscar_detalhe` [leitura]
@@ -1153,17 +1197,34 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `mes` | integer | não | — | mês atual | Mês (1-12) da competência; padrão: mês atual |
 | `ano` | integer | não | — | ano atual | Ano (ex: 2026); padrão: ano atual |
 | `cartaoId` | string | não | — | — | ID do cartão para filtrar (opcional) |
-| `incluirLancamentos` | boolean | não | — | false | Se true, inclui os lançamentos da fatura (padrão false), com gerouReembolso/reembolsoContaReceberIds por compra |
+| `incluirLancamentos` | boolean | não | — | false | Se true, inclui os lançamentos da fatura (padrão false), com gerouReembolso/reembolsoContaReceberIds/ehRecorrente por compra |
+| `descricao` | string | não | — | — | Filtro dos lançamentos: contém na descrição (sem diferenciar maiúsculas/acentos) |
+| `recebedorIds` | array<string> | não | — | — | Filtro dos lançamentos: IDs dos recebedores |
+| `pagadorIds` | array<string> | não | — | — | Filtro dos lançamentos: IDs dos pagadores (responsáveis) |
+| `dataInicial` | string | não | — | — | Filtro dos lançamentos: data da compra a partir de (yyyy-MM-dd) |
+| `dataFinal` | string | não | — | — | Filtro dos lançamentos: data da compra até (yyyy-MM-dd) |
+| `valorMinimo` | number | não | — | — | Filtro dos lançamentos: valor líquido mínimo |
+| `valorMaximo` | number | não | — | — | Filtro dos lançamentos: valor líquido máximo |
+| `gerouReembolso` | boolean | não | — | — | Filtro dos lançamentos: true só os que geraram reembolso; false só os que não geraram |
+| `parcelado` | boolean | não | — | — | Filtro dos lançamentos: true só parcelas de compras parceladas; false só à vista |
+| `recorrente` | boolean | não | — | — | Filtro dos lançamentos: true só compras recorrentes; false só não recorrentes |
 
 ##### Regras de negócio
 
 - `incluirLancamentos: true` traz as compras (até 50, as mesmas da tela de itens da fatura, inclusive o par compra + estorno das canceladas), cada uma com `id`, `dataCompra`, `parcela`, recebedor, pagador, `gerouReembolso` e `reembolsoContaReceberIds` (contas a receber ativas do reembolso gerado pela compra), a mesma informação da coluna "Gerou reembolso" dos itens da fatura na tela. Para gerar um reembolso de uma compra, use `criar_reembolso` com `contaOrigemId` = `id` dela.
+- Cada compra traz também `ehRecorrente` (gerada por/ligada a uma regra de recorrência), a mesma informação da coluna/selo **Recorrente** dos itens da fatura na tela.
+- Os lançamentos aceitam os mesmos filtros da tela de itens da fatura (só valem com `incluirLancamentos: true`): `descricao` (contém, sem diferenciar maiúsculas/acentos), `recebedorIds` e `pagadorIds` (listas de IDs), `dataInicial`/`dataFinal` (data da compra, `yyyy-MM-dd`), `valorMinimo`/`valorMaximo` (valor líquido), `gerouReembolso`, `parcelado` (true = parcela de compra parcelada; false = à vista) e `recorrente`.
 
 ##### Receitas
 
 ###### Do mês com compras
 ```json
 { "mes": 12, "ano": 2026, "incluirLancamentos": true }
+```
+
+###### Compras recorrentes acima de R$ 30 da fatura
+```json
+{ "mes": 12, "ano": 2026, "incluirLancamentos": true, "recorrente": true, "valorMinimo": 30 }
 ```
 
 #### `buscar_fechamentos_mensais` [leitura]
@@ -1419,7 +1480,14 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `contaBancariaId` | string | não | — | — | ID da conta bancária para filtrar (opcional) |
 | `tipo` | string | não | — | — | Filtrar por tipo: entrada ou saida (opcional) |
 | `busca` | string | não | — | — | Busca parcial na observação |
+| `natureza` | string | não | — | as duas, como no extrato da tela | realizada ou prevista (padrão: as duas, como no extrato da tela) |
 | `responsavelId` | string | não | — | — | ID da pessoa responsável (mesma regra do filtro Responsável do extrato) |
+| `responsavelIds` | array<string> | não | — | — | Vários responsáveis (filtro Responsável do extrato) |
+| `contaBancariaIds` | array<string> | não | — | — | Várias contas bancárias (filtro Conta do extrato) |
+| `pessoaIds` | array<string> | não | — | — | Contraparte: recebedor da conta a pagar ou pagador da conta a receber (filtro Pessoa do extrato) |
+| `statusCodigo` | string | não | — | — | Status da movimentação (ex.: CANCELADA para ver as canceladas, que ficam fora por padrão) |
+| `ordenarPor` | string | não | `dataMovimentacao`, `observacao`, `natureza`, `contaBancariaNome`, `responsavelNome`, `valor` | dataMovimentacao | Ordenação, como as colunas do extrato (padrão dataMovimentacao) |
+| `direcao` | string | não | `asc`, `desc` | desc | Direção da ordenação (padrão desc) |
 | `movimentacaoId` | string | não | — | — | ID de uma movimentação: devolve só o detalhe dela (ignora os outros filtros) |
 | `dataDe` | string | não | — | — | Data a partir de (DD/MM/YYYY ou YYYY-MM-DD); com dataAte, substitui mes/ano |
 | `dataAte` | string | não | — | — | Data até |
@@ -1428,6 +1496,9 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 ##### Regras de negócio
 
+- Filtros da tela: `contaBancariaIds`, `pessoaIds` (contraparte), `responsavelIds`, `statusCodigo`, `natureza`, `ordenarPor`/`direcao`. Cada item traz a origem (`contaPagarId`, `contaReceberId`, `faturaCartaoId`) e a `natureza`.
+- **Mesma consulta e totais do extrato da tela** (`MovimentacaoFinanceiraAppService`, `GET /movimentacoes`): canceladas fora, mais recente primeiro. `totalEntradas`/`totalSaidas` **não somam transferências entre contas** (transferência não é receita nem despesa); `porContaBancaria` traz o saldo de cada conta com as transferências.
+- Sem `natureza`, traz realizadas e previstas, como o extrato; `natureza: "realizada"` restringe.
 - Cada item traz `conta`, `responsavelId`/`responsavel` e `transferenciaId`. Responsável, como no extrato da tela: pagador da conta a pagar, recebedor da conta a receber; em **transferência**, o responsável da conta bancária da perna (saída → conta de origem, entrada → conta de destino). O filtro `responsavelId` usa a mesma regra.
 - O filtro `tipo` aceita só `entrada` ou `saida` (como o filtro Tipo do extrato); outro valor é recusado.
 - A tela do extrato agrupa por banco e depois por dia; aqui a lista vem plana (mais recente primeiro) com o nome da `conta` em cada item — agrupe por `conta` e `data` para reproduzir a tela.
@@ -1566,10 +1637,18 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `dataInicio` | string | não | — | — | Data inicial YYYY-MM-DD (opcional) |
 | `dataFim` | string | não | — | — | Data final YYYY-MM-DD (opcional) |
 | `contaBancariaId` | string | não | — | — | Filtra por conta (origem ou destino). Opcional. |
+| `contaOrigemId` | string | não | — | — | Só transferências que saem desta conta |
+| `contaDestinoId` | string | não | — | — | Só transferências que entram nesta conta |
 | `incluirCanceladas` | boolean | não | — | false | Incluir canceladas (padrão false) |
 | `busca` | string | não | — | — | Busca parcial na descrição |
 | `pagina` | integer | não | — | — | Página (a partir de 1, padrão 1) |
 | `limite` | integer | não | — | — | Registros por página (1-1000, padrão 50) |
+
+##### Regras de negócio
+
+- `contaOrigemId` e `contaDestinoId` filtram cada lado separadamente (como `GET /transferencias`).
+- **Mesma listagem da tela/API** (`TransferenciaAppService`, `GET /transferencias`): mesma ordenação (data mais recente primeiro). `contaBancariaId` filtra origem ou destino; `busca` procura na descrição sem diferenciar maiúsculas.
+- Sem `incluirCanceladas`, as canceladas ficam fora. `totalTransferido` soma só as não canceladas do filtro inteiro (não só da página) e vem do mesmo serviço (`totalTransferido` da API).
 
 ##### Receitas
 
@@ -1585,6 +1664,10 @@ Compara dois meses lado a lado.
 ##### Para que serve
 
 Despesas, receitas, saldo e maiores categorias de dois meses. É somente leitura: não grava nada e não pede confirmação.
+
+##### Regra do resultado do mês
+
+Receitas e despesas seguem a regra única do resultado do mês (manual: "Resultado do mês"): por vencimento, sem canceladas, item de cartão entra uma vez e a conta da fatura não, pagamento de fatura e transferência não são despesa/receita, reembolso é receita e a origem é despesa. Os totais batem com o widget Receitas vs Despesas, `gerar_relatorio`, `comparar_meses` e `buscar_dashboard` (`comparativo_mensal`, `fluxo_caixa`). A lista que compõe o total: `buscar_dashboard` com `consulta: "resultado_mes_composicao"`.
 
 ##### Quando usar e quando não usar
 
@@ -1618,6 +1701,10 @@ Dados consolidados do relatório mensal.
 ##### Para que serve
 
 Despesas e receitas por categoria, despesas por responsável (cotas da conta única), vencidas e indicadores; formate a resposta. É somente leitura: não grava nada e não pede confirmação.
+
+##### Regra do resultado do mês
+
+Receitas e despesas seguem a regra única do resultado do mês (manual: "Resultado do mês"): por vencimento, sem canceladas, item de cartão entra uma vez e a conta da fatura não, pagamento de fatura e transferência não são despesa/receita, reembolso é receita e a origem é despesa. Os totais batem com o widget Receitas vs Despesas, `gerar_relatorio`, `comparar_meses` e `buscar_dashboard` (`comparativo_mensal`, `fluxo_caixa`). A lista que compõe o total: `buscar_dashboard` com `consulta: "resultado_mes_composicao"`.
 
 ##### Quando usar e quando não usar
 
@@ -1754,7 +1841,7 @@ Detalhes das contas bancárias.
 
 ##### Para que serve
 
-Banco, agência, número, saldo inicial e responsável (`responsavelPessoaId`/`responsavel`: a pessoa que responde pelas transferências da conta no extrato — perna de saída usa o responsável da origem, de entrada o do destino; defina com `gerenciar_conta_bancaria`). É somente leitura: não grava nada e não pede confirmação.
+Banco, agência, número, saldo inicial e responsável (`responsavelPessoaId`/`responsavelNome`: a pessoa que responde pelas transferências da conta no extrato — perna de saída usa o responsável da origem, de entrada o do destino; defina com `gerenciar_conta_bancaria`). É somente leitura: não grava nada e não pede confirmação.
 
 ##### Quando usar e quando não usar
 
@@ -1769,7 +1856,19 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `apenasAtivas` | boolean | não | — | — | Se true (padrão), retorna apenas contas ativas. |
+| `apenasAtivas` | boolean | não | — | — | true (padrão) = só ativas; false = ativas e inativas |
+| `ativo` | boolean | não | — | — | Filtro Status da tela: true = ativas, false = só inativas (tem precedência sobre apenasAtivas) |
+| `busca` | string | não | — | — | Busca em nome, banco e número da conta (sem diferenciar maiúsculas) |
+| `banco` | string | não | — | — |  |
+| `agencia` | string | não | — | — |  |
+| `numeroConta` | string | não | — | — |  |
+| `tiposConta` | array<string> | não | — | — | Corrente, Poupanca, Investimento... |
+| `pagina` | integer | não | — | — |  |
+| `limite` | integer | não | — | — | 1-1000, padrão 1000 |
+
+##### Regras de negócio
+
+- Mesma listagem da tela (`ContaBancariaAppService`, `GET /contas-bancarias`): filtros `busca`, `banco`, `agencia`, `numeroConta`, `tiposConta`, `ativo` (ou `apenasAtivas`, padrão true), os mesmos campos de cada conta (limite compartilhado dos cartões, data do saldo inicial, ícone, cor, responsável) e o mesmo `resumo` da lista.
 
 ##### Receitas
 
@@ -2972,6 +3071,8 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - `ignorar_item_conciliacao` [escrita] — Marca um item da fatura como não relevante.
 - `iniciar_conciliacao_fatura` [escrita] — Inicia a revisão (conciliação) de uma fatura a partir do arquivo.
 - `listar_itens_pendentes_conciliacao` [leitura] — Itens pendentes de uma conciliação de fatura, com candidatos.
+- `previa_reembolso_item_fatura` [leitura] — Prévia (sem gravar) do reembolso de um item da revisão de fatura, igual à tela.
+- `processar_revisao_fatura` [escrita] — Confirma vários itens da revisão de fatura numa operação só, a mesma do botão Confirmar da tela.
 - `vincular_item_conciliacao` [escrita] — Vincula um item da fatura a um lançamento existente.
 
 #### `confirmar_importacao_fatura` [escrita] [admin]
@@ -3040,6 +3141,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `conciliacaoId` | string | sim | — | — | ID da sessão de conciliação (GUID) |
 | `itemId` | string | sim | — | — | ID do item pendente (GUID) |
 | `descricao` | string | sim | — | — | Descrição para o novo lançamento (ex: 'Mercado Livre - Eletrônicos') |
+| `aceitarLeituraParcial` | boolean | não | — | false | Aceite explícito da leitura parcial da fatura (soma dos itens diferente do total do documento), só depois de o usuário concordar — o mesmo botão "Aceitar leitura parcial" da tela. Sem ele, revisão com leitura parcial recusa o item. Padrão: false. |
 | `formaPagamentoNome` | string | não | — | 'Crédito' | Nome da forma de pagamento. Padrão: 'Crédito'. |
 | `recebedorNome` | string | sim | — | — | Recebedor deste item (sobrepõe memória/IA). Se não existir, vira pessoa avulsa. |
 | `pagadorNome` | string | não | — | — | Pagador deste item (sobrepõe memória/IA/padrão). |
@@ -3060,6 +3162,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 ##### Regras de negócio
 
+- **Leitura parcial**: revisão em que a soma dos itens não fecha com o total do documento recusa o item até o aceite. Depois de o usuário concordar, envie `aceitarLeituraParcial: true` (mesmo aceite do botão "Aceitar leitura parcial" da tela, gravado na revisão).
 - `recebedorNome` que não existe vira **pessoa avulsa** (reaproveitada pelo nome); nunca cria cadastrada.
 - Com `pagadoresAdicionaisNomes`, informe `modoDivisao`: `"unica"` (uma conta com cotas; aceita recorrência) para compra compartilhada; `"cada"` só se cada pessoa tem a própria cobrança.
 
@@ -3220,7 +3323,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 ##### Sequência de chamadas
 
-`iniciar_conciliacao_fatura` → `listar_itens_pendentes_conciliacao` → por item: `vincular_item_conciliacao`, `criar_item_conciliacao` ou `ignorar_item_conciliacao`.
+`iniciar_conciliacao_fatura` → `listar_itens_pendentes_conciliacao` → por item: `vincular_item_conciliacao`, `criar_item_conciliacao` ou `ignorar_item_conciliacao`; ou vários de uma vez com `processar_revisao_fatura` (mesma operação do botão Confirmar da tela). Reembolso de item: confira antes com `previa_reembolso_item_fatura`.
 
 #### `listar_itens_pendentes_conciliacao` [leitura]
 
@@ -3255,6 +3358,100 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 { "conciliacaoId": "<ID>", "faturaId": "<ID>", "apenasProximo": true }
 ```
 
+#### `previa_reembolso_item_fatura` [leitura]
+
+Prévia (sem gravar) do reembolso de um item da revisão de fatura, igual à tela.
+
+##### Para que serve
+
+Mostra como fica o reembolso de um item da revisão de fatura antes de vincular ou criar com reembolso: uma linha por pagador e parcela, com valor e vencimento. Usa o mesmo cálculo da tela e da API (`POST .../conciliacoes/{id}/itens/{itemId}/previa-reembolso`). Somente leitura.
+
+##### Quando usar e quando não usar
+
+Use para: o usuário quer gerar reembolso de um item e precisa ver a divisão antes de confirmar.
+
+Não use para:
+- Gravar o reembolso → `vincular_item_conciliacao`, `criar_item_conciliacao` ou `processar_revisao_fatura` com `reembolso`.
+
+##### Campos (gerado do schema)
+
+Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omitido: vale o padrão indicado; sem padrão indicado, o campo não é aplicado — nas operações guiadas, o que for necessário e não puder ser inferido do cadastro/histórico volta como pergunta em status "incompleto". Campo fora desta lista é recusado.
+
+| Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
+|---|---|---|---|---|---|
+| `faturaId` | string | sim | — | — | ID da fatura (GUID) |
+| `conciliacaoId` | string | sim | — | — | ID da revisão/conciliação (GUID) |
+| `itemId` | string | sim | — | — | ID do item pendente (GUID) |
+| `pagadoresNomes` | array<string> | sim | — | — | Quem deve reembolsar (nomes). |
+| `valorTotal` | number | não | — | valor do item | Valor total do reembolso. Padrão: valor do item. |
+| `parcelarIgual` | boolean | não | — | — | Parcelar igual à compra. Padrão false. |
+| `dataVencimento` | string | não | — | vencimento da fatura | DD/MM/YYYY ou AAAA-MM-DD. Padrão: vencimento da fatura. |
+| `contaPagarId` | string | não | — | — | Lançamento já existente do item (vincular), para parcelar igual a ele. |
+
+##### Regras de negócio
+
+- Só item pendente e com valor positivo (estorno não gera reembolso).
+- `valorTotal` padrão = valor do item; `dataVencimento` padrão = vencimento da fatura.
+- O valor é dividido igualmente entre os pagadores e, com `parcelarIgual`, entre as parcelas da compra (vencimentos da compra; sem `contaPagarId`, o da fatura).
+
+##### Receitas
+
+###### Dois pagadores
+```json
+{ "faturaId": "<ID>", "conciliacaoId": "<ID>", "itemId": "<ID>", "pagadoresNomes": ["Ana", "Bruno"] }
+```
+
+#### `processar_revisao_fatura` [escrita]
+
+Confirma vários itens da revisão de fatura numa operação só, a mesma do botão Confirmar da tela.
+
+##### Para que serve
+
+Processa de uma vez os itens prontos da revisão (conciliação) de uma fatura: cada item é **vinculado** a um lançamento existente, vira **lançamento novo** ou é **ignorado**. É a mesma operação da tela e da API (`POST /api/v1/faturas/{faturaId}/conciliacoes/{id}/revisao`): o servidor divide os itens em blocos, grava cada item na própria transação e devolve o resultado por item.
+
+##### Quando usar e quando não usar
+
+Use para: confirmar vários itens da revisão depois de o usuário conferir a lista.
+
+Não use para:
+- Um item só com nomes em vez de IDs → `vincular_item_conciliacao`, `criar_item_conciliacao` ou `ignorar_item_conciliacao`.
+- Ver os itens e candidatos → `listar_itens_pendentes_conciliacao`.
+
+##### Campos (gerado do schema)
+
+Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omitido: vale o padrão indicado; sem padrão indicado, o campo não é aplicado — nas operações guiadas, o que for necessário e não puder ser inferido do cadastro/histórico volta como pergunta em status "incompleto". Campo fora desta lista é recusado.
+
+| Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
+|---|---|---|---|---|---|
+| `faturaId` | string | sim | — | — | ID da fatura (GUID) |
+| `conciliacaoId` | string | sim | — | — | ID da revisão/conciliação (GUID) |
+| `aceitarLeituraParcial` | boolean | não | — | — | Aceite explícito da leitura parcial, só depois de o usuário concordar. Padrão false. |
+| `itens` | array | sim | — | — | Itens a processar, no mesmo formato da API. |
+| `confirmacao` | string | não | — | — | Código devolvido em "aguardando_confirmacao". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo. |
+
+##### Regras de negócio
+
+- O corpo de cada item é o mesmo da API: `itemId`, `acao` (`vincular`, `criar`, `ignorar`) e os dados de `vincular` ou `criar` com IDs.
+- **Leitura parcial**: se a soma dos itens não fecha com o total do documento, nada é gravado sem `aceitarLeituraParcial=true`. Só envie depois de o usuário aceitar (na tela é o botão "Aceitar leitura parcial"). A regra vale igual para tela, API e MCP.
+- Um item com erro não desfaz os outros; o resultado traz `ok` e `erro` por item.
+- A primeira chamada roda a operação em simulação (nada é gravado) e devolve a prévia por item; só a chamada confirmada grava.
+- Para reembolso de um item, confira antes com `previa_reembolso_item_fatura`.
+
+##### Receitas
+
+###### Vincular um item e ignorar outro
+```json
+{ "faturaId": "<ID>", "conciliacaoId": "<ID>", "itens": [
+  { "itemId": "<ID>", "acao": "vincular", "vincular": { "contaPagarId": "<ID>", "valorEsperadoSistema": 120.5, "usarValorFatura": true } },
+  { "itemId": "<ID>", "acao": "ignorar" }
+] }
+```
+
+###### Aceitando a leitura parcial
+```json
+{ "faturaId": "<ID>", "conciliacaoId": "<ID>", "aceitarLeituraParcial": true, "itens": [ { "itemId": "<ID>", "acao": "ignorar" } ] }
+```
+
 #### `vincular_item_conciliacao` [escrita]
 
 Vincula um item da fatura a um lançamento existente.
@@ -3282,6 +3479,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `contaPagarId` | string | sim | — | — | ID do lançamento existente para vincular (GUID) |
 | `valorEsperadoSistema` | number | sim | — | — | Valor atual do lançamento no sistema (para validação de concorrência) |
 | `usarValorFatura` | boolean | não | — | true | Se true, ajusta o valor do lançamento para o valor da fatura quando há diferença. Padrão: true. |
+| `aceitarLeituraParcial` | boolean | não | — | false | Aceite explícito da leitura parcial da fatura (soma dos itens diferente do total do documento), só depois de o usuário concordar — o mesmo botão "Aceitar leitura parcial" da tela. Sem ele, revisão com leitura parcial recusa o item. Padrão: false. |
 | `aceitarParcelaDivergente` | boolean | não | — | false | Confirmação explícita para vincular quando a parcela do lançamento diverge da parcela do item (candidato a conferir). Sem ela, o vínculo divergente é recusado. Padrão: false. |
 | `aprender` | boolean | não | — | true, como na tela | Lembrar as preferências deste estabelecimento. Padrão: true, como na tela. |
 | `camposParaAprender` | array<string> | não | `descricao`, `pagadorId`, `recebedorId`, `rateios`, `ehRecorrente`, `gerarReembolso`, `reembolsoPagadoresIds`, `pagadoresAdicionaisIds` | — | Quais campos lembrar; omitido = todos. |
@@ -3290,6 +3488,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 ##### Regras de negócio
 
+- **Leitura parcial**: revisão em que a soma dos itens não fecha com o total do documento recusa o item até o aceite. Depois de o usuário concordar, envie `aceitarLeituraParcial: true` (mesmo aceite do botão "Aceitar leitura parcial" da tela, gravado na revisão).
 - Parcela divergente exige `aceitarParcelaDivergente: true`.
 
 ##### Receitas
@@ -3929,7 +4128,7 @@ Cria ou atualiza formas de pagamento (só administrador).
 
 ##### Para que serve
 
-Formas de pagamento, incluindo se é de cartão (`ehCartao`) e se tem baixa automática (`baixarAutomaticamente`: lançamentos nascem pagos).
+Formas de pagamento, incluindo se é de cartão (definido pelo servidor a partir do `tipo`: `credito` é sempre cartão e vai para a fatura; os demais tipos não; não há campo `ehCartao`) e se tem baixa automática (`baixarAutomaticamente`: lançamentos nascem pagos).
 
 ##### Quando usar e quando não usar
 
@@ -3947,8 +4146,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `acao` | string | sim | `criar`, `atualizar` | — | Ação a executar |
 | `formaPagamentoId` | string | não | — | — | ID da forma de pagamento (obrigatório para atualizar) |
 | `nome` | string | não | — | — | Nome da forma de pagamento |
-| `tipo` | string | não | `dinheiro`, `pix`, `boleto`, `transferencia`, `debito`, `credito`, `outro` | — | Tipo |
-| `ehCartao` | boolean | não | — | false | Se é cartão (padrão: false) |
+| `tipo` | string | não | `dinheiro`, `pix`, `boleto`, `transferencia`, `debito`, `credito`, `outro` | — | Tipo. Crédito é sempre cartão (vai para a fatura), definido pelo servidor. |
 | `baixarAutomaticamente` | boolean | não | — | false | Se baixa automaticamente (padrão: false) |
 | `ativo` | boolean | não | — | true | Se está ativa (padrão: true) |
 | `confirmacao` | string | não | — | — | Código devolvido em "aguardando_confirmacao". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo. |
@@ -4019,7 +4217,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 - Atualização: campo omitido mantém; null ou "" limpa campo anulável.
 - `chavesPix` substitui a lista inteira ([] ou null remove todas).
-- Chave Pix padrão: com uma ou mais chaves, exatamente uma é a padrão (`padrao: true`) — é a que aparece para copiar nas contas a pagar dessa pessoa quando a conta não tem código próprio. Com uma única chave ela vira padrão sozinha. Com mais de uma, marque qual é a padrão; sem marcação (ou ao remover a padrão deixando outras) a operação é recusada com "Com mais de uma chave Pix, marque qual é a padrão." — pergunte ao usuário, não escolha por ele. Pessoas antigas com várias chaves e nenhuma padrão só podem ser atualizadas depois de escolher a padrão.
+- Chave Pix padrão: com uma ou mais chaves, exatamente uma é a padrão (`padrao: true`) — é a que aparece para copiar nas contas a pagar dessa pessoa quando a conta não tem código próprio. Com uma única chave ela vira padrão sozinha. Com mais de uma, marque qual é a padrão; sem marcação (ou ao remover a padrão deixando outras) a operação é recusada com "Com mais de uma chave Pix, marque qual é a padrão." — pergunte ao usuário, não escolha por ele. Pessoas antigas com várias chaves e nenhuma padrão só podem ser atualizadas depois de escolher a padrão. A regra é só a do cadastro (a mesma da tela e da API); a prévia da confirmação já a executa, então a recusa aparece antes do código de confirmação.
 - Excluir só sem nenhum vínculo; com vínculo, `arquivar` (igual a `inativar`).
 - `promover`: avulsa vira cadastrada com o mesmo id; nenhum lançamento se perde. Arquivada não se promove (use `ativar`).
 - `mesclar` (junção de cadastro duplicado): `pessoaId` é a origem — **avulsa ou cadastrada** (ex.: "Clin Vet Amigo Bicho" duplicando "Clínica veterinaria Amigo Bicho") — e `destinoPessoaId` quem fica (não arquivada). Move, numa transação, toda referência à origem (inclusive registros na lixeira): contas a pagar/receber (pagador/recebedor, também em **fatura fechada** e **mês fechado** — só a pessoa muda; valor, vencimento, status, fatura e descrição ficam iguais), participações em contas divididas, recorrências e reembolsos recorrentes (modelos JSON), planos, compras planejadas, itens do WhatsApp, membro padrão de categorias, padrões de cartão, responsável de conta bancária, conciliações, memória de estabelecimento e chaves Pix. Conflitos: chave Pix repetida e chave padrão ficam as do destino (a da origem é descartada e listada); categoria padrão da pessoa fica a do destino (vazia herda a da origem); listas da memória de estabelecimento não duplicam. Bloqueia (ajuste antes): as duas pessoas na mesma conta dividida ou na mesma recorrência. Registra "Junção de cadastro duplicado" na auditoria (ids, nomes e contagens) e a origem vai para a lixeira sem nenhuma referência. A primeira chamada devolve em `previa` as quantidades por tipo e os conflitos; mostre ao usuário antes de confirmar.

@@ -1,16 +1,15 @@
 using System.Globalization;
 using ControleFinanceiro.Application.Common.Persistence;
-using ControleFinanceiro.Application.Financeiro.Faturas;
 using ControleFinanceiro.Contracts.Dashboard;
-using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
-using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.Dashboard;
 
 public interface IDashboardComparativoMensalService
 {
     Task<DashboardComparativoMensalResponse> ObterComparativoMensalAsync(DashboardComparativoMensalQueryRequest query, CancellationToken cancellationToken);
+    Task<DashboardResultadoMesResponse> ObterResultadoMesAsync(int ano, int mes, CancellationToken cancellationToken);
+    Task<DashboardResultadoMesComposicaoResponse> ObterComposicaoAsync(int ano, int mes, string tipo, CancellationToken cancellationToken);
 }
 
 public sealed class DashboardComparativoMensalService(IAppDbContext dbContext, IClock clock) : IDashboardComparativoMensalService
@@ -26,28 +25,8 @@ public sealed class DashboardComparativoMensalService(IAppDbContext dbContext, I
         var inicioRange = new DateOnly(hoje.Year, hoje.Month, 1).AddMonths(-(meses - 1));
         var fimRange = new DateOnly(hoje.Year, hoje.Month, DateTime.DaysInMonth(hoje.Year, hoje.Month));
 
-        // Soma por mês no banco (PERF-02): só (ano, mês, total) atravessa a rede.
-        var receitasPorMes = await dbContext.ContasReceber
-            .AsNoTracking()
-            .Where(c => c.StatusContaId != StatusConta.CanceladaId &&
-                        c.DataEmissao >= inicioRange &&
-                        c.DataEmissao <= fimRange)
-            .GroupBy(c => new { c.DataEmissao.Year, c.DataEmissao.Month })
-            .Select(g => new { g.Key.Year, g.Key.Month, Total = g.Sum(c => c.ValorLiquido) })
-            .ToListAsync(cancellationToken);
-
-        var despesasPorMes = await dbContext.ContasPagar
-            .AsNoTracking()
-            .SemContaConsolidadaDeFatura()
-            .Where(c => c.StatusContaId != StatusConta.CanceladaId &&
-                        c.DataEmissao >= inicioRange &&
-                        c.DataEmissao <= fimRange)
-            .GroupBy(c => new { c.DataEmissao.Year, c.DataEmissao.Month })
-            .Select(g => new { g.Key.Year, g.Key.Month, Total = g.Sum(c => c.ValorLiquido) })
-            .ToListAsync(cancellationToken);
-
-        var receitasMap = receitasPorMes.ToDictionary(g => new DateOnly(g.Year, g.Month, 1), g => g.Total);
-        var despesasMap = despesasPorMes.ToDictionary(g => new DateOnly(g.Year, g.Month, 1), g => g.Total);
+        // Regra única do resultado do mês (vencimento, sem consolidada de fatura, sem canceladas).
+        var totais = await ResultadoMes.TotaisPorMesAsync(dbContext, inicioRange, fimRange, cancellationToken);
 
         var itens = new List<DashboardComparativoMensalItemResponse>(meses);
 
@@ -56,8 +35,9 @@ public sealed class DashboardComparativoMensalService(IAppDbContext dbContext, I
             var data = new DateOnly(hoje.Year, hoje.Month, 1).AddMonths(-i);
             var chave = data;
 
-            var r = decimal.Round(receitasMap.GetValueOrDefault(chave, 0m), 2, MidpointRounding.AwayFromZero);
-            var d = decimal.Round(despesasMap.GetValueOrDefault(chave, 0m), 2, MidpointRounding.AwayFromZero);
+            var t = totais.GetValueOrDefault(chave);
+            var r = t?.Receitas ?? 0m;
+            var d = t?.Despesas ?? 0m;
 
             var competencia = $"{data.Year:D4}-{data.Month:D2}";
             var nomesMes = PtBr.DateTimeFormat.GetMonthName(data.Month);
@@ -84,4 +64,14 @@ public sealed class DashboardComparativoMensalService(IAppDbContext dbContext, I
 
         return new DashboardComparativoMensalResponse(itens);
     }
+
+    public async Task<DashboardResultadoMesResponse> ObterResultadoMesAsync(int ano, int mes, CancellationToken cancellationToken)
+    {
+        var (inicio, fim) = ResultadoMes.Mes(ano, mes);
+        var totais = await ResultadoMes.TotaisAsync(dbContext, inicio, fim, cancellationToken);
+        return new DashboardResultadoMesResponse($"{ano:D4}-{mes:D2}", totais.Receitas, totais.Despesas, totais.Saldo);
+    }
+
+    public Task<DashboardResultadoMesComposicaoResponse> ObterComposicaoAsync(int ano, int mes, string tipo, CancellationToken cancellationToken) =>
+        ResultadoMes.ComposicaoAsync(dbContext, ano, mes, tipo, cancellationToken);
 }

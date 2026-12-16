@@ -321,3 +321,40 @@ public sealed record DashboardComparativoMensalItemResponse(
 
 public sealed record DashboardComparativoMensalResponse(
     IReadOnlyList<DashboardComparativoMensalItemResponse> Itens);
+
+public sealed record DashboardResultadoMesComposicaoQueryRequest
+{
+    /// <summary>Mês no formato yyyy-MM.</summary>
+    public string Competencia { get; init; } = string.Empty;
+
+    /// <summary>"receitas" ou "despesas".</summary>
+    public string Tipo { get; init; } = "despesas";
+}
+
+public sealed record DashboardResultadoMesItemResponse(
+    Guid Id,
+    string Origem,
+    string Descricao,
+    DateOnly DataVencimento,
+    decimal Valor,
+    string Status,
+    bool ItemCartao);
+
+public sealed record DashboardResultadoMesComposicaoResponse(
+    string Competencia,
+    string Tipo,
+    decimal Total,
+    int Quantidade,
+    IReadOnlyList<DashboardResultadoMesItemResponse> Itens);
+
+public sealed record DashboardResultadoMesQueryRequest
+{
+    /// <summary>Mês no formato yyyy-MM.</summary>
+    public string Competencia { get; init; } = string.Empty;
+}
+
+public sealed record DashboardResultadoMesResponse(
+    string Competencia,
+    decimal Receitas,
+    decimal Despesas,
+    decimal Saldo);

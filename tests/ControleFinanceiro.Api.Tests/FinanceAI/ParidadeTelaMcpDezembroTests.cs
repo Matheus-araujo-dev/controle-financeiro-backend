@@ -155,7 +155,7 @@ public sealed class ParidadeTelaMcpDezembroTests(CustomWebApplicationFactory fac
         var contas = await ExecutarAsync("listar_contas_bancarias", "{}");
         var contaOrigem = contas.GetProperty("contas").EnumerateArray().Single(c => c.GetProperty("id").GetGuid() == origem);
         contaOrigem.GetProperty("responsavelPessoaId").GetGuid().Should().Be(f.MembroId);
-        contaOrigem.GetProperty("responsavel").GetString().Should().NotBeNullOrWhiteSpace();
+        contaOrigem.GetProperty("responsavelNome").GetString().Should().NotBeNullOrWhiteSpace();
     }
 
     [Fact]

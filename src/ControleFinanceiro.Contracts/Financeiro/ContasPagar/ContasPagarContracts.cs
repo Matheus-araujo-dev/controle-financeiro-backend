@@ -59,6 +59,28 @@ public sealed record ContaPagarListQueryRequest : ListQueryRequest
     public decimal? ValorMaximo { get; init; }
 
     public bool? EhRecorrente { get; init; }
+
+    /// <summary>true = só parceladas (mais de uma parcela); false = só à vista.</summary>
+    public bool? EhParcelado { get; init; }
+
+    /// <summary>Filtro parcial (sem diferenciar maiúsculas) pelo nome do recebedor.</summary>
+    public string? RecebedorNome { get; init; }
+
+    /// <summary>Filtro parcial pelo nome do pagador (membro responsável).</summary>
+    public string? PagadorNome { get; init; }
+
+    /// <summary>Filtro parcial pelo nome da forma de pagamento.</summary>
+    public string? FormaPagamentoNome { get; init; }
+
+    public IReadOnlyCollection<Guid>? CartaoIds { get; init; }
+
+    /// <summary>Filtro parcial pelo nome do cartão (compras de cartão só aparecem com o status EM_FATURA).</summary>
+    public string? CartaoNome { get; init; }
+
+    public IReadOnlyCollection<Guid>? ContaGerencialIds { get; init; }
+
+    /// <summary>Filtro parcial pela categoria (conta gerencial de algum rateio).</summary>
+    public string? ContaGerencialNome { get; init; }
 }
 
 public sealed record CriarContaPagarRequest(
@@ -170,7 +192,9 @@ public sealed record ContaPagarResumoResponse(
     /// <summary>Cotas da conta única dividida (vazio quando a conta não é dividida).</summary>
     IReadOnlyCollection<ParticipanteContaResponse>? Participantes = null,
     /// <summary>Código de pagamento da conta e o código efetivo (da conta ou a chave Pix padrão do recebedor).</summary>
-    CodigoPagamentoResponse? Pagamento = null)
+    CodigoPagamentoResponse? Pagamento = null,
+    /// <summary>Conta do outro lado do reembolso (link "Ver reembolso" da lista).</summary>
+    Guid? ContaVinculadaId = null)
 {
     public IReadOnlyCollection<ParticipanteContaResponse> Participantes { get; init; } = Participantes ?? [];
 }

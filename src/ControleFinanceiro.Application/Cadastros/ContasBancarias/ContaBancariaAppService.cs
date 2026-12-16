@@ -162,6 +162,19 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext, ControleFin
             summary);
     }
 
+    /// <summary>
+    /// Ativa ou inativa a conta (tela PATCH /contas-bancarias/{id}/ativar|inativar e MCP gerenciar_conta_bancaria
+    /// com ativo): mesma atualização e validações, mudando só o campo ativo.
+    /// </summary>
+    public async Task<ContaBancariaDetalheResponse?> DefinirAtivacaoAsync(Guid id, bool ativo, CancellationToken cancellationToken)
+    {
+        var atual = await ObterPorIdAsync(id, cancellationToken);
+        if (atual is null) return null;
+        return await AtualizarAsync(id, new AtualizarContaBancariaRequest(
+            atual.Nome, atual.Banco, atual.Agencia, atual.NumeroConta, atual.TipoConta, atual.SaldoInicial, atual.DataSaldoInicial,
+            atual.LimiteCartoesCompartilhado, ativo, atual.Icone, atual.Cor, atual.ResponsavelPessoaId), cancellationToken);
+    }
+
     public async Task<ContaBancariaDetalheResponse?> ObterPorIdAsync(Guid id, CancellationToken cancellationToken)
     {
         var conta = await dbContext.ContasBancarias.AsNoTracking()

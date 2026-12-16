@@ -1,11 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Exceptions;
-using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Financeiro.Reembolsos;
 using ControleFinanceiro.Application.FinanceAI.Agente;
 using ControleFinanceiro.Contracts.Financeiro.Reembolsos;
-using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
@@ -14,7 +12,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 /// reembolso avulso para toda a recorrência da despesa) e "editar" (só esta ocorrência ou esta e as futuras em
 /// aberto, com o mesmo resumo da prévia da tela).
 /// </summary>
-public sealed class GerenciarReembolsoRecorrenteTool(IReembolsoAppService reembolsos, IAppDbContext db)
+public sealed class GerenciarReembolsoRecorrenteTool(IReembolsoAppService reembolsos)
     : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_reembolso_recorrente";
@@ -128,8 +126,7 @@ public sealed class GerenciarReembolsoRecorrenteTool(IReembolsoAppService reembo
     {
         if (Guid.TryParse(Texto(input, "grupoReembolsoId"), out var grupo)) return grupo;
         if (!Guid.TryParse(Texto(input, "lancamentoId") ?? Texto(input, "contaReceberId"), out var id)) return null;
-        return await db.ContasReceber.AsNoTracking().Where(x => x.Id == id).Select(x => x.GrupoReembolsoId).FirstOrDefaultAsync(ct)
-               ?? await db.ContasPagar.AsNoTracking().Where(x => x.Id == id).Select(x => x.GrupoReembolsoId).FirstOrDefaultAsync(ct);
+        return await reembolsos.ResolverGrupoPorLancamentoAsync(id, ct);
     }
 
     private static string? Texto(JsonNode? input, string campo) =>

@@ -71,6 +71,7 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
                 conta.CartaoId,
                 conta.FaturaCartaoId,
                 conta.PlanoId,
+                conta.ContaVinculadaId,
                 // Já pago das contas PARCIAL (PRD-06): os totais em aberto usam o saldo, não o valor cheio.
                 ValorPagoParcial = conta.StatusContaId == StatusConta.ParcialId
                     ? dbContext.MovimentacoesFinanceiras
@@ -148,6 +149,56 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
         if (query.ValorMaximo.HasValue)
         {
             consulta = consulta.Where(x => x.ValorLiquido <= query.ValorMaximo.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.RecebedorNome))
+        {
+            var termo = PadraoLike.Contem(query.RecebedorNome);
+            consulta = consulta.Where(x => EF.Functions.Like(x.RecebedorNome.ToLower(), termo, PadraoLike.Escape));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.PagadorNome))
+        {
+            var termo = PadraoLike.Contem(query.PagadorNome);
+            consulta = consulta.Where(x => x.PagadorNome != null && EF.Functions.Like(x.PagadorNome.ToLower(), termo, PadraoLike.Escape));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.FormaPagamentoNome))
+        {
+            var termo = PadraoLike.Contem(query.FormaPagamentoNome);
+            consulta = consulta.Where(x => EF.Functions.Like(x.FormaPagamentoNome.ToLower(), termo, PadraoLike.Escape));
+        }
+
+        var cartaoIds = NormalizarIds(null, query.CartaoIds);
+        if (cartaoIds.Length > 0)
+        {
+            consulta = consulta.Where(x => x.CartaoId.HasValue && cartaoIds.Contains(x.CartaoId.Value));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.CartaoNome))
+        {
+            var termo = PadraoLike.Contem(query.CartaoNome);
+            consulta = consulta.Where(x => dbContext.Cartoes.Any(c => c.Id == x.CartaoId && EF.Functions.Like(c.Nome.ToLower(), termo, PadraoLike.Escape)));
+        }
+
+        var contaGerencialIds = NormalizarIds(null, query.ContaGerencialIds);
+        if (contaGerencialIds.Length > 0)
+        {
+            consulta = consulta.Where(x => dbContext.RateiosContaGerencial.Any(r => r.ContaPagarId == x.Id && contaGerencialIds.Contains(r.ContaGerencialId)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.ContaGerencialNome))
+        {
+            var termo = PadraoLike.Contem(query.ContaGerencialNome);
+            consulta = consulta.Where(x => dbContext.RateiosContaGerencial.Any(r => r.ContaPagarId == x.Id &&
+                dbContext.ContasGerenciais.Any(c => c.Id == r.ContaGerencialId && EF.Functions.Like(c.Descricao.ToLower(), termo, PadraoLike.Escape))));
+        }
+
+        if (query.EhParcelado.HasValue)
+        {
+            consulta = query.EhParcelado.Value
+                ? consulta.Where(x => x.QuantidadeParcelas > 1)
+                : consulta.Where(x => x.QuantidadeParcelas <= 1);
         }
 
         var consultaBaseSummary = consulta;
@@ -287,7 +338,8 @@ public sealed class ContaPagarQueryService(IAppDbContext dbContext, ILookupCache
                     x.CartaoId,
                     x.FaturaCartaoId.HasValue && !x.CartaoId.HasValue,
                     x.FaturaCartaoId,
-                    x.PlanoId);
+                    x.PlanoId,
+                    ContaVinculadaId: x.ContaVinculadaId);
             })
             .ToArray();
 

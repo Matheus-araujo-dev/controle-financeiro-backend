@@ -202,6 +202,15 @@ public sealed class ContaGerencialAppService(
         return PagedResult<ContaGerencialResumoResponse>.Create(items, query.Page, query.PageSize, totalItems);
     }
 
+    /// <summary>Ativa ou inativa (tela PATCH .../ativar|inativar e MCP gerenciar_categoria com ativo).</summary>
+    public async Task<ContaGerencialDetalheResponse?> DefinirAtivacaoAsync(Guid id, bool ativo, CancellationToken cancellationToken)
+    {
+        var atual = await ObterPorIdAsync(id, cancellationToken);
+        if (atual is null) return null;
+        return await AtualizarAsync(id, new AtualizarContaGerencialRequest(atual.Codigo, atual.Descricao, atual.Tipo, atual.ContaPaiId,
+            atual.MembroPadraoId, ativo, atual.EhPadraoRecebimentoFaturaCartao, atual.ContaGerencialContrariaId), cancellationToken);
+    }
+
     public async Task<ContaGerencialDetalheResponse?> ObterPorIdAsync(Guid id, CancellationToken cancellationToken)
     {
         var conta = await dbContext.ContasGerenciais.AsNoTracking()

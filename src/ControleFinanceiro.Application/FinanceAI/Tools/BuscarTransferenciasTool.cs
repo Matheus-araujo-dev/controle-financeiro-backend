@@ -1,11 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
-using Microsoft.EntityFrameworkCore;
+using ControleFinanceiro.Application.Financeiro.Transferencias;
+using ControleFinanceiro.Contracts.Financeiro.Transferencias;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class BuscarTransferenciasTool(IAppDbContext db) : IFinanceTool
+public sealed class BuscarTransferenciasTool(TransferenciaAppService transferencias) : IFinanceTool
 {
     public string Name => "buscar_transferencias";
     public string Description => "Lista transferências entre contas bancárias. Pode filtrar por período, conta específica, busca na descrição ou incluir canceladas, com paginação (pagina/limite até 1000).";
@@ -16,6 +16,8 @@ public sealed class BuscarTransferenciasTool(IAppDbContext db) : IFinanceTool
             "dataInicio":         { "type": "string", "description": "Data inicial YYYY-MM-DD (opcional)" },
             "dataFim":            { "type": "string", "description": "Data final YYYY-MM-DD (opcional)" },
             "contaBancariaId":    { "type": "string", "description": "Filtra por conta (origem ou destino). Opcional." },
+            "contaOrigemId":      { "type": "string", "description": "Só transferências que saem desta conta" },
+            "contaDestinoId":     { "type": "string", "description": "Só transferências que entram nesta conta" },
             "incluirCanceladas":  { "type": "boolean", "description": "Incluir canceladas (padrão false)" },
             "busca":              { "type": "string",  "description": "Busca parcial na descrição" },
             "pagina":             { "type": "integer", "description": "Página (a partir de 1, padrão 1)" },
@@ -32,45 +34,28 @@ public sealed class BuscarTransferenciasTool(IAppDbContext db) : IFinanceTool
         var contaBancariaIdStr = input?["contaBancariaId"]?.GetValue<string>();
         var incluirCanceladas = input?["incluirCanceladas"]?.GetValue<bool>() ?? false;
         var busca = input?["busca"]?.GetValue<string>();
+        Guid? origemId = Guid.TryParse(input?["contaOrigemId"]?.GetValue<string>(), out var o) ? o : null;
+        Guid? destinoId = Guid.TryParse(input?["contaDestinoId"]?.GetValue<string>(), out var d) ? d : null;
         var pagina = Math.Max(input?["pagina"]?.GetValue<int>() ?? 1, 1);
         var limite = Math.Clamp(input?["limite"]?.GetValue<int>() ?? 50, 1, LeituraLancamentosAgente.LimiteMaximoPagina);
 
-        var query = db.Transferencias.AsNoTracking().AsQueryable();
+        // Mesma listagem da tela/API (TransferenciaAppService), com o total do filtro inteiro.
+        var r = await transferencias.ListarAsync(new TransferenciaListQuery(
+            Page: pagina,
+            PageSize: limite,
+            ContaBancariaOrigemId: origemId,
+            ContaBancariaDestinoId: destinoId,
+            DataInicial: DateOnly.TryParse(dataInicioStr, out var dataInicio) ? dataInicio : null,
+            DataFinal: DateOnly.TryParse(dataFimStr, out var dataFim) ? dataFim : null,
+            Cancelada: incluirCanceladas ? null : false,
+            ContaBancariaId: Guid.TryParse(contaBancariaIdStr, out var contaBancariaId) ? contaBancariaId : null,
+            Search: string.IsNullOrWhiteSpace(busca) ? null : busca), cancellationToken);
 
-        if (!incluirCanceladas)
-            query = query.Where(t => !t.Cancelada);
-
-        if (DateOnly.TryParse(dataInicioStr, out var dataInicio))
-            query = query.Where(t => t.DataTransferencia >= dataInicio);
-
-        if (DateOnly.TryParse(dataFimStr, out var dataFim))
-            query = query.Where(t => t.DataTransferencia <= dataFim);
-
-        if (Guid.TryParse(contaBancariaIdStr, out var contaBancariaId))
-            query = query.Where(t => t.ContaBancariaOrigemId == contaBancariaId || t.ContaBancariaDestinoId == contaBancariaId);
-
-        if (!string.IsNullOrWhiteSpace(busca))
-            query = query.Where(t => t.Descricao != null && t.Descricao.Contains(busca));
-
-        var total = await query.CountAsync(cancellationToken);
-        var totalTransferido = await query.Where(t => !t.Cancelada).SumAsync(t => (decimal?)t.Valor, cancellationToken) ?? 0m;
-        var contasDict = await db.ContasBancarias
-            .AsNoTracking()
-            .Select(c => new { c.Id, c.Nome })
-            .ToDictionaryAsync(c => c.Id, c => c.Nome, cancellationToken);
-
-        var transferencias = await query
-            .OrderByDescending(t => t.DataTransferencia)
-            .ThenBy(t => t.Id)
-            .Skip((pagina - 1) * limite)
-            .Take(limite)
-            .ToListAsync(cancellationToken);
-
-        var resultado = transferencias.Select(t => new
+        var resultado = r.Items.Select(t => new
         {
             id = t.Id,
-            contaOrigem = contasDict.GetValueOrDefault(t.ContaBancariaOrigemId, "Desconhecida"),
-            contaDestino = contasDict.GetValueOrDefault(t.ContaBancariaDestinoId, "Desconhecida"),
+            contaOrigem = t.OrigemNome,
+            contaDestino = t.DestinoNome,
             valor = t.Valor,
             dataTransferencia = t.DataTransferencia.ToString("dd/MM/yyyy"),
             descricao = t.Descricao,
@@ -79,13 +64,13 @@ public sealed class BuscarTransferenciasTool(IAppDbContext db) : IFinanceTool
 
         return JsonSerializer.Serialize(new
         {
-            total,
+            total = r.TotalItems,
             exibindo = resultado.Count,
-            pagina,
-            limite,
-            totalPaginas = total == 0 ? 0 : (int)Math.Ceiling(total / (double)limite),
-            temProximaPagina = pagina * limite < total,
-            totalTransferido,
+            pagina = r.Page,
+            limite = r.PageSize,
+            totalPaginas = r.TotalPages,
+            temProximaPagina = r.Page < r.TotalPages,
+            totalTransferido = r.TotalTransferido,
             transferencias = resultado
         });
     }

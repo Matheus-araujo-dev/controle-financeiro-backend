@@ -24,7 +24,9 @@ public record TransferenciaListResponse(
     int Page,
     int PageSize,
     int TotalItems,
-    int TotalPages);
+    int TotalPages,
+    /// <summary>Soma das transferências não canceladas do filtro inteiro (não só da página).</summary>
+    decimal TotalTransferido = 0m);
 
 public record TransferenciaListQuery(
     int Page = 1,
@@ -33,4 +35,8 @@ public record TransferenciaListQuery(
     Guid? ContaBancariaDestinoId = null,
     DateOnly? DataInicial = null,
     DateOnly? DataFinal = null,
-    bool? Cancelada = null);
+    bool? Cancelada = null,
+    /// <summary>Conta de origem OU de destino.</summary>
+    Guid? ContaBancariaId = null,
+    /// <summary>Busca parcial (sem diferenciar maiúsculas) na descrição.</summary>
+    string? Search = null);

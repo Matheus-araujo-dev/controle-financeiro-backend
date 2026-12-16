@@ -14,7 +14,7 @@ public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock, Fatu
     private const int LimiteLancamentos = 50;
 
     public string Name => "buscar_faturas_cartao";
-    public string Description => "Lista faturas de cartão de crédito com detalhes (cartão, competência, vencimento, valor, status). Use para 'minhas faturas', 'fatura do cartão X', 'quanto devo no cartão'. Pode filtrar por mês/ano e cartão. Com incluirLancamentos, cada compra traz id, gerouReembolso e reembolsoContaReceberIds (como a coluna 'Gerou reembolso' da tela de itens da fatura).";
+    public string Description => "Lista faturas de cartão de crédito com detalhes (cartão, competência, vencimento, valor, status). Use para 'minhas faturas', 'fatura do cartão X', 'quanto devo no cartão'. Pode filtrar por mês/ano e cartão. Com incluirLancamentos, cada compra traz id, gerouReembolso e reembolsoContaReceberIds (como a coluna 'Gerou reembolso' da tela de itens da fatura) e ehRecorrente. Os lançamentos aceitam os mesmos filtros da tela de itens da fatura: descricao, recebedorIds, pagadorIds, dataInicial/dataFinal (data da compra), valorMinimo/valorMaximo, gerouReembolso, parcelado e recorrente.";
     public string InputSchema => """
         {
           "type": "object",
@@ -22,7 +22,17 @@ public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock, Fatu
             "mes":  { "type": "integer", "description": "Mês (1-12) da competência; padrão: mês atual" },
             "ano":  { "type": "integer", "description": "Ano (ex: 2026); padrão: ano atual" },
             "cartaoId": { "type": "string", "description": "ID do cartão para filtrar (opcional)" },
-            "incluirLancamentos": { "type": "boolean", "description": "Se true, inclui os lançamentos da fatura (padrão false), com gerouReembolso/reembolsoContaReceberIds por compra" }
+            "incluirLancamentos": { "type": "boolean", "description": "Se true, inclui os lançamentos da fatura (padrão false), com gerouReembolso/reembolsoContaReceberIds/ehRecorrente por compra" },
+            "descricao": { "type": "string", "description": "Filtro dos lançamentos: contém na descrição (sem diferenciar maiúsculas/acentos)" },
+            "recebedorIds": { "type": "array", "items": { "type": "string" }, "description": "Filtro dos lançamentos: IDs dos recebedores" },
+            "pagadorIds": { "type": "array", "items": { "type": "string" }, "description": "Filtro dos lançamentos: IDs dos pagadores (responsáveis)" },
+            "dataInicial": { "type": "string", "description": "Filtro dos lançamentos: data da compra a partir de (yyyy-MM-dd)" },
+            "dataFinal": { "type": "string", "description": "Filtro dos lançamentos: data da compra até (yyyy-MM-dd)" },
+            "valorMinimo": { "type": "number", "description": "Filtro dos lançamentos: valor líquido mínimo" },
+            "valorMaximo": { "type": "number", "description": "Filtro dos lançamentos: valor líquido máximo" },
+            "gerouReembolso": { "type": "boolean", "description": "Filtro dos lançamentos: true só os que geraram reembolso; false só os que não geraram" },
+            "parcelado": { "type": "boolean", "description": "Filtro dos lançamentos: true só parcelas de compras parceladas; false só à vista" },
+            "recorrente": { "type": "boolean", "description": "Filtro dos lançamentos: true só compras recorrentes; false só não recorrentes" }
           },
           "required": []
         }
@@ -35,6 +45,20 @@ public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock, Fatu
         var incluirLancamentos = args.Booleano("incluirLancamentos") ?? false;
 
         Guid? cartaoId = args.Id("cartaoId");
+        var filtroItens = new FaturaItensQueryRequest
+        {
+            Page = 1,
+            Descricao = args.Texto("descricao"),
+            RecebedorIds = ListaIds(args, "recebedorIds"),
+            PagadorIds = ListaIds(args, "pagadorIds"),
+            DataInicial = args.Data("dataInicial"),
+            DataFinal = args.Data("dataFinal"),
+            ValorMinimo = args.Decimal("valorMinimo"),
+            ValorMaximo = args.Decimal("valorMaximo"),
+            GerouReembolso = args.Booleano("gerouReembolso"),
+            Parcelado = args.Booleano("parcelado"),
+            EhRecorrente = args.Booleano("recorrente")
+        };
 
         var competencia = $"{ano}-{mes:D2}";
 
@@ -77,7 +101,7 @@ public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock, Fatu
                 var restante = LimiteLancamentos - lista.Count;
                 if (restante <= 0) break;
                 var itens = await faturasApp.ListarItensPaginadoAsync(
-                    fatura.id, new FaturaItensQueryRequest { Page = 1, PageSize = restante }, cancellationToken);
+                    fatura.id, filtroItens with { PageSize = restante }, cancellationToken);
                 if (itens is null) continue;
                 lista.AddRange(itens.Items.Select(i => new
                 {
@@ -91,7 +115,8 @@ public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock, Fatu
                     pagador = i.PagadorNome,
                     estorno = i.EhEstorno ? true : (bool?)null,
                     gerouReembolso = i.GerouReembolso,
-                    reembolsoContaReceberIds = i.ReembolsoContaReceberIds ?? []
+                    reembolsoContaReceberIds = i.ReembolsoContaReceberIds ?? [],
+                    ehRecorrente = i.EhRecorrente
                 }));
             }
             lancamentos = lista;
@@ -105,5 +130,16 @@ public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock, Fatu
             faturas,
             lancamentos
         });
+    }
+
+    private static IReadOnlyCollection<Guid>? ListaIds(ArgumentosFerramenta args, string campo)
+    {
+        var lista = args.Lista(campo);
+        if (lista is null) return null;
+        var ids = lista
+            .Select(n => Guid.TryParse(n?.ToString(), out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty)
+            .ToArray();
+        return ids.Length > 0 ? ids : null;
     }
 }

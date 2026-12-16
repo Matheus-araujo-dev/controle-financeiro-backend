@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Net;
 using System.Net.Http.Json;
 using ControleFinanceiro.Api.Tests.Infrastructure;
@@ -199,6 +200,62 @@ public sealed class EditarTransferenciaTests(CustomWebApplicationFactory factory
             new { data = "2026-04-07", valor = 20m, contaBancariaOrigemId = a, contaBancariaDestinoId = b });
         resp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
         (await resp.Content.ReadAsStringAsync()).Should().Contain("conciliada");
+    }
+
+    [Fact]
+    public async Task CriarECancelar_ComMesFechado_DevemSerRecusados()
+    {
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+        var a = await client.CriarContaBancariaAsync("Conta A", saldoInicial: 1000m);
+        var b = await client.CriarContaBancariaAsync("Conta B", saldoInicial: 1000m);
+        var existente = await CriarTransferenciaAsync(client, a, b, 50m, "2020-05-10");
+        (await client.PostAsync("/api/v1/fechamentos/2020-05/fechar", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var nova = await client.PostAsJsonAsync("/api/v1/transferencias", new
+        {
+            contaBancariaOrigemId = a, contaBancariaDestinoId = b, valor = 10m, dataTransferencia = "2020-05-20"
+        });
+        nova.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await nova.Content.ReadAsStringAsync()).Should().Contain("2020-05");
+
+        var cancelar = await client.PostAsync($"/api/v1/transferencias/{existente.TransferenciaId}/cancelar", null);
+        cancelar.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await cancelar.Content.ReadAsStringAsync()).Should().Contain("2020-05");
+    }
+
+    [Fact]
+    public async Task Cancelar_TransferenciaConciliada_DeveSerRecusado_EConciliacaoEmContaInativaTambem()
+    {
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+        var a = await client.CriarContaBancariaAsync("Conta A", saldoInicial: 1000m);
+        var b = await client.CriarContaBancariaAsync("Conta B", saldoInicial: 1000m);
+        var pernas = await CriarTransferenciaAsync(client, a, b, 10.50m, "2026-04-07");
+
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(a.ToString()), "contaBancariaId");
+        form.Add(new StringContent("Data;Descricao;Valor;Documento\n07/04/2026;Transf;-10,50;1\n"), "arquivo", "extrato.csv");
+        var importar = await client.PostAsync("/api/v1/conciliacoes", form);
+        importar.StatusCode.Should().Be(HttpStatusCode.Created, await importar.Content.ReadAsStringAsync());
+        var sessao = (await importar.Content.ReadFromJsonAsync<ConciliacaoDetalheResponse>())!;
+        (await client.PatchAsJsonAsync($"/api/v1/conciliacoes/{sessao.Id}/itens/{sessao.Itens.Single().Id}/conciliar", new { movimentacaoId = pernas.SaidaId }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var cancelar = await client.PostAsync($"/api/v1/transferencias/{pernas.TransferenciaId}/cancelar", null);
+        cancelar.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await cancelar.Content.ReadAsStringAsync()).Should().Contain("conciliada");
+
+        // Conta inativa não inicia conciliação (a tela só oferece ativas; API e MCP seguem a mesma regra).
+        var detalhe = await client.GetFromJsonAsync<JsonObject>($"/api/v1/contas-bancarias/{b}");
+        detalhe!["ativo"] = false;
+        (await client.PutAsJsonAsync($"/api/v1/contas-bancarias/{b}", detalhe)).EnsureSuccessStatusCode();
+        using var form2 = new MultipartFormDataContent();
+        form2.Add(new StringContent(b.ToString()), "contaBancariaId");
+        form2.Add(new StringContent("Data;Descricao;Valor;Documento\n07/04/2026;X;10,50;1\n"), "arquivo", "extrato.csv");
+        var inativa = await client.PostAsync("/api/v1/conciliacoes", form2);
+        inativa.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await inativa.Content.ReadAsStringAsync()).Should().Contain("inativa");
     }
 
     private async Task<Guid> LiquidarDespesaAsync(HttpClient client, FinancialFixtureSeed.FixtureIds fixture, decimal valor)

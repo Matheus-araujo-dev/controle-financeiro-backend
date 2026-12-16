@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Dashboard;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
@@ -12,7 +13,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class GerarRelatorioTool(IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "gerar_relatorio";
-    public string Description => "Gera dados consolidados para relatório financeiro mensal completo: despesas e receitas por categoria, despesas por responsável (pagador), contas vencidas e indicadores. O LLM deve formatar a resposta de forma amigável.";
+    public string Description => "Gera dados consolidados para relatório financeiro mensal completo (totais pela regra única do resultado do mês: vencimento, sem canceladas, item de cartão uma vez, conta da fatura fora): despesas e receitas por categoria, despesas por responsável (pagador), contas vencidas e indicadores. O LLM deve formatar a resposta de forma amigável.";
     public string InputSchema => """
         {
           "type": "object",
@@ -36,11 +37,9 @@ public sealed class GerarRelatorioTool(IAppDbContext db, IClock clock) : IFinanc
 
         var despesasPorCategoria = await (
             from r in db.RateiosContaGerencial.AsNoTracking()
-            join cp in db.ContasPagar.AsNoTracking().SemContaConsolidadaDeFatura() on r.ContaPagarId equals cp.Id
+            join cp in ResultadoMes.Despesas(db, inicio, fim) on r.ContaPagarId equals cp.Id
             join cg in db.ContasGerenciais.AsNoTracking() on r.ContaGerencialId equals cg.Id
             where r.ContaPagarId.HasValue
-               && cp.DataVencimento >= inicio && cp.DataVencimento <= fim
-               && cp.StatusContaId != StatusConta.CanceladaId
             group r by cg.Descricao into g
             orderby g.Sum(r => r.Valor) descending
             select new { categoria = g.Key, total = g.Sum(r => r.Valor) }
@@ -48,11 +47,9 @@ public sealed class GerarRelatorioTool(IAppDbContext db, IClock clock) : IFinanc
 
         var receitasPorCategoria = await (
             from r in db.RateiosContaGerencial.AsNoTracking()
-            join cr in db.ContasReceber.AsNoTracking() on r.ContaReceberId equals cr.Id
+            join cr in ResultadoMes.Receitas(db, inicio, fim) on r.ContaReceberId equals cr.Id
             join cg in db.ContasGerenciais.AsNoTracking() on r.ContaGerencialId equals cg.Id
             where r.ContaReceberId.HasValue
-               && cr.DataVencimento >= inicio && cr.DataVencimento <= fim
-               && cr.StatusContaId != StatusConta.CanceladaId
             group r by cg.Descricao into g
             orderby g.Sum(r => r.Valor) descending
             select new { categoria = g.Key, total = g.Sum(r => r.Valor) }
@@ -60,8 +57,7 @@ public sealed class GerarRelatorioTool(IAppDbContext db, IClock clock) : IFinanc
 
         // LOG-14: responsável é quem paga (pagador), não o fornecedor.
         // Conta única dividida: cada participante entra com a sua cota.
-        var cotas = await CotasPorPessoa.PorPagador(db, db.ContasPagar.AsNoTracking().SemContaConsolidadaDeFatura()
-                .Where(cp => cp.DataVencimento >= inicio && cp.DataVencimento <= fim && cp.StatusContaId != StatusConta.CanceladaId))
+        var cotas = await CotasPorPessoa.PorPagador(db, ResultadoMes.Despesas(db, inicio, fim))
             .Where(l => l.PessoaId != null)
             .GroupBy(l => l.PessoaId)
             .Select(g => new { PessoaId = g.Key!.Value, Total = g.Sum(l => l.Valor) })
@@ -77,8 +73,18 @@ public sealed class GerarRelatorioTool(IAppDbContext db, IClock clock) : IFinanc
             .Take(10)
             .ToList();
 
-        var totalDespesas = despesasPorCategoria.Sum(d => d.total);
-        var totalReceitas = receitasPorCategoria.Sum(r => r.total);
+        // Totais pela regra única do resultado do mês; categorias sem rateio entram em "Sem categoria"
+        // para que a soma por categoria feche com o total (antes o total era a soma dos rateios e
+        // contas sem rateio sumiam do resultado).
+        var totais = await ResultadoMes.TotaisAsync(db, inicio, fim, cancellationToken);
+        var totalDespesas = totais.Despesas;
+        var totalReceitas = totais.Receitas;
+        var semCategoriaDespesa = totalDespesas - despesasPorCategoria.Sum(d => d.total);
+        if (semCategoriaDespesa != 0)
+            despesasPorCategoria.Add(new { categoria = "Sem categoria", total = semCategoriaDespesa });
+        var semCategoriaReceita = totalReceitas - receitasPorCategoria.Sum(r => r.total);
+        if (semCategoriaReceita != 0)
+            receitasPorCategoria.Add(new { categoria = "Sem categoria", total = semCategoriaReceita });
 
         // LOG-14: o job muda Pendente vencida para Vencida; Parcial vencida também está em atraso.
         var vencidas = await db.ContasPagar

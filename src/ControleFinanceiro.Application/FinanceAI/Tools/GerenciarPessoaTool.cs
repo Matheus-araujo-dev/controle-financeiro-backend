@@ -221,15 +221,8 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, PessoaAvulsaAp
             chaves.Add(new PessoaChavePixRequest(tipo, chave, padrao));
         }
 
-        // Regra da chave padrão já na leitura, antes de pedir confirmação: com uma chave ela vira
-        // a padrão; com mais de uma, uma (e só uma) precisa vir marcada — não escolhemos por ninguém.
-        if (chaves.Count == 1)
-            chaves[0] = chaves[0] with { Padrao = true };
-        else if (chaves.Count > 1 && chaves.Count(c => c.Padrao) != 1)
-            throw ValidationExceptionFactory.Create("chavesPix", chaves.Any(c => c.Padrao)
-                ? "Só uma chave Pix pode ser a padrão."
-                : ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa.MensagemChavePadraoObrigatoria);
-
+        // A regra da chave padrão (uma chave vira a padrão; com várias, exatamente uma marcada) é só a do
+        // domínio (Pessoa.SubstituirChavesPix), a mesma da tela/API. A simulação prévia da confirmação já a executa.
         return chaves.ToArray();
     }
 

@@ -19,8 +19,13 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
         Stream conteudo,
         CancellationToken cancellationToken)
     {
-        if (!await dbContext.ContasBancarias.AnyAsync(c => c.Id == contaBancariaId, cancellationToken))
+        var conta = await dbContext.ContasBancarias.AsNoTracking()
+            .Where(c => c.Id == contaBancariaId).Select(c => new { c.Ativo }).SingleOrDefaultAsync(cancellationToken);
+        if (conta is null)
             return null;
+        // Como a tela (que só oferece contas ativas): conta inativa não recebe conciliação nova.
+        if (!conta.Ativo)
+            throw ValidationExceptionFactory.Create("ContaBancariaId", "Conta bancária inativa não pode ser conciliada. Reative a conta antes.");
 
         var buffer = new MemoryStream();
         await conteudo.CopyToAsync(buffer, cancellationToken);

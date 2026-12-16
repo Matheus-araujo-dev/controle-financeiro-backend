@@ -35,6 +35,9 @@ public interface IReembolsoAppService
 
     /// <summary>Aplica a edição de um reembolso recorrente no escopo pedido (e no modelo, com "EstaEFuturas").</summary>
     Task<PropagacaoReembolsoResponse> PropagarAsync(Guid grupoReembolsoId, PropagarReembolsoRecorrenteRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Grupo do reembolso a partir de qualquer conta dele (a receber ou a pagar) ou da despesa de origem.</summary>
+    Task<Guid?> ResolverGrupoPorLancamentoAsync(Guid lancamentoId, CancellationToken cancellationToken);
 }
 
 public sealed class ReembolsoAppService(
@@ -417,6 +420,10 @@ public sealed class ReembolsoAppService(
     }
 
     /// <summary>Reembolso recorrente para a tela de recorrências: modelo, despesa de origem e ocorrências geradas.</summary>
+    public async Task<Guid?> ResolverGrupoPorLancamentoAsync(Guid lancamentoId, CancellationToken cancellationToken) =>
+        await dbContext.ContasReceber.AsNoTracking().Where(x => x.Id == lancamentoId).Select(x => x.GrupoReembolsoId).FirstOrDefaultAsync(cancellationToken)
+        ?? await dbContext.ContasPagar.AsNoTracking().Where(x => x.Id == lancamentoId).Select(x => x.GrupoReembolsoId).FirstOrDefaultAsync(cancellationToken);
+
     public async Task<ReembolsoRecorrenteDetalheResponse?> ObterRecorrenteAsync(
         Guid grupoReembolsoId, CancellationToken cancellationToken)
     {

@@ -15,6 +15,9 @@ Não use para:
 
 ## Regras de negócio {#regras}
 
+- Sem período e sem status, o padrão é o da tela: todos os vencimentos, Pendente+Vencida. Filtros multi-ID `pessoaIds`, `responsavelIds`, `formaPagamentoIds`; ordenação `ordenarPor`/`direcao`. Cada item traz `valorPago`/`saldo`, `contaVinculadaId` e `participantes`.
+- **Mesma consulta da tela/API** (`ContaReceberQueryService`, `GET /contas-receber`): mesmos filtros, regra de status, ordenação e `resumo`; `totalValor` é o `summary.valorTotal` da tela.
+- Filtros de texto não diferenciam maiúsculas. `parcelado` (true/false) filtra parceladas ou à vista.
 - Mesmos filtros de `buscar_contas_a_pagar` (sem cartão).
 
 ## Receitas {#receitas}

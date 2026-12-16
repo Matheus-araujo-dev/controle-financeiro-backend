@@ -7172,6 +7172,70 @@
             }
           },
           {
+            "name": "EhParcelado",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "RecebedorNome",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "PagadorNome",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "FormaPagamentoNome",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "CartaoIds",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "name": "CartaoNome",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ContaGerencialIds",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "name": "ContaGerencialNome",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "Search",
             "in": "query",
             "schema": {
@@ -9023,6 +9087,52 @@
             "in": "query",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "EhParcelado",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "PagadorNome",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "RecebedorNome",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "FormaPagamentoNome",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ContaGerencialIds",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "name": "ContaGerencialNome",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -22434,6 +22544,21 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "ContaBancariaId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -26120,6 +26245,11 @@
           "pagamento": {
             "$ref": "#/components/schemas/CodigoPagamentoResponse"
           },
+          "contaVinculadaId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
           "participantes": {
             "type": "array",
             "items": {
@@ -26472,6 +26602,11 @@
           },
           "ehRecorrente": {
             "type": "boolean"
+          },
+          "contaVinculadaId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           },
           "participantes": {
             "type": "array",
@@ -33660,6 +33795,10 @@
           "totalPages": {
             "type": "integer",
             "format": "int32"
+          },
+          "totalTransferido": {
+            "type": "number",
+            "format": "double"
           }
         },
         "additionalProperties": false

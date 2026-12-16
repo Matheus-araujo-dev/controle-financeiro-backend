@@ -226,6 +226,7 @@ Transições:
 - **Obrigatórios**: descrição, recebedor (pagar) / pagador (receber), forma de pagamento, valor. Valor líquido > 0.
 - **Datas**: `data` = emissão/compra (padrão hoje). Data futura vira emissão hoje e vencimento na data informada (aviso no resumo). `vencimento` padrão = a própria data.
 - **Pessoa inativa/arquivada** não pode ser usada em lançamentos ("A pessoa 'X' está inativa…"): reative ou escolha outra.
+- **Listagem igual em todos os canais**: `GET /contas-pagar` / `GET /contas-receber` (tela) e `buscar_contas_a_pagar` / `buscar_contas_a_receber` (MCP) usam a mesma consulta do backend (`ContaPagarQueryService`/`ContaReceberQueryService`): mesmos filtros (inclusive `recebedorNome`/`pagadorNome`, `formaPagamentoNome`, `cartaoIds`/`cartaoNome`, `contaGerencialIds`/`contaGerencialNome` e `ehParcelado`), status efetivo (pendente vencida aparece como Vencida), compra de cartão só com o status EM_FATURA, ordenação e totais do `summary`. Filtros de texto não diferenciam maiúsculas. Sem filtros, tela e MCP usam o mesmo padrão: todos os vencimentos, status Pendente+Vencida. Filtros multi-ID (`pessoaIds`, `responsavelIds`, `formaPagamentoIds`), ordenação, cards do resumo (pendente, vencido, vence hoje, liquidado), `valorPago`/saldo das parciais, `contaVinculadaId` (reembolso) e participantes vêm do mesmo serviço.
 - **Pessoa nova pelo nome**: um recebedor (despesa) ou pagador (receita) que não existe é criado como **avulsa** (reaproveita pessoa ativa de mesmo nome normalizado — sem diferença de maiúsculas, acentos e espaços — primeiro cadastrada, depois avulsa). Nas operações guiadas, nome parecido gera pergunta; confirme que é novo com `cadastrarRecebedor: true` / `cadastrarPagador: true`. Ao criar uma recorrência, as avulsas envolvidas são promovidas a cadastradas.
 - **Responsável padrão** (despesa sem `pagador`): membro padrão da categoria, depois o histórico do fornecedor e, com um único membro na família, ele.
 - **Categoria padrão**: a do fornecedor (despesa) / do pagador (receita), depois a do histórico.
@@ -323,12 +324,12 @@ Transições:
 
 ### Extrato e conciliação bancária
 
-- **Extrato/movimentações**: `GET /api/v1/movimentacoes` (filtros por conta, período, tipo, `responsavelIds`…) e `buscar_movimentacoes`/`buscar_saldo_atual`. Cada item traz `responsavelId`/`responsavelNome` (pagador da conta a pagar, recebedor da conta a receber) e `transferenciaId`. Em **transferência**, o responsável é calculado pela conta bancária: perna de **saída** → responsável da conta de **origem**; perna de **entrada** → responsável da conta de **destino** (vale também para transferências antigas, pois é lido da conta no momento da consulta). O filtro `responsavelIds` e a ordenação por `responsavelNome` usam a mesma regra. A tela do extrato agrupa por **conta bancária** e, dentro dela, por **dia**; o filtro **Tipo** tem só Entrada e Saída. MCP: `buscar_movimentacoes` traz `conta`, `responsavelId`/`responsavel` e `transferenciaId` em cada item, filtra por `responsavelId` (mesma regra) e, com `movimentacaoId`, devolve o detalhe da tela (contas de origem e destino da transferência, a outra perna e `podeEditar`); `listar_contas_bancarias` mostra o responsável de cada conta. O saldo atual de uma conta considera o saldo inicial e as movimentações **realizadas até hoje** (movimentação com data futura ainda não entra).
+- **Extrato/movimentações**: `GET /api/v1/movimentacoes` (filtros por conta, período, tipo, `responsavelIds`…) e `buscar_movimentacoes`/`buscar_saldo_atual`. Cada item traz `responsavelId`/`responsavelNome` (pagador da conta a pagar, recebedor da conta a receber) e `transferenciaId`. Em **transferência**, o responsável é calculado pela conta bancária: perna de **saída** → responsável da conta de **origem**; perna de **entrada** → responsável da conta de **destino** (vale também para transferências antigas, pois é lido da conta no momento da consulta). O filtro `responsavelIds` e a ordenação por `responsavelNome` usam a mesma regra. A tela do extrato agrupa por **conta bancária** e, dentro dela, por **dia**; o filtro **Tipo** tem só Entrada e Saída. MCP: `buscar_movimentacoes` traz `conta`, `responsavelId`/`responsavel` e `transferenciaId` em cada item, filtra por `responsavelId` (mesma regra) e, com `movimentacaoId`, devolve o detalhe da tela (contas de origem e destino da transferência, a outra perna e `podeEditar`); `listar_contas_bancarias` mostra o responsável de cada conta. Os totais de `buscar_movimentacoes` são os do extrato (`summary`): entradas e saídas sem transferências entre contas; o saldo por conta (`porContaBancaria`) inclui as transferências. `buscar_movimentacoes` aceita os filtros da tela (`contaBancariaIds`, `pessoaIds`, `responsavelIds`, `statusCodigo`, `natureza`, `ordenarPor`/`direcao`) e traz a origem (`contaPagarId`/`contaReceberId`/`faturaCartaoId`) e a natureza. O total do XLSX do extrato segue o card Saldo Líquido (sem transferências). `listar_contas_bancarias` usa a mesma listagem da tela (mesmos filtros, campos e resumo). Conciliação bancária só em **conta ativa** (tela, API e MCP). O saldo atual de uma conta considera o saldo inicial e as movimentações **realizadas até hoje** (movimentação com data futura ainda não entra).
 - **Conciliação bancária**: `POST /api/v1/conciliacoes` com arquivo OFX ou CSV (até 5 MB, até 5.000 linhas) para uma conta bancária. Cada item do extrato é conciliado com uma movimentação existente (da mesma conta, não cancelada e ainda não vinculada a outro item), ignorado, ou vira lançamento (`…/itens/{itemId}/criar-lancamento`: cria a conta já liquidada na conta do extrato e conciliada). Lista paginada em `GET /conciliacoes/paginado`. MCP: `iniciar_conciliacao_bancaria`, `buscar_conciliacoes_bancarias`, `gerenciar_item_conciliacao_bancaria`.
 
 ### Transferências
 
-- Entre duas contas bancárias **diferentes** e **ativas**, valor > 0. Gera saída na origem e entrada no destino. Cancelar (`POST /transferencias/{id}/cancelar` ou `DELETE`) cancela as movimentações; transferência já cancelada não cancela de novo. MCP: `criar_transferencia`, `editar_transferencia`, `buscar_transferencias`.
+- Entre duas contas bancárias **diferentes** e **ativas**, valor > 0. Gera saída na origem e entrada no destino. Cancelar (`POST /transferencias/{id}/cancelar` ou `DELETE`) cancela as movimentações; transferência já cancelada não cancela de novo. MCP: `criar_transferencia`, `editar_transferencia`, `buscar_transferencias`. **Criar e cancelar** seguem as guardas da edição: mês fechado recusa criar ou cancelar ("O mês AAAA-MM está fechado…") e transferência **conciliada** com o extrato não é cancelada (desfaça a conciliação antes); vale para tela, API e MCP. A listagem (`GET /transferencias`, com `contaBancariaId` = origem ou destino, `search` na descrição e `totalTransferido` do filtro inteiro sem as canceladas) é a mesma do `buscar_transferencias`.
 - **Edição** (`PUT /api/v1/movimentacoes/{id}/transferencia`, aceita o ID da saída ou da entrada; MCP `editar_transferencia`, que também aceita o ID da transferência): muda data, valor, conta de origem, conta de destino e observação/descrição; as duas movimentações e a transferência mudam juntas (o histórico fica na auditoria da transferência). Regras: só movimentação de **transferência** (movimentação de conta a pagar/receber, fatura ou compra no cartão → "Movimentações vinculadas a contas/faturas não podem ser editadas; use o estorno."); transferência **cancelada** não é editada; transferência **conciliada** com item de extrato não é editada (desfaça a conciliação antes); o mês da data **antiga** e o da data **nova** precisam estar abertos; origem ≠ destino, valor > 0, contas existentes na família; conta nova precisa estar ativa (a conta que já era da transferência pode continuar mesmo inativa). O detalhe `GET /movimentacoes/{id}` traz `transferenciaId` e `podeEditar` (true quando a edição é permitida).
 - **Vínculo entre as pernas**: o detalhe `GET /movimentacoes/{id}` de uma transferência traz `contaBancariaOrigemId`/`contaBancariaOrigemNome`, `contaBancariaDestinoId`/`contaBancariaDestinoNome` e a outra perna em `movimentacaoVinculadaId` (com `movimentacaoVinculadaTipo` e `movimentacaoVinculadaContaBancariaNome`), além de `responsavelId`/`responsavelNome` (saída → responsável da conta de origem; entrada → da conta de destino). Fora de transferência esses campos de vínculo vêm `null`.
 - **Responsável da conta bancária**: `responsavelPessoaId` em `POST`/`PUT /api/v1/contas-bancarias` (null limpa); lista e detalhe trazem `responsavelPessoaId` e `responsavelNome`. As pessoas elegíveis são as pessoas da família não arquivadas (`GET /api/v1/pessoas?ativo=true`; não há marcação específica de "membro"). MCP: `gerenciar_conta_bancaria` com `responsavelPessoaId` ou `responsavelNome`.
@@ -953,9 +954,9 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `mes` | integer | não | — | mês atual | Mês (1-12); padrão: mês atual |
-| `ano` | integer | não | — | ano atual | Ano (ex: 2026); padrão: ano atual |
-| `status` | string | não | — | — | Filtrar por status: pendente, vencida, parcial, liquidada, em_fatura, futuro, cancelada (opcional) |
+| `mes` | integer | não | — | da tela | Mês (1-12) de vencimento; sem mes/ano/vencimentoDe, lista todos os vencimentos (padrão da tela) |
+| `ano` | integer | não | — | — | Ano (ex: 2026); com mes |
+| `status` | string | não | — | — | Status: pendente, vencida, parcial, liquidada, em_fatura, futuro, cancelada. Padrão (como a tela): pendente + vencida |
 | `pessoaId` | string | não | — | — | ID do recebedor para filtrar (opcional; nome também é aceito) |
 | `cartaoNome` | string | não | — | — | Filtro parcial pelo nome do cartão |
 | `busca` | string | não | — | — | Busca parcial em descrição, pessoa e número do documento |
@@ -966,18 +967,28 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `formaPagamentoNome` | string | não | — | — | Filtro parcial pela forma de pagamento |
 | `categoriaNome` | string | não | — | — | Filtro parcial pela categoria (rateio) |
 | `statuses` | array<string> | não | — | — | Vários status de uma vez (pendente, vencida, parcial, liquidada, em_fatura, futuro, cancelada) |
-| `vencimentoDe` | string | não | — | — | Vencimento a partir de (DD/MM/YYYY ou YYYY-MM-DD); com vencimentoAte, substitui mes/ano |
+| `vencimentoDe` | string | não | — | da tela | Vencimento a partir de (DD/MM/YYYY ou YYYY-MM-DD); substitui mes/ano. Sem período nenhum, lista todos os vencimentos (padrão da tela) |
 | `vencimentoAte` | string | não | — | — | Vencimento até (DD/MM/YYYY ou YYYY-MM-DD) |
 | `emissaoDe` | string | não | — | — | Emissão a partir de |
 | `emissaoAte` | string | não | — | — | Emissão até |
 | `valorMinimo` | number | não | — | — | Valor líquido mínimo |
 | `valorMaximo` | number | não | — | — | Valor líquido máximo |
 | `recorrente` | boolean | não | — | — | true = só recorrentes; false = só não recorrentes |
+| `parcelado` | boolean | não | — | — | true = só parceladas; false = só à vista |
+| `pessoaIds` | array<string> | não | — | — | Várias contrapartes (filtro Pessoa da tela) |
+| `responsavelIds` | array<string> | não | — | — | Vários membros responsáveis (filtro Membro da tela) |
+| `formaPagamentoIds` | array<string> | não | — | — | Várias formas de pagamento |
+| `ordenarPor` | string | não | `dataVencimento`, `descricao`, `recebedorNome`, `formaPagamentoNome`, `statusCodigo`, `valorLiquido` | dataVencimento | Ordenação, como as colunas da tela (padrão dataVencimento) |
+| `direcao` | string | não | `asc`, `desc` | asc | Direção (padrão asc) |
 | `pagina` | integer | não | — | — | Página (a partir de 1, padrão 1) |
 | `limite` | integer | não | — | — | Registros por página (1-1000, padrão 30); pagine com 'pagina' para enumerar tudo |
 
 ##### Regras de negócio
 
+- Sem período e sem status, o padrão é o da tela: todos os vencimentos, Pendente+Vencida. Filtros multi-ID `pessoaIds`, `responsavelIds`, `formaPagamentoIds`; ordenação `ordenarPor`/`direcao`. Cada item traz `valorPago`/`saldo` (parcial), `contaVinculadaId` (reembolso) e `participantes`.
+- **Mesma consulta da tela/API** (`ContaPagarQueryService`, `GET /contas-pagar`): mesmos filtros, mesma regra de status (pendente com vencimento passado aparece como Vencida), mesma ordenação (vencimento, descrição) e o mesmo `resumo` (total, pendente, vencido, vence hoje, liquidado). O `totalValor` é o `summary.valorTotal` da tela.
+- Compra de cartão só aparece com status `em_fatura` (as já pagas estão na conta da fatura), como na tela.
+- Filtros de texto (descrição, pessoa, responsável, forma, cartão, categoria, busca) não diferenciam maiúsculas. `parcelado` (true/false) filtra parceladas ou à vista.
 - Filtros: mês/ano, `status`/`statuses`, pessoa, responsável, forma, categoria, cartão, documento, faixas de vencimento/emissão e de valor, `recorrente`, `busca`.
 - `pagina`/`limite` (até 1000) para enumerar o período inteiro.
 
@@ -1014,9 +1025,9 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `mes` | integer | não | — | mês atual | Mês (1-12); padrão: mês atual |
-| `ano` | integer | não | — | ano atual | Ano (ex: 2026); padrão: ano atual |
-| `status` | string | não | — | — | Filtrar por status: pendente, vencida, parcial, liquidada, em_fatura, futuro, cancelada (opcional) |
+| `mes` | integer | não | — | da tela | Mês (1-12) de vencimento; sem mes/ano/vencimentoDe, lista todos os vencimentos (padrão da tela) |
+| `ano` | integer | não | — | — | Ano (ex: 2026); com mes |
+| `status` | string | não | — | — | Status: pendente, vencida, parcial, liquidada, em_fatura, futuro, cancelada. Padrão (como a tela): pendente + vencida |
 | `pessoaId` | string | não | — | — | ID do pagador para filtrar (opcional; nome também é aceito) |
 | `busca` | string | não | — | — | Busca parcial em descrição, pessoa e número do documento |
 | `descricao` | string | não | — | — | Filtro parcial pela descrição |
@@ -1026,18 +1037,27 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `formaPagamentoNome` | string | não | — | — | Filtro parcial pela forma de pagamento |
 | `categoriaNome` | string | não | — | — | Filtro parcial pela categoria (rateio) |
 | `statuses` | array<string> | não | — | — | Vários status de uma vez (pendente, vencida, parcial, liquidada, em_fatura, futuro, cancelada) |
-| `vencimentoDe` | string | não | — | — | Vencimento a partir de (DD/MM/YYYY ou YYYY-MM-DD); com vencimentoAte, substitui mes/ano |
+| `vencimentoDe` | string | não | — | da tela | Vencimento a partir de (DD/MM/YYYY ou YYYY-MM-DD); substitui mes/ano. Sem período nenhum, lista todos os vencimentos (padrão da tela) |
 | `vencimentoAte` | string | não | — | — | Vencimento até (DD/MM/YYYY ou YYYY-MM-DD) |
 | `emissaoDe` | string | não | — | — | Emissão a partir de |
 | `emissaoAte` | string | não | — | — | Emissão até |
 | `valorMinimo` | number | não | — | — | Valor líquido mínimo |
 | `valorMaximo` | number | não | — | — | Valor líquido máximo |
 | `recorrente` | boolean | não | — | — | true = só recorrentes; false = só não recorrentes |
+| `parcelado` | boolean | não | — | — | true = só parceladas; false = só à vista |
+| `pessoaIds` | array<string> | não | — | — | Várias contrapartes (filtro Pessoa da tela) |
+| `responsavelIds` | array<string> | não | — | — | Vários membros responsáveis (filtro Membro da tela) |
+| `formaPagamentoIds` | array<string> | não | — | — | Várias formas de pagamento |
+| `ordenarPor` | string | não | `dataVencimento`, `descricao`, `recebedorNome`, `formaPagamentoNome`, `statusCodigo`, `valorLiquido` | dataVencimento | Ordenação, como as colunas da tela (padrão dataVencimento) |
+| `direcao` | string | não | `asc`, `desc` | asc | Direção (padrão asc) |
 | `pagina` | integer | não | — | — | Página (a partir de 1, padrão 1) |
 | `limite` | integer | não | — | — | Registros por página (1-1000, padrão 30); pagine com 'pagina' para enumerar tudo |
 
 ##### Regras de negócio
 
+- Sem período e sem status, o padrão é o da tela: todos os vencimentos, Pendente+Vencida. Filtros multi-ID `pessoaIds`, `responsavelIds`, `formaPagamentoIds`; ordenação `ordenarPor`/`direcao`. Cada item traz `valorPago`/`saldo`, `contaVinculadaId` e `participantes`.
+- **Mesma consulta da tela/API** (`ContaReceberQueryService`, `GET /contas-receber`): mesmos filtros, regra de status, ordenação e `resumo`; `totalValor` é o `summary.valorTotal` da tela.
+- Filtros de texto não diferenciam maiúsculas. `parcelado` (true/false) filtra parceladas ou à vista.
 - Mesmos filtros de `buscar_contas_a_pagar` (sem cartão).
 
 ##### Receitas
@@ -1460,7 +1480,14 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `contaBancariaId` | string | não | — | — | ID da conta bancária para filtrar (opcional) |
 | `tipo` | string | não | — | — | Filtrar por tipo: entrada ou saida (opcional) |
 | `busca` | string | não | — | — | Busca parcial na observação |
+| `natureza` | string | não | — | as duas, como no extrato da tela | realizada ou prevista (padrão: as duas, como no extrato da tela) |
 | `responsavelId` | string | não | — | — | ID da pessoa responsável (mesma regra do filtro Responsável do extrato) |
+| `responsavelIds` | array<string> | não | — | — | Vários responsáveis (filtro Responsável do extrato) |
+| `contaBancariaIds` | array<string> | não | — | — | Várias contas bancárias (filtro Conta do extrato) |
+| `pessoaIds` | array<string> | não | — | — | Contraparte: recebedor da conta a pagar ou pagador da conta a receber (filtro Pessoa do extrato) |
+| `statusCodigo` | string | não | — | — | Status da movimentação (ex.: CANCELADA para ver as canceladas, que ficam fora por padrão) |
+| `ordenarPor` | string | não | `dataMovimentacao`, `observacao`, `natureza`, `contaBancariaNome`, `responsavelNome`, `valor` | dataMovimentacao | Ordenação, como as colunas do extrato (padrão dataMovimentacao) |
+| `direcao` | string | não | `asc`, `desc` | desc | Direção da ordenação (padrão desc) |
 | `movimentacaoId` | string | não | — | — | ID de uma movimentação: devolve só o detalhe dela (ignora os outros filtros) |
 | `dataDe` | string | não | — | — | Data a partir de (DD/MM/YYYY ou YYYY-MM-DD); com dataAte, substitui mes/ano |
 | `dataAte` | string | não | — | — | Data até |
@@ -1469,6 +1496,9 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 ##### Regras de negócio
 
+- Filtros da tela: `contaBancariaIds`, `pessoaIds` (contraparte), `responsavelIds`, `statusCodigo`, `natureza`, `ordenarPor`/`direcao`. Cada item traz a origem (`contaPagarId`, `contaReceberId`, `faturaCartaoId`) e a `natureza`.
+- **Mesma consulta e totais do extrato da tela** (`MovimentacaoFinanceiraAppService`, `GET /movimentacoes`): canceladas fora, mais recente primeiro. `totalEntradas`/`totalSaidas` **não somam transferências entre contas** (transferência não é receita nem despesa); `porContaBancaria` traz o saldo de cada conta com as transferências.
+- Sem `natureza`, traz realizadas e previstas, como o extrato; `natureza: "realizada"` restringe.
 - Cada item traz `conta`, `responsavelId`/`responsavel` e `transferenciaId`. Responsável, como no extrato da tela: pagador da conta a pagar, recebedor da conta a receber; em **transferência**, o responsável da conta bancária da perna (saída → conta de origem, entrada → conta de destino). O filtro `responsavelId` usa a mesma regra.
 - O filtro `tipo` aceita só `entrada` ou `saida` (como o filtro Tipo do extrato); outro valor é recusado.
 - A tela do extrato agrupa por banco e depois por dia; aqui a lista vem plana (mais recente primeiro) com o nome da `conta` em cada item — agrupe por `conta` e `data` para reproduzir a tela.
@@ -1607,10 +1637,18 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `dataInicio` | string | não | — | — | Data inicial YYYY-MM-DD (opcional) |
 | `dataFim` | string | não | — | — | Data final YYYY-MM-DD (opcional) |
 | `contaBancariaId` | string | não | — | — | Filtra por conta (origem ou destino). Opcional. |
+| `contaOrigemId` | string | não | — | — | Só transferências que saem desta conta |
+| `contaDestinoId` | string | não | — | — | Só transferências que entram nesta conta |
 | `incluirCanceladas` | boolean | não | — | false | Incluir canceladas (padrão false) |
 | `busca` | string | não | — | — | Busca parcial na descrição |
 | `pagina` | integer | não | — | — | Página (a partir de 1, padrão 1) |
 | `limite` | integer | não | — | — | Registros por página (1-1000, padrão 50) |
+
+##### Regras de negócio
+
+- `contaOrigemId` e `contaDestinoId` filtram cada lado separadamente (como `GET /transferencias`).
+- **Mesma listagem da tela/API** (`TransferenciaAppService`, `GET /transferencias`): mesma ordenação (data mais recente primeiro). `contaBancariaId` filtra origem ou destino; `busca` procura na descrição sem diferenciar maiúsculas.
+- Sem `incluirCanceladas`, as canceladas ficam fora. `totalTransferido` soma só as não canceladas do filtro inteiro (não só da página) e vem do mesmo serviço (`totalTransferido` da API).
 
 ##### Receitas
 
@@ -1803,7 +1841,7 @@ Detalhes das contas bancárias.
 
 ##### Para que serve
 
-Banco, agência, número, saldo inicial e responsável (`responsavelPessoaId`/`responsavel`: a pessoa que responde pelas transferências da conta no extrato — perna de saída usa o responsável da origem, de entrada o do destino; defina com `gerenciar_conta_bancaria`). É somente leitura: não grava nada e não pede confirmação.
+Banco, agência, número, saldo inicial e responsável (`responsavelPessoaId`/`responsavelNome`: a pessoa que responde pelas transferências da conta no extrato — perna de saída usa o responsável da origem, de entrada o do destino; defina com `gerenciar_conta_bancaria`). É somente leitura: não grava nada e não pede confirmação.
 
 ##### Quando usar e quando não usar
 
@@ -1818,7 +1856,19 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `apenasAtivas` | boolean | não | — | — | Se true (padrão), retorna apenas contas ativas. |
+| `apenasAtivas` | boolean | não | — | — | true (padrão) = só ativas; false = ativas e inativas |
+| `ativo` | boolean | não | — | — | Filtro Status da tela: true = ativas, false = só inativas (tem precedência sobre apenasAtivas) |
+| `busca` | string | não | — | — | Busca em nome, banco e número da conta (sem diferenciar maiúsculas) |
+| `banco` | string | não | — | — |  |
+| `agencia` | string | não | — | — |  |
+| `numeroConta` | string | não | — | — |  |
+| `tiposConta` | array<string> | não | — | — | Corrente, Poupanca, Investimento... |
+| `pagina` | integer | não | — | — |  |
+| `limite` | integer | não | — | — | 1-1000, padrão 1000 |
+
+##### Regras de negócio
+
+- Mesma listagem da tela (`ContaBancariaAppService`, `GET /contas-bancarias`): filtros `busca`, `banco`, `agencia`, `numeroConta`, `tiposConta`, `ativo` (ou `apenasAtivas`, padrão true), os mesmos campos de cada conta (limite compartilhado dos cartões, data do saldo inicial, ícone, cor, responsável) e o mesmo `resumo` da lista.
 
 ##### Receitas
 
@@ -4151,7 +4201,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 - Atualização: campo omitido mantém; null ou "" limpa campo anulável.
 - `chavesPix` substitui a lista inteira ([] ou null remove todas).
-- Chave Pix padrão: com uma ou mais chaves, exatamente uma é a padrão (`padrao: true`) — é a que aparece para copiar nas contas a pagar dessa pessoa quando a conta não tem código próprio. Com uma única chave ela vira padrão sozinha. Com mais de uma, marque qual é a padrão; sem marcação (ou ao remover a padrão deixando outras) a operação é recusada com "Com mais de uma chave Pix, marque qual é a padrão." — pergunte ao usuário, não escolha por ele. Pessoas antigas com várias chaves e nenhuma padrão só podem ser atualizadas depois de escolher a padrão.
+- Chave Pix padrão: com uma ou mais chaves, exatamente uma é a padrão (`padrao: true`) — é a que aparece para copiar nas contas a pagar dessa pessoa quando a conta não tem código próprio. Com uma única chave ela vira padrão sozinha. Com mais de uma, marque qual é a padrão; sem marcação (ou ao remover a padrão deixando outras) a operação é recusada com "Com mais de uma chave Pix, marque qual é a padrão." — pergunte ao usuário, não escolha por ele. Pessoas antigas com várias chaves e nenhuma padrão só podem ser atualizadas depois de escolher a padrão. A regra é só a do cadastro (a mesma da tela e da API); a prévia da confirmação já a executa, então a recusa aparece antes do código de confirmação.
 - Excluir só sem nenhum vínculo; com vínculo, `arquivar` (igual a `inativar`).
 - `promover`: avulsa vira cadastrada com o mesmo id; nenhum lançamento se perde. Arquivada não se promove (use `ativar`).
 - `mesclar` (junção de cadastro duplicado): `pessoaId` é a origem — **avulsa ou cadastrada** (ex.: "Clin Vet Amigo Bicho" duplicando "Clínica veterinaria Amigo Bicho") — e `destinoPessoaId` quem fica (não arquivada). Move, numa transação, toda referência à origem (inclusive registros na lixeira): contas a pagar/receber (pagador/recebedor, também em **fatura fechada** e **mês fechado** — só a pessoa muda; valor, vencimento, status, fatura e descrição ficam iguais), participações em contas divididas, recorrências e reembolsos recorrentes (modelos JSON), planos, compras planejadas, itens do WhatsApp, membro padrão de categorias, padrões de cartão, responsável de conta bancária, conciliações, memória de estabelecimento e chaves Pix. Conflitos: chave Pix repetida e chave padrão ficam as do destino (a da origem é descartada e listada); categoria padrão da pessoa fica a do destino (vazia herda a da origem); listas da memória de estabelecimento não duplicam. Bloqueia (ajuste antes): as duas pessoas na mesma conta dividida ou na mesma recorrência. Registra "Junção de cadastro duplicado" na auditoria (ids, nomes e contagens) e a origem vai para a lixeira sem nenhuma referência. A primeira chamada devolve em `previa` as quantidades por tipo e os conflitos; mostre ao usuário antes de confirmar.

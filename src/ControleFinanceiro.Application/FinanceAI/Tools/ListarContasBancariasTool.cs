@@ -1,54 +1,64 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
-using Microsoft.EntityFrameworkCore;
+using ControleFinanceiro.Application.Cadastros.ContasBancarias;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Contracts.Cadastros.ContasBancarias;
+using ControleFinanceiro.Contracts.Common;
+using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class ListarContasBancariasTool(IAppDbContext db) : IFinanceTool
+/// <summary>
+/// Mesma listagem da tela Contas bancárias (ContaBancariaAppService, GET /contas-bancarias): mesmos
+/// filtros, campos e resumo. A ferramenta só traduz os argumentos e devolve o resultado do serviço.
+/// </summary>
+public sealed class ListarContasBancariasTool(ContaBancariaAppService contasBancarias, IClock clock) : IFinanceTool
 {
     public string Name => "listar_contas_bancarias";
-    public string Description => "Detalhes das contas bancárias (banco, agência, número, saldo inicial, responsável — a pessoa que responde pelas transferências da conta no extrato). Os nomes já vêm em carregar_contexto; para saldo atual use buscar_saldo_atual.";
-    public string InputSchema => """{"type":"object","properties":{"apenasAtivas":{"type":"boolean","description":"Se true (padrão), retorna apenas contas ativas."}},"required":[]}""";
+    public string Description => "Contas bancárias com os mesmos filtros, campos e resumo da tela (banco, agência, número, tipo, saldo inicial e data, limite compartilhado dos cartões, ícone, cor, responsável — a pessoa que responde pelas transferências da conta no extrato). Para saldo atual use buscar_saldo_atual.";
+    public string InputSchema => """
+        {
+          "type": "object",
+          "properties": {
+            "apenasAtivas": { "type": "boolean", "description": "true (padrão) = só ativas; false = ativas e inativas" },
+            "ativo":        { "type": "boolean", "description": "Filtro Status da tela: true = ativas, false = só inativas (tem precedência sobre apenasAtivas)" },
+            "busca":        { "type": "string", "description": "Busca em nome, banco e número da conta (sem diferenciar maiúsculas)" },
+            "banco":        { "type": "string" },
+            "agencia":      { "type": "string" },
+            "numeroConta":  { "type": "string" },
+            "tiposConta":   { "type": "array", "items": { "type": "string" }, "description": "Corrente, Poupanca, Investimento..." },
+            "pagina":       { "type": "integer" },
+            "limite":       { "type": "integer", "description": "1-1000, padrão 1000" }
+          },
+          "required": []
+        }
+        """;
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var apenasAtivas = input?["apenasAtivas"]?.GetValue<bool>() ?? true;
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        var ativo = args.Booleano("ativo") ?? ((args.Booleano("apenasAtivas") ?? true) ? true : null);
+        var tipos = args.Lista("tiposConta")?.Select(x => x?.GetValue<string>()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!).ToList();
 
-        var query = db.ContasBancarias.AsNoTracking().AsQueryable();
-        if (apenasAtivas)
-            query = query.Where(c => c.Ativo);
-
-        var contas = await (
-            from c in query
-            join p in db.Pessoas.AsNoTracking() on c.ResponsavelPessoaId equals (Guid?)p.Id into pg
-            from p in pg.DefaultIfEmpty()
-            orderby c.Nome
-            select new
-            {
-                c.Id, c.Nome, c.Banco, c.Agencia,
-                c.NumeroConta, c.TipoConta, c.SaldoInicial, c.Ativo,
-                c.ResponsavelPessoaId, ResponsavelNome = p != null ? p.Nome : null
-            })
-            .ToListAsync(cancellationToken);
+        var r = await contasBancarias.ListarAsync(new ContaBancariaListQueryRequest
+        {
+            Page = args.Inteiro("pagina", 1) ?? 1,
+            PageSize = Math.Min(args.Inteiro("limite", 1) ?? PageRequest.MaxPageSize, PageRequest.MaxPageSize),
+            SortBy = "nome",
+            Search = args.Texto("busca"),
+            Banco = args.Texto("banco"),
+            Agencia = args.Texto("agencia"),
+            NumeroConta = args.Texto("numeroConta"),
+            Ativo = ativo,
+            TiposConta = tipos is { Count: > 0 } ? tipos : null
+        }, cancellationToken);
 
         return JsonSerializer.Serialize(new
         {
-            total = contas.Count,
-            contas = contas.Select(c => new
-            {
-                id = c.Id,
-                nome = c.Nome,
-                banco = c.Banco,
-                agencia = c.Agencia,
-                numeroConta = c.NumeroConta,
-                tipoConta = c.TipoConta,
-                saldoInicial = c.SaldoInicial,
-                ativo = c.Ativo,
-                responsavelPessoaId = c.ResponsavelPessoaId,
-                responsavel = c.ResponsavelNome
-            })
-        });
+            total = r.TotalItems,
+            pagina = r.Page,
+            totalPaginas = r.TotalPages,
+            resumo = r.Summary,
+            contas = r.Items
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
     }
 }

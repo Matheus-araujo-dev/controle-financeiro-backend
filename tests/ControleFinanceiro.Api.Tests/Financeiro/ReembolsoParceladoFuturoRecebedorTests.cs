@@ -110,7 +110,7 @@ public sealed class ReembolsoParceladoFuturoRecebedorTests(CustomWebApplicationF
             var resp = await client.PostAsJsonAsync("/api/v1/reembolsos/contas-pagar", new
             {
                 contaOrigemId = origem, parcelarIgual = false, valorTotal = 100m,
-                pagadoresIds = new[] { f.PagadorId }, formaPagamentoId = f.FormaPagamentoManualId,
+                pagadoresIds = new[] { f.RecebedorId }, formaPagamentoId = f.FormaPagamentoManualId,
                 dataVencimento = MesAtualDia(10).AddMonths(1).ToString("yyyy-MM-dd"),
                 descricao = "Reembolso", recebedorId = f.PagadorId,
                 rateios = new[] { new { contaGerencialId = f.ContaGerencialReceitaId, valor = 100m } }
@@ -182,7 +182,7 @@ public sealed class ReembolsoParceladoFuturoRecebedorTests(CustomWebApplicationF
             var argumentos = new
             {
                 contaOrigemId = origem, parcelarIgual = true, valorTotal = 300m,
-                pagadoresIds = new[] { f.PagadorId }, formaPagamentoId = f.FormaPagamentoManualId,
+                pagadoresIds = new[] { f.RecebedorId }, formaPagamentoId = f.FormaPagamentoManualId,
                 descricao = "Reembolso impressora", recebedorId = "Cliente Fase 3",
                 rateios = new[] { new { contaGerencialId = f.ContaGerencialReceitaId, valor = 300m } }
             };

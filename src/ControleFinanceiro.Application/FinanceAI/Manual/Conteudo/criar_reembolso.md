@@ -17,6 +17,9 @@ Não use para:
 ## Regras de negócio {#regras}
 
 - `recebedorId` é o membro que recebe o reembolso (nome ou ID). Sem informar, herda o pagador/responsável da conta de origem; o resumo de confirmação mostra quem recebe.
+- Quem reembolsa não pode ser o recebedor: o `recebedorId` informado não pode estar em `pagadoresIds`.
+- Com `parcelarIgual: true`, `valorTotal` é o total da série a partir da parcela escolhida e é dividido igualmente entre as parcelas: para reembolsar cada parcela de R$ 80,37 em 4 parcelas, envie 321,48 (cada conta a receber fica com 80,37, vinculada à sua parcela de origem).
+- Com `parcelarIgual: true` numa compra no cartão, cada parcela do reembolso vence na data de vencimento da fatura da sua parcela de origem.
 - Com `parcelarIgual: true` numa compra parcelada, a parcela do mês atual nasce *Pendente* e as dos meses seguintes nascem *Futuro*, virando *Pendente* quando o mês chega (como a recorrência). Reembolso de parcela única fica *Pendente* mesmo vencendo no mês seguinte.
 - **Despesa recorrente**: pergunte "só esta ocorrência" ou "toda a recorrência" (padrão: toda). Com toda a recorrência (`aplicarNaRecorrencia` omitido ou `true`) o reembolso vira recorrente: cada ocorrência, já gerada ou futura, ganha o seu, com o mesmo pagador, recebedor, forma, categoria e valor (independente do valor da despesa). Vencimento: o dia do primeiro reembolso, no mês da ocorrência (último dia nos meses curtos); mês atual *Pendente*, seguintes *Futuro*. O resumo mostra quantos reembolsos, o período e Pendente/Futuro. `aplicarNaRecorrencia: false` reembolsa só esta.
 - Editar ou aplicar depois à recorrência → `gerenciar_reembolso_recorrente`.

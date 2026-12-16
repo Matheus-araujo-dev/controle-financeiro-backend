@@ -47,6 +47,61 @@ public sealed class PessoaContasGerenciaisPadraoTests(CustomWebApplicationFactor
         atualizarInvalida.StatusCode.Should().Be(HttpStatusCode.BadRequest, await atualizarInvalida.Content.ReadAsStringAsync());
     }
 
+    [Fact]
+    public async Task Listar_RetornaChavePixPadraoENomesDasContasGerenciais()
+    {
+        await factory.ResetDatabaseAsync();
+        using var client = factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+
+        var comContas = await client.PostAsJsonAsync("/api/v1/pessoas", new
+        {
+            nome = "Lista Com Contas",
+            tipoPessoa = "Juridica",
+            ehPagador = true,
+            ehRecebedor = true,
+            contaGerencialDespesaId = fixture.ContaGerencialDespesaId,
+            contaGerencialReceitaId = fixture.ContaGerencialReceitaId,
+            chavesPix = new[]
+            {
+                new { tipo = "Email", chave = "outra@example.com", padrao = false },
+                new { tipo = "Email", chave = "padrao@example.com", padrao = true }
+            }
+        });
+        comContas.StatusCode.Should().Be(HttpStatusCode.Created, await comContas.Content.ReadAsStringAsync());
+
+        var unica = await client.PostAsJsonAsync("/api/v1/pessoas", new
+        {
+            nome = "Lista Chave Unica",
+            tipoPessoa = "Fisica",
+            chavesPix = new[] { new { tipo = "Email", chave = "unica@example.com", padrao = false } }
+        });
+        unica.StatusCode.Should().Be(HttpStatusCode.Created, await unica.Content.ReadAsStringAsync());
+
+        var semNada = await client.PostAsJsonAsync("/api/v1/pessoas", new { nome = "Lista Sem Nada", tipoPessoa = "Fisica" });
+        semNada.StatusCode.Should().Be(HttpStatusCode.Created, await semNada.Content.ReadAsStringAsync());
+
+        var lista = await client.GetFromJsonAsync<ListaDto>("/api/v1/pessoas?search=lista&pageSize=50");
+
+        var itemContas = lista!.Items.Single(x => x.Nome == "Lista Com Contas");
+        itemContas.ChavePixPadrao!.Chave.Should().Be("padrao@example.com");
+        itemContas.ContaGerencialDespesaNome.Should().NotBeNullOrWhiteSpace();
+        itemContas.ContaGerencialReceitaNome.Should().NotBeNullOrWhiteSpace();
+        lista.Items.Single(x => x.Nome == "Lista Chave Unica").ChavePixPadrao!.Chave.Should().Be("unica@example.com");
+        var itemSem = lista.Items.Single(x => x.Nome == "Lista Sem Nada");
+        itemSem.ChavePixPadrao.Should().BeNull();
+        itemSem.ContaGerencialDespesaNome.Should().BeNull();
+
+        var vazia = await client.GetFromJsonAsync<ListaDto>("/api/v1/pessoas?search=inexistente-xyz");
+        vazia!.Items.Should().BeEmpty();
+    }
+
+    private sealed record ChaveDto(string Tipo, string Chave, bool Padrao);
+
+    private sealed record ItemDto(string Nome, ChaveDto? ChavePixPadrao, string? ContaGerencialDespesaNome, string? ContaGerencialReceitaNome);
+
+    private sealed record ListaDto(IReadOnlyCollection<ItemDto> Items);
+
     private static object Pessoa(string nome, Guid? despesa, Guid? receita) => new
     {
         nome,

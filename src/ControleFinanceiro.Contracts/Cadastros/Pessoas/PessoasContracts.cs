@@ -122,7 +122,10 @@ public sealed record PessoaResumoResponse(
     bool EhRecebedor = true,
     Guid? ContaGerencialDespesaId = null,
     Guid? ContaGerencialReceitaId = null,
-    PessoaStatus Status = PessoaStatus.Cadastrada);
+    PessoaStatus Status = PessoaStatus.Cadastrada,
+    PessoaChavePixResponse? ChavePixPadrao = null,
+    string? ContaGerencialDespesaNome = null,
+    string? ContaGerencialReceitaNome = null);
 
 public sealed record PessoaDetalheResponse(
     Guid Id,

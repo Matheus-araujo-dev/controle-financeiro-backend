@@ -629,6 +629,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                 conta.DataVencimento,
                 conta.ValorLiquido,
                 StatusCodigo = status.Codigo,
+                conta.GrupoReembolsoId,
                 conta.NumeroParcela,
                 conta.QuantidadeParcelas,
                 EhCancelada = conta.StatusContaId == StatusConta.CanceladaId
@@ -641,9 +642,14 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             .ThenBy(conta => conta.NumeroParcela)
             .ToArray();
 
+        var reembolsos = await CarregarReembolsosAsync(
+            filtrados.Where(c => c.GrupoReembolsoId.HasValue).Select(c => (c.Id, c.GrupoReembolsoId!.Value)).ToArray(),
+            cancellationToken);
+
         var resultado = new List<FaturaItemResponse>(filtrados.Length);
         foreach (var conta in filtrados)
         {
+            var reembolsoIds = reembolsos.GetValueOrDefault(conta.Id);
             // PRD-01: o cancelado entra como o par compra + estorno (soma zero), para a soma dos itens
             // bater com o total da fatura, que já exclui cancelados.
             resultado.Add(new FaturaItemResponse(
@@ -655,7 +661,9 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                 conta.ValorLiquido,
                 conta.StatusCodigo,
                 conta.NumeroParcela,
-                conta.QuantidadeParcelas));
+                conta.QuantidadeParcelas,
+                GerouReembolso: reembolsoIds is { Count: > 0 },
+                ReembolsoContaReceberIds: reembolsoIds ?? []));
 
             if (conta.EhCancelada)
             {
@@ -671,6 +679,40 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                     conta.QuantidadeParcelas,
                     EhEstorno: true));
             }
+        }
+
+        return resultado;
+    }
+
+    /// <summary>
+    /// Contas a receber ativas do reembolso de cada item, numa única consulta (sem N+1). Prefere as
+    /// vinculadas à própria parcela; sem vínculo direto, usa as do grupo de reembolso.
+    /// </summary>
+    private async Task<Dictionary<Guid, IReadOnlyList<Guid>>> CarregarReembolsosAsync(
+        IReadOnlyCollection<(Guid ContaPagarId, Guid GrupoReembolsoId)> itens,
+        CancellationToken cancellationToken)
+    {
+        if (itens.Count == 0) return [];
+
+        var grupos = itens.Select(i => i.GrupoReembolsoId).Distinct().ToArray();
+        var receber = await dbContext.ContasReceber
+            .AsNoTracking()
+            .WhereIn(x => x.GrupoReembolsoId, grupos)
+            .Where(x => x.StatusContaId != StatusConta.CanceladaId)
+            .Select(x => new { x.Id, GrupoReembolsoId = x.GrupoReembolsoId!.Value, x.ContaVinculadaId, x.NumeroParcela, x.DataVencimento })
+            .ToArrayAsync(cancellationToken);
+
+        var porGrupo = receber
+            .OrderBy(x => x.DataVencimento).ThenBy(x => x.NumeroParcela)
+            .GroupBy(x => x.GrupoReembolsoId)
+            .ToDictionary(g => g.Key, g => g.ToArray());
+
+        var resultado = new Dictionary<Guid, IReadOnlyList<Guid>>();
+        foreach (var (contaPagarId, grupo) in itens)
+        {
+            if (!porGrupo.TryGetValue(grupo, out var contas)) continue;
+            var diretas = contas.Where(c => c.ContaVinculadaId == contaPagarId).Select(c => c.Id).ToArray();
+            resultado[contaPagarId] = diretas.Length > 0 ? diretas : contas.Select(c => c.Id).ToArray();
         }
 
         return resultado;

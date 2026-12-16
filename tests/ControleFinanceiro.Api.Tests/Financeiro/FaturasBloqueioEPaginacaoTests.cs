@@ -55,6 +55,45 @@ public sealed class FaturasBloqueioEPaginacaoTests(CustomWebApplicationFactory f
             .Should().BeEquivalentTo(new[] { (50m, false), (-50m, true) });
     }
 
+    [Fact]
+    public async Task ListarItens_InformaReembolsoGeradoPorItem()
+    {
+        await _factory.ResetDatabaseAsync();
+        using var client = _factory.CreateClient();
+        var fixture = await FinancialFixtureSeed.CreateAsync(client);
+
+        var comReembolso = await CriarCompraCartaoAsync(client, fixture, "2026-04-05", 100m, "Compra reembolsada");
+        var semReembolso = await CriarCompraCartaoAsync(client, fixture, "2026-04-07", 50m, "Compra normal");
+
+        var criar = await client.PostAsJsonAsync("/api/v1/reembolsos/contas-pagar", new
+        {
+            contaOrigemId = comReembolso, parcelarIgual = false, valorTotal = 100m,
+            pagadoresIds = new[] { fixture.PagadorId }, formaPagamentoId = fixture.FormaPagamentoManualId,
+            dataVencimento = "2026-05-10",
+            descricao = "Reembolso compra",
+            rateios = new[] { new { contaGerencialId = fixture.ContaGerencialReceitaId, valor = 100m } }
+        });
+        criar.StatusCode.Should().Be(HttpStatusCode.Created, await criar.Content.ReadAsStringAsync());
+
+        var faturas = await client.GetFromJsonAsync<FaturaListResponse>("/api/v1/faturas");
+        var fatura = faturas!.Items.Single(x => x.Competencia == "2026-04");
+        var resp = await client.GetFromJsonAsync<FaturaItensComReembolsoResponse>($"/api/v1/faturas/{fatura.Id}/itens?pageSize=10");
+
+        var item = resp!.Items.Single(i => i.ContaPagarId == comReembolso);
+        item.GerouReembolso.Should().BeTrue();
+        item.ReembolsoContaReceberIds.Should().ContainSingle();
+        item.ReembolsoContaReceberId.Should().Be(item.ReembolsoContaReceberIds[0]);
+        var normal = resp.Items.Single(i => i.ContaPagarId == semReembolso);
+        normal.GerouReembolso.Should().BeFalse();
+        normal.ReembolsoContaReceberIds.Should().BeEmpty();
+        normal.ReembolsoContaReceberId.Should().BeNull();
+    }
+
+    private sealed record FaturaItemComReembolsoResponse(
+        Guid ContaPagarId, bool GerouReembolso, IReadOnlyList<Guid> ReembolsoContaReceberIds, Guid? ReembolsoContaReceberId);
+
+    private sealed record FaturaItensComReembolsoResponse(IReadOnlyCollection<FaturaItemComReembolsoResponse> Items);
+
     private sealed record FaturaItemComEstornoResponse(Guid ContaPagarId, decimal ValorLiquido, bool EhEstorno);
 
     private sealed record FaturaItensComEstornoResponse(IReadOnlyCollection<FaturaItemComEstornoResponse> Items);

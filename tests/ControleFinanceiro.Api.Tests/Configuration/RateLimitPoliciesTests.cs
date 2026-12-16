@@ -20,6 +20,8 @@ public class RateLimitPoliciesTests
         Assert.Equal(100, RateLimitPolicies.Policies[RateLimitPolicies.StandardPolicy].PermitLimit);
         Assert.Equal(500, RateLimitPolicies.Policies[RateLimitPolicies.RelaxedPolicy].PermitLimit);
         Assert.Equal(30, RateLimitPolicies.Policies[RateLimitPolicies.AiPolicy].PermitLimit);
+        Assert.Equal(10, RateLimitPolicies.Policies[RateLimitPolicies.LoginPolicy].PermitLimit);
+        Assert.Equal(30, RateLimitPolicies.Policies[RateLimitPolicies.SessaoPolicy].PermitLimit);
     }
 
     [Fact]

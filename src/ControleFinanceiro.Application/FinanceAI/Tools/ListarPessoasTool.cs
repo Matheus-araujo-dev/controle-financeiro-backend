@@ -16,7 +16,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class ListarPessoasTool(PessoaAppService pessoas, PessoaAvulsaAppService avulsas, IAppDbContext db, IClock clock) : IFinanceTool
 {
     public string Name => "listar_pessoas";
-    public string Description => "Busca pessoas cadastradas (membros, fornecedores e clientes) com os filtros da tela: nome/busca, tipo (fisica/juridica), ativo, pagador/recebedor, documento, e-mail e telefone, com paginação, mostrando o cadastro completo como na tela: documento, e-mail, telefone, observação, papéis (pagador/recebedor), categorias padrão e chaves Pix. Cada pessoa traz status (cadastrada, avulsa ou arquivada): avulsas ficam fora da lista sem busca, mas aparecem quando há busca/nome (marcadas como avulsa) ou com status=avulsa. modo=sugestoes_promocao lista avulsas usadas com frequência (3+ contas em 90 dias); modo=candidatas_arquivamento lista pessoas sem conta em 12 meses, sem recorrência ativa, sem chave Pix e fora da família. Nas ferramentas de lançamento basta informar o nome; use esta para ver ou conferir o cadastro de uma pessoa.";
+    public string Description => "Busca pessoas cadastradas (membros, fornecedores e clientes) com os filtros da tela: nome/busca, tipo (fisica/juridica), ativo, pagador/recebedor, documento, e-mail e telefone, com paginação, mostrando o cadastro completo como na tela: documento, e-mail, telefone, observação, papel (pagador, recebedor ou ambos), categorias padrão (contas gerenciais de despesa/receita, com id e nome), chave Pix padrão (chavePixPadrao, a que a tela copia em 'Copiar Pix') e todas as chaves Pix. Cada pessoa traz status (cadastrada, avulsa ou arquivada): avulsas ficam fora da lista sem busca, mas aparecem quando há busca/nome (marcadas como avulsa) ou com status=avulsa. modo=sugestoes_promocao lista avulsas usadas com frequência (3+ contas em 90 dias); modo=candidatas_arquivamento lista pessoas sem conta em 12 meses, sem recorrência ativa, sem chave Pix e fora da família. Nas ferramentas de lançamento basta informar o nome; use esta para ver ou conferir o cadastro de uma pessoa.";
     public string InputSchema => """
         {
           "type": "object",
@@ -131,8 +131,20 @@ public sealed class ListarPessoasTool(PessoaAppService pessoas, PessoaAvulsaAppS
                 avulsa = p.Status == PessoaStatus.Avulsa ? true : (bool?)null,
                 ehPagador = p.EhPagador,
                 ehRecebedor = p.EhRecebedor,
+                papel = (p.EhPagador, p.EhRecebedor) switch
+                {
+                    (true, true) => "ambos",
+                    (true, false) => "pagador",
+                    (false, true) => "recebedor",
+                    _ => (string?)null
+                },
                 contaGerencialDespesaId = p.ContaGerencialDespesaId,
+                contaGerencialDespesa = p.ContaGerencialDespesaNome,
                 contaGerencialReceitaId = p.ContaGerencialReceitaId,
+                contaGerencialReceita = p.ContaGerencialReceitaNome,
+                chavePixPadrao = p.ChavePixPadrao is { } pix
+                    ? new { tipo = pix.Tipo.ToString(), chave = pix.Chave, padrao = pix.Padrao }
+                    : null,
                 chavesPix = (complementoPorId.TryGetValue(p.Id, out var comChaves)
                         ? comChaves.ChavesPix
                         : Enumerable.Empty<ControleFinanceiro.Domain.Cadastros.Pessoas.PessoaChavePix>())

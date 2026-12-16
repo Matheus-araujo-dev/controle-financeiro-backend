@@ -16,6 +16,7 @@ Não use para:
 ## Regras de negócio {#regras}
 
 - Sem busca, avulsas ficam fora da lista (como nas opções da tela); com `nome`/`busca` elas aparecem marcadas com `avulsa: true`. `incluirAvulsas` ou `status` = avulsa mostram todas.
+- Cada pessoa traz, como a lista da tela: `papel` (pagador, recebedor ou ambos), as categorias padrão com id e nome (`contaGerencialDespesaId`/`contaGerencialDespesa`, `contaGerencialReceitaId`/`contaGerencialReceita`) e `chavePixPadrao` (a chave copiada pelo botão "Copiar Pix": a marcada como padrão, ou a única chave; `null` sem chave ou com várias sem padrão), além de `chavesPix` com todas.
 - Candidatas a arquivar: sem conta nos últimos 12 meses (nem vencimento futuro), sem recorrência ativa, sem chave Pix e fora da família. Arquive com `gerenciar_pessoa` (`acao` = arquivar, em lote com `itens`).
 
 ## Receitas {#receitas}

@@ -11,7 +11,7 @@ using ControleFinanceiro.Application.FinanceAI.Agente;
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 public sealed class VincularItemConciliacaoTool(
-    ConciliacaoFaturaAppService conciliacao, IAppDbContext db, IReferenciaResolver referencias)
+    ConciliacaoFaturaAppService conciliacao, IAppDbContext db, IReferenciaResolver referencias, ControleFinanceiro.SharedKernel.Abstractions.IClock clock)
     : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "vincular_item_conciliacao";
@@ -26,6 +26,7 @@ public sealed class VincularItemConciliacaoTool(
             "contaPagarId": { "type": "string", "description": "ID do lançamento existente para vincular (GUID)" },
             "valorEsperadoSistema": { "type": "number", "description": "Valor atual do lançamento no sistema (para validação de concorrência)" },
             "usarValorFatura": { "type": "boolean", "description": "Se true, ajusta o valor do lançamento para o valor da fatura quando há diferença. Padrão: true." },
+            "aceitarLeituraParcial": { "type": "boolean", "description": "Aceite explícito da leitura parcial da fatura (soma dos itens diferente do total do documento), só depois de o usuário concordar — o mesmo botão \"Aceitar leitura parcial\" da tela. Sem ele, revisão com leitura parcial recusa o item. Padrão: false." },
             "aceitarParcelaDivergente": { "type": "boolean", "description": "Confirmação explícita para vincular quando a parcela do lançamento diverge da parcela do item (candidato a conferir). Sem ela, o vínculo divergente é recusado. Padrão: false." },
             "aprender": { "type": "boolean", "description": "Lembrar as preferências deste estabelecimento. Padrão: true, como na tela." },
             "camposParaAprender": { "type": "array", "items": { "type": "string", "enum": ["descricao", "pagadorId", "recebedorId", "rateios", "ehRecorrente", "gerarReembolso", "reembolsoPagadoresIds", "pagadoresAdicionaisIds"] }, "description": "Quais campos lembrar; omitido = todos." },
@@ -77,6 +78,8 @@ public sealed class VincularItemConciliacaoTool(
 
         try
         {
+            if (input?["aceitarLeituraParcial"]?.GetValue<bool>() == true)
+                await conciliacao.AceitarLeituraParcialAsync(faturaId, conciliacaoId, clock.UtcNow, cancellationToken);
             var ok = await conciliacao.VincularAsync(faturaId, conciliacaoId, itemId, request, cancellationToken);
             if (!ok)
                 return JsonSerializer.Serialize(new { erro = "Item ou sessão de conciliação não encontrados." });

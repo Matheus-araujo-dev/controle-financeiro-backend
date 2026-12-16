@@ -47,6 +47,8 @@ public sealed class Lote5LeituraTests(CustomWebApplicationFactory factory) : Age
             pessoaNome = "Fornecedor",
             categoriaNome = "Operacional",
             valorMinimo = 15m,
+            // Padrão da tela é Pendente+Vencida; o mês que vem está Futuro.
+            statuses = new[] { "pendente", "vencida", "futuro" },
             limite = 1,
             pagina = 1
         });
@@ -61,6 +63,7 @@ public sealed class Lote5LeituraTests(CustomWebApplicationFactory factory) : Age
             ano = dataVencimento.Year,
             busca = "Assinatura leitura",
             valorMinimo = 15m,
+            statuses = new[] { "pendente", "vencida", "futuro" },
             limite = 1,
             pagina = 2
         });

@@ -52,6 +52,7 @@ public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCac
                 conta.NumeroParcela,
                 conta.GrupoParcelamentoId,
                 conta.EhRecorrente,
+                conta.ContaVinculadaId,
                 // Já pago das contas PARCIAL (PRD-06): os totais em aberto usam o saldo, não o valor cheio.
                 ValorPagoParcial = conta.StatusContaId == StatusConta.ParcialId
                     ? dbContext.MovimentacoesFinanceiras
@@ -112,6 +113,40 @@ public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCac
 
         if (query.ValorMaximo.HasValue)
             consulta = consulta.Where(x => x.ValorLiquido <= query.ValorMaximo.Value);
+
+        if (!string.IsNullOrWhiteSpace(query.PagadorNome))
+        {
+            var termo = PadraoLike.Contem(query.PagadorNome);
+            consulta = consulta.Where(x => EF.Functions.Like(x.PagadorNome.ToLower(), termo, PadraoLike.Escape));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.RecebedorNome))
+        {
+            var termo = PadraoLike.Contem(query.RecebedorNome);
+            consulta = consulta.Where(x => x.RecebedorNome != null && EF.Functions.Like(x.RecebedorNome.ToLower(), termo, PadraoLike.Escape));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.FormaPagamentoNome))
+        {
+            var termo = PadraoLike.Contem(query.FormaPagamentoNome);
+            consulta = consulta.Where(x => EF.Functions.Like(x.FormaPagamentoNome.ToLower(), termo, PadraoLike.Escape));
+        }
+
+        var contaGerencialIds = NormalizarIds(null, query.ContaGerencialIds);
+        if (contaGerencialIds.Length > 0)
+            consulta = consulta.Where(x => dbContext.RateiosContaGerencial.Any(r => r.ContaReceberId == x.Id && contaGerencialIds.Contains(r.ContaGerencialId)));
+
+        if (!string.IsNullOrWhiteSpace(query.ContaGerencialNome))
+        {
+            var termo = PadraoLike.Contem(query.ContaGerencialNome);
+            consulta = consulta.Where(x => dbContext.RateiosContaGerencial.Any(r => r.ContaReceberId == x.Id &&
+                dbContext.ContasGerenciais.Any(c => c.Id == r.ContaGerencialId && EF.Functions.Like(c.Descricao.ToLower(), termo, PadraoLike.Escape))));
+        }
+
+        if (query.EhParcelado.HasValue)
+            consulta = query.EhParcelado.Value
+                ? consulta.Where(x => x.QuantidadeParcelas > 1)
+                : consulta.Where(x => x.QuantidadeParcelas <= 1);
 
         var consultaBaseSummary = consulta;
 
@@ -218,7 +253,7 @@ public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCac
                     x.RecebedorNome, x.DataEmissao, x.DataVencimento, x.DataLiquidacao,
                     x.FormaPagamentoId, x.FormaPagamentoNome, x.ValorLiquido, valorPago,
                     statusCodigo, statusNome, x.QuantidadeParcelas, x.NumeroParcela,
-                    x.GrupoParcelamentoId, x.EhRecorrente);
+                    x.GrupoParcelamentoId, x.EhRecorrente, ContaVinculadaId: x.ContaVinculadaId);
             })
             .ToArray();
 

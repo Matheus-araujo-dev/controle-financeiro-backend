@@ -1,14 +1,15 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Cadastros.ContasBancarias;
+using ControleFinanceiro.Contracts.Cadastros.ContasBancarias;
+using ControleFinanceiro.Contracts.Common;
 using ControleFinanceiro.Application.Conciliacao;
-using Microsoft.EntityFrameworkCore;
 
 using ControleFinanceiro.Application.FinanceAI.Agente;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class IniciarConciliacaoBancariaTool(IAppDbContext db, ConciliacaoAppService conciliacao) : IFinanceTool
+public sealed class IniciarConciliacaoBancariaTool(ContaBancariaAppService contasBancarias, ConciliacaoAppService conciliacao) : IFinanceTool
 {
     public string Name => "iniciar_conciliacao_bancaria";
     public string Description => "Inicia conciliação bancária a partir de arquivo OFX ou CSV anexado ao chat ou enviado em arquivoBase64, como na tela. Faz parse do extrato, identifica movimentações e encontra correspondências inteligentes com lançamentos existentes.";
@@ -51,10 +52,10 @@ public sealed class IniciarConciliacaoBancariaTool(IAppDbContext db, Conciliacao
             if (string.IsNullOrWhiteSpace(contaNome))
                 return JsonSerializer.Serialize(new { erro = "Informe contaBancariaId ou contaBancariaNome para identificar a conta." });
 
-            var contas = await db.ContasBancarias.AsNoTracking()
-                .Where(c => c.Ativo)
-                .Select(c => new { c.Id, c.Nome, c.Banco })
-                .ToListAsync(cancellationToken);
+            // Mesma listagem de contas ativas da tela (ContaBancariaAppService).
+            var contas = (await contasBancarias.ListarAsync(
+                    new ContaBancariaListQueryRequest { Ativo = true, PageSize = PageRequest.MaxPageSize }, cancellationToken))
+                .Items;
 
             var conta = contas.FirstOrDefault(c => c.Nome.Contains(contaNome, StringComparison.OrdinalIgnoreCase))
                 ?? contas.FirstOrDefault(c => contaNome.Contains(c.Nome, StringComparison.OrdinalIgnoreCase));

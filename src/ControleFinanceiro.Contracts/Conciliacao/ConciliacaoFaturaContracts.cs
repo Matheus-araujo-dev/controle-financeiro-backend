@@ -175,3 +175,12 @@ public sealed record ImportacaoFaturaResponse(
     DateTime AtualizadoEmUtc);
 
 public sealed record RetomarImportacaoFaturaRequest(Guid? CartaoId = null, string? Senha = null);
+
+/// <summary>
+/// Confirmação da revisão de fatura numa operação só (tela, API e MCP): o servidor divide os itens
+/// em blocos, aplica o aceite da leitura parcial e exige esse aceite antes de gravar qualquer item.
+/// </summary>
+public sealed record ProcessarRevisaoFaturaRequest(IReadOnlyList<ItemLoteFaturaRequest> Itens,
+    bool AceitarLeituraParcial = false);
+public sealed record ProcessarRevisaoFaturaResponse(int Total, int Concluidos, int Falhas,
+    bool RevisaoConcluida, IReadOnlyList<ResultadoItemLoteFaturaResponse> Resultados, ConciliacaoFaturaResponse Sessao);

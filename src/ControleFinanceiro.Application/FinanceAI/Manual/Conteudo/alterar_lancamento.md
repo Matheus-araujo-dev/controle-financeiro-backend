@@ -20,7 +20,8 @@ Não use para:
 ## Regras de negócio {#regras}
 
 - Envie o `id` e **somente os campos que mudam**; o resto é mantido. Ache o ID com `buscar_contas_a_pagar` / `buscar_contas_a_receber`.
-- Bloqueado para conta **liquidada**, **cancelada**, com **pagamento parcial** ou compra em **fatura fechada/paga** — exceto vincular recorrência (`recorrente: true`) a um lançamento liquidado sem regra. Para alterar um lançamento pago, estorne antes.
+- Bloqueado para conta **liquidada**, **cancelada**, com **pagamento parcial** ou compra em **fatura fechada/paga** — exceto (a) corrigir **só a categoria** (envie apenas `categoria` ou `rateios`) e (b) vincular recorrência (`recorrente: true`) a um lançamento liquidado sem regra. Para alterar outro campo de um lançamento pago, estorne antes.
+- **Só categoria/rateio** vale também para conta liquidada, com pagamento parcial, item de fatura fechada/paga e mês fechado, sem estorno: a categoria é classificação e não muda valor, saldo, status, vencimento, fatura, pessoas nem descrição. O rateio continua tendo de fechar o valor líquido, e a troca fica na auditoria. Qualquer outro campo junto volta para a edição comum, com as travas acima.
 - Líquido (valor − desconto + juros + multa) precisa continuar > 0. `desconto`/`juros`/`multa` 0 limpa.
 - `categoria` substitui o rateio por 100% nela; `rateios` substitui o rateio inteiro (itens `{categoria, valor}` somando o líquido); não envie os dois. Sem mexer no rateio, mudar o valor redistribui o rateio na mesma proporção.
 - Cartão: `cartao` exige forma de cartão; `removerCartao: true` exige uma forma que não seja cartão; compra no cartão não tem conta bancária (`removerContaBancaria: true` limpa) e o vencimento é o da fatura — para mudar de fatura, altere `dataCompra` ou o cartão.
@@ -105,7 +106,7 @@ Não use para:
 ## Erros comuns {#erros_comuns}
 
 - Reenviar todos os campos do lançamento: envie só o que muda.
-- Alterar conta liquidada → `estornar_lancamento` antes (e baixe de novo depois, se for o caso).
+- Alterar conta liquidada → `estornar_lancamento` antes (e baixe de novo depois, se for o caso). Só a categoria não precisa: envie apenas `categoria`/`rateios`.
 - `parcelas` diferente do atual → não é permitido; cancele e lance de novo.
 - `categoria` e `rateios` juntos → escolha um.
 - `divisaoEntrePagadores` e `removerDivisao` juntos → escolha um.

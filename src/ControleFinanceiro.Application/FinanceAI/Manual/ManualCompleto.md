@@ -893,7 +893,7 @@ Lista contas a pagar com filtros ricos e paginação (inclui código de pagament
 
 ##### Para que serve
 
-Lista contas a pagar individuais (descrição, valor, vencimento, status, recebedor, responsável, forma, categoria, código de pagamento efetivo — o da conta ou a chave Pix padrão do recebedor), com os filtros da tela e paginação. É somente leitura: não grava nada e não pede confirmação.
+Lista contas a pagar individuais (descrição, valor, vencimento, status, recebedor, responsável, forma, categoria, código de pagamento efetivo — o da conta ou a chave Pix padrão do recebedor; se o recebedor tem várias chaves e nenhuma padrão, não há código efetivo até escolher a padrão em `gerenciar_pessoa`), com os filtros da tela e paginação. É somente leitura: não grava nada e não pede confirmação.
 
 ##### Quando usar e quando não usar
 
@@ -1739,7 +1739,7 @@ Pessoas (membros, fornecedores, clientes) com documento, contatos, papéis pagad
 
 ##### Quando usar e quando não usar
 
-Use para: conferir se alguém é membro (pagador e recebedor) ou fornecedor; ver a chave Pix padrão; achar avulsas frequentes (`modo` = sugestoes_promocao) ou pessoas sem uso para arquivar (`modo` = candidatas_arquivamento).
+Use para: conferir se alguém é membro (pagador e recebedor) ou fornecedor; ver a chave Pix padrão (a que é copiada nas contas a pagar; com uma ou mais chaves, sempre há exatamente uma padrão — exceto cadastros antigos com várias chaves ainda sem escolha); achar avulsas frequentes (`modo` = sugestoes_promocao) ou pessoas sem uso para arquivar (`modo` = candidatas_arquivamento).
 
 Não use para:
 - Lançar → basta o nome na ferramenta de lançamento.
@@ -3806,7 +3806,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `chavesPix` | array | não | — | — | Chaves Pix da pessoa, como na tela. Na atualização substitui a lista inteira ([] ou null remove todas; omitir mantém as atuais). |
 | `chavesPix[].tipo` | string | sim | `cpfCnpj`, `email`, `telefone`, `aleatoria` | — | Tipo da chave |
 | `chavesPix[].chave` | string | sim | — | — | A chave Pix |
-| `chavesPix[].padrao` | boolean | não | — | — | true para a chave padrão (no máximo uma): vira o código de pagamento das contas a pagar deste recebedor sem código próprio. Com uma chave só, ela já é a padrão. |
+| `chavesPix[].padrao` | boolean | não | — | — | true para a chave padrão (exatamente uma quando houver mais de uma chave; obrigatório marcar): vira o código de pagamento das contas a pagar deste recebedor sem código próprio. Com uma chave só, ela já é a padrão. |
 | `itens` | array | não | — | — | Lote: lista de itens, cada um com os mesmos campos da chamada individual. Com "itens", não envie campos de item no topo. |
 | `atomico` | boolean | não | — | — | Lote: true = tudo ou nada; padrão false (cada item independente; um item recusado não impede os outros). |
 | `confirmacao` | string | não | — | — | Código devolvido em "aguardando_confirmacao". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo. |
@@ -3815,6 +3815,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 - Atualização: campo omitido mantém; null ou "" limpa campo anulável.
 - `chavesPix` substitui a lista inteira ([] ou null remove todas).
+- Chave Pix padrão: com uma ou mais chaves, exatamente uma é a padrão (`padrao: true`) — é a que aparece para copiar nas contas a pagar dessa pessoa quando a conta não tem código próprio. Com uma única chave ela vira padrão sozinha. Com mais de uma, marque qual é a padrão; sem marcação (ou ao remover a padrão deixando outras) a operação é recusada com "Com mais de uma chave Pix, marque qual é a padrão." — pergunte ao usuário, não escolha por ele. Pessoas antigas com várias chaves e nenhuma padrão só podem ser atualizadas depois de escolher a padrão.
 - Excluir só sem nenhum vínculo; com vínculo, `arquivar` (igual a `inativar`).
 - `promover`: avulsa vira cadastrada com o mesmo id; nenhum lançamento se perde. Arquivada não se promove (use `ativar`).
 - `mesclar`: `pessoaId` é a avulsa (só avulsa pode ser origem) e `destinoPessoaId` quem fica. Move contas a pagar/receber, participações, recorrências, planos, compras planejadas, padrões de categoria e cartão, conciliações, memória de estabelecimento e chaves Pix; depois a avulsa vai para a lixeira. A primeira chamada devolve em `previa` as quantidades que serão movidas; mostre ao usuário antes de confirmar.

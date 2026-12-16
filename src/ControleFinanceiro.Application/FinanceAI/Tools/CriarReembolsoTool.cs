@@ -18,14 +18,14 @@ public sealed class CriarReembolsoTool(IReembolsoAppService reembolsoService) : 
           "type": "object",
           "properties": {
             "contaOrigemId":     { "type": "string",  "description": "ID (GUID) de qualquer parcela do grupo de contas a pagar de origem" },
-            "parcelarIgual":     { "type": "boolean", "description": "Se true, distribui nas mesmas datas das parcelas originais. Se false, usa dataVencimento informado." },
-            "valorTotal":        { "type": "number",  "description": "Valor total do reembolso em reais (pode diferir do valor original)" },
+            "parcelarIgual":     { "type": "boolean", "description": "Se true, gera uma conta a receber por parcela de origem (a partir da escolhida), vencendo na data da parcela ou, em compra no cartão, no vencimento da fatura dela. Se false, usa dataVencimento informado." },
+            "valorTotal":        { "type": "number",  "description": "Valor total do reembolso em reais (pode diferir do valor original). Com parcelarIgual=true é o total da série, dividido igualmente entre as parcelas (valor da parcela × quantidade)." },
             "pagadoresIds":      { "type": "array", "items": { "type": "string" }, "description": "IDs (GUIDs) dos responsáveis que pagarão o reembolso" },
             "formaPagamentoId":  { "type": "string",  "description": "ID (GUID) da forma de pagamento" },
             "dataVencimento":    { "type": "string",  "description": "Data de vencimento yyyy-MM-dd (usado apenas quando parcelarIgual=false)" },
             "descricao":         { "type": "string",  "description": "Descrição do reembolso" },
             "observacao":        { "type": "string",  "description": "Observação opcional" },
-            "recebedorId":       { "type": "string",  "description": "Membro que recebe o reembolso (ID ou nome). Padrão: o pagador/responsável da conta de origem" },
+            "recebedorId":       { "type": "string",  "description": "Membro que recebe o reembolso (ID ou nome). Padrão: o pagador/responsável da conta de origem. Não pode ser um dos pagadoresIds" },
             "aplicarNaRecorrencia": { "type": "boolean", "description": "Origem recorrente: true (padrão) = reembolso recorrente para toda a recorrência; false = só esta ocorrência" },
             "rateios":           { "type": "array", "items": { "type": "object", "properties": { "contaGerencialId": { "type": "string" }, "valor": { "type": "number" } } }, "description": "Rateio por conta gerencial de receita" }
           },

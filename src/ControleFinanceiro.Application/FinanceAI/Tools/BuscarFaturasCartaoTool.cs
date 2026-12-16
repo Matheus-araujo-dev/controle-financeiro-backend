@@ -1,16 +1,20 @@
 using System.Text.Json;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.Financeiro.Faturas;
+using ControleFinanceiro.Contracts.Financeiro.Faturas;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock) : IFinanceTool
+public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock, FaturaCartaoAppService faturasApp) : IFinanceTool
 {
+    private const int LimiteLancamentos = 50;
+
     public string Name => "buscar_faturas_cartao";
-    public string Description => "Lista faturas de cartão de crédito com detalhes (cartão, competência, vencimento, valor, status). Use para 'minhas faturas', 'fatura do cartão X', 'quanto devo no cartão'. Pode filtrar por mês/ano e cartão.";
+    public string Description => "Lista faturas de cartão de crédito com detalhes (cartão, competência, vencimento, valor, status). Use para 'minhas faturas', 'fatura do cartão X', 'quanto devo no cartão'. Pode filtrar por mês/ano e cartão. Com incluirLancamentos, cada compra traz id, gerouReembolso e reembolsoContaReceberIds (como a coluna 'Gerou reembolso' da tela de itens da fatura).";
     public string InputSchema => """
         {
           "type": "object",
@@ -18,7 +22,7 @@ public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock) : IF
             "mes":  { "type": "integer", "description": "Mês (1-12) da competência; padrão: mês atual" },
             "ano":  { "type": "integer", "description": "Ano (ex: 2026); padrão: ano atual" },
             "cartaoId": { "type": "string", "description": "ID do cartão para filtrar (opcional)" },
-            "incluirLancamentos": { "type": "boolean", "description": "Se true, inclui os lançamentos da fatura (padrão false)" }
+            "incluirLancamentos": { "type": "boolean", "description": "Se true, inclui os lançamentos da fatura (padrão false), com gerouReembolso/reembolsoContaReceberIds por compra" }
           },
           "required": []
         }
@@ -65,22 +69,32 @@ public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock) : IF
         object? lancamentos = null;
         if (incluirLancamentos && faturas.Count > 0)
         {
-            var faturaIds = faturas.Select(f => f.id).ToList();
-            lancamentos = await (
-                from cp in db.ContasPagar.AsNoTracking()
-                join rec in db.Pessoas.AsNoTracking() on cp.RecebedorId equals rec.Id
-                where cp.FaturaCartaoId.HasValue && faturaIds.Contains(cp.FaturaCartaoId!.Value)
-                   && cp.StatusContaId != StatusConta.CanceladaId
-                orderby cp.DataVencimento, cp.Descricao
-                select new
+            // Mesma fonte da tela de itens da fatura (inclui compras ainda não vinculadas,
+            // o par compra + estorno das canceladas e a coluna "Gerou reembolso").
+            var lista = new List<object>();
+            foreach (var fatura in faturas)
+            {
+                var restante = LimiteLancamentos - lista.Count;
+                if (restante <= 0) break;
+                var itens = await faturasApp.ListarItensPaginadoAsync(
+                    fatura.id, new FaturaItensQueryRequest { Page = 1, PageSize = restante }, cancellationToken);
+                if (itens is null) continue;
+                lista.AddRange(itens.Items.Select(i => new
                 {
-                    faturaId = cp.FaturaCartaoId,
-                    descricao = cp.Descricao,
-                    valor = cp.ValorLiquido,
-                    vencimento = cp.DataVencimento.ToString("dd/MM/yyyy"),
-                    recebedor = rec.Nome
-                }
-            ).Take(50).ToListAsync(cancellationToken);
+                    id = i.ContaPagarId,
+                    faturaId = fatura.id,
+                    descricao = i.Descricao,
+                    valor = i.ValorLiquido,
+                    dataCompra = i.DataCompra.ToString("dd/MM/yyyy"),
+                    parcela = i.QuantidadeParcelas > 1 ? $"{i.NumeroParcela}/{i.QuantidadeParcelas}" : null,
+                    recebedor = i.RecebedorNome,
+                    pagador = i.PagadorNome,
+                    estorno = i.EhEstorno ? true : (bool?)null,
+                    gerouReembolso = i.GerouReembolso,
+                    reembolsoContaReceberIds = i.ReembolsoContaReceberIds ?? []
+                }));
+            }
+            lancamentos = lista;
         }
 
         return JsonSerializer.Serialize(new

@@ -93,6 +93,12 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy(RateLimitPolicies.McpPolicy, context =>
         RateLimitPartition.GetFixedWindowLimiter(GetPartitionKey(context), _ => rateLimitPolicies[RateLimitPolicies.McpPolicy]));
 
+    options.AddPolicy(RateLimitPolicies.LoginPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(GetPartitionKey(context), _ => rateLimitPolicies[RateLimitPolicies.LoginPolicy]));
+
+    options.AddPolicy(RateLimitPolicies.SessaoPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(GetPartitionKey(context), _ => rateLimitPolicies[RateLimitPolicies.SessaoPolicy]));
+
     options.AddPolicy(RateLimitPolicies.StrictPolicy, context =>
         RateLimitPartition.GetFixedWindowLimiter(GetPartitionKey(context), _ => rateLimitPolicies[RateLimitPolicies.StrictPolicy]));
 

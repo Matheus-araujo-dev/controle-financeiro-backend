@@ -31,6 +31,7 @@ public interface IReembolsoAppService
 
     /// <summary>Prévia da edição de um reembolso recorrente (o que muda, em quais meses); não grava.</summary>
     Task<PropagacaoReembolsoResponse> PreverPropagacaoAsync(Guid grupoReembolsoId, PropagarReembolsoRecorrenteRequest request, CancellationToken cancellationToken);
+    Task<ReembolsoRecorrenteDetalheResponse?> ObterRecorrenteAsync(Guid grupoReembolsoId, CancellationToken cancellationToken);
 
     /// <summary>Aplica a edição de um reembolso recorrente no escopo pedido (e no modelo, com "EstaEFuturas").</summary>
     Task<PropagacaoReembolsoResponse> PropagarAsync(Guid grupoReembolsoId, PropagarReembolsoRecorrenteRequest request, CancellationToken cancellationToken);
@@ -128,7 +129,24 @@ public sealed class ReembolsoAppService(
         // Recebedor (membro que recebe): o informado ou, por padrão, o pagador/responsável da origem.
         var (recebedorId, recebedorNome) = await ResolverResponsavelAsync(
             request.RecebedorId, contaOrigem.PagadorId, "RecebedorId", cancellationToken);
+        // Quem reembolsa não recebe o próprio reembolso.
+        if (request.RecebedorId is { } recebedorEscolhido && pagadorIds.Contains(recebedorEscolhido))
+            throw ValidationExceptionFactory.Create("RecebedorId",
+                $"'{recebedorNome}' não pode ser pagador e recebedor do mesmo reembolso. Escolha outra pessoa como recebedor.");
         var hoje = DataReferencia.Hoje(clock);
+
+        // Compra no cartão: cada parcela do reembolso vence junto com a fatura da sua parcela de origem
+        // (a data da conta a pagar é a da parcela no cartão, não a do pagamento da fatura).
+        var cartaoOrigem = request.ParcelarIgual && contaOrigem.CartaoId is { } cartaoOrigemId
+            ? await dbContext.Cartoes.AsNoTracking()
+                .Where(x => x.Id == cartaoOrigemId)
+                .Select(x => new { x.DiaFechamentoFatura, x.DiaVencimentoFatura })
+                .SingleOrDefaultAsync(cancellationToken)
+            : null;
+        DateOnly VencimentoDaParcela(ContaPagar parcela) => cartaoOrigem is null
+            ? parcela.DataVencimento
+            : FaturaCartaoCompetencia.CalcularPorDataVencimento(
+                parcela.DataVencimento, cartaoOrigem.DiaFechamentoFatura, cartaoOrigem.DiaVencimentoFatura).DataVencimento;
 
         // Validar rateios
         var rateioIds = request.Rateios.Select(r => r.ContaGerencialId).Distinct().ToArray();
@@ -161,7 +179,7 @@ public sealed class ReembolsoAppService(
             {
                 var pagarParcela = parcelasOrigem[iParcela];
                 var valorParcela = valoresParcelas[iParcela];
-                var dataVenc = request.ParcelarIgual ? pagarParcela.DataVencimento : request.DataVencimento;
+                var dataVenc = request.ParcelarIgual ? VencimentoDaParcela(pagarParcela) : request.DataVencimento;
                 var rateiosParcela = ParcelamentoHelper.DistribuirRateios(rateios, valorParcela, request.ValorTotal);
 
                 var descricaoParcela = quantidadeParcelas > 1
@@ -396,6 +414,14 @@ public sealed class ReembolsoAppService(
             cp.StatusContaId)).ToList();
 
         return new CriarReembolsoContaReceberResponse(grupoReembolsoId, resumos);
+    }
+
+    /// <summary>Reembolso recorrente para a tela de recorrências: modelo, despesa de origem e ocorrências geradas.</summary>
+    public async Task<ReembolsoRecorrenteDetalheResponse?> ObterRecorrenteAsync(
+        Guid grupoReembolsoId, CancellationToken cancellationToken)
+    {
+        var itens = await ReembolsoRecorrenteVisao.ListarAsync(dbContext, cancellationToken, grupoReembolsoId);
+        return itens.Count == 0 ? null : ReembolsoRecorrenteVisao.ParaDetalhe(itens[0]);
     }
 
     public async Task<CancelarReembolsoResponse?> CancelarReembolsoAsync(Guid grupoReembolsoId, CancellationToken cancellationToken)

@@ -70,7 +70,16 @@ public sealed record RecorrenciaListItemResponse(
     /// </summary>
     Guid? PessoaSecundariaId = null,
     /// <summary>Reembolso recorrente ligado a esta recorrência de despesa (null se não houver).</summary>
-    ControleFinanceiro.Contracts.Financeiro.Reembolsos.ReembolsoRecorrenteInfo? ReembolsoRecorrente = null);
+    ControleFinanceiro.Contracts.Financeiro.Reembolsos.ReembolsoRecorrenteInfo? ReembolsoRecorrente = null,
+    /// <summary>
+    /// Item de reembolso recorrente (<c>ContaOrigemTipo = "ReembolsoRecorrente"</c>): grupo do reembolso, que
+    /// também é o <c>Id</c> do item. Nulo nas recorrências comuns.
+    /// </summary>
+    Guid? GrupoReembolsoId = null,
+    /// <summary>Reembolso recorrente: recorrência da despesa de origem (nasce e morre com ela).</summary>
+    Guid? RecorrenciaDespesaId = null,
+    /// <summary>Reembolso recorrente: descrição da despesa de origem.</summary>
+    string? RecorrenciaDespesaDescricao = null);
 
 public sealed record RecorrenciaListSummaryResponse(
     int TotalRegistros,

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Financeiro.Recorrencias;
+using ControleFinanceiro.Application.Financeiro.Reembolsos;
 using ControleFinanceiro.Domain.Financeiro;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,7 +11,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class ListarRecorrenciasTool(IAppDbContext db, ConfiguracaoRecorrenciaAppService configuracao) : IFinanceTool
 {
     public string Name => "listar_recorrencias";
-    public string Description => "Lista as regras de recorrência (contas que se repetem todo mês). Mostra descrição, valor, tipo (pagar/receber), dia do vencimento, status (ativa/pausada/encerrada) e o horizonte de geração da família (meses à frente ou gerar todas). Inclui os códigos de pagamento por competência (aaaa-mm → Pix/boleto) das recorrências a pagar. Pode filtrar por ativas ou tipo.";
+    public string Description => "Lista as regras de recorrência (contas que se repetem todo mês). Mostra descrição, valor, tipo (pagar/receber), dia do vencimento, status (ativa/pausada/encerrada) e o horizonte de geração da família (meses à frente ou gerar todas). Inclui os códigos de pagamento por competência (aaaa-mm → Pix/boleto) das recorrências a pagar. Reembolsos recorrentes aparecem como itens a receber com categoria='ReembolsoRecorrente', a despesa de origem (recorrenciaDespesaId/Descricao) e as contas geradas; a despesa com reembolso traz reembolsoRecorrente. Editar: gerenciar_reembolso_recorrente; cancelar os futuros em aberto: cancelar_reembolso com o grupoReembolsoId. Pode filtrar por ativas ou tipo.";
     public string InputSchema => """
         {
           "type": "object",
@@ -42,10 +43,14 @@ public sealed class ListarRecorrenciasTool(IAppDbContext db, ConfiguracaoRecorre
             .ThenBy(r => r.DiaOrdemMensal)
             .ToListAsync(cancellationToken);
 
+        var reembolsos = await ReembolsoRecorrenteVisao.ListarAsync(db, cancellationToken);
+        var reembolsoPorRegra = reembolsos.ToDictionary(x => x.RegraId);
+
         var resultado = regras.Select(r =>
         {
             var template = TryParseTemplate(r.TemplateJson);
-            return new
+            reembolsoPorRegra.TryGetValue(r.Id, out var reembolso);
+            return (object)new
             {
                 id = r.Id,
                 tipo = r.TipoLancamento == TipoLancamentoRecorrencia.ContaPagar ? "Pagar" : "Receber",
@@ -57,9 +62,49 @@ public sealed class ListarRecorrenciasTool(IAppDbContext db, ConfiguracaoRecorre
                 dataFim = r.DataFim?.ToString("dd/MM/yyyy"),
                 status = r.Encerrada ? "Encerrada" : r.Ativa ? "Ativa" : "Pausada",
                 observacao = r.Observacao,
-                codigosPagamentoPorCompetencia = r.CodigosPagamento.Count == 0 ? null : r.CodigosPagamento
+                codigosPagamentoPorCompetencia = r.CodigosPagamento.Count == 0 ? null : r.CodigosPagamento,
+                reembolsoRecorrente = reembolso is null ? null : new
+                {
+                    grupoReembolsoId = reembolso.GrupoReembolsoId,
+                    descricao = reembolso.Modelo.Descricao,
+                    valor = reembolso.Modelo.ValorTotal,
+                    diaVencimento = reembolso.Modelo.DiaVencimento
+                }
             };
         }).ToList();
+
+        // Reembolso recorrente: item a receber do mesmo mapa da tela, ligado à despesa de origem.
+        if (tipoStr != "pagar")
+        {
+            resultado.AddRange(reembolsos
+                .Where(x => !apenasAtivas || x.Ativa)
+                .Select(x => (object)new
+                {
+                    id = x.GrupoReembolsoId,
+                    tipo = "Receber",
+                    categoria = ReembolsoRecorrenteVisao.ContaOrigemTipo,
+                    grupoReembolsoId = x.GrupoReembolsoId,
+                    descricao = x.Modelo.Descricao,
+                    valor = x.Modelo.ValorTotal,
+                    diaVencimento = x.Modelo.DiaVencimento,
+                    tipoDia = "Dia fixo",
+                    pagadores = x.Modelo.PagadoresNomes,
+                    recebedor = x.Modelo.RecebedorNome,
+                    dataInicio = x.DataInicio?.ToString("dd/MM/yyyy"),
+                    dataFim = x.DataFim?.ToString("dd/MM/yyyy"),
+                    status = x.Encerrada ? "Encerrada" : x.Ativa ? "Ativa" : "Pausada",
+                    recorrenciaDespesaId = x.RegraId,
+                    recorrenciaDespesaDescricao = x.DespesaDescricao,
+                    proximaContaEmAbertoId = x.ProximaContaEmAbertoId,
+                    ocorrencias = x.Ocorrencias.Select(o => new
+                    {
+                        contaReceberId = o.ContaReceberId,
+                        vencimento = o.DataVencimento.ToString("dd/MM/yyyy"),
+                        valor = o.Valor,
+                        status = o.StatusNome
+                    })
+                }));
+        }
 
         var horizonte = await configuracao.ObterAsync(context.FamiliaId, cancellationToken);
         return JsonSerializer.Serialize(new

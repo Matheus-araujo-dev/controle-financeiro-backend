@@ -180,3 +180,30 @@ public sealed record GrupoReembolsoInfo(
 public sealed record GrupoPagadoresInfo(
     Guid GrupoPagadoresId,
     IReadOnlyList<ContaVinculadaResumo> Contas);
+
+/// <summary>
+/// Reembolso recorrente visto pela tela de recorrências: modelo, despesa de origem, período e as
+/// contas a receber geradas (uma por ocorrência da despesa).
+/// </summary>
+public sealed record ReembolsoRecorrenteDetalheResponse(
+    ReembolsoRecorrenteInfo Modelo,
+    Guid RecorrenciaDespesaId,
+    string RecorrenciaDespesaDescricao,
+    decimal RecorrenciaDespesaValor,
+    bool Ativa,
+    bool Encerrada,
+    DateOnly? DataInicio,
+    DateOnly? DataFim,
+    /// <summary>Primeira conta em aberto (ponto de partida da edição "esta e as futuras").</summary>
+    Guid? ProximaContaEmAbertoId,
+    IReadOnlyList<OcorrenciaReembolsoRecorrenteResponse> Ocorrencias);
+
+public sealed record OcorrenciaReembolsoRecorrenteResponse(
+    Guid ContaReceberId,
+    DateOnly DataVencimento,
+    decimal Valor,
+    string StatusCodigo,
+    string StatusNome,
+    string PagadorNome,
+    string? RecebedorNome,
+    bool EmAberto);

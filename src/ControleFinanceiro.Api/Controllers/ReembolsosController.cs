@@ -68,6 +68,21 @@ public sealed class ReembolsosController(IReembolsoAppService service) : ApiCont
         return response is null ? NotFoundResponse("Reembolso não encontrado.") : Ok(response);
     }
 
+    /// <summary>
+    /// Reembolso recorrente (item de receita da tela de recorrências): modelo, recorrência da despesa de
+    /// origem, período e as contas a receber geradas. 404 quando o grupo não é (mais) recorrente.
+    /// </summary>
+    [HttpGet("{grupoReembolsoId:guid}/recorrencia")]
+    [ProducesResponseType(typeof(ReembolsoRecorrenteDetalheResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ReembolsoRecorrenteDetalheResponse>> ObterRecorrente(
+        Guid grupoReembolsoId,
+        CancellationToken cancellationToken)
+    {
+        var response = await service.ObterRecorrenteAsync(grupoReembolsoId, cancellationToken);
+        return response is null ? NotFoundResponse("Reembolso recorrente não encontrado.") : Ok(response);
+    }
+
     /// <summary>Prévia da edição de um reembolso recorrente: quantos reembolsos mudam e em quais meses.</summary>
     [HttpPost("{grupoReembolsoId:guid}/recorrencia/previa")]
     [ProducesResponseType(typeof(PropagacaoReembolsoResponse), StatusCodes.Status200OK)]

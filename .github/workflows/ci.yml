@@ -30,7 +30,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: postgres
           # Credencial de um Postgres efêmero, isolado ao runner e destruído ao fim do job.

@@ -208,9 +208,7 @@ public sealed class PessoaAvulsaTests(CustomWebApplicationFactory factory) : Age
             (await db.Pessoas.AsNoTracking().AnyAsync(p => p.Id == avulsa.Id)).Should().BeFalse("a avulsa vai para a lixeira");
         }
 
-        // Origem cadastrada, destino igual ou inexistente: recusado.
-        (await client.PostAsJsonAsync($"/api/v1/pessoas/{f.PagadorId}/mesclar", new { destinoId = f.RecebedorId }))
-            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // Destino igual ou inexistente: recusado (origem cadastrada é aceita: junção de cadastro duplicado).
         var outra = await UsarAvulsaAsync(client, "Outra Avulsa");
         (await client.PostAsJsonAsync($"/api/v1/pessoas/{outra.Id}/mesclar", new { destinoId = outra.Id }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);

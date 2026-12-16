@@ -24248,6 +24248,23 @@
         },
         "additionalProperties": false
       },
+      "ConflitoMesclagemPessoaResponse": {
+        "type": "object",
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "nullable": true
+          },
+          "descricao": {
+            "type": "string",
+            "nullable": true
+          },
+          "bloqueia": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "ContaBancariaDetalheResponse": {
         "type": "object",
         "properties": {
@@ -29532,6 +29549,31 @@
           "total": {
             "type": "integer",
             "format": "int32"
+          },
+          "contasBancarias": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reembolsosRecorrentes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "origemStatus": {
+            "$ref": "#/components/schemas/PessoaStatus"
+          },
+          "referencias": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReferenciaPessoaResponse"
+            },
+            "nullable": true
+          },
+          "conflitos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConflitoMesclagemPessoaResponse"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -30533,6 +30575,17 @@
           },
           "status": {
             "$ref": "#/components/schemas/PessoaStatus"
+          },
+          "chavePixPadrao": {
+            "$ref": "#/components/schemas/PessoaChavePixResponse"
+          },
+          "contaGerencialDespesaNome": {
+            "type": "string",
+            "nullable": true
+          },
+          "contaGerencialReceitaNome": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -31716,6 +31769,28 @@
           "descricao": {
             "type": "string",
             "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReferenciaPessoaResponse": {
+        "type": "object",
+        "properties": {
+          "tabela": {
+            "type": "string",
+            "nullable": true
+          },
+          "campo": {
+            "type": "string",
+            "nullable": true
+          },
+          "rotulo": {
+            "type": "string",
+            "nullable": true
+          },
+          "quantidade": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false

@@ -15,14 +15,14 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class GerenciarPessoaTool(PessoaAppService pessoas, PessoaAvulsaAppService avulsas, IClock clock) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_pessoa";
-    public string Description => "Gerencia pessoas (fornecedores, clientes, responsáveis): criar, atualizar, ativar, arquivar (= inativar) ou excluir (só sem nenhum vínculo; com vínculo, arquive); promover uma pessoa avulsa a cadastrada; mesclar uma avulsa noutra pessoa (move contas, recorrências, memórias e chaves; a confirmação mostra as contagens); dispensar a sugestão de promover uma avulsa. Inclui as chaves Pix (chavesPix substitui a lista inteira; [] ou null remove todas). Na atualização, campo omitido mantém o atual e null ou \"\" limpa campo anulável (cpfCnpj, email, telefone, observacao, categorias padrão). Para buscar pessoas, use listar_pessoas.";
+    public string Description => "Gerencia pessoas (fornecedores, clientes, responsáveis): criar, atualizar, ativar, arquivar (= inativar) ou excluir (só sem nenhum vínculo; com vínculo, arquive); promover uma pessoa avulsa a cadastrada; mesclar uma pessoa (avulsa ou cadastro duplicado) noutra (move contas — inclusive de fatura fechada, sem mudar valor/vencimento/status —, recorrências, memórias, padrões e chaves; a confirmação mostra as contagens e os conflitos; chave Pix repetida fica a do destino); dispensar a sugestão de promover uma avulsa. Inclui as chaves Pix (chavesPix substitui a lista inteira; [] ou null remove todas). Na atualização, campo omitido mantém o atual e null ou \"\" limpa campo anulável (cpfCnpj, email, telefone, observacao, categorias padrão). Para buscar pessoas, use listar_pessoas.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
-            "acao":                      { "type": "string",  "enum": ["criar", "atualizar", "ativar", "inativar", "arquivar", "excluir", "promover", "mesclar", "dispensar_sugestao"], "description": "Ação a executar. Excluir só funciona sem nenhum vínculo (lançamentos etc.); com vínculo, use arquivar. promover: avulsa vira cadastrada. mesclar: junta a avulsa (pessoaId) na pessoa destinoPessoaId. dispensar_sugestao: não sugerir promover esta avulsa por 90 dias e 3 novas contas." },
-            "pessoaId":                  { "type": "string",  "description": "ID ou nome exato da pessoa (obrigatório para todas as ações, menos criar). Em mesclar, é a avulsa que deixa de existir." },
-            "destinoPessoaId":           { "type": "string",  "description": "Só em mesclar: ID ou nome da pessoa que recebe os vínculos da avulsa." },
+            "acao":                      { "type": "string",  "enum": ["criar", "atualizar", "ativar", "inativar", "arquivar", "excluir", "promover", "mesclar", "dispensar_sugestao"], "description": "Ação a executar. Excluir só funciona sem nenhum vínculo (lançamentos etc.); com vínculo, use arquivar. promover: avulsa vira cadastrada. mesclar: junta a pessoa pessoaId (avulsa ou cadastrada duplicada) na pessoa destinoPessoaId. dispensar_sugestao: não sugerir promover esta avulsa por 90 dias e 3 novas contas." },
+            "pessoaId":                  { "type": "string",  "description": "ID ou nome exato da pessoa (obrigatório para todas as ações, menos criar). Em mesclar, é a pessoa (avulsa ou cadastrada) que deixa de existir." },
+            "destinoPessoaId":           { "type": "string",  "description": "Só em mesclar: ID ou nome da pessoa que recebe os vínculos da origem." },
             "nome":                      { "type": "string",  "description": "Nome da pessoa" },
             "tipoPessoa":                { "type": "string",  "enum": ["fisica", "juridica"], "description": "Tipo: fisica ou juridica (padrão: fisica)" },
             "cpfCnpj":                   { "type": "string",  "description": "CPF ou CNPJ (opcional)" },
@@ -122,8 +122,10 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, PessoaAvulsaAp
     }
 
     /// <summary>
-    /// Mesclagem: a primeira chamada (simulada pelo protocolo de confirmação) já traz em
-    /// "previa" o que vai ser movido; a chamada confirmada move e manda a avulsa para a lixeira.
+    /// Junção (avulsa ou cadastro duplicado): a primeira chamada (simulada pelo protocolo de
+    /// confirmação) já traz em "previa" as contagens por tipo e os conflitos (o que é descartado);
+    /// a chamada confirmada move tudo numa transação e manda a origem para a lixeira. Mesma regra
+    /// e mesma prévia da tela (POST /pessoas/{id}/mesclar?simular=true).
     /// </summary>
     private async Task<string> MesclarAsync(ArgumentosFerramenta args, CancellationToken ct)
     {
@@ -134,20 +136,26 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, PessoaAvulsaAp
             return RespostaFerramenta.NaoEncontrado("pessoaId", "Pessoa não encontrada.");
 
         var movidos = DescreverMesclagem(resultado);
+        var descartes = resultado.Conflitos.Where(c => !c.Bloqueia).Select(c => c.Descricao).ToList();
+        var textoDescartes = descartes.Count == 0 ? string.Empty : $" Conflitos: {string.Join(" ", descartes)}";
+        var tipo = resultado.OrigemStatus == PessoaStatus.Avulsa ? "avulsa" : "cadastro duplicado";
         return RespostaFerramenta.Sucesso(
-            $"'{resultado.OrigemNome}' foi mesclada em '{resultado.DestinoNome}': {movidos}. A avulsa foi para a lixeira (restaurável por 30 dias, sem os vínculos movidos).",
+            $"'{resultado.OrigemNome}' foi mesclada em '{resultado.DestinoNome}': {movidos}.{textoDescartes} A origem foi para a lixeira (restaurável por 30 dias, sem os vínculos movidos).",
             new
             {
                 origemId = resultado.OrigemId,
                 destinoId = resultado.DestinoId,
                 movidos = resultado,
-                previaConfirmacao = $"Mesclar '{resultado.OrigemNome}' (avulsa) em '{resultado.DestinoNome}' vai mover: {movidos}. Depois, '{resultado.OrigemNome}' vai para a lixeira."
+                referencias = resultado.Referencias,
+                conflitos = resultado.Conflitos,
+                previaConfirmacao = $"Juntar '{resultado.OrigemNome}' ({tipo}) em '{resultado.DestinoNome}' vai mover: {movidos} (valores, vencimentos, status e faturas não mudam).{textoDescartes} Depois, '{resultado.OrigemNome}' vai para a lixeira."
             });
     }
 
     internal static string DescreverMesclagem(MesclagemPessoaResponse r) =>
         new ContagemVinculosPessoa(r.ContasPagar, r.ContasReceber, r.Participacoes, r.Recorrencias, r.Planos, r.ComprasPlanejadas,
-            r.ItensWhatsapp, r.CategoriasMembroPadrao, r.CartoesPadrao, r.ItensConciliacao, r.MemoriasEstabelecimento, r.ChavesPix).Descrever();
+            r.ItensWhatsapp, r.CategoriasMembroPadrao, r.CartoesPadrao, r.ItensConciliacao, r.MemoriasEstabelecimento, r.ChavesPix,
+            r.ContasBancarias, r.ReembolsosRecorrentes).Descrever();
 
     private async Task<string> DispensarSugestaoAsync(ArgumentosFerramenta args, CancellationToken ct)
     {

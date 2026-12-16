@@ -210,7 +210,7 @@ Transições:
 | Movimentação | `Prevista`, `Efetivada`, `Cancelada` |
 | Recorrência | ativa ↔ pausada (`Pausar`/`Retomar`); `Encerrada` é definitiva (encerrada não pausa nem retoma) |
 | Fechamento mensal | (sem registro = `Aberto`) → `Fechado` → `Reaberto` (com justificativa) → `Fechado` de novo |
-| Pessoa | `Cadastrada` ↔ `Arquivada`; `Avulsa` → `Cadastrada` (promover) ou → lixeira (mesclar) |
+| Pessoa | `Cadastrada` ↔ `Arquivada`; `Avulsa` → `Cadastrada` (promover); qualquer situação → lixeira ao ser mesclada noutra (junção) |
 | Compra planejada | `Planejada` → `Comprada` ou `Cancelada` |
 | Importação de fatura | `processando` → `concluida` / `aguardandoCartao` / `aguardandoSenha` / `falhou` (códigos `PDF_SENHA_OBRIGATORIA`, `PDF_SENHA_INVALIDA`, `IMPORTACAO_EXPIRADA` após 24 h parada, `IMPORTACAO_CANCELADA`) |
 | Conciliação | `EmRevisao` → `Concluida` (ou `Cancelada`, legado); item `Pendente` → `Conciliado` / `Ignorado` |
@@ -358,7 +358,7 @@ Transições:
 - **Avulsa**: `POST /api/v1/pessoas/avulsas` usa um nome como pessoa (reaproveita ou cria avulsa; nunca cria cadastrada). Avulsa reaproveitada em outro tipo de lançamento ganha o papel (pagador/recebedor) necessário.
 - **Promover** (`POST /pessoas/{id}/promover`): avulsa → cadastrada, mesmo id, nenhum vínculo se perde. Arquivada não promove (reative).
 - **Sugestão de promoção** (`GET /pessoas/sugestoes-promocao`): avulsa com 3+ contas nos últimos 90 dias. Dispensada (`POST /pessoas/{id}/sugestao-promocao/dispensar`), só volta depois de 90 dias **e** 3 contas a mais.
-- **Mesclar** (`POST /pessoas/{id}/mesclar`, com simulação): só uma **avulsa** (origem) é mesclada numa pessoa existente não arquivada (destino ≠ origem). Move contas, participações, recorrências, planos, compras planejadas, itens de WhatsApp, membro padrão de categorias, padrões de cartão, itens de conciliação, memórias de estabelecimento e chaves Pix; depois a avulsa vai para a lixeira.
+- **Mesclar / junção de cadastro duplicado** (`POST /pessoas/{id}/mesclar`; `?simular=true` é a prévia): a origem — **avulsa ou cadastrada** — é juntada numa pessoa existente não arquivada (destino ≠ origem), numa única transação. Toda FK para Pessoa do modelo é movida (a lista é verificada contra os metadados do EF; FK nova não tratada impede a junção e quebra o teste), inclusive registros na lixeira: contas a pagar/receber (pagador/recebedor), participações, planos, compras planejadas, itens de WhatsApp, membro padrão de categorias, padrões de cartão, responsável de conta bancária e chaves Pix; e os ids guardados em JSON: modelo de recorrência, reembolso recorrente, rascunho/sugestão de conciliação e memória de estabelecimento. **Fatura fechada e mês fechado**: a junção troca só a pessoa — valor, vencimento, status, fatura e descrição não mudam —, então não passa pela trava de edição de compra em fatura fechada nem pela guarda de mês fechado; essa liberação vale só dentro da junção e só para contas em que nada além de pagador/recebedor mudou (editar, liquidar, excluir etc. continuam bloqueados). O fechamento mensal não é reaberto: os totais do mês não mudam. **Conflitos**: chave Pix repetida → fica a do destino (a da origem é descartada e listada); destino com chave padrão → a padrão da origem vira comum; categoria padrão da pessoa → fica a do destino (vazia herda a da origem); memória de estabelecimento → a chave é (cartão, estabelecimento), então não há duas memórias para juntar, e listas que citariam o destino duas vezes ficam com ele uma vez. **Bloqueiam** (ajuste antes): as duas pessoas na mesma conta dividida ou na mesma recorrência/reembolso recorrente. A prévia lista as referências por tabela/coluna (`referencias`) e os conflitos (`conflitos`, `bloqueia`); a execução devolve as mesmas listas. Registra **"Junção de cadastro duplicado"** na auditoria do destino e da origem (ids, nomes, resumo e contagens movidas) e manda a origem para a lixeira, sem nenhuma referência restante (conferido antes do commit). Destino avulso com origem cadastrada é promovido; o destino ganha os papéis (pagador/recebedor) da origem.
 - **Arquivar** (`PATCH /pessoas/{id}/inativar`) / **ativar** (`PATCH …/ativar`). **Candidatas a arquivamento** (`GET /pessoas/candidatas-arquivamento`): não arquivadas, sem conta nos últimos 12 meses nem com vencimento futuro, sem recorrência ativa, sem chave Pix e que não são membro da família.
 - **Excluir** (lixeira): só sem nenhum vínculo financeiro (lançamento, reembolso, recorrência, plano, compra planejada, item de importação, padrão de cartão/categoria, rascunho de conciliação); memórias de estabelecimento saem junto. Com vínculo: inative.
 - **Resumo financeiro** da pessoa: `GET /pessoas/{id}/resumo-financeiro`.
@@ -3923,7 +3923,7 @@ Cria, atualiza, arquiva, exclui, promove ou mescla pessoas (membros, fornecedore
 
 ##### Para que serve
 
-Cadastro de pessoas: papéis pagador/recebedor (membro da família = os dois), categorias padrão de despesa/receita, contatos e chaves Pix. Também cuida das pessoas avulsas: promover a cadastrada, mesclar numa pessoa existente e dispensar a sugestão de promoção.
+Cadastro de pessoas: papéis pagador/recebedor (membro da família = os dois), categorias padrão de despesa/receita, contatos e chaves Pix. Também cuida das pessoas avulsas (promover a cadastrada, dispensar a sugestão de promoção) e da junção de cadastros duplicados: mesclar uma pessoa, avulsa ou cadastrada, noutra.
 
 Situações (`status`): **cadastrada** (permanente, aparece nas opções), **avulsa** (nome usado num lançamento ou importação, sem cadastro; fica fora das opções e da lista, mas aparece na busca) e **arquivada** (o antigo "inativa").
 
@@ -3946,9 +3946,9 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `acao` | string | sim | `criar`, `atualizar`, `ativar`, `inativar`, `arquivar`, `excluir`, `promover`, `mesclar`, `dispensar_sugestao` | — | Ação a executar. Excluir só funciona sem nenhum vínculo (lançamentos etc.); com vínculo, use arquivar. promover: avulsa vira cadastrada. mesclar: junta a avulsa (pessoaId) na pessoa destinoPessoaId. dispensar_sugestao: não sugerir promover esta avulsa por 90 dias e 3 novas contas. |
-| `pessoaId` | string | não | — | — | ID ou nome exato da pessoa (obrigatório para todas as ações, menos criar). Em mesclar, é a avulsa que deixa de existir. |
-| `destinoPessoaId` | string | não | — | — | Só em mesclar: ID ou nome da pessoa que recebe os vínculos da avulsa. |
+| `acao` | string | sim | `criar`, `atualizar`, `ativar`, `inativar`, `arquivar`, `excluir`, `promover`, `mesclar`, `dispensar_sugestao` | — | Ação a executar. Excluir só funciona sem nenhum vínculo (lançamentos etc.); com vínculo, use arquivar. promover: avulsa vira cadastrada. mesclar: junta a pessoa pessoaId (avulsa ou cadastrada duplicada) na pessoa destinoPessoaId. dispensar_sugestao: não sugerir promover esta avulsa por 90 dias e 3 novas contas. |
+| `pessoaId` | string | não | — | — | ID ou nome exato da pessoa (obrigatório para todas as ações, menos criar). Em mesclar, é a pessoa (avulsa ou cadastrada) que deixa de existir. |
+| `destinoPessoaId` | string | não | — | — | Só em mesclar: ID ou nome da pessoa que recebe os vínculos da origem. |
 | `nome` | string | não | — | — | Nome da pessoa |
 | `tipoPessoa` | string | não | `fisica`, `juridica` | fisica | Tipo: fisica ou juridica (padrão: fisica) |
 | `cpfCnpj` | string | não | — | — | CPF ou CNPJ (opcional) |
@@ -3975,7 +3975,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - Chave Pix padrão: com uma ou mais chaves, exatamente uma é a padrão (`padrao: true`) — é a que aparece para copiar nas contas a pagar dessa pessoa quando a conta não tem código próprio. Com uma única chave ela vira padrão sozinha. Com mais de uma, marque qual é a padrão; sem marcação (ou ao remover a padrão deixando outras) a operação é recusada com "Com mais de uma chave Pix, marque qual é a padrão." — pergunte ao usuário, não escolha por ele. Pessoas antigas com várias chaves e nenhuma padrão só podem ser atualizadas depois de escolher a padrão.
 - Excluir só sem nenhum vínculo; com vínculo, `arquivar` (igual a `inativar`).
 - `promover`: avulsa vira cadastrada com o mesmo id; nenhum lançamento se perde. Arquivada não se promove (use `ativar`).
-- `mesclar`: `pessoaId` é a avulsa (só avulsa pode ser origem) e `destinoPessoaId` quem fica. Move contas a pagar/receber, participações, recorrências, planos, compras planejadas, padrões de categoria e cartão, conciliações, memória de estabelecimento e chaves Pix; depois a avulsa vai para a lixeira. A primeira chamada devolve em `previa` as quantidades que serão movidas; mostre ao usuário antes de confirmar.
+- `mesclar` (junção de cadastro duplicado): `pessoaId` é a origem — **avulsa ou cadastrada** (ex.: "Clin Vet Amigo Bicho" duplicando "Clínica veterinaria Amigo Bicho") — e `destinoPessoaId` quem fica (não arquivada). Move, numa transação, toda referência à origem (inclusive registros na lixeira): contas a pagar/receber (pagador/recebedor, também em **fatura fechada** e **mês fechado** — só a pessoa muda; valor, vencimento, status, fatura e descrição ficam iguais), participações em contas divididas, recorrências e reembolsos recorrentes (modelos JSON), planos, compras planejadas, itens do WhatsApp, membro padrão de categorias, padrões de cartão, responsável de conta bancária, conciliações, memória de estabelecimento e chaves Pix. Conflitos: chave Pix repetida e chave padrão ficam as do destino (a da origem é descartada e listada); categoria padrão da pessoa fica a do destino (vazia herda a da origem); listas da memória de estabelecimento não duplicam. Bloqueia (ajuste antes): as duas pessoas na mesma conta dividida ou na mesma recorrência. Registra "Junção de cadastro duplicado" na auditoria (ids, nomes e contagens) e a origem vai para a lixeira sem nenhuma referência. A primeira chamada devolve em `previa` as quantidades por tipo e os conflitos; mostre ao usuário antes de confirmar.
 - Recorrência com uma avulsa promove a avulsa automaticamente (o resumo do lançamento avisa).
 - Sugestão de promover: avulsa com 3+ contas em 90 dias. `dispensar_sugestao` guarda a data; ela só volta depois de 90 dias E 3 contas novas.
 - Criar aqui gera pessoa cadastrada; lançamentos e importação nunca criam cadastrada.
@@ -4003,6 +4003,11 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 { "acao": "mesclar", "pessoaId": "padaria do ze", "destinoPessoaId": "<ID da pessoa cadastrada>" }
 ```
 
+###### Juntar cadastro duplicado (cadastrada em cadastrada)
+```json
+{ "acao": "mesclar", "pessoaId": "<ID do cadastro duplicado, que sai>", "destinoPessoaId": "<ID do cadastro que fica>" }
+```
+
 ###### Dispensar a sugestão de promover
 ```json
 { "acao": "dispensar_sugestao", "pessoaId": "<ID da avulsa>" }
@@ -4016,7 +4021,8 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ##### Erros comuns
 
 - Excluir pessoa com lançamentos → use `arquivar`.
-- Mesclar uma pessoa cadastrada → só avulsa pode ser origem; inverta ou promova.
+- Trocar à mão o recebedor/pagador de contas em fatura fechada (é recusado) para unificar um cadastro duplicado → use `mesclar`, que troca só a pessoa.
+- Inverter origem e destino: a origem é a que **sai** (vai para a lixeira).
 - Confirmar a mesclagem sem mostrar a `previa` ao usuário.
 
 ### Conciliação bancária e importação do WhatsApp
@@ -4753,7 +4759,7 @@ HTTP: 401 sem credencial (ou dono da API key fora da família), 403 sem permiss�
 | "A pessoa 'X' está inativa e não pode ser usada em lançamentos…" | pessoa arquivada | reativar (`gerenciar_pessoa`) ou escolher outra |
 | "Já existe uma pessoa com este CPF/CNPJ nesta família." | CPF/CNPJ duplicado | usar a pessoa existente |
 | "A pessoa 'X' não pode ser excluída porque tem vínculos…" | excluir pessoa usada | arquivar/inativar |
-| "Só uma pessoa avulsa pode ser mesclada…" | mesclar pessoa cadastrada | só avulsas são mescladas |
+| "As duas pessoas participam da mesma conta dividida; ajuste a divisão antes de mesclar." | junção com as duas pessoas na mesma divisão | ajustar a divisão e mesclar de novo |
 | "A soma dos rateios deve fechar exatamente o valor líquido." / "Somente contas gerenciais filhas podem ser usadas em rateios." | rateio incorreto | ajustar valores/categorias |
 | "A soma das cotas deve fechar o valor líquido da conta." / "A mesma pessoa aparece mais de uma vez na divisão." / "Informe ao menos duas pessoas…" | divisão incorreta | ajustar `divisaoEntrePagadores` |
 | "O mês possui N bloqueio(s) e não pode ser fechado…" | pendências no mês | resolver os itens do diagnóstico |

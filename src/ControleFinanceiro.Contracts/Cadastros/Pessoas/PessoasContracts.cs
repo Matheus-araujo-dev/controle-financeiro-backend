@@ -122,7 +122,10 @@ public sealed record PessoaResumoResponse(
     bool EhRecebedor = true,
     Guid? ContaGerencialDespesaId = null,
     Guid? ContaGerencialReceitaId = null,
-    PessoaStatus Status = PessoaStatus.Cadastrada);
+    PessoaStatus Status = PessoaStatus.Cadastrada,
+    PessoaChavePixResponse? ChavePixPadrao = null,
+    string? ContaGerencialDespesaNome = null,
+    string? ContaGerencialReceitaNome = null);
 
 public sealed record PessoaDetalheResponse(
     Guid Id,
@@ -157,7 +160,11 @@ public sealed record PessoaAvulsaResponse(
 
 public sealed record MesclarPessoaRequest(Guid DestinoId);
 
-/// <summary>O que a mesclagem move da avulsa (origem) para a pessoa de destino.</summary>
+/// <summary>
+/// O que a junção move da origem (avulsa ou cadastrada duplicada) para a pessoa de destino. Com
+/// Simulado=true é a prévia: Referencias lista cada tabela/coluna encontrada e Conflitos o que será
+/// descartado (fica o do destino) ou o que impede a junção (Bloqueia).
+/// </summary>
 public sealed record MesclagemPessoaResponse(
     Guid OrigemId,
     string OrigemNome,
@@ -176,7 +183,20 @@ public sealed record MesclagemPessoaResponse(
     int ItensConciliacao,
     int MemoriasEstabelecimento,
     int ChavesPix,
-    int Total);
+    int Total)
+{
+    public int ContasBancarias { get; init; }
+    public int ReembolsosRecorrentes { get; init; }
+    public PessoaStatus OrigemStatus { get; init; }
+    public IReadOnlyList<ReferenciaPessoaResponse> Referencias { get; init; } = [];
+    public IReadOnlyList<ConflitoMesclagemPessoaResponse> Conflitos { get; init; } = [];
+}
+
+/// <summary>Referências à pessoa numa tabela/coluna (Rotulo é o texto para a tela).</summary>
+public sealed record ReferenciaPessoaResponse(string Tabela, string Campo, string Rotulo, int Quantidade);
+
+/// <summary>Conflito da junção. Bloqueia=false: resolvido mantendo o do destino (o da origem é descartado).</summary>
+public sealed record ConflitoMesclagemPessoaResponse(string Tipo, string Descricao, bool Bloqueia);
 
 /// <summary>Avulsa usada com frequência (3+ contas em 90 dias) e ainda não promovida.</summary>
 public sealed record SugestaoPromocaoPessoaResponse(

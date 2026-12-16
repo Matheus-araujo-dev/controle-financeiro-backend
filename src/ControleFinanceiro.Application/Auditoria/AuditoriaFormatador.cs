@@ -121,10 +121,14 @@ public static class AuditoriaFormatador
         return lista;
     }
 
+    /// <summary>Evento gravado pela junção de pessoas (cadastro duplicado mesclado noutro).</summary>
+    public const string AcaoJuncaoCadastroDuplicado = "JuncaoCadastroDuplicado";
+
     public static string InferirAcao(string action, JsonElement? antes, JsonElement? depois)
     {
         if (action == "Created") return "Criação";
         if (action == "Deleted") return "Exclusão";
+        if (action == AcaoJuncaoCadastroDuplicado) return "Junção de cadastro duplicado";
         if (antes is null || depois is null) return "Edição";
 
         var antesLiq = Texto(antes.Value, "DataLiquidacao");

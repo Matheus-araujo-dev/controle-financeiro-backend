@@ -35,7 +35,7 @@ public sealed class PessoasController(
         return response is null ? NotFoundResponse() : Ok(response);
     }
 
-    /// <summary>Mescla a avulsa noutra pessoa (move os vínculos e manda a avulsa para a lixeira). <c>?simular=true</c> só conta.</summary>
+    /// <summary>Junta a pessoa (avulsa ou cadastro duplicado) noutra: move todos os vínculos numa transação (contas de fatura/mês fechado só trocam de pessoa), registra a junção na auditoria e manda a origem para a lixeira. <c>?simular=true</c> é a prévia: referências por tabela e conflitos.</summary>
     [HttpPost("{id:guid}/mesclar")]
     [ProducesResponseType(typeof(MesclagemPessoaResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]

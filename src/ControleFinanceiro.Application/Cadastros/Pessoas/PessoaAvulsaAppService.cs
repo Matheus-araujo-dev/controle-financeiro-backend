@@ -23,11 +23,13 @@ public sealed record ContagemVinculosPessoa(
     int CartoesPadrao,
     int ItensConciliacao,
     int MemoriasEstabelecimento,
-    int ChavesPix)
+    int ChavesPix,
+    int ContasBancarias = 0,
+    int ReembolsosRecorrentes = 0)
 {
     public int Total => ContasPagar + ContasReceber + Participacoes + Recorrencias + Planos + ComprasPlanejadas +
                         ItensWhatsapp + CategoriasMembroPadrao + CartoesPadrao + ItensConciliacao +
-                        MemoriasEstabelecimento + ChavesPix;
+                        MemoriasEstabelecimento + ChavesPix + ContasBancarias + ReembolsosRecorrentes;
 
     /// <summary>Texto curto ("3 conta(s) a pagar, 1 recorrência(s)") para resumo e confirmação.</summary>
     public string Descrever()
@@ -50,6 +52,8 @@ public sealed record ContagemVinculosPessoa(
         Add(ItensConciliacao, "item(ns) de conciliação");
         Add(MemoriasEstabelecimento, "memória(s) de estabelecimento");
         Add(ChavesPix, "chave(s) Pix");
+        Add(ContasBancarias, "conta(s) bancária(s) com responsável");
+        Add(ReembolsosRecorrentes, "reembolso(s) recorrente(s)");
         return partes.Count == 0 ? "nenhum vínculo" : string.Join(", ", partes);
     }
 }
@@ -62,8 +66,38 @@ public interface IMesclagemPessoas
 {
     Task<ContagemVinculosPessoa> ContarAsync(Guid pessoaId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Prévia da junção: referências por tabela/coluna e conflitos (o que é descartado e o que
+    /// impede a junção). A mesma análise é usada na execução, então prévia e resultado batem.
+    /// </summary>
+    Task<AnaliseMesclagemPessoa> AnalisarAsync(Guid origemId, Guid destinoId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Move os vínculos (inclusive de registros na lixeira) sem mexer em valor, vencimento, status,
+    /// fatura ou descrição; contas em fatura fechada ou mês fechado mudam só de pessoa. Não grava.
+    /// </summary>
     Task MoverVinculosAsync(Guid origemId, Guid destinoId, CancellationToken cancellationToken);
+
+    /// <summary>Referências à pessoa que ainda existem (inclusive na lixeira). Zero depois da junção.</summary>
+    Task<int> ContarReferenciasRestantesAsync(Guid pessoaId, CancellationToken cancellationToken);
+
+    /// <summary>Registra "Junção de cadastro duplicado" na auditoria (gravado no próximo SaveChanges).</summary>
+    void RegistrarAuditoriaJuncao(Pessoa origem, Pessoa destino, AnaliseMesclagemPessoa analise);
+
+    /// <summary>Abre a janela em que trocar só a pessoa de conta de mês fechado é aceito (ver AppDbContext).</summary>
+    IDisposable PermitirReatribuicaoEmMesFechado();
 }
+
+/// <summary>Quantas linhas de uma tabela/coluna apontam para a pessoa.</summary>
+public sealed record ReferenciaPessoaEncontrada(string Tabela, string Campo, string Rotulo, int Quantidade);
+
+/// <summary>Conflito da junção: Bloqueia impede a execução; os demais são resolvidos mantendo o destino.</summary>
+public sealed record ConflitoMesclagemPessoa(string Tipo, string Descricao, bool Bloqueia);
+
+public sealed record AnaliseMesclagemPessoa(
+    ContagemVinculosPessoa Contagem,
+    IReadOnlyList<ReferenciaPessoaEncontrada> Referencias,
+    IReadOnlyList<ConflitoMesclagemPessoa> Conflitos);
 
 /// <summary>
 /// Pessoas avulsas: criação/reaproveitamento por nome (lançamentos pela tela, MCP e importação de
@@ -74,6 +108,7 @@ public sealed class PessoaAvulsaAppService(
     IAppDbContext db,
     IMesclagemPessoas mesclagem,
     PessoaAppService pessoas,
+    IAtomicOperation atomico,
     IClock clock)
 {
     public const int ContasParaSugerir = 3;
@@ -198,9 +233,13 @@ public sealed class PessoaAvulsaAppService(
         MesclarOuSimularAsync(origemId, destinoId, simular: false, cancellationToken);
 
     /// <summary>
-    /// Mescla a avulsa (origem) numa pessoa existente: move contas, participações, recorrências,
-    /// planos, padrões, conciliações, memória de estabelecimento e chaves Pix; depois a avulsa vai
-    /// para a lixeira. Retorna null se a origem não existir.
+    /// Junta a origem (avulsa, cadastrada ou arquivada — o cadastro duplicado) na pessoa de destino,
+    /// numa única transação: move contas a pagar/receber (inclusive em fatura fechada e mês fechado,
+    /// só trocando a pessoa), participações, recorrências e reembolsos recorrentes, planos, compras
+    /// planejadas, itens do WhatsApp, padrões de categoria/cartão, responsável de conta bancária,
+    /// conciliações, memória de estabelecimento e chaves Pix (duplicada: fica a do destino). Registra
+    /// "Junção de cadastro duplicado" na auditoria e manda a origem para a lixeira, sem referências.
+    /// Com conflito que bloqueia, recusa (na prévia, só lista). Retorna null se a origem não existir.
     /// </summary>
     private async Task<MesclagemPessoaResponse?> MesclarOuSimularAsync(
         Guid origemId, Guid destinoId, bool simular, CancellationToken cancellationToken)
@@ -215,32 +254,65 @@ public sealed class PessoaAvulsaAppService(
         var destino = await db.Pessoas.SingleOrDefaultAsync(x => x.Id == destinoId, cancellationToken)
             ?? throw ValidationExceptionFactory.Create("DestinoId", "Pessoa de destino não encontrada.");
 
-        if (!origem.EhAvulsa)
-            throw ValidationExceptionFactory.Create("PessoaId",
-                $"Só uma pessoa avulsa pode ser mesclada; '{origem.Nome}' é {Rotulo(origem.Status)}.");
-
         if (destino.Status == StatusPessoa.Arquivada)
             throw ValidationExceptionFactory.Create("DestinoId",
                 $"A pessoa '{destino.Nome}' está arquivada; reative-a antes de mesclar.");
 
-        var contagem = await mesclagem.ContarAsync(origemId, cancellationToken);
+        var origemStatus = origem.Status;
+        var analise = await mesclagem.AnalisarAsync(origemId, destinoId, cancellationToken);
 
         if (!simular)
         {
-            await mesclagem.MoverVinculosAsync(origemId, destinoId, cancellationToken);
-            // Avulsa usada como recebedor/pagador: o destino passa a aceitar o mesmo papel.
-            if (destino.EhAvulsa)
-                destino.GarantirPapelAvulsa(origem.EhPagador, origem.EhRecebedor);
-            await db.SaveChangesAsync(cancellationToken);
-            await pessoas.ExcluirComDetalheAsync(origemId, cancellationToken);
+            var bloqueio = analise.Conflitos.FirstOrDefault(c => c.Bloqueia);
+            if (bloqueio is not null)
+                throw ValidationExceptionFactory.Create("DestinoId", bloqueio.Descricao);
+
+            await atomico.ExecutarAsync(async () =>
+            {
+                using (mesclagem.PermitirReatribuicaoEmMesFechado())
+                {
+                    await mesclagem.MoverVinculosAsync(origemId, destinoId, cancellationToken);
+                    // O destino passa a aceitar os papéis da origem; origem cadastrada promove destino avulso.
+                    if (destino.EhAvulsa)
+                    {
+                        destino.GarantirPapelAvulsa(origem.EhPagador, origem.EhRecebedor);
+                        if (origem.Status == StatusPessoa.Cadastrada)
+                            destino.Promover();
+                    }
+                    else if ((origem.EhPagador && !destino.EhPagador) || (origem.EhRecebedor && !destino.EhRecebedor))
+                    {
+                        destino.AssumirPapeis(origem.EhPagador, origem.EhRecebedor);
+                    }
+
+                    mesclagem.RegistrarAuditoriaJuncao(origem, destino, analise);
+                    await db.SaveChangesAsync(cancellationToken);
+                }
+
+                await pessoas.ExcluirComDetalheAsync(origemId, cancellationToken);
+                var restantes = await mesclagem.ContarReferenciasRestantesAsync(origemId, cancellationToken);
+                if (restantes > 0)
+                    throw new InvalidOperationException(
+                        $"A junção deixou {restantes} referência(s) à pessoa de origem; nada foi gravado.");
+                return true;
+            }, cancellationToken);
         }
 
+        var c = analise.Contagem;
         return new MesclagemPessoaResponse(
             origem.Id, origem.Nome, destino.Id, destino.Nome, simular,
-            contagem.ContasPagar, contagem.ContasReceber, contagem.Participacoes, contagem.Recorrencias,
-            contagem.Planos, contagem.ComprasPlanejadas, contagem.ItensWhatsapp, contagem.CategoriasMembroPadrao,
-            contagem.CartoesPadrao, contagem.ItensConciliacao, contagem.MemoriasEstabelecimento, contagem.ChavesPix,
-            contagem.Total);
+            c.ContasPagar, c.ContasReceber, c.Participacoes, c.Recorrencias,
+            c.Planos, c.ComprasPlanejadas, c.ItensWhatsapp, c.CategoriasMembroPadrao,
+            c.CartoesPadrao, c.ItensConciliacao, c.MemoriasEstabelecimento, c.ChavesPix,
+            c.Total)
+        {
+            ContasBancarias = c.ContasBancarias,
+            ReembolsosRecorrentes = c.ReembolsosRecorrentes,
+            OrigemStatus = MapearStatus(origemStatus),
+            Referencias = analise.Referencias
+                .Select(r => new ReferenciaPessoaResponse(r.Tabela, r.Campo, r.Rotulo, r.Quantidade)).ToList(),
+            Conflitos = analise.Conflitos
+                .Select(x => new ConflitoMesclagemPessoaResponse(x.Tipo, x.Descricao, x.Bloqueia)).ToList()
+        };
     }
 
     /// <summary>

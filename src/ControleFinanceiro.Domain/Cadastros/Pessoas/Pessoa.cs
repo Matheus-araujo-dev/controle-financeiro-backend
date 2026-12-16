@@ -124,6 +124,16 @@ public sealed class Pessoa : TenantEntityExcluivel
     }
 
     /// <summary>
+    /// Junção de cadastro duplicado: o destino passa a ter também os papéis (pagador/recebedor) da
+    /// pessoa absorvida, para as contas movidas continuarem válidas. Nunca remove papel.
+    /// </summary>
+    public void AssumirPapeis(bool ehPagador, bool ehRecebedor)
+    {
+        EhPagador |= ehPagador;
+        EhRecebedor |= ehRecebedor;
+    }
+
+    /// <summary>
     /// Nome normalizado para casar avulsas: sem diferença de maiúsculas, acentos e espaços repetidos.
     /// </summary>
     public static string NormalizarNome(string? nome)

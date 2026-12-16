@@ -30,6 +30,14 @@ public sealed class ContaBancaria : TenantEntity
 
     public string? Cor { get; private set; }
 
+    /// <summary>Pessoa responsável pela conta (opcional). Usada como responsável das pernas de transferência.</summary>
+    public Guid? ResponsavelPessoaId { get; private set; }
+
+    public void DefinirResponsavel(Guid? responsavelPessoaId)
+    {
+        ResponsavelPessoaId = responsavelPessoaId == Guid.Empty ? null : responsavelPessoaId;
+    }
+
     public static ContaBancaria Criar(
         string nome,
         string banco,

@@ -140,7 +140,7 @@ Mesma estrutura da conta a pagar, com os papéis invertidos: `PagadorId` (obriga
 |---|---|---|
 | **Pessoa** (`Pessoa`) | `Nome` (≤200), `TipoPessoa` (`Fisica`/`Juridica`), `CpfCnpj` (só dígitos; único na família), `Email`, `Telefone`, `Observacao`, `Ativo`, `Status` (`Cadastrada`/`Avulsa`/`Arquivada`), `EhPagador`, `EhRecebedor`, `ContaGerencialDespesaId`/`ContaGerencialReceitaId` (categoria padrão), chaves Pix | chave Pix: tipo `CpfCnpj`, `Email`, `Telefone`, `Aleatoria`; sem duplicar; no máximo uma padrão (sem marcação, a única chave é a padrão) |
 | **Conta gerencial / categoria** (`ContaGerencial`) | `Codigo`, `Descricao`, `Tipo` (`Receita`/`Despesa`), `ContaPaiId`, `MembroPadraoId`, `Ativo`, `EhPadraoRecebimentoFaturaCartao` (só receita), `ContaGerencialContrariaId` (conta usada no reembolso), ícone e cor | não pode ser pai nem contrária de si mesma; só filhas recebem rateio |
-| **Conta bancária** (`ContaBancaria`) | `Nome`, `Banco` (obrigatórios), `Agencia`, `NumeroConta`, `TipoConta`, `SaldoInicial`, `DataSaldoInicial`, `LimiteCartoesCompartilhado`, `Ativo`, ícone e cor | só administrador altera o saldo inicial pelo MCP |
+| **Conta bancária** (`ContaBancaria`) | `Nome`, `Banco` (obrigatórios), `Agencia`, `NumeroConta`, `TipoConta`, `SaldoInicial`, `DataSaldoInicial`, `LimiteCartoesCompartilhado`, `Ativo`, ícone e cor, `ResponsavelPessoaId` (opcional: pessoa da família responsável pela conta; a resposta traz também `responsavelNome`) | só administrador altera o saldo inicial pelo MCP; o responsável precisa ser pessoa da família não arquivada |
 | **Cartão** (`Cartao`) | `Nome`, `Bandeira`, `NumeroFinal` (exatamente 4 dígitos), `DiaFechamentoFatura`, `DiaVencimentoFatura` (1–31), `ContaBancariaPagamentoPadraoId`, `LimiteCredito`, `Ativo`, ícone/cor, `RecebedorPadraoFaturaId`, `FormaPagamentoPadraoFaturaId`, `PagadorPadraoId` | com recebedor e forma padrão da fatura, fechar a fatura cria a conta a pagar consolidada |
 | **Forma de pagamento** (`FormaPagamento`) | `Nome`, `Tipo` (`Dinheiro`, `Pix`, `Boleto`, `Transferencia`, `Debito`, `Credito`, `Outro`), `EhCartao`, `BaixarAutomaticamente`, `Ativo` | com baixa automática o lançamento nasce pago |
 
@@ -320,13 +320,15 @@ Transições:
 
 ### Extrato e conciliação bancária
 
-- **Extrato/movimentações**: `GET /api/v1/movimentacoes` (filtros por conta, período, tipo…) e `buscar_movimentacoes`/`buscar_saldo_atual`. O saldo atual de uma conta considera o saldo inicial e as movimentações **realizadas até hoje** (movimentação com data futura ainda não entra).
+- **Extrato/movimentações**: `GET /api/v1/movimentacoes` (filtros por conta, período, tipo, `responsavelIds`…) e `buscar_movimentacoes`/`buscar_saldo_atual`. Cada item traz `responsavelId`/`responsavelNome` (pagador da conta a pagar, recebedor da conta a receber) e `transferenciaId`. Em **transferência**, o responsável é calculado pela conta bancária: perna de **saída** → responsável da conta de **origem**; perna de **entrada** → responsável da conta de **destino** (vale também para transferências antigas, pois é lido da conta no momento da consulta). O filtro `responsavelIds` e a ordenação por `responsavelNome` usam a mesma regra. O saldo atual de uma conta considera o saldo inicial e as movimentações **realizadas até hoje** (movimentação com data futura ainda não entra).
 - **Conciliação bancária**: `POST /api/v1/conciliacoes` com arquivo OFX ou CSV (até 5 MB, até 5.000 linhas) para uma conta bancária. Cada item do extrato é conciliado com uma movimentação existente (da mesma conta, não cancelada e ainda não vinculada a outro item), ignorado, ou vira lançamento (`…/itens/{itemId}/criar-lancamento`: cria a conta já liquidada na conta do extrato e conciliada). Lista paginada em `GET /conciliacoes/paginado`. MCP: `iniciar_conciliacao_bancaria`, `buscar_conciliacoes_bancarias`, `gerenciar_item_conciliacao_bancaria`.
 
 ### Transferências
 
 - Entre duas contas bancárias **diferentes** e **ativas**, valor > 0. Gera saída na origem e entrada no destino. Cancelar (`POST /transferencias/{id}/cancelar` ou `DELETE`) cancela as movimentações; transferência já cancelada não cancela de novo. MCP: `criar_transferencia`, `editar_transferencia`, `buscar_transferencias`.
 - **Edição** (`PUT /api/v1/movimentacoes/{id}/transferencia`, aceita o ID da saída ou da entrada; MCP `editar_transferencia`, que também aceita o ID da transferência): muda data, valor, conta de origem, conta de destino e observação/descrição; as duas movimentações e a transferência mudam juntas (o histórico fica na auditoria da transferência). Regras: só movimentação de **transferência** (movimentação de conta a pagar/receber, fatura ou compra no cartão → "Movimentações vinculadas a contas/faturas não podem ser editadas; use o estorno."); transferência **cancelada** não é editada; transferência **conciliada** com item de extrato não é editada (desfaça a conciliação antes); o mês da data **antiga** e o da data **nova** precisam estar abertos; origem ≠ destino, valor > 0, contas existentes na família; conta nova precisa estar ativa (a conta que já era da transferência pode continuar mesmo inativa). O detalhe `GET /movimentacoes/{id}` traz `transferenciaId` e `podeEditar` (true quando a edição é permitida).
+- **Vínculo entre as pernas**: o detalhe `GET /movimentacoes/{id}` de uma transferência traz `contaBancariaOrigemId`/`contaBancariaOrigemNome`, `contaBancariaDestinoId`/`contaBancariaDestinoNome` e a outra perna em `movimentacaoVinculadaId` (com `movimentacaoVinculadaTipo` e `movimentacaoVinculadaContaBancariaNome`), além de `responsavelId`/`responsavelNome` (saída → responsável da conta de origem; entrada → da conta de destino). Fora de transferência esses campos de vínculo vêm `null`.
+- **Responsável da conta bancária**: `responsavelPessoaId` em `POST`/`PUT /api/v1/contas-bancarias` (null limpa); lista e detalhe trazem `responsavelPessoaId` e `responsavelNome`. As pessoas elegíveis são as pessoas da família não arquivadas (`GET /api/v1/pessoas?ativo=true`; não há marcação específica de "membro"). MCP: `gerenciar_conta_bancaria` com `responsavelPessoaId` ou `responsavelNome`.
 
 ### Reembolsos
 
@@ -3745,7 +3747,7 @@ Cria ou atualiza contas bancárias.
 
 ##### Para que serve
 
-Contas bancárias com saldo inicial, ícone e cor.
+Contas bancárias com saldo inicial, ícone, cor e responsável (pessoa da família). O responsável da conta é o responsável mostrado nas transferências do extrato: saída → responsável da conta de origem; entrada → da conta de destino.
 
 ##### Quando usar e quando não usar
 
@@ -3773,6 +3775,8 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `ativo` | boolean | não | — | true | Se a conta está ativa (padrão: true) |
 | `icone` | string | não | — | — | Ícone do banco (opcional; null limpa na atualização) |
 | `cor` | string | não | — | — | Cor da conta (opcional; null limpa na atualização) |
+| `responsavelPessoaId` | string | não | — | — | ID da pessoa responsável pela conta (opcional; null limpa na atualização). Define o responsável das transferências: saída → responsável da conta de origem; entrada → da conta de destino. |
+| `responsavelNome` | string | não | — | — | Nome da pessoa responsável (alternativa a responsavelPessoaId; resolvido entre as pessoas cadastradas) |
 | `confirmacao` | string | não | — | — | Código devolvido em "aguardando_confirmacao". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo. |
 
 ##### Receitas
@@ -3781,6 +3785,12 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ```json
 { "acao": "criar", "nome": "Poupança", "saldoInicial": 0 }
 ```
+
+###### Definir o responsável
+```json
+{ "acao": "atualizar", "contaBancariaId": "<id>", "responsavelNome": "Ana" }
+```
+`responsavelPessoaId` (GUID) tem precedência sobre `responsavelNome`; `"responsavelPessoaId": null` remove o responsável. A pessoa precisa existir na família e não estar arquivada.
 
 #### `gerenciar_forma_pagamento` [escrita] [admin]
 

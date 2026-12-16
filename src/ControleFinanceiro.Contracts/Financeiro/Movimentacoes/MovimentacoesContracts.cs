@@ -49,7 +49,11 @@ public sealed record MovimentacaoResumoResponse(
     Guid? ContaReceberId,
     Guid? FaturaCartaoId,
     string? Observacao,
-    string? ResponsavelNome);
+    string? ResponsavelNome,
+    /// <summary>Pessoa responsável (pagador da conta a pagar, recebedor da conta a receber ou, em transferência, responsável da conta da perna).</summary>
+    Guid? ResponsavelId = null,
+    /// <summary>Transferência entre contas à qual a movimentação pertence (null quando não é transferência).</summary>
+    Guid? TransferenciaId = null);
 
 public sealed record MovimentacaoListSummaryResponse(
     int TotalRegistros,
@@ -94,7 +98,30 @@ public sealed record MovimentacaoDetalheResponse(
     /// <summary>Transferência entre contas à qual a movimentação pertence (null quando não é transferência).</summary>
     Guid? TransferenciaId = null,
     /// <summary>true quando é transferência não cancelada, não conciliada e com competência aberta (pode ser editada).</summary>
-    bool PodeEditar = false);
+    bool PodeEditar = false)
+{
+    /// <summary>Responsável: pagador/recebedor do lançamento ou, em transferência, responsável da conta (saída → origem; entrada → destino).</summary>
+    public Guid? ResponsavelId { get; init; }
+
+    public string? ResponsavelNome { get; init; }
+
+    /// <summary>Transferência: conta de origem.</summary>
+    public Guid? ContaBancariaOrigemId { get; init; }
+
+    public string? ContaBancariaOrigemNome { get; init; }
+
+    /// <summary>Transferência: conta de destino.</summary>
+    public Guid? ContaBancariaDestinoId { get; init; }
+
+    public string? ContaBancariaDestinoNome { get; init; }
+
+    /// <summary>Transferência: a outra perna (movimentação vinculada).</summary>
+    public Guid? MovimentacaoVinculadaId { get; init; }
+
+    public TipoMovimentacaoResponse? MovimentacaoVinculadaTipo { get; init; }
+
+    public string? MovimentacaoVinculadaContaBancariaNome { get; init; }
+}
 
 /// <summary>Edição de uma transferência entre contas a partir de qualquer uma das duas movimentações (saída ou entrada).</summary>
 public sealed record EditarTransferenciaRequest(

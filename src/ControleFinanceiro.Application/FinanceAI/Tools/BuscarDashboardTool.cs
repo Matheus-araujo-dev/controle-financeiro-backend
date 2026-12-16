@@ -22,10 +22,10 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
         {
           "type": "object",
           "properties": {
-            "consulta":          { "type": "string", "enum": ["anomalias", "resumo", "fluxo_caixa", "contas_gerenciais_resumo", "contas_gerenciais_serie", "contas_gerenciais_lancamentos", "responsaveis_resumo", "central_previsao_resumo", "central_previsao_itens", "comparativo_mensal"], "description": "Tipo de consulta" },
+            "consulta":          { "type": "string", "enum": ["anomalias", "resumo", "fluxo_caixa", "contas_gerenciais_resumo", "contas_gerenciais_serie", "contas_gerenciais_lancamentos", "responsaveis_resumo", "central_previsao_resumo", "central_previsao_itens", "comparativo_mensal", "resultado_mes_composicao"], "description": "Tipo de consulta. resultado_mes_composicao lista os lançamentos que compõem receitas ou despesas do mês (mesma regra do comparativo_mensal, gerar_relatorio, fluxo_caixa e comparar_meses)" },
             "competencia":       { "type": "string", "description": "Competência YYYY-MM (padrão: mês atual)" },
             "dias":              { "type": "integer", "description": "Número de dias para projeção/análise (padrão: 30, máximo 365)" },
-            "tipo":              { "type": "string", "description": "Tipo de conta gerencial: Despesa ou Receita (para contas_gerenciais_serie e lancamentos)" },
+            "tipo":              { "type": "string", "description": "Tipo de conta gerencial: Despesa ou Receita (para contas_gerenciais_serie, lancamentos e resultado_mes_composicao; padrão Despesa)" },
             "contaGerencialId":  { "type": "string", "description": "ID da conta gerencial (GUID) para filtrar série ou lançamentos" },
             "meses":             { "type": "integer", "description": "Número de meses para comparativo mensal (padrão: 6, máximo 24)" }
           },
@@ -58,7 +58,8 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
                 "central_previsao_resumo" => await CentralPrevisaoResumoAsync(compStr, dias, cancellationToken),
                 "central_previsao_itens" => await CentralPrevisaoItensAsync(compStr, dias, cancellationToken),
                 "comparativo_mensal" => await ComparativoMensalAsync(meses, cancellationToken),
-                _ => JsonSerializer.Serialize(new { erro = "Consulta inválida. Use: anomalias, resumo, fluxo_caixa, contas_gerenciais_resumo, contas_gerenciais_serie, contas_gerenciais_lancamentos, responsaveis_resumo, central_previsao_resumo, central_previsao_itens ou comparativo_mensal." })
+                "resultado_mes_composicao" => await ResultadoMesComposicaoAsync(ParseCompetencia(compStr), tipo, cancellationToken),
+                _ => JsonSerializer.Serialize(new { erro = "Consulta inválida. Use: anomalias, resumo, fluxo_caixa, contas_gerenciais_resumo, contas_gerenciais_serie, contas_gerenciais_lancamentos, responsaveis_resumo, central_previsao_resumo, central_previsao_itens, comparativo_mensal ou resultado_mes_composicao." })
             };
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException)
@@ -110,15 +111,12 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
 
     private async Task<string> FluxoCaixaAsync((DateOnly inicio, DateOnly fim) periodo, CancellationToken ct)
     {
-        var pagar = await ContasPagarValidas(periodo)
+        var pagar = await ResultadoMes.Despesas(db, periodo.inicio, periodo.fim)
             .GroupBy(c => c.DataVencimento)
             .Select(g => new { Data = g.Key, Saidas = g.Sum(c => c.ValorLiquido) })
             .ToListAsync(ct);
 
-        var receber = await db.ContasReceber
-            .AsNoTracking()
-            .Where(c => c.DataVencimento >= periodo.inicio && c.DataVencimento <= periodo.fim
-                && c.StatusContaId != StatusConta.CanceladaId)
+        var receber = await ResultadoMes.Receitas(db, periodo.inicio, periodo.fim)
             .GroupBy(c => c.DataVencimento)
             .Select(g => new { Data = g.Key, Entradas = g.Sum(c => c.ValorLiquido) })
             .ToListAsync(ct);
@@ -268,6 +266,14 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
         return JsonSerializer.Serialize(response);
     }
 
+    private async Task<string> ResultadoMesComposicaoAsync((DateOnly inicio, DateOnly fim) periodo, string? tipo, CancellationToken ct)
+    {
+        var chave = string.Equals(tipo, "Receita", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(tipo, "receitas", StringComparison.OrdinalIgnoreCase) ? "receitas" : "despesas";
+        var response = await dashboardService.ObterResultadoMesComposicaoAsync(periodo.inicio.Year, periodo.inicio.Month, chave, ct);
+        return JsonSerializer.Serialize(response);
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -275,10 +281,7 @@ public sealed class BuscarDashboardTool(IAppDbContext db, DashboardAppService da
     /// da fatura, cujas compras já estão contadas — os mesmos critérios das telas.
     /// </summary>
     private IQueryable<ContaPagar> ContasPagarValidas((DateOnly inicio, DateOnly fim) periodo) =>
-        db.ContasPagar.AsNoTracking()
-            .SemContaConsolidadaDeFatura()
-            .Where(c => c.DataVencimento >= periodo.inicio && c.DataVencimento <= periodo.fim
-                && c.StatusContaId != StatusConta.CanceladaId);
+        ResultadoMes.Despesas(db, periodo.inicio, periodo.fim);
 
     private (DateOnly inicio, DateOnly fim) ParseCompetencia(string? competencia)
     {

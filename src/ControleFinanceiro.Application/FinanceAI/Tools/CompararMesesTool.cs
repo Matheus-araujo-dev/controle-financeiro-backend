@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Dashboard;
 using System.Text.Json;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
@@ -75,31 +76,20 @@ public sealed class CompararMesesTool(IAppDbContext db, IClock clock) : IFinance
         var inicio = new DateOnly(ano, mes, 1);
         var fim = inicio.AddMonths(1).AddDays(-1);
 
-        var despesas = await db.ContasPagar
-            .AsNoTracking()
-            .Where(c => c.DataVencimento >= inicio && c.DataVencimento <= fim
-                     && c.StatusContaId != StatusConta.CanceladaId)
-            .SumAsync(c => c.ValorLiquido, ct);
-
-        var receitas = await db.ContasReceber
-            .AsNoTracking()
-            .Where(c => c.DataVencimento >= inicio && c.DataVencimento <= fim
-                     && c.StatusContaId != StatusConta.CanceladaId)
-            .SumAsync(c => c.ValorLiquido, ct);
+        // Regra única do resultado do mês (mesma do widget, relatório e fluxo).
+        var totais = await ResultadoMes.TotaisAsync(db, inicio, fim, ct);
 
         var topCategorias = await (
             from r in db.RateiosContaGerencial.AsNoTracking()
-            join cp in db.ContasPagar.AsNoTracking() on r.ContaPagarId equals cp.Id
+            join cp in ResultadoMes.Despesas(db, inicio, fim) on r.ContaPagarId equals cp.Id
             join cg in db.ContasGerenciais.AsNoTracking() on r.ContaGerencialId equals cg.Id
             where r.ContaPagarId.HasValue
-               && cp.DataVencimento >= inicio && cp.DataVencimento <= fim
-               && cp.StatusContaId != StatusConta.CanceladaId
             group r by new { cg.Id, cg.Descricao } into g
             orderby g.Sum(r => r.Valor) descending
             select new { categoria = g.Key.Descricao, total = g.Sum(r => r.Valor) }
         ).Take(5).ToListAsync(ct);
 
-        return new ResumoMes(despesas, receitas, topCategorias.Select(c => new CategoriaResumo(c.categoria, c.total)).ToArray());
+        return new ResumoMes(totais.Despesas, totais.Receitas, topCategorias.Select(c => new CategoriaResumo(c.categoria, c.total)).ToArray());
     }
 
     private sealed record ResumoMes(decimal TotalDespesas, decimal TotalReceitas, CategoriaResumo[] TopCategorias);

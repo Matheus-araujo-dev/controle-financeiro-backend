@@ -401,7 +401,16 @@ public sealed class ContaReceberQueryService(IAppDbContext dbContext, ILookupCac
         var contas = receber.Concat(pagar)
             .OrderBy(c => c.NumeroParcela).ThenBy(c => c.PessoaNome)
             .ToArray();
-        return contas.Length == 0 ? null : new GrupoReembolsoInfo(grupoReembolsoId.Value, contas);
+        if (contas.Length == 0) return null;
+        var recorrente = await Reembolsos.ReembolsoAppService.ObterInfoRecorrenteAsync(dbContext, grupoReembolsoId.Value, cancellationToken);
+        // Recorrência da despesa de origem (para oferecer "Aplicar a toda a recorrência" no avulso).
+        var origemIds = receber.Select(x => x.Id).ToArray();
+        var regraOrigemId = await (
+            from cr in dbContext.ContasReceber.AsNoTracking()
+            join cp in dbContext.ContasPagar.AsNoTracking() on cr.ContaVinculadaId equals cp.Id
+            where origemIds.Contains(cr.Id) && cr.TipoContaVinculada == Domain.Financeiro.TipoContaVinculada.Pagar
+            select cp.RegraRecorrenciaId).FirstOrDefaultAsync(cancellationToken);
+        return new GrupoReembolsoInfo(grupoReembolsoId.Value, contas, recorrente, regraOrigemId);
     }
 
     private async Task<GrupoPagadoresInfo?> ObterGrupoRecebedoresAsync(Guid? grupoRecebedoresId, CancellationToken cancellationToken)

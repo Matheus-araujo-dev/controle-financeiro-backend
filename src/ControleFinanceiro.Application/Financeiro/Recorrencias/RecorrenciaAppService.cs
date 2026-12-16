@@ -128,11 +128,11 @@ public sealed class RecorrenciaAppService(
         var pageSize = query.NormalizedPageSize;
         var totalPages = totalItems == 0 ? 0 : (int)Math.Ceiling(totalItems / (double)pageSize);
 
-        var items = ordenadas
+        var items = await ComReembolsoRecorrenteAsync(ordenadas
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(MapearRow)
-            .ToArray();
+            .ToArray(), cancellationToken);
 
         return new RecorrenciaListResponse(
             items,
@@ -167,7 +167,7 @@ public sealed class RecorrenciaAppService(
                 recebedor.Nome, pagador.Nome, conta.RecebedorId, conta.PagadorId)
         ).FirstOrDefaultAsync(cancellationToken);
 
-        if (pagar != null) return MapearRow(pagar);
+        if (pagar != null) return (await ComReembolsoRecorrenteAsync([MapearRow(pagar)], cancellationToken))[0];
 
         var receber = await (
             from regra in dbContext.RegrasRecorrencia.AsNoTracking()
@@ -224,6 +224,12 @@ public sealed class RecorrenciaAppService(
         var inicioMes = new DateOnly(hoje.Year, hoje.Month, 1);
         var pagar = await dbContext.ContasPagar.Where(x => x.RegraRecorrenciaId == id && x.CanceladaPorPausaRecorrencia && x.DataVencimento >= inicioMes).ToArrayAsync(cancellationToken);
         foreach (var conta in pagar) conta.RetomarAposPausaRecorrencia();
+        // Reembolsos cancelados pela pausa voltam com a ocorrência deles.
+        var pagarIds = pagar.Select(x => x.Id).ToArray();
+        var reembolsos = await dbContext.ContasReceber
+            .Where(x => x.ContaVinculadaId != null && pagarIds.Contains(x.ContaVinculadaId.Value) && x.CanceladaPorPausaRecorrencia)
+            .ToArrayAsync(cancellationToken);
+        foreach (var conta in reembolsos) conta.RetomarAposPausaRecorrencia();
         var receber = await dbContext.ContasReceber.Where(x => x.RegraRecorrenciaId == id && x.CanceladaPorPausaRecorrencia && x.DataVencimento >= inicioMes).ToArrayAsync(cancellationToken);
         foreach (var conta in receber) conta.RetomarAposPausaRecorrencia();
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -305,6 +311,29 @@ public sealed class RecorrenciaAppService(
                 atual.ContaOrigemId, new GerarOcorrenciasRecorrenciaRequest(ateData), cancellationToken);
 
         return await ContarOcorrenciasAsync(id, atual.ContaOrigemTipo, cancellationToken) - antes;
+    }
+
+    /// <summary>Recorrência de despesa com reembolso recorrente mostra o modelo dele (tela de recorrências).</summary>
+    private async Task<RecorrenciaListItemResponse[]> ComReembolsoRecorrenteAsync(
+        RecorrenciaListItemResponse[] itens, CancellationToken cancellationToken)
+    {
+        var ids = itens.Where(x => x.ContaOrigemTipo == "ContaPagar").Select(x => x.Id).ToArray();
+        if (ids.Length == 0) return itens;
+        var grupos = await dbContext.RegrasRecorrencia.AsNoTracking()
+            .Where(x => ids.Contains(x.Id) && x.GrupoReembolsoRecorrenteId != null)
+            .ToDictionaryAsync(x => x.Id, x => x.GrupoReembolsoRecorrenteId!.Value, cancellationToken);
+        if (grupos.Count == 0) return itens;
+        var resultado = new RecorrenciaListItemResponse[itens.Length];
+        for (var i = 0; i < itens.Length; i++)
+        {
+            resultado[i] = grupos.TryGetValue(itens[i].Id, out var grupo)
+                ? itens[i] with
+                {
+                    ReembolsoRecorrente = await Reembolsos.ReembolsoAppService.ObterInfoRecorrenteAsync(dbContext, grupo, cancellationToken)
+                }
+                : itens[i];
+        }
+        return resultado;
     }
 
     private Task<int> ContarOcorrenciasAsync(Guid regraId, string contaOrigemTipo, CancellationToken cancellationToken) =>

@@ -118,7 +118,7 @@ public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory fa
                 "criar_item_conciliacao", "vincular_item_conciliacao", "ignorar_item_conciliacao",
                 "iniciar_conciliacao_bancaria", "iniciar_conciliacao_fatura", "gerenciar_item_conciliacao_bancaria",
                 "gerenciar_importacao_whatsapp", "gerenciar_item_importacao_whatsapp",
-                "duplicar_lancamento", "cancelar_reembolso"]);
+                "duplicar_lancamento", "cancelar_reembolso", "gerenciar_reembolso_recorrente"]);
             escrita.Should().OnlyContain(f =>
                 !f.Name.StartsWith("buscar_") && !f.Name.StartsWith("listar_"));
             registradas.Where(f => f.Name.StartsWith("gerenciar_") || f.Name.StartsWith("criar_"))

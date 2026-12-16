@@ -29,7 +29,8 @@ public sealed class ContaPagarRecorrenciaService(
     ILogger<ContaPagarRecorrenciaService> logger,
     IAtomicOperation atomico,
     IClock clock,
-    ParticipantesContaHelper participantes) : IContaPagarRecorrenciaService
+    ParticipantesContaHelper participantes,
+    Reembolsos.IReembolsoRecorrenteService reembolsoRecorrente) : IContaPagarRecorrenciaService
 {
     /// <summary>
     /// A edição que cria uma regra de recorrência grava a conta e gera as ocorrências na mesma
@@ -376,7 +377,12 @@ public sealed class ContaPagarRecorrenciaService(
         var novasContas = datasPendentes
             .Select(data => ContaPagarSharedHelper.CriarOcorrenciaRecorrente(template, regra.Id, data, hoje, dataCompraOrigem))
             .ToArray();
-        if (novasContas.Length == 0) return 0;
+        if (novasContas.Length == 0)
+        {
+            // Reembolso recorrente: completa as ocorrências que ainda não têm (idempotente).
+            await reembolsoRecorrente.GerarAsync(regra, cancellationToken);
+            return 0;
+        }
         AplicarCodigosDaCompetencia(regra, novasContas);
         dbContext.ContasPagar.AddRange(novasContas);
         dbContext.RateiosContaGerencial.AddRange(novasContas.SelectMany(x => x.Rateios));
@@ -394,6 +400,8 @@ public sealed class ContaPagarRecorrenciaService(
             logger.LogInformation("Recorrência {RegraId}: ocorrências já geradas por outra execução.", regra.Id);
             return 0;
         }
+        // Cada ocorrência nova ganha o reembolso recorrente da despesa, quando houver.
+        await reembolsoRecorrente.GerarAsync(regra, cancellationToken);
         return novasContas.Length;
     }
 
@@ -424,6 +432,11 @@ public sealed class ContaPagarRecorrenciaService(
         {
             conta.CancelarPorPausaRecorrencia();
         }
+
+        // Reembolsos (Futuro) das ocorrências canceladas pela pausa saem junto; a retomada os reativa.
+        await reembolsoRecorrente.CancelarDasOcorrenciasAsync(
+            contasFuturas.Where(x => x.StatusContaId == StatusConta.CanceladaId).Select(x => x.Id).ToArray(),
+            porPausa: true, cancellationToken);
     }
 
     public async Task<ContaPagarDetalheResponse?> PausarRecorrenciaAsync(Guid id, CancellationToken cancellationToken)
@@ -461,6 +474,11 @@ public sealed class ContaPagarRecorrenciaService(
         {
             contaPosterior.Cancelar();
         }
+
+        // Encerrar a despesa não deixa reembolso órfão: os reembolsos em aberto das ocorrências canceladas
+        // são cancelados junto (os liquidados ficam).
+        await reembolsoRecorrente.CancelarDasOcorrenciasAsync(
+            contasPosteriores.Select(x => x.Id).ToArray(), porPausa: false, cancellationToken);
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);

@@ -18,6 +18,7 @@ public static class DependencyInjection
         services.AddSingleton<IValidationResultFactory, ValidationResultFactory>();
         services.AddScoped<ILookupCacheService, LookupCacheService>();
         services.AddScoped<Financeiro.Reembolsos.IReembolsoAppService, Financeiro.Reembolsos.ReembolsoAppService>();
+        services.AddScoped<Financeiro.Reembolsos.IReembolsoRecorrenteService, Financeiro.Reembolsos.ReembolsoRecorrenteService>();
         services.AddScopedApplicationServices(typeof(DependencyInjection).Assembly);
         services.AddServicosDeApoio();
         return services;

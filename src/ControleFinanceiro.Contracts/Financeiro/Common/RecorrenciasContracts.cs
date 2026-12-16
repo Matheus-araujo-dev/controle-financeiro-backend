@@ -68,7 +68,9 @@ public sealed record RecorrenciaListItemResponse(
     /// Responsável: pagador da conta a pagar ou recebedor da conta a receber — a pessoa de
     /// <c>PessoaSecundariaNome</c>. Nulo quando a conta não tem responsável.
     /// </summary>
-    Guid? PessoaSecundariaId = null);
+    Guid? PessoaSecundariaId = null,
+    /// <summary>Reembolso recorrente ligado a esta recorrência de despesa (null se não houver).</summary>
+    ControleFinanceiro.Contracts.Financeiro.Reembolsos.ReembolsoRecorrenteInfo? ReembolsoRecorrente = null);
 
 public sealed record RecorrenciaListSummaryResponse(
     int TotalRegistros,

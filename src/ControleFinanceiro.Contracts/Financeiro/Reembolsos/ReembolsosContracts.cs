@@ -23,7 +23,13 @@ public sealed record CriarReembolsoContaPagarRequest(
     string? Observacao,
     IReadOnlyList<RateioRequest> Rateios,
     /// <summary>Membro que recebe o reembolso. Null herda o pagador (responsável) da conta de origem.</summary>
-    Guid? RecebedorId = null);
+    Guid? RecebedorId = null,
+    /// <summary>
+    /// Origem que é ocorrência de despesa recorrente: true (ou null, o padrão) torna o reembolso recorrente —
+    /// todas as ocorrências da despesa, as já geradas e as futuras, ganham o seu reembolso; false reembolsa só
+    /// esta ocorrência. Ignorado quando a origem não é recorrente ou o reembolso é parcelado.
+    /// </summary>
+    bool? AplicarNaRecorrencia = null);
 
 /// <summary>Resumo de uma conta gerada no reembolso (para exibição em lote).</summary>
 public sealed record ReembolsoContaResumo(
@@ -41,7 +47,65 @@ public sealed record ReembolsoContaResumo(
 
 public sealed record CriarReembolsoContaPagarResponse(
     Guid GrupoReembolsoId,
-    IReadOnlyList<ReembolsoContaResumo> ContasReceber);
+    IReadOnlyList<ReembolsoContaResumo> ContasReceber,
+    /// <summary>Reembolso recorrente: ligado à recorrência da despesa (cada ocorrência ganha o seu).</summary>
+    bool Recorrente = false,
+    Guid? RegraRecorrenciaId = null);
+
+/// <summary>Modelo do reembolso recorrente (o que cada ocorrência nova da despesa recebe).</summary>
+public sealed record ReembolsoRecorrenteInfo(
+    Guid GrupoReembolsoId,
+    Guid RegraRecorrenciaId,
+    decimal ValorTotal,
+    int DiaVencimento,
+    int DeslocamentoMeses,
+    string CompetenciaInicial,
+    IReadOnlyList<Guid> PagadoresIds,
+    IReadOnlyList<string> PagadoresNomes,
+    Guid? RecebedorId,
+    string? RecebedorNome,
+    Guid FormaPagamentoId,
+    IReadOnlyList<Guid> ContasGerenciaisIds,
+    string Descricao);
+
+/// <summary>
+/// Edição de um reembolso recorrente a partir de uma das contas dele. Escopo "SoEsta" muda só a conta
+/// informada; "EstaEFuturas" muda ela e as seguintes em aberto (liquidadas nunca mudam) e o modelo da
+/// recorrência, para as ocorrências geradas depois. Campos nulos ficam como estão.
+/// </summary>
+public sealed record PropagarReembolsoRecorrenteRequest(
+    Guid ContaReceberId,
+    string Escopo,
+    /// <summary>Valor de cada conta do reembolso (com um pagador, o valor do reembolso da ocorrência).</summary>
+    decimal? Valor = null,
+    Guid? PagadorId = null,
+    Guid? RecebedorId = null,
+    Guid? FormaPagamentoId = null,
+    /// <summary>Conta gerencial (categoria de receita) que passa a receber todo o rateio.</summary>
+    Guid? ContaGerencialId = null,
+    /// <summary>Dia do vencimento (1–31); nos meses curtos vale o último dia.</summary>
+    int? DiaVencimento = null);
+
+public sealed record ItemPropagacaoReembolso(
+    Guid ContaReceberId,
+    string Competencia,
+    DateOnly VencimentoAtual,
+    DateOnly VencimentoNovo,
+    decimal ValorAtual,
+    decimal ValorNovo,
+    string StatusCodigo,
+    /// <summary>A conta já tinha sido editada individualmente (difere do modelo) e será sobrescrita.</summary>
+    bool EditadaIndividualmente);
+
+/// <summary>Prévia (ou resultado) da edição de reembolso recorrente: o mesmo resumo na tela e no MCP.</summary>
+public sealed record PropagacaoReembolsoResponse(
+    Guid GrupoReembolsoId,
+    string Escopo,
+    bool Aplicada,
+    int TotalAlteradas,
+    int LiquidadasIgnoradas,
+    IReadOnlyList<ItemPropagacaoReembolso> Itens,
+    string Resumo);
 
 /// <summary>
 /// Cria contas a pagar (reembolso/repasse) a partir de uma conta a receber existente — o sentido
@@ -95,12 +159,22 @@ public sealed record CancelarReembolsoResponse(
     int ContasReceberCanceladas,
     int ContasPagarLiberadas,
     int ContasPagarCanceladas = 0,
-    int ContasReceberLiberadas = 0);
+    int ContasReceberLiberadas = 0,
+    /// <summary>Reembolso recorrente: contas já liquidadas que ficaram (só as em aberto são canceladas).</summary>
+    int ContasReceberMantidas = 0,
+    bool Recorrente = false);
 
 /// <summary>Resumo de grupo de reembolso retornado no detalhe de ContaPagar/ContaReceber.</summary>
 public sealed record GrupoReembolsoInfo(
     Guid GrupoReembolsoId,
-    IReadOnlyList<ContaVinculadaResumo> Contas);
+    IReadOnlyList<ContaVinculadaResumo> Contas,
+    /// <summary>Preenchido quando o reembolso é recorrente (ligado à recorrência da despesa).</summary>
+    ReembolsoRecorrenteInfo? Recorrente = null,
+    /// <summary>
+    /// Recorrência da despesa de origem, quando há: com reembolso não recorrente, a tela oferece
+    /// "Aplicar a toda a recorrência".
+    /// </summary>
+    Guid? RegraRecorrenciaOrigemId = null);
 
 /// <summary>Resumo do grupo de pagadores de um mesmo lançamento.</summary>
 public sealed record GrupoPagadoresInfo(

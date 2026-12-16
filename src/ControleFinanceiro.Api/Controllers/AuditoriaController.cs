@@ -52,4 +52,17 @@ public sealed class AuditoriaController(AuditoriaQueryService service) : ApiCont
     public async Task<ActionResult<IReadOnlyList<AuditoriaEntradaResponse>>> Historico(
         string tipo, Guid id, CancellationToken cancellationToken) =>
         Ok(await service.ObterHistoricoAsync(tipo, id, cancellationToken));
+
+    /// <summary>
+    /// Histórico de uma entidade paginado (mais recente primeiro), com total de eventos. Mesmo
+    /// conteúdo de <c>GET {tipo}/{id}</c>, que continua devolvendo a lista completa (até 500).
+    /// </summary>
+    [HttpGet("{tipo}/{id:guid}/paginado")]
+    [ProducesResponseType(typeof(AuditoriaListResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<AuditoriaListResponse>> HistoricoPaginado(
+        string tipo, Guid id, CancellationToken cancellationToken,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10) =>
+        Ok(await service.ObterHistoricoPaginadoAsync(tipo, id, page, pageSize, cancellationToken));
 }

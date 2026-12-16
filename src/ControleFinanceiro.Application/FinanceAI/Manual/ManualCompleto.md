@@ -301,7 +301,7 @@ Transições:
 - **Total da fatura**: soma do líquido dos itens (compras e estornos negativos) = `ValorConferido`; com documento importado, o `ValorTotal` é o total do documento (`ValorDocumento`). Fatura paga nunca muda de valor.
 - **Conta consolidada da fatura**: criada ao fechar (cartão com recebedor e forma padrão) ou ao aprovar importação; acompanha o total enquanto não paga; reabrir cancela; nunca é item da fatura; não entra nos totais do fechamento mensal.
 - **Remover da fatura** (`POST /contas-pagar/{id}/remover-da-fatura`): recusado se algum reembolso das parcelas já foi recebido; remover parcelas do meio apaga só os reembolsos e anexos delas; compra recorrente removida fica cancelada.
-- Ações da fatura: pagar, fechar, estornar (pagamento) e reabrir (`/api/v1/faturas/{id}/…` ou `gerenciar_fatura`). Listar itens: `GET /faturas/{id}/itens`.
+- Ações da fatura: pagar, fechar, estornar (pagamento) e reabrir (`/api/v1/faturas/{id}/…` ou `gerenciar_fatura`). Listar itens: `GET /faturas/{id}/itens` (cada item traz `gerouReembolso`, `reembolsoContaReceberIds` — contas a receber ativas do reembolso gerado pelo item — e `reembolsoContaReceberId`, a primeira delas).
 
 ### Importação de fatura (PDF, CSV, OFX) e revisão
 
@@ -403,7 +403,7 @@ Tipos (cada usuário escolhe, por tipo: ativo, canais **push**, **e-mail** e **t
 ### Auditoria e histórico
 
 - Toda alteração de entidade auditável vai para a trilha com: entidade, id, ação, autor (membro, API key do membro, recorrência automática, sistema), **origem** (`Tela`, `Mcp`, `Assistente`, `Integracao` (API key), `ImportacaoFatura`, `ImportacaoWhatsapp`, `Recorrencia`, `Sistema`) e campos "antes → depois" com ids trocados por nomes.
-- `GET /api/v1/auditoria` (só administrador; filtros período, autor, origem, tipo, ação; paginado), `GET /auditoria/opcoes`, `GET /auditoria/{tipo}/{id}`; histórico de uma conta em `…/{id}/historico` (qualquer membro). MCP: `buscar_historico` (qualquer membro) e `buscar_auditoria` (admin).
+- `GET /api/v1/auditoria` (só administrador; filtros período, autor, origem, tipo, ação; paginado), `GET /auditoria/opcoes`, `GET /auditoria/{tipo}/{id}` (lista completa, até 500) e `GET /auditoria/{tipo}/{id}/paginado?page=&pageSize=` (paginado, padrão 10, com total); histórico de uma conta em `…/{id}/historico` (qualquer membro). MCP: `buscar_historico` (qualquer membro) e `buscar_auditoria` (admin).
 - Entidades com histórico: conta a pagar, conta a receber, transferência, pessoa, categoria, recorrência, fatura, cartão, conta bancária, forma de pagamento.
 - Retenção: 365 dias.
 
@@ -557,7 +557,7 @@ Base `/api/v1`. Autenticação por JWT (tela) ou API key (`X-Api-Key` / `Authori
 | Códigos de pagamento | `POST codigos-pagamento/analisar`, `POST codigos-pagamento/extrair` |
 | Anexos | `GET anexos/{tipoEntidade}/{entidadeId}`, `POST anexos/{tipoEntidade}/{entidadeId}`, `GET anexos/{anexoId}/conteudo`, `DELETE anexos/{tipoEntidade}/{entidadeId}/{anexoId}` |
 | Lixeira e desfazer | `GET lixeira`, `POST lixeira/restaurar`, `POST operacoes/{id}/desfazer` |
-| Auditoria | `GET auditoria`, `GET auditoria/opcoes`, `GET auditoria/{tipo}/{id}` (admin) |
+| Auditoria | `GET auditoria`, `GET auditoria/opcoes`, `GET auditoria/{tipo}/{id}`, `GET auditoria/{tipo}/{id}/paginado` (admin) |
 | Alertas | `GET/PUT alertas/preferencias`, `GET alertas/ativos`, `POST alertas/ativos/dispensar`, `GET alertas/recorrencias`, `PUT alertas/recorrencias/{id}/avisar`, `GET/PUT alertas/configuracao`, `GET alertas/push/vapid-key`, `GET/POST alertas/push/subscriptions`, `POST alertas/push/subscriptions/remover-dispositivo`, `DELETE alertas/push/subscriptions/{id}` |
 | WhatsApp | `GET/PUT/DELETE perfil/whatsapp`, `GET perfil/whatsapp/qr` (admin), `GET/PUT perfil/whatsapp/alertas`; `GET importacoes-whatsapp`, `GET {id}`, `GET {id}/documento`, `POST importacoes-whatsapp/webhook`, `POST {id}/reprocessar`, `/confirmar`, `/completar-fechamento-fatura`, `/reabrir`, `DELETE {id}`, `POST importacoes-whatsapp/itens/{id}/confirmar`, `/rejeitar`; `POST agente/whatsapp/mensagem` |
 | Agente de IA | `POST agente/perguntar`, `/perguntar-com-arquivo`, `/perguntar-stream`, `/perguntar-stream-com-arquivo`, `GET agente/conversas`, `GET agente/conversas/{id}`, `POST agente/insights`, `POST agente/categorizar`, `GET agente/arquivos/{fileId}/{nomeArquivo}`; fila Muse: `GET agente/muse/pendentes`, `POST agente/muse/responder` |

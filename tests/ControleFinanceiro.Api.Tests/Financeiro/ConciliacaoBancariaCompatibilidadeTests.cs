@@ -104,16 +104,19 @@ public sealed class ConciliacaoBancariaCompatibilidadeTests(CustomWebApplication
         var viaPost = nome.EndsWith(".csv", StringComparison.Ordinal);
         var conciliarUrl = $"/api/v1/conciliacoes/{session.Id}/itens/{itens[0].Id}/conciliar";
         var ignorarUrl = $"/api/v1/conciliacoes/{session.Id}/itens/{itens[1].Id}/ignorar";
+        // Como a tela: conciliar sem movimentação é recusado (o item segue pendente).
         (viaPost
                 ? await client.PostAsJsonAsync(conciliarUrl, new { movimentacaoId = (Guid?)null })
                 : await client.PatchAsJsonAsync(conciliarUrl, new { movimentacaoId = (Guid?)null }))
-            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (viaPost ? await client.PostAsync(ignorarUrl, null) : await client.PatchAsync(ignorarUrl, null))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var ignorarPrimeiro = $"/api/v1/conciliacoes/{session.Id}/itens/{itens[0].Id}/ignorar";
+        (viaPost ? await client.PostAsync(ignorarPrimeiro, null) : await client.PatchAsync(ignorarPrimeiro, null))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         var final = (await client.GetFromJsonAsync<ConciliacaoDetalheResponse>($"/api/v1/conciliacoes/{session.Id}"))!;
         final.Status.Should().Be("Concluida");
-        final.Itens.Should().Contain(x => x.Status == "Conciliado");
-        final.Itens.Should().Contain(x => x.Status == "Ignorado");
+        final.Itens.Should().OnlyContain(x => x.Status == "Ignorado");
         (await client.GetAsync($"/api/v1/faturas/{Guid.NewGuid()}/conciliacoes/{session.Id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 }

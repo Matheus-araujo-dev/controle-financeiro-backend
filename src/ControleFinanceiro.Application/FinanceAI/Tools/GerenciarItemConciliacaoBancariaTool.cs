@@ -14,15 +14,15 @@ public sealed class GerenciarItemConciliacaoBancariaTool(
     IReferenciaResolver referencias) : IFinanceTool, IFerramentaComSimulacaoPrevia
 {
     public string Name => "gerenciar_item_conciliacao_bancaria";
-    public string Description => "Concilia, ignora ou cria o lançamento de um item de conciliação bancária, como na tela. Para conciliar, vincule a uma movimentação existente (use a sugestão automática quando disponível). Para criar_lancamento (item sem movimentação): débito vira conta a pagar e crédito conta a receber, liquidadas na conta do extrato na data/valor do item, e o item já fica conciliado.";
+    public string Description => "Concilia, ignora, desfaz ou cria o lançamento de um item de conciliação bancária, como na tela. Para conciliar, movimentacaoId é obrigatório: use a sugestão automática ou escolha entre os candidatos de listar_candidatos_conciliacao_bancaria. desfazer volta um item conciliado ou ignorado para pendente (solta a movimentação; lançamentos criados continuam existindo). Para criar_lancamento (item sem movimentação): débito vira conta a pagar e crédito conta a receber, liquidadas na conta do extrato na data/valor do item, e o item já fica conciliado.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
-            "acao":            { "type": "string",  "enum": ["conciliar", "ignorar", "criar_lancamento"], "description": "Ação a executar" },
+            "acao":            { "type": "string",  "enum": ["conciliar", "ignorar", "desfazer", "criar_lancamento"], "description": "Ação a executar" },
             "conciliacaoId":   { "type": "string",  "description": "ID da conciliação (GUID)" },
             "itemId":          { "type": "string",  "description": "ID do item a conciliar/ignorar (GUID)" },
-            "movimentacaoId":  { "type": "string",  "description": "ID da movimentação para vincular (GUID, opcional para conciliar — se omitido, marca como conciliado sem vínculo)" },
+            "movimentacaoId":  { "type": "string",  "description": "conciliar: ID da movimentação para vincular (GUID, obrigatório)" },
             "descricao":       { "type": "string",  "description": "criar_lancamento: descrição do lançamento (padrão: descrição do item do extrato)" },
             "contraparteNome": { "type": "string",  "description": "criar_lancamento: recebedor (débito) ou pagador (crédito) do lançamento" },
             "formaPagamentoNome": { "type": "string", "description": "criar_lancamento: forma de pagamento (precisa gerar a liquidação na conta do extrato)" },
@@ -52,8 +52,9 @@ public sealed class GerenciarItemConciliacaoBancariaTool(
             {
                 "conciliar" => await ConciliarAsync(input!, conciliacaoId, itemId, cancellationToken),
                 "ignorar" => await IgnorarAsync(conciliacaoId, itemId, cancellationToken),
+                "desfazer" => await DesfazerAsync(conciliacaoId, itemId, cancellationToken),
                 "criar_lancamento" => await CriarLancamentoAsync(input!, conciliacaoId, itemId, cancellationToken),
-                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: conciliar, ignorar ou criar_lancamento." })
+                _ => JsonSerializer.Serialize(new { erro = "Ação inválida. Use: conciliar, ignorar, desfazer ou criar_lancamento." })
             };
         }
         catch (Exception ex) when (ex is InvalidOperationException
@@ -66,9 +67,13 @@ public sealed class GerenciarItemConciliacaoBancariaTool(
 
     private async Task<string> ConciliarAsync(JsonNode input, Guid conciliacaoId, Guid itemId, CancellationToken ct)
     {
+        // Mesma regra da tela e da API: o serviço recusa conciliar sem movimentação.
         Guid? movimentacaoId = null;
         if (Guid.TryParse(input["movimentacaoId"]?.GetValue<string>(), out var mid))
             movimentacaoId = mid;
+        if (movimentacaoId is null)
+            return ErroFerramenta.Criar(CodigoErroFerramenta.RegraNegocio, ConciliacaoAppService.MensagemMovimentacaoObrigatoria,
+                proximoPasso: "Use listar_candidatos_conciliacao_bancaria para achar a movimentação, ou criar_lancamento/ignorar.");
 
         var request = new ConciliarItemRequest(movimentacaoId);
         var ok = await conciliacao.ConciliarItemAsync(conciliacaoId, itemId, request, ct);
@@ -79,9 +84,7 @@ public sealed class GerenciarItemConciliacaoBancariaTool(
         return JsonSerializer.Serialize(new
         {
             sucesso = true,
-            mensagem = movimentacaoId.HasValue
-                ? "Item conciliado e vinculado à movimentação."
-                : "Item marcado como conciliado (sem vínculo a movimentação)."
+            mensagem = "Item conciliado e vinculado à movimentação."
         });
     }
 
@@ -162,6 +165,19 @@ public sealed class GerenciarItemConciliacaoBancariaTool(
             movimentacaoId = resultado.MovimentacaoId,
             contaPagarId = resultado.ContaPagarId,
             contaReceberId = resultado.ContaReceberId
+        });
+    }
+
+    private async Task<string> DesfazerAsync(Guid conciliacaoId, Guid itemId, CancellationToken ct)
+    {
+        var ok = await conciliacao.DesfazerItemAsync(conciliacaoId, itemId, ct);
+        if (!ok)
+            return JsonSerializer.Serialize(new { erro = "Conciliação ou item não encontrado." });
+
+        return JsonSerializer.Serialize(new
+        {
+            sucesso = true,
+            mensagem = "Conciliação do item desfeita: o item voltou a pendente."
         });
     }
 

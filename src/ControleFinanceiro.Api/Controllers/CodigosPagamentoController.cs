@@ -38,12 +38,8 @@ public sealed class CodigosPagamentoController(CodigoPagamentoExtracaoService se
         [FromForm] string[]? textos,
         CancellationToken cancellationToken)
     {
-        if (arquivo is null && (textos is null || textos.Length == 0))
-            return BadRequestResponse("Envie um PDF ou os códigos lidos do arquivo.", "arquivo");
-        if (arquivo is not null && arquivo.Length > 10 * 1024 * 1024)
-            return BadRequestResponse("O PDF deve ter no máximo 10 MB.", "arquivo");
-        if (arquivo is not null && !EhPdf(arquivo))
-            return BadRequestResponse("Envie um arquivo PDF. Imagens são lidas no navegador.", "arquivo");
+        if (CodigoPagamentoExtracaoService.ValidarEntrada(arquivo?.FileName, arquivo?.ContentType, arquivo?.Length, textos) is { } erro)
+            return BadRequestResponse(erro, "arquivo");
 
         if (arquivo is null) return Ok(service.Extrair(null, textos));
         await using var original = arquivo.OpenReadStream();
@@ -52,8 +48,4 @@ public sealed class CodigosPagamentoController(CodigoPagamentoExtracaoService se
         memoria.Position = 0;
         return Ok(service.Extrair(memoria, textos));
     }
-
-    private static bool EhPdf(IFormFile arquivo) =>
-        string.Equals(arquivo.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase)
-        || arquivo.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
 }

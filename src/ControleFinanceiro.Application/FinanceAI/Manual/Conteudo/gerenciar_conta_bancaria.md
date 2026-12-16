@@ -4,7 +4,7 @@ resumo: Cria ou atualiza contas bancárias.
 ---
 ## Para que serve {#para_que_serve}
 
-Contas bancárias com saldo inicial, ícone, cor e responsável (pessoa da família). O responsável da conta é o responsável mostrado nas transferências do extrato: saída → responsável da conta de origem; entrada → da conta de destino.
+Contas bancárias com saldo inicial, ícone, cor e responsável (pessoa da família). Como na tela, Administrador e Membro alteram o saldo inicial e a data dele. O responsável da conta é o responsável mostrado nas transferências do extrato: saída → responsável da conta de origem; entrada → da conta de destino.
 
 ## Quando usar e quando não usar {#quando_usar}
 

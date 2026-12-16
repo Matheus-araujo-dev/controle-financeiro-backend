@@ -141,7 +141,7 @@ Mesma estrutura da conta a pagar, com os papéis invertidos: `PagadorId` (obriga
 |---|---|---|
 | **Pessoa** (`Pessoa`) | `Nome` (≤200), `TipoPessoa` (`Fisica`/`Juridica`), `CpfCnpj` (só dígitos; único na família), `Email`, `Telefone`, `Observacao`, `Ativo`, `Status` (`Cadastrada`/`Avulsa`/`Arquivada`), `EhPagador`, `EhRecebedor`, `ContaGerencialDespesaId`/`ContaGerencialReceitaId` (categoria padrão), chaves Pix | chave Pix: tipo `CpfCnpj`, `Email`, `Telefone`, `Aleatoria`; sem duplicar; no máximo uma padrão (sem marcação, a única chave é a padrão) |
 | **Conta gerencial / categoria** (`ContaGerencial`) | `Codigo`, `Descricao`, `Tipo` (`Receita`/`Despesa`), `ContaPaiId`, `MembroPadraoId`, `Ativo`, `EhPadraoRecebimentoFaturaCartao` (só receita), `ContaGerencialContrariaId` (conta usada no reembolso), ícone e cor | não pode ser pai nem contrária de si mesma; só filhas recebem rateio |
-| **Conta bancária** (`ContaBancaria`) | `Nome`, `Banco` (obrigatórios), `Agencia`, `NumeroConta`, `TipoConta`, `SaldoInicial`, `DataSaldoInicial`, `LimiteCartoesCompartilhado`, `Ativo`, ícone e cor, `ResponsavelPessoaId` (opcional: pessoa da família responsável pela conta; a resposta traz também `responsavelNome`) | só administrador altera o saldo inicial pelo MCP; o responsável precisa ser pessoa da família não arquivada |
+| **Conta bancária** (`ContaBancaria`) | `Nome`, `Banco` (obrigatórios), `Agencia`, `NumeroConta`, `TipoConta`, `SaldoInicial`, `DataSaldoInicial`, `LimiteCartoesCompartilhado`, `Ativo`, ícone e cor, `ResponsavelPessoaId` (opcional: pessoa da família responsável pela conta; a resposta traz também `responsavelNome`) | Administrador e Membro alteram o saldo inicial e a data dele (tela, API e MCP iguais); o responsável precisa ser pessoa da família não arquivada |
 | **Cartão** (`Cartao`) | `Nome`, `Bandeira`, `NumeroFinal` (exatamente 4 dígitos), `DiaFechamentoFatura`, `DiaVencimentoFatura` (1–31), `ContaBancariaPagamentoPadraoId`, `LimiteCredito`, `Ativo`, ícone/cor, `RecebedorPadraoFaturaId`, `FormaPagamentoPadraoFaturaId`, `PagadorPadraoId` | com recebedor e forma padrão da fatura, fechar a fatura cria a conta a pagar consolidada |
 | **Forma de pagamento** (`FormaPagamento`) | `Nome`, `Tipo` (`Dinheiro`, `Pix`, `Boleto`, `Transferencia`, `Debito`, `Credito`, `Outro`), `EhCartao` (derivado pelo servidor: sempre verdadeiro para `Credito` e falso para `Dinheiro`, `Pix`, `Boleto`, `Transferencia` e `Outro`, qualquer que seja o valor enviado; `Debito` mantém o informado, pois débito automático em conta não é cartão; só forma de cartão abre fatura), `BaixarAutomaticamente`, `Ativo` | com baixa automática o lançamento nasce pago |
 
@@ -214,7 +214,7 @@ Transições:
 | Pessoa | `Cadastrada` ↔ `Arquivada`; `Avulsa` → `Cadastrada` (promover); qualquer situação → lixeira ao ser mesclada noutra (junção) |
 | Compra planejada | `Planejada` → `Comprada` ou `Cancelada` |
 | Importação de fatura | `processando` → `concluida` / `aguardandoCartao` / `aguardandoSenha` / `falhou` (códigos `PDF_SENHA_OBRIGATORIA`, `PDF_SENHA_INVALIDA`, `IMPORTACAO_EXPIRADA` após 24 h parada, `IMPORTACAO_CANCELADA`) |
-| Conciliação | `EmRevisao` → `Concluida` (ou `Cancelada`, legado); item `Pendente` → `Conciliado` / `Ignorado` |
+| Conciliação | `EmRevisao` → `Concluida` (ou `Cancelada`, legado); item `Pendente` → `Conciliado` / `Ignorado` (e de volta a `Pendente` com **Desfazer**) |
 | Importação WhatsApp | `Recebido`, `EmProcessamento`, `ExtraidoComSucesso`, `PendenteRevisao`, `Confirmado`, `Rejeitado`, `ErroExtracao`; item `Sugerido`/`Confirmado`/`Rejeitado` |
 | Convite | `Pendente`, `Aceito`, `Revogado`, `Expirado` |
 | Plano | ativo → concluído (todas as parcelas pagas) ou cancelado |
@@ -293,7 +293,7 @@ Transições:
 - Chave Pix vale para todas as parcelas criadas; Pix copia e cola e boleto ficam só na primeira parcela (de cada pessoa na divisão `"cada"`).
 - Sem código na conta, o **código efetivo** é a chave Pix padrão do recebedor; as buscas mostram o código e a origem.
 - Limpar: `codigoPagamento: ""`/null na alteração.
-- `POST /api/v1/codigos-pagamento/analisar` detecta e valida um código; `POST /api/v1/codigos-pagamento/extrair` extrai códigos de um arquivo/texto.
+- `POST /api/v1/codigos-pagamento/analisar` detecta e valida um código; `POST /api/v1/codigos-pagamento/extrair` extrai códigos de um PDF (até 10 MB) e/ou de textos lidos do arquivo (QR Code). MCP: `extrair_codigos_pagamento` (mesmo serviço e mesmas validações; PDF anexado ou `arquivoBase64`, e `textos`).
 
 ### Cartões e faturas
 
@@ -324,12 +324,12 @@ Transições:
 
 ### Extrato e conciliação bancária
 
-- **Extrato/movimentações**: `GET /api/v1/movimentacoes` (filtros por conta, período, tipo, `responsavelIds`…) e `buscar_movimentacoes`/`buscar_saldo_atual`. Cada item traz `responsavelId`/`responsavelNome` (pagador da conta a pagar, recebedor da conta a receber) e `transferenciaId`. Em **transferência**, o responsável é calculado pela conta bancária: perna de **saída** → responsável da conta de **origem**; perna de **entrada** → responsável da conta de **destino** (vale também para transferências antigas, pois é lido da conta no momento da consulta). O filtro `responsavelIds` e a ordenação por `responsavelNome` usam a mesma regra. A tela do extrato agrupa por **conta bancária** e, dentro dela, por **dia**; o filtro **Tipo** tem só Entrada e Saída. MCP: `buscar_movimentacoes` traz `conta`, `responsavelId`/`responsavel` e `transferenciaId` em cada item, filtra por `responsavelId` (mesma regra) e, com `movimentacaoId`, devolve o detalhe da tela (contas de origem e destino da transferência, a outra perna e `podeEditar`); `listar_contas_bancarias` mostra o responsável de cada conta. Os totais de `buscar_movimentacoes` são os do extrato (`summary`): entradas e saídas sem transferências entre contas; o saldo por conta (`porContaBancaria`) inclui as transferências. `buscar_movimentacoes` aceita os filtros da tela (`contaBancariaIds`, `pessoaIds`, `responsavelIds`, `statusCodigo`, `natureza`, `ordenarPor`/`direcao`) e traz a origem (`contaPagarId`/`contaReceberId`/`faturaCartaoId`) e a natureza. O total do XLSX do extrato segue o card Saldo Líquido (sem transferências). `listar_contas_bancarias` usa a mesma listagem da tela (mesmos filtros, campos e resumo). Conciliação bancária só em **conta ativa** (tela, API e MCP). O saldo atual de uma conta considera o saldo inicial e as movimentações **realizadas até hoje** (movimentação com data futura ainda não entra).
-- **Conciliação bancária**: `POST /api/v1/conciliacoes` com arquivo OFX ou CSV (até 5 MB, até 5.000 linhas) para uma conta bancária. Cada item do extrato é conciliado com uma movimentação existente (da mesma conta, não cancelada e ainda não vinculada a outro item), ignorado, ou vira lançamento (`…/itens/{itemId}/criar-lancamento`: cria a conta já liquidada na conta do extrato e conciliada). Lista paginada em `GET /conciliacoes/paginado`. MCP: `iniciar_conciliacao_bancaria`, `buscar_conciliacoes_bancarias`, `gerenciar_item_conciliacao_bancaria`.
+- **Extrato/movimentações**: `GET /api/v1/movimentacoes` (filtros por conta, período, tipo, `responsavelIds`…) e `buscar_movimentacoes`/`buscar_saldo_atual`. Cada item traz `responsavelId`/`responsavelNome` (pagador da conta a pagar, recebedor da conta a receber) e `transferenciaId`. Em **transferência**, o responsável é calculado pela conta bancária: perna de **saída** → responsável da conta de **origem**; perna de **entrada** → responsável da conta de **destino** (vale também para transferências antigas, pois é lido da conta no momento da consulta). O filtro `responsavelIds` e a ordenação por `responsavelNome` usam a mesma regra. A tela do extrato agrupa por **conta bancária** e, dentro dela, por **dia**; o filtro **Tipo** tem só Entrada e Saída. MCP: `buscar_movimentacoes` traz `conta`, `responsavelId`/`responsavel` e `transferenciaId` em cada item, filtra por `responsavelId` (mesma regra) e, com `movimentacaoId`, devolve o detalhe da tela (contas de origem e destino da transferência, a outra perna e `podeEditar`); `listar_contas_bancarias` mostra o responsável de cada conta. Os totais de `buscar_movimentacoes` são os do extrato (`summary`): entradas e saídas sem transferências entre contas; o saldo por conta (`porContaBancaria`) inclui as transferências. `buscar_movimentacoes` aceita os filtros da tela (`contaBancariaIds`, `pessoaIds`, `responsavelIds`, `statusCodigo`, `natureza`, `ordenarPor`/`direcao`) e traz a origem (`contaPagarId`/`contaReceberId`/`faturaCartaoId`) e a natureza. O total do XLSX do extrato segue o card Saldo Líquido (sem transferências). `listar_contas_bancarias` usa a mesma listagem da tela (mesmos filtros, campos e resumo). Conciliação bancária só em **conta ativa** (tela, API e MCP). O saldo atual de uma conta considera o saldo inicial e as movimentações **realizadas até hoje** (movimentação com data futura ainda não entra); a regra é uma só para a lista de contas, o dashboard e `buscar_saldo_atual`.
+- **Conciliação bancária**: `POST /api/v1/conciliacoes` com arquivo OFX ou CSV (até 5 MB, até 5.000 linhas) para uma conta bancária. Cada item do extrato é conciliado com uma movimentação existente (da mesma conta, não cancelada e ainda não vinculada a outro item), ignorado, ou vira lançamento (`…/itens/{itemId}/criar-lancamento`: cria a conta já liquidada na conta do extrato e conciliada). **Conciliar exige a movimentação** (`movimentacaoId` obrigatório em tela, API e MCP). Os candidatos de um item (`GET …/itens/{itemId}/candidatos`, botão "Escolher movimentação") são as movimentações da conta do extrato, do mesmo sentido, com data até **3 dias** do item (a mesma janela da sugestão automática), não canceladas e livres. **Desfazer** (`POST …/itens/{itemId}/desfazer`, botão "Desfazer" no item conciliado ou ignorado) volta o item a pendente e solta a movimentação; lançamentos criados pelo item continuam existindo. Lista paginada com busca pelo nome do arquivo em `GET /conciliacoes/paginado`; a criação devolve `linhasIgnoradas` (linhas do CSV que não viraram transação). MCP: `iniciar_conciliacao_bancaria` (devolve `linhasIgnoradas`), `buscar_conciliacoes_bancarias` (paginada, `busca`, `contaBancariaId`), `listar_candidatos_conciliacao_bancaria`, `gerenciar_item_conciliacao_bancaria` (conciliar, ignorar, desfazer, criar_lancamento).
 
 ### Transferências
 
-- Entre duas contas bancárias **diferentes** e **ativas**, valor > 0. Gera saída na origem e entrada no destino. Cancelar (`POST /transferencias/{id}/cancelar` ou `DELETE`) cancela as movimentações; transferência já cancelada não cancela de novo. MCP: `criar_transferencia`, `editar_transferencia`, `buscar_transferencias`. **Criar e cancelar** seguem as guardas da edição: mês fechado recusa criar ou cancelar ("O mês AAAA-MM está fechado…") e transferência **conciliada** com o extrato não é cancelada (desfaça a conciliação antes); vale para tela, API e MCP. A listagem (`GET /transferencias`, com `contaBancariaId` = origem ou destino, `search` na descrição e `totalTransferido` do filtro inteiro sem as canceladas) é a mesma do `buscar_transferencias`.
+- Entre duas contas bancárias **diferentes** e **ativas**, valor > 0. Gera saída na origem e entrada no destino. Cancelar (`POST /transferencias/{id}/cancelar` ou `DELETE`) cancela as movimentações; transferência já cancelada não cancela de novo. Na tela (web e PWA), o botão **Cancelar transferência** fica no detalhe da movimentação, com confirmação. MCP: `criar_transferencia`, `editar_transferencia`, `cancelar_transferencia` (com confirmação), `buscar_transferencias`. **Criar e cancelar** seguem as guardas da edição: mês fechado recusa criar ou cancelar ("O mês AAAA-MM está fechado…") e transferência **conciliada** com o extrato não é cancelada (desfaça a conciliação do item antes: botão "Desfazer" na conciliação ou `gerenciar_item_conciliacao_bancaria` acao=desfazer); vale para tela, API e MCP. A listagem (`GET /transferencias`, com `contaBancariaId` = origem ou destino, `search` na descrição e `totalTransferido` do filtro inteiro sem as canceladas) é a mesma do `buscar_transferencias`.
 - **Edição** (`PUT /api/v1/movimentacoes/{id}/transferencia`, aceita o ID da saída ou da entrada; MCP `editar_transferencia`, que também aceita o ID da transferência): muda data, valor, conta de origem, conta de destino e observação/descrição; as duas movimentações e a transferência mudam juntas (o histórico fica na auditoria da transferência). Regras: só movimentação de **transferência** (movimentação de conta a pagar/receber, fatura ou compra no cartão → "Movimentações vinculadas a contas/faturas não podem ser editadas; use o estorno."); transferência **cancelada** não é editada; transferência **conciliada** com item de extrato não é editada (desfaça a conciliação antes); o mês da data **antiga** e o da data **nova** precisam estar abertos; origem ≠ destino, valor > 0, contas existentes na família; conta nova precisa estar ativa (a conta que já era da transferência pode continuar mesmo inativa). O detalhe `GET /movimentacoes/{id}` traz `transferenciaId` e `podeEditar` (true quando a edição é permitida).
 - **Vínculo entre as pernas**: o detalhe `GET /movimentacoes/{id}` de uma transferência traz `contaBancariaOrigemId`/`contaBancariaOrigemNome`, `contaBancariaDestinoId`/`contaBancariaDestinoNome` e a outra perna em `movimentacaoVinculadaId` (com `movimentacaoVinculadaTipo` e `movimentacaoVinculadaContaBancariaNome`), além de `responsavelId`/`responsavelNome` (saída → responsável da conta de origem; entrada → da conta de destino). Fora de transferência esses campos de vínculo vêm `null`.
 - **Responsável da conta bancária**: `responsavelPessoaId` em `POST`/`PUT /api/v1/contas-bancarias` (null limpa); lista e detalhe trazem `responsavelPessoaId` e `responsavelNome`. As pessoas elegíveis são as pessoas da família não arquivadas (`GET /api/v1/pessoas?ativo=true`; não há marcação específica de "membro"). MCP: `gerenciar_conta_bancaria` com `responsavelPessoaId` ou `responsavelNome`.
@@ -566,7 +566,7 @@ Base `/api/v1`. Autenticação por JWT (tela) ou API key (`X-Api-Key` / `Authori
 | Faturas | `GET faturas`, `GET faturas/{id}`, `GET faturas/{id}/itens`, `POST faturas/{id}/pagar`, `/fechar`, `/estornar`, `/reabrir` |
 | Importação de fatura | `POST faturas/importacoes`, `GET faturas/importacoes/{id}`, `POST …/{id}/retomar`, `POST …/{id}/cancelar` |
 | Revisão de fatura | `GET faturas/{faturaId}/conciliacoes`, `GET …/{id}`, `POST …/{id}/itens/{itemId}/vincular`, `/criar`, `/ignorar`, `/previa-reembolso`, `PUT …/{id}/itens/{itemId}/rascunho`, `POST …/{id}/revisao`, `POST …/{id}/itens/lote`, `PUT …/{id}/rascunhos`, `POST …/{id}/aceitar-leitura-parcial`, `POST …/{id}/sugerir` |
-| Conciliação bancária | `POST conciliacoes`, `GET conciliacoes`, `GET conciliacoes/paginado`, `GET conciliacoes/{id}`, `POST|PATCH …/itens/{itemId}/conciliar`, `POST …/itens/{itemId}/criar-lancamento`, `POST|PATCH …/itens/{itemId}/ignorar` |
+| Conciliação bancária | `POST conciliacoes`, `GET conciliacoes`, `GET conciliacoes/paginado`, `GET conciliacoes/{id}`, `POST|PATCH …/itens/{itemId}/conciliar`, `POST …/itens/{itemId}/criar-lancamento`, `POST|PATCH …/itens/{itemId}/ignorar`, `GET …/itens/{itemId}/candidatos`, `POST …/itens/{itemId}/desfazer` |
 | Movimentações (extrato) | `GET movimentacoes`, `GET movimentacoes/{id}`, `PUT movimentacoes/{id}/transferencia` (editar transferência) |
 | Transferências | `GET transferencias`, `GET transferencias/{id}`, `POST transferencias`, `POST transferencias/{id}/cancelar` (ou `DELETE`) |
 | Pessoas | `GET pessoas`, `GET pessoas/{id}`, `POST pessoas`, `PUT pessoas/{id}`, `DELETE pessoas/{id}`, `PATCH {id}/ativar`, `PATCH {id}/inativar`, `GET {id}/resumo-financeiro`, `POST pessoas/avulsas`, `POST {id}/promover`, `POST {id}/mesclar`, `GET pessoas/sugestoes-promocao`, `POST {id}/sugestao-promocao/dispensar`, `GET pessoas/candidatas-arquivamento`, `POST pessoas/lote` |
@@ -617,7 +617,7 @@ Gerado automaticamente das ferramentas registradas: para cada uma, o resumo, a t
 
 <!-- INICIO_CATALOGO_GERADO (não edite à mão: CF_UPDATE_MANUAL=1 regrava) -->
 
-Total: 84 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
+Total: 87 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
 
 ### Começo e referência
 
@@ -777,6 +777,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - `comparar_meses` [leitura] — Compara dois meses lado a lado.
 - `gerar_relatorio` [leitura] — Dados consolidados do relatório mensal.
 - `importar_fatura_cartao` [leitura] — Prévia da importação de uma fatura: o que é novo e as sugestões por item.
+- `listar_candidatos_conciliacao_bancaria` [leitura] — Lista as movimentações que podem ser vinculadas a um item do extrato.
 - `listar_cartoes` [leitura] — Detalhes dos cartões (bandeira, limite, dígitos).
 - `listar_categorias` [leitura] — Árvore de categorias com filtros e paginação.
 - `listar_contas_bancarias` [leitura] — Detalhes das contas bancárias.
@@ -907,7 +908,7 @@ Consulta conciliações bancárias (lista ou detalhe com sugestões).
 
 ##### Para que serve
 
-Sem parâmetros lista as conciliações recentes; com `conciliacaoId`, o detalhe com itens e sugestões de correspondência. É somente leitura: não grava nada e não pede confirmação.
+Sem `conciliacaoId` lista as conciliações como a tela (`GET /conciliacoes/paginado`): mais recentes primeiro, paginada (`pagina`, `tamanhoPagina`, padrão 20), com `busca` no nome do arquivo e filtro `contaBancariaId`; com `conciliacaoId`, o detalhe com itens e sugestões de correspondência. É somente leitura: não grava nada e não pede confirmação.
 
 ##### Quando usar e quando não usar
 
@@ -916,6 +917,7 @@ Use para: acompanhar uma conciliação de extrato.
 Não use para:
 - Iniciar uma conciliação → `iniciar_conciliacao_bancaria`.
 - Agir sobre um item → `gerenciar_item_conciliacao_bancaria`.
+- Escolher a movimentação de um item → `listar_candidatos_conciliacao_bancaria`.
 
 ##### Campos (gerado do schema)
 
@@ -924,12 +926,21 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
 | `conciliacaoId` | string | não | — | — | ID da conciliação (GUID). Se informado, retorna detalhe com itens. |
+| `busca` | string | não | — | — | Lista: trecho do nome do arquivo (sem diferenciar maiúsculas). |
+| `contaBancariaId` | string | não | — | — | Lista: só conciliações desta conta bancária (GUID). |
+| `pagina` | integer | não | — | 1 | Lista: página (padrão 1). |
+| `tamanhoPagina` | integer | não | — | 20, como a tela | Lista: itens por página (padrão 20, como a tela). |
 
 ##### Receitas
 
 ###### Recentes
 ```json
 {}
+```
+
+###### Buscar pelo arquivo
+```json
+{ "busca": "nubank", "pagina": 1 }
 ```
 
 #### `buscar_contas_a_pagar` [leitura]
@@ -1766,6 +1777,38 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 { "cartaoNome": "Nubank", "dataVencimentoFatura": "2027-01-10", "itens": [ { "dataTransacao": "2026-12-05", "descricao": "IFOOD", "valor": 58.90 } ] }
 ```
 
+#### `listar_candidatos_conciliacao_bancaria` [leitura]
+
+Lista as movimentações que podem ser vinculadas a um item do extrato.
+
+##### Para que serve
+
+A mesma lista do botão **Escolher movimentação** da tela de conciliação (`GET /conciliacoes/{id}/itens/{itemId}/candidatos`): movimentações da conta do extrato, do mesmo sentido do item (débito = saída, crédito = entrada), com data até 3 dias antes ou depois do item (a mesma janela da sugestão automática), não canceladas e não vinculadas a outro item. Ordenadas pela proximidade de valor e de data. É somente leitura.
+
+##### Quando usar e quando não usar
+
+Use para: escolher a movimentação de um item sem sugestão (ou com sugestão errada).
+
+Não use para:
+- Conciliar → `gerenciar_item_conciliacao_bancaria` (acao=conciliar, movimentacaoId).
+- Item sem movimentação correspondente → `gerenciar_item_conciliacao_bancaria` (acao=criar_lancamento ou ignorar).
+
+##### Campos (gerado do schema)
+
+Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omitido: vale o padrão indicado; sem padrão indicado, o campo não é aplicado — nas operações guiadas, o que for necessário e não puder ser inferido do cadastro/histórico volta como pergunta em status "incompleto". Campo fora desta lista é recusado.
+
+| Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
+|---|---|---|---|---|---|
+| `conciliacaoId` | string | sim | — | — | ID da conciliação bancária (GUID) |
+| `itemId` | string | sim | — | — | ID do item do extrato (GUID) |
+
+##### Receitas
+
+###### Candidatos de um item
+```json
+{ "conciliacaoId": "<ID>", "itemId": "<ID>" }
+```
+
 #### `listar_cartoes` [leitura]
 
 Detalhes dos cartões (bandeira, limite, dígitos).
@@ -2040,6 +2083,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 - `alterar_lancamento` [escrita] [lote] — Altera campos de uma conta a pagar ou a receber existente (só o que muda).
 - `cancelar_lancamento` [escrita] [lote] [admin] — Cancela uma conta a pagar/receber mantendo o histórico (só administrador).
+- `cancelar_transferencia` [escrita] — Cancela uma transferência entre contas (as duas movimentações juntas).
 - `criar_lancamento` [escrita] [lote] — Registra uma despesa (conta a pagar): à vista, parcelada, no cartão, já paga, dividida ou recorrente.
 - `criar_recebimento` [escrita] [lote] — Registra uma receita (conta a receber): salário, venda, aluguel recebido, reembolso, já recebida ou a receber.
 - `criar_transferencia` [escrita] — Transfere dinheiro entre duas contas bancárias da família (não é despesa nem receita).
@@ -2300,6 +2344,43 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ##### Sequência de chamadas
 
 `buscar_contas_a_pagar`/`buscar_contas_a_receber` → (se paga) `estornar_lancamento` → `cancelar_lancamento` → "sim" → `cancelar_lancamento` com `confirmacao`.
+
+#### `cancelar_transferencia` [escrita]
+
+Cancela uma transferência entre contas (as duas movimentações juntas).
+
+##### Para que serve
+
+Cancela uma transferência entre contas, como o botão **Cancelar transferência** do detalhe da movimentação na tela (web e PWA): a saída e a entrada ficam canceladas e saem do saldo. Pede confirmação.
+
+##### Quando usar e quando não usar
+
+Use para: desfazer uma transferência lançada por engano.
+
+Não use para:
+- Corrigir valor, data ou contas → `editar_transferencia`.
+- Movimentação de conta a pagar/receber ou fatura → `estornar_lancamento`.
+
+##### Campos (gerado do schema)
+
+Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omitido: vale o padrão indicado; sem padrão indicado, o campo não é aplicado — nas operações guiadas, o que for necessário e não puder ser inferido do cadastro/histórico volta como pergunta em status "incompleto". Campo fora desta lista é recusado.
+
+| Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
+|---|---|---|---|---|---|
+| `id` | string | sim | — | — | ID da transferência ou de uma das suas movimentações (saída ou entrada). |
+| `confirmacao` | string | não | — | — | Código devolvido em "aguardando_confirmacao". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo. |
+
+##### Regras de negócio
+
+- `id` é obrigatório: ID da transferência ou de qualquer uma das duas movimentações.
+- Recusa transferência já cancelada, conciliada com o extrato bancário (desfaça a conciliação do item antes, com `gerenciar_item_conciliacao_bancaria` acao=desfazer) e de mês fechado — as mesmas recusas da tela e da API (`POST /transferencias/{id}/cancelar`).
+
+##### Receitas
+
+###### Cancelar
+```json
+{ "id": "3f1c2b8e-5a4d-4c7b-9e21-0a6b7c8d9e10" }
+```
 
 #### `criar_lancamento` [escrita] [lote]
 
@@ -2799,7 +2880,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ##### Regras de negócio
 
 - `id` é obrigatório: ID da transferência ou de qualquer uma das duas movimentações (saída ou entrada). Envie só os campos que mudam.
-- Bloqueios: movimentação que não é transferência ("Movimentações vinculadas a contas/faturas não podem ser editadas; use o estorno."), transferência cancelada, transferência conciliada com extrato, e mês fechado (o da data antiga e o da data nova precisam estar abertos).
+- Bloqueios: movimentação que não é transferência ("Movimentações vinculadas a contas/faturas não podem ser editadas; use o estorno."), transferência cancelada, transferência conciliada com extrato (desfaça a conciliação do item com `gerenciar_item_conciliacao_bancaria` acao=desfazer), e mês fechado (o da data antiga e o da data nova precisam estar abertos).
 - Origem ≠ destino, valor > 0; conta nova precisa estar ativa.
 - O histórico fica na auditoria da transferência. Consulta: `buscar_transferencias`.
 
@@ -3065,7 +3146,7 @@ Grava os itens novos de uma fatura importada (após a prévia e a revisão do us
 
 ##### Para que serve
 
-Confirma a importação dos lançamentos novos de uma fatura: cada item é categorizado (memória do estabelecimento, depois IA); por item dá para sobrepor recebedor/pagador/categoria, rateio, recorrência, reembolso e pagadores adicionais (com `modoDivisao`). Apenas administradores.
+Confirma a importação dos lançamentos novos de uma fatura: cada item é categorizado (memória do estabelecimento, depois IA); por item dá para sobrepor recebedor/pagador/categoria, rateio, recorrência, reembolso e pagadores adicionais (com `modoDivisao`). Como na tela, a memória do estabelecimento é aprendida por padrão (`aprender` omitido = true; envie `aprender: false` para não aprender). Apenas administradores.
 
 ##### Quando usar e quando não usar
 
@@ -3139,7 +3220,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `pagadoresAdicionaisNomes` | array<string> | não | — | — | Pagadores adicionais dividindo o item (como na tela). |
 | `valoresPorPagador` | array<number> | não | — | — | Valor de cada pagador (principal + adicionais), somando o item. |
 | `modoDivisao` | string | não | `unica`, `cada` | escolha pelo caso | Com pagadores adicionais (sem padrão: escolha pelo caso): "unica" cria UMA conta (no pagador principal) com a cota de cada um — use para compra compartilhada, que é uma cobrança só; aceita recorrência. "cada" cria uma conta separada por pagador — só quando cada pessoa tem a própria cobrança; não aceita recorrência. Detalhes: consultar_manual('visao_geral', 'divisao'). |
-| `aprender` | boolean | não | — | — | Lembrar as preferências deste estabelecimento para próximas importações. |
+| `aprender` | boolean | não | — | true, como a tela; envie false para não aprender | Lembrar as preferências deste estabelecimento para próximas importações (padrão true, como a tela; envie false para não aprender). |
 | `camposParaAprender` | array<string> | não | `descricao`, `pagadorId`, `recebedorId`, `rateios`, `ehRecorrente`, `gerarReembolso`, `reembolsoPagadoresIds`, `pagadoresAdicionaisIds` | — | Quais campos lembrar; omitido = todos. |
 | `observacao` | string | não | — | — | Observação do lançamento criado deste item. |
 | `confirmacao` | string | não | — | — | Código devolvido em "aguardando_confirmacao". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo. |
@@ -4061,7 +4142,7 @@ Cria ou atualiza contas bancárias.
 
 ##### Para que serve
 
-Contas bancárias com saldo inicial, ícone, cor e responsável (pessoa da família). O responsável da conta é o responsável mostrado nas transferências do extrato: saída → responsável da conta de origem; entrada → da conta de destino.
+Contas bancárias com saldo inicial, ícone, cor e responsável (pessoa da família). Como na tela, Administrador e Membro alteram o saldo inicial e a data dele. O responsável da conta é o responsável mostrado nas transferências do extrato: saída → responsável da conta de origem; entrada → da conta de destino.
 
 ##### Quando usar e quando não usar
 
@@ -4257,7 +4338,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ### Conciliação bancária e importação do WhatsApp
 
 - `gerenciar_importacao_whatsapp` [escrita] — Reprocessa, confirma, reabre ou exclui uma importação do WhatsApp.
-- `gerenciar_item_conciliacao_bancaria` [escrita] — Concilia, ignora ou cria o lançamento de um item do extrato.
+- `gerenciar_item_conciliacao_bancaria` [escrita] — Concilia, ignora, desfaz ou cria o lançamento de um item do extrato.
 - `gerenciar_item_importacao_whatsapp` [escrita] — Confirma ou rejeita um item de importação do WhatsApp.
 - `iniciar_conciliacao_bancaria` [escrita] — Inicia conciliação bancária a partir de OFX/CSV.
 
@@ -4302,11 +4383,13 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 #### `gerenciar_item_conciliacao_bancaria` [escrita]
 
-Concilia, ignora ou cria o lançamento de um item do extrato.
+Concilia, ignora, desfaz ou cria o lançamento de um item do extrato.
 
 ##### Para que serve
 
-Vincula o item a uma movimentação, ignora, ou cria o lançamento (débito vira conta a pagar e crédito conta a receber, já liquidadas na conta do extrato).
+Vincula o item a uma movimentação, ignora, desfaz (volta o item conciliado ou ignorado para pendente e solta a movimentação; lançamentos criados continuam existindo), ou cria o lançamento (débito vira conta a pagar e crédito conta a receber, já liquidadas na conta do extrato).
+
+Como na tela, `conciliar` exige `movimentacaoId` (não há conciliação sem vínculo): use a sugestão do item ou `listar_candidatos_conciliacao_bancaria`.
 
 ##### Quando usar e quando não usar
 
@@ -4314,6 +4397,7 @@ Use para: resolver itens do extrato.
 
 Não use para:
 - Ver os itens → `buscar_conciliacoes_bancarias`.
+- Achar a movimentação → `listar_candidatos_conciliacao_bancaria`.
 
 ##### Campos (gerado do schema)
 
@@ -4321,10 +4405,10 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `acao` | string | sim | `conciliar`, `ignorar`, `criar_lancamento` | — | Ação a executar |
+| `acao` | string | sim | `conciliar`, `ignorar`, `desfazer`, `criar_lancamento` | — | Ação a executar |
 | `conciliacaoId` | string | sim | — | — | ID da conciliação (GUID) |
 | `itemId` | string | sim | — | — | ID do item a conciliar/ignorar (GUID) |
-| `movimentacaoId` | string | não | — | — | ID da movimentação para vincular (GUID, opcional para conciliar — se omitido, marca como conciliado sem vínculo) |
+| `movimentacaoId` | string | não | — | — | conciliar: ID da movimentação para vincular (GUID, obrigatório) |
 | `descricao` | string | não | — | descrição do item do extrato | criar_lancamento: descrição do lançamento (padrão: descrição do item do extrato) |
 | `contraparteNome` | string | não | — | — | criar_lancamento: recebedor (débito) ou pagador (crédito) do lançamento |
 | `formaPagamentoNome` | string | não | — | — | criar_lancamento: forma de pagamento (precisa gerar a liquidação na conta do extrato) |
@@ -4341,6 +4425,11 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ###### Conciliar
 ```json
 { "acao": "conciliar", "conciliacaoId": "<ID>", "itemId": "<ID>", "movimentacaoId": "<ID>" }
+```
+
+###### Desfazer a conciliação
+```json
+{ "acao": "desfazer", "conciliacaoId": "<ID>", "itemId": "<ID>" }
 ```
 
 #### `gerenciar_item_importacao_whatsapp` [escrita]
@@ -4638,11 +4727,55 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 ### Arquivos e anexos
 
+- `extrair_codigos_pagamento` [leitura] — Lê códigos de pagamento (boleto, Pix copia-e-cola) de um PDF ou de textos de QR Code.
 - `gerar_apresentacao` [leitura] — Gera uma apresentação PowerPoint.
 - `gerar_excel` [leitura] — Gera uma planilha Excel com abas.
 - `gerar_grafico` [leitura] — Gera um gráfico PNG (pizza, barra, linha, área).
 - `gerar_pdf` [leitura] — Gera um PDF a partir de texto.
 - `gerenciar_anexos` [escrita] — Anexa, baixa ou exclui anexos de contas, faturas e compras planejadas.
+
+#### `extrair_codigos_pagamento` [leitura]
+
+Lê códigos de pagamento (boleto, Pix copia-e-cola) de um PDF ou de textos de QR Code.
+
+##### Para que serve
+
+O mesmo leitor do botão **Ler de PDF/imagem** do campo de código de pagamento da tela (`POST /codigos-pagamento/extrair`): procura linhas digitáveis de boleto/convênio e Pix copia-e-cola no texto de um PDF (até 10 MB, 30 páginas) e analisa textos já lidos do arquivo (ex.: conteúdo de um QR Code, até 20). Devolve os candidatos com tipo, valor, vencimento, recebedor e página. É somente leitura.
+
+##### Quando usar e quando não usar
+
+Use para: pegar o código de um boleto ou cobrança Pix enviado em PDF.
+
+Não use para:
+- Gravar o código → envie `codigoPagamento` em `criar_lancamento`/`alterar_lancamento`.
+- Imagem: a tela decodifica o QR no navegador; pelo MCP, leia o QR e envie o conteúdo em `textos`.
+
+##### Campos (gerado do schema)
+
+Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omitido: vale o padrão indicado; sem padrão indicado, o campo não é aplicado — nas operações guiadas, o que for necessário e não puder ser inferido do cadastro/histórico volta como pergunta em status "incompleto". Campo fora desta lista é recusado.
+
+| Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
+|---|---|---|---|---|---|
+| `textos` | array<string> | não | — | — | Textos lidos do arquivo (ex.: QR Codes decodificados). Até 20. |
+| `arquivoBase64` | string | não | — | — | Conteúdo do arquivo em base64 (para o MCP, sem anexo do chat). Limite ~700 KB pelo corpo de 1 MiB; arquivos maiores vão pela tela ou anexo do chat, respeitados os limites da tela. |
+| `nomeArquivo` | string | não | — | — | Nome do arquivo com extensão (ex.: fatura.pdf, extrato.ofx). Obrigatório com arquivoBase64 para detectar o formato. |
+
+##### Receitas
+
+###### PDF anexado
+```json
+{}
+```
+
+###### PDF em base64
+```json
+{ "arquivoBase64": "<base64>", "nomeArquivo": "boleto.pdf" }
+```
+
+###### Conteúdo de QR Code
+```json
+{ "textos": ["00020126580014br.gov.bcb.pix..."] }
+```
 
 #### `gerar_apresentacao` [leitura]
 

@@ -4,7 +4,7 @@ resumo: Grava os itens novos de uma fatura importada (após a prévia e a revis�
 ---
 ## Para que serve {#para_que_serve}
 
-Confirma a importação dos lançamentos novos de uma fatura: cada item é categorizado (memória do estabelecimento, depois IA); por item dá para sobrepor recebedor/pagador/categoria, rateio, recorrência, reembolso e pagadores adicionais (com `modoDivisao`). Apenas administradores.
+Confirma a importação dos lançamentos novos de uma fatura: cada item é categorizado (memória do estabelecimento, depois IA); por item dá para sobrepor recebedor/pagador/categoria, rateio, recorrência, reembolso e pagadores adicionais (com `modoDivisao`). Como na tela, a memória do estabelecimento é aprendida por padrão (`aprender` omitido = true; envie `aprender: false` para não aprender). Apenas administradores.
 
 ## Quando usar e quando não usar {#quando_usar}
 

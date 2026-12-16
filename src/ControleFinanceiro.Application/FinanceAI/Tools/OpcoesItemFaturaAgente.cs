@@ -409,7 +409,7 @@ internal sealed class LeitorOpcoesItemFatura(IReferenciaResolver referencias)
         "pagadoresAdicionaisNomes": { "type": "array", "items": { "type": "string" }, "description": "Pagadores adicionais dividindo o item (como na tela)." },
         "valoresPorPagador": { "type": "array", "items": { "type": "number" }, "description": "Valor de cada pagador (principal + adicionais), somando o item." },
         "modoDivisao": { "type": "string", "enum": ["unica", "cada"], "description": "Com pagadores adicionais (sem padrão: escolha pelo caso): \"unica\" cria UMA conta (no pagador principal) com a cota de cada um — use para compra compartilhada, que é uma cobrança só; aceita recorrência. \"cada\" cria uma conta separada por pagador — só quando cada pessoa tem a própria cobrança; não aceita recorrência. Detalhes: consultar_manual('visao_geral', 'divisao')." },
-        "aprender": { "type": "boolean", "description": "Lembrar as preferências deste estabelecimento para próximas importações." },
+        "aprender": { "type": "boolean", "description": "Lembrar as preferências deste estabelecimento para próximas importações (padrão true, como a tela; envie false para não aprender)." },
         "camposParaAprender": { "type": "array", "items": { "type": "string", "enum": ["descricao", "pagadorId", "recebedorId", "rateios", "ehRecorrente", "gerarReembolso", "reembolsoPagadoresIds", "pagadoresAdicionaisIds"] }, "description": "Quais campos lembrar; omitido = todos." },
         "observacao": { "type": "string", "description": "Observação do lançamento criado deste item." }
         """;

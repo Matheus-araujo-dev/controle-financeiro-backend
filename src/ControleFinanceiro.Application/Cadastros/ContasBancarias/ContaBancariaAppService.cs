@@ -333,41 +333,15 @@ public sealed class ContaBancariaAppService(IAppDbContext dbContext, ControleFin
             .ToDictionaryAsync(x => x.ContaBancariaId, x => x.Valor, cancellationToken);
     }
 
-    /// <summary>
-    /// Saldo movimentado por conta: entradas - saídas das movimentações Realizadas não canceladas,
-    /// da data do saldo inicial até hoje (mesma semântica do saldo do dashboard, por conta —
-    /// R2-BE-23: movimentação com data futura ainda não compõe o saldo atual).
-    /// </summary>
-    private async Task<Dictionary<Guid, decimal>> CarregarMovimentadoPorContaAsync(
+    /// <summary>Saldo movimentado por conta até hoje (regra única em <see cref="SaldoContaBancariaRegra"/>).</summary>
+    private Task<Dictionary<Guid, decimal>> CarregarMovimentadoPorContaAsync(
         IReadOnlyCollection<Guid> contaIds,
-        CancellationToken cancellationToken)
-    {
-        if (contaIds.Count == 0)
-        {
-            return [];
-        }
-
-        var hoje = ControleFinanceiro.SharedKernel.Abstractions.DataReferencia.Hoje(clock);
-        return await (
-            from movimento in dbContext.MovimentacoesFinanceiras.AsNoTracking()
-            join conta in dbContext.ContasBancarias.AsNoTracking() on movimento.ContaBancariaId equals conta.Id
-            where movimento.ContaBancariaId.HasValue
-                  && contaIds.Contains(movimento.ContaBancariaId.Value)
-                  && movimento.Natureza == NaturezaMovimentacao.Realizada
-                  && movimento.StatusMovimentacaoId != StatusMovimentacao.CanceladaId
-                  && movimento.DataMovimentacao >= conta.DataSaldoInicial
-                  && movimento.DataMovimentacao <= hoje
-            group movimento by movimento.ContaBancariaId!.Value into porConta
-            select new
-            {
-                ContaBancariaId = porConta.Key,
-                Valor = porConta.Sum(m => m.Tipo == TipoMovimentacao.Entrada ? m.Valor : -m.Valor)
-            })
-            .ToDictionaryAsync(x => x.ContaBancariaId, x => x.Valor, cancellationToken);
-    }
+        CancellationToken cancellationToken) =>
+        SaldoContaBancariaRegra.MovimentadoPorContaAsync(
+            dbContext, contaIds, ControleFinanceiro.SharedKernel.Abstractions.DataReferencia.Hoje(clock), cancellationToken);
 
     private static decimal CalcularSaldoAtual(decimal saldoInicial, decimal movimentado) =>
-        decimal.Round(saldoInicial + movimentado, 2, MidpointRounding.AwayFromZero);
+        SaldoContaBancariaRegra.SaldoAtual(saldoInicial, movimentado);
 
     private static decimal? CalcularDisponivel(decimal? limite, decimal comprometido)
     {

@@ -34,7 +34,7 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, PessoaAvulsaAp
             "ehRecebedor":               { "type": "boolean", "description": "Se recebe pagamentos, como fornecedor ou loja (padrão: true)" },
             "contaGerencialDespesaId":   { "type": "string",  "description": "Categoria padrão de despesa (opcional; null limpa na atualização)" },
             "contaGerencialReceitaId":   { "type": "string",  "description": "Categoria padrão de receita (opcional; null limpa na atualização)" },
-            "chavesPix":                 { "type": "array", "items": { "type": "object", "properties": { "tipo": { "type": "string", "enum": ["cpfCnpj", "email", "telefone", "aleatoria"], "description": "Tipo da chave" }, "chave": { "type": "string", "description": "A chave Pix" }, "padrao": { "type": "boolean", "description": "true para a chave padrão (no máximo uma): vira o código de pagamento das contas a pagar deste recebedor sem código próprio. Com uma chave só, ela já é a padrão." } }, "required": ["tipo", "chave"] }, "description": "Chaves Pix da pessoa, como na tela. Na atualização substitui a lista inteira ([] ou null remove todas; omitir mantém as atuais)." }
+            "chavesPix":                 { "type": "array", "items": { "type": "object", "properties": { "tipo": { "type": "string", "enum": ["cpfCnpj", "email", "telefone", "aleatoria"], "description": "Tipo da chave" }, "chave": { "type": "string", "description": "A chave Pix" }, "padrao": { "type": "boolean", "description": "true para a chave padrão (exatamente uma quando houver mais de uma chave; obrigatório marcar): vira o código de pagamento das contas a pagar deste recebedor sem código próprio. Com uma chave só, ela já é a padrão." } }, "required": ["tipo", "chave"] }, "description": "Chaves Pix da pessoa, como na tela. Na atualização substitui a lista inteira ([] ou null remove todas; omitir mantém as atuais)." }
           },
           "required": ["acao"]
         }
@@ -212,6 +212,15 @@ public sealed class GerenciarPessoaTool(PessoaAppService pessoas, PessoaAvulsaAp
             var padrao = objeto["padrao"] is JsonValue valorPadrao && valorPadrao.TryGetValue<bool>(out var marcado) && marcado;
             chaves.Add(new PessoaChavePixRequest(tipo, chave, padrao));
         }
+
+        // Regra da chave padrão já na leitura, antes de pedir confirmação: com uma chave ela vira
+        // a padrão; com mais de uma, uma (e só uma) precisa vir marcada — não escolhemos por ninguém.
+        if (chaves.Count == 1)
+            chaves[0] = chaves[0] with { Padrao = true };
+        else if (chaves.Count > 1 && chaves.Count(c => c.Padrao) != 1)
+            throw ValidationExceptionFactory.Create("chavesPix", chaves.Any(c => c.Padrao)
+                ? "Só uma chave Pix pode ser a padrão."
+                : ControleFinanceiro.Domain.Cadastros.Pessoas.Pessoa.MensagemChavePadraoObrigatoria);
 
         return chaves.ToArray();
     }

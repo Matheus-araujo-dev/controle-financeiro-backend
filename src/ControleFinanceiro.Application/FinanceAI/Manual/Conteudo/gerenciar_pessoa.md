@@ -25,6 +25,7 @@ Não use para:
 
 - Atualização: campo omitido mantém; null ou "" limpa campo anulável.
 - `chavesPix` substitui a lista inteira ([] ou null remove todas).
+- Chave Pix padrão: com uma ou mais chaves, exatamente uma é a padrão (`padrao: true`) — é a que aparece para copiar nas contas a pagar dessa pessoa quando a conta não tem código próprio. Com uma única chave ela vira padrão sozinha. Com mais de uma, marque qual é a padrão; sem marcação (ou ao remover a padrão deixando outras) a operação é recusada com "Com mais de uma chave Pix, marque qual é a padrão." — pergunte ao usuário, não escolha por ele. Pessoas antigas com várias chaves e nenhuma padrão só podem ser atualizadas depois de escolher a padrão.
 - Excluir só sem nenhum vínculo; com vínculo, `arquivar` (igual a `inativar`).
 - `promover`: avulsa vira cadastrada com o mesmo id; nenhum lançamento se perde. Arquivada não se promove (use `ativar`).
 - `mesclar`: `pessoaId` é a avulsa (só avulsa pode ser origem) e `destinoPessoaId` quem fica. Move contas a pagar/receber, participações, recorrências, planos, compras planejadas, padrões de categoria e cartão, conciliações, memória de estabelecimento e chaves Pix; depois a avulsa vai para a lixeira. A primeira chamada devolve em `previa` as quantidades que serão movidas; mostre ao usuário antes de confirmar.

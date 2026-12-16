@@ -415,7 +415,7 @@ Tipos (cada usuário escolhe, por tipo: ativo, canais **push**, **e-mail** e **t
 
 ### Resultado do mês (receitas × despesas)
 
-Regra única, usada por todas as consultas de resultado do mês: tela/widget **Receitas vs Despesas**, `buscar_dashboard` (`comparativo_mensal`, `fluxo_caixa` e `resultado_mes_composicao`), `gerar_relatorio` e `comparar_meses`. Nenhuma delas soma de outro jeito.
+Regra única, usada por todas as consultas de resultado do mês: tela/widget **Receitas vs Despesas**, fechamento mensal (totais), insights da IA, `buscar_metas_orcamento` (gasto real sem a conta da fatura), `buscar_dashboard` (`comparativo_mensal`, `fluxo_caixa` e `resultado_mes_composicao`), `gerar_relatorio` e `comparar_meses`. Nenhuma delas soma de outro jeito.
 
 - **Data**: entra pela **data de vencimento** da conta (a mesma base dos cards a pagar/a receber e de `buscar_resumo_mensal`). A data de emissão não conta: conta emitida em dezembro que vence em janeiro é de janeiro.
 - **Status**: canceladas ficam fora. Liquidadas, parciais, pendentes, vencidas, futuras e em fatura entram pelo **valor líquido** (parcial entra inteira, não só o que já foi pago).

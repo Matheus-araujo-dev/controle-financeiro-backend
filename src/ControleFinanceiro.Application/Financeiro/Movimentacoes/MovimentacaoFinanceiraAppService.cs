@@ -2,6 +2,7 @@ using ControleFinanceiro.Application.Common.Extensions;
 using ControleFinanceiro.Application.Common.Pagination;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
+using ControleFinanceiro.Application.Financeiro.Transferencias;
 using ControleFinanceiro.Contracts.Common;
 using ControleFinanceiro.Contracts.Financeiro.Movimentacoes;
 using ControleFinanceiro.Domain.Financeiro;
@@ -239,15 +240,20 @@ public sealed class MovimentacaoFinanceiraAppService(IAppDbContext dbContext)
                 movimento.ContaPagarId,
                 movimento.ContaReceberId,
                 movimento.FaturaCartaoId,
+                movimento.TransferenciaId,
                 movimento.Observacao,
                 movimento.CreatedAtUtc,
                 movimento.UpdatedAtUtc
             })
             .SingleOrDefaultAsync(cancellationToken);
 
-        return item is null
-            ? null
-            : new MovimentacaoDetalheResponse(
+        if (item is null)
+            return null;
+
+        var podeEditar = item.TransferenciaId.HasValue
+            && await EdicaoTransferenciaRegras.MotivoBloqueioAsync(dbContext, item.TransferenciaId, cancellationToken) is null;
+
+        return new MovimentacaoDetalheResponse(
                 item.Id,
                 item.DataMovimentacao,
                 MapearTipo(item.Tipo),
@@ -262,7 +268,9 @@ public sealed class MovimentacaoFinanceiraAppService(IAppDbContext dbContext)
                 item.FaturaCartaoId,
                 item.Observacao,
                 item.CreatedAtUtc,
-                item.UpdatedAtUtc);
+                item.UpdatedAtUtc,
+                item.TransferenciaId,
+                podeEditar);
     }
 
     private static TipoMovimentacao MapearTipo(TipoMovimentacaoResponse tipo)

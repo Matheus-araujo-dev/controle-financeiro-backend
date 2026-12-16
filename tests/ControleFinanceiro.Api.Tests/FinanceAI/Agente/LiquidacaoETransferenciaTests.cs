@@ -245,4 +245,67 @@ public sealed class LiquidacaoETransferenciaTests(CustomWebApplicationFactory fa
             Campos(incompleta).Should().Contain("valor");
         }
     }
+
+    [Fact]
+    public async Task EditarTransferencia_PeloIdDaPerna_DeveAtualizarAsDuasMovimentacoes()
+    {
+        var (scope, fixture) = await PrepararAsync();
+        await using (scope)
+        {
+            using (var client = Factory.CreateClient())
+                await client.CriarContaBancariaAsync("Poupanca edicao", saldoInicial: 0m);
+
+            await using var novo = NovoEscopo();
+            var criada = await ConfirmarAsync(novo.ServiceProvider, "criar_transferencia",
+                new { contaOrigem = "conta operacional", contaDestino = "poupanca edicao", valor = "100", data = "2026-06-10" });
+            var transferenciaId = Guid.Parse(criada["resultado"]!["id"]!.GetValue<string>());
+
+            var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var entradaId = await db.MovimentacoesFinanceiras.AsNoTracking()
+                .Where(m => m.TransferenciaId == transferenciaId && m.Tipo == TipoMovimentacao.Entrada)
+                .Select(m => m.Id).SingleAsync();
+
+            var semCampos = await ChamarAsync(novo.ServiceProvider, "editar_transferencia", new { id = entradaId.ToString() });
+            Campos(semCampos).Should().Contain("valor");
+
+            var mesma = await ChamarAsync(novo.ServiceProvider, "editar_transferencia",
+                new { id = entradaId.ToString(), contaDestino = "conta operacional" });
+            Campos(mesma).Should().Contain("contaDestino");
+
+            var args = new { id = entradaId.ToString(), valor = "180", data = "2026-06-11", observacao = "Ajuste" };
+            var resumo = await ChamarAsync(novo.ServiceProvider, "editar_transferencia", args);
+            Preenchido(resumo, "valor").Should().Be("R$ 180,00");
+
+            var concluido = await ConfirmarAsync(novo.ServiceProvider, "editar_transferencia", args);
+            concluido["resultado"]!["valor"]!.GetValue<decimal>().Should().Be(180m);
+
+            await using var leitura = NovoEscopo();
+            var pernas = await leitura.ServiceProvider.GetRequiredService<IAppDbContext>().MovimentacoesFinanceiras.AsNoTracking()
+                .Where(m => m.TransferenciaId == transferenciaId).ToListAsync();
+            pernas.Should().HaveCount(2).And.OnlyContain(m => m.Valor == 180m && m.DataMovimentacao == new DateOnly(2026, 6, 11) && m.Observacao == "Ajuste");
+            pernas.Single(m => m.Tipo == TipoMovimentacao.Saida).ContaBancariaId.Should().Be(fixture.ContaBancariaId);
+        }
+    }
+
+    [Fact]
+    public async Task EditarTransferencia_IdInvalidoOuDeContaAPagar_DeveTerPendenciaNoId()
+    {
+        var (scope, fixture) = await PrepararAsync();
+        await using (scope)
+        {
+            var contaId = await CriarDespesaAsync(scope.ServiceProvider, "Conta de agua", 80m);
+            await ConfirmarAsync(scope.ServiceProvider, "liquidar_lancamento", new { lancamento = "conta de agua" });
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var movId = await db.MovimentacoesFinanceiras.AsNoTracking().Where(m => m.ContaPagarId == contaId).Select(m => m.Id).FirstAsync();
+
+            var vinculada = await ChamarAsync(scope.ServiceProvider, "editar_transferencia", new { id = movId.ToString(), valor = 10 });
+            Campos(vinculada).Should().Contain("id");
+            vinculada.ToJsonString().Should().Contain("use o estorno");
+
+            Campos(await ChamarAsync(scope.ServiceProvider, "editar_transferencia", new { id = Guid.NewGuid().ToString(), valor = 10 }))
+                .Should().Contain("id");
+            Campos(await ChamarAsync(scope.ServiceProvider, "editar_transferencia", new { id = "abc", valor = 10 }))
+                .Should().Contain("id");
+        }
+    }
 }

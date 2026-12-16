@@ -207,4 +207,23 @@ public sealed class MovimentacaoFinanceiraTests
 
         mov.StatusMovimentacaoId.Should().Be(StatusMovimentacao.CanceladaId);
     }
+
+    [Fact]
+    public void AtualizarTransferencia_DeveAtualizarSoPernaDeTransferencia()
+    {
+        var conta = Guid.NewGuid();
+        var mov = MovimentacaoFinanceira.CriarSaidaTransferencia(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 1, 1), 5m, null);
+
+        mov.AtualizarTransferencia(conta, new DateOnly(2026, 3, 3), 7.555m, " obs ");
+
+        mov.ContaBancariaId.Should().Be(conta);
+        mov.DataMovimentacao.Should().Be(new DateOnly(2026, 3, 3));
+        mov.Valor.Should().Be(7.56m);
+        mov.Observacao.Should().Be("obs");
+        FluentActions.Invoking(() => mov.AtualizarTransferencia(conta, default, 0m, null)).Should().Throw<ArgumentException>();
+
+        var liquidacao = MovimentacaoFinanceira.CriarLiquidacaoContaPagar(
+            Guid.NewGuid(), conta, new DateOnly(2026, 4, 10), 150m, StatusMovimentacao.EfetivadaId, null);
+        FluentActions.Invoking(() => liquidacao.AtualizarTransferencia(conta, default, 1m, null)).Should().Throw<InvalidOperationException>();
+    }
 }

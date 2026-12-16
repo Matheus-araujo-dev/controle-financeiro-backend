@@ -119,6 +119,7 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
 | `criar_recebimento`    | Receita (à vista, parcelada, já recebida; mesmos campos de paridade da despesa) |
 | `liquidar_lancamento`  | Baixa total/parcial com as opções do modal (forma, cancelar restante, meios divididos, atualizar valor/recorrência) |
 | `criar_transferencia`  | Transferência entre contas bancárias          |
+| `editar_transferencia` | Edita transferência (data, valor, contas, obs.) |
 | `alterar_lancamento`   | Edição completa pela regra da tela (contraparte, forma, cartão, conta, emissão, documento, desconto/juros/multa, rateio detalhado; preserva rateio múltiplo, bloqueia fatura fechada, `propagarParaVinculada` leva descrição/vencimento/valores à conta vinculada, recorrência) |
 | `cancelar_lancamento`  | Cancelamento pela regra da tela (parcial, parcelas, compra planejada, `cancelarContaVinculada` cancela a vinculada junto) |
 | `estornar_lancamento`  | Estorno de baixa pela regra da tela (liquidada/parcial volta a ficar em aberto) |

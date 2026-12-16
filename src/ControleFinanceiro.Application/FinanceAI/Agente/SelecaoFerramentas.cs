@@ -46,7 +46,7 @@ public static class SelecaoFerramentas
         new(["lixeira", "restaurar", "recuperar", "excluid", "apaguei", "desfazer", "desfaz", "excluir lancamento", "apagar"],
             ["listar_lixeira", "restaurar_da_lixeira", "desfazer_operacao", "excluir_lancamento"]),
         new(["transfer", "mover dinheiro", "passar dinheiro", "entre contas"],
-            ["criar_transferencia", "buscar_transferencias"]),
+            ["criar_transferencia", "editar_transferencia", "buscar_transferencias"]),
         new(["anexo", "comprovante", "nota fiscal", "recibo", "documento"],
             ["buscar_anexos", "gerenciar_anexos"], ComAnexo: true),
         new(["membro", "quem gastou", "por pessoa", "cada um", "marido", "esposa", "filho", "filha"],

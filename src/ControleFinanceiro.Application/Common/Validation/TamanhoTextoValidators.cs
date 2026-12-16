@@ -18,6 +18,16 @@ public class CriarTransferenciaValidator : DomainValidator<CriarTransferenciaReq
     }
 }
 
+public class EditarTransferenciaValidator : DomainValidator<ControleFinanceiro.Contracts.Financeiro.Movimentacoes.EditarTransferenciaRequest>
+{
+    public EditarTransferenciaValidator()
+    {
+        RuleFor(x => x.Observacao)
+            .MaximumLength(500)
+            .WithMessage("Observação deve ter no máximo 500 caracteres.");
+    }
+}
+
 public class PagarFaturaValidator : DomainValidator<PagarFaturaRequest>
 {
     public PagarFaturaValidator()

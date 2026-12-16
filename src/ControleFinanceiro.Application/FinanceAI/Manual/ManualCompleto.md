@@ -325,7 +325,8 @@ Transições:
 
 ### Transferências
 
-- Entre duas contas bancárias **diferentes** e **ativas**, valor > 0. Gera saída na origem e entrada no destino. Cancelar (`POST /transferencias/{id}/cancelar` ou `DELETE`) cancela as movimentações; transferência já cancelada não cancela de novo. MCP: `criar_transferencia`, `buscar_transferencias`.
+- Entre duas contas bancárias **diferentes** e **ativas**, valor > 0. Gera saída na origem e entrada no destino. Cancelar (`POST /transferencias/{id}/cancelar` ou `DELETE`) cancela as movimentações; transferência já cancelada não cancela de novo. MCP: `criar_transferencia`, `editar_transferencia`, `buscar_transferencias`.
+- **Edição** (`PUT /api/v1/movimentacoes/{id}/transferencia`, aceita o ID da saída ou da entrada; MCP `editar_transferencia`, que também aceita o ID da transferência): muda data, valor, conta de origem, conta de destino e observação/descrição; as duas movimentações e a transferência mudam juntas (o histórico fica na auditoria da transferência). Regras: só movimentação de **transferência** (movimentação de conta a pagar/receber, fatura ou compra no cartão → "Movimentações vinculadas a contas/faturas não podem ser editadas; use o estorno."); transferência **cancelada** não é editada; transferência **conciliada** com item de extrato não é editada (desfaça a conciliação antes); o mês da data **antiga** e o da data **nova** precisam estar abertos; origem ≠ destino, valor > 0, contas existentes na família; conta nova precisa estar ativa (a conta que já era da transferência pode continuar mesmo inativa). O detalhe `GET /movimentacoes/{id}` traz `transferenciaId` e `podeEditar` (true quando a edição é permitida).
 
 ### Reembolsos
 
@@ -464,6 +465,13 @@ Menu: **Geral** (Dashboard, Orçamento, Relatórios, Agenda, Pendências, Fecham
 
 Atalhos: `N` abre o lançamento rápido; `Ctrl/⌘+Enter` salva; `/` vai para a busca da lista; `Ctrl/⌘+K` vai para qualquer tela; `G` + `D`/`P`/`R`/`E`/`F` vai para Dashboard/Contas a pagar/Contas a receber/Movimentações/Faturas; na revisão de fatura `J`/`K` navegam, `X` marca e `Ctrl/⌘+Enter` confirma os itens prontos; `Esc` fecha; `?` mostra os atalhos.
 
+### Editar transferência (tela e MCP)
+
+1. Abra a movimentação (saída ou entrada) da transferência em Movimentações. O botão **Editar** aparece quando `podeEditar` = true.
+2. Altere data, valor, contas ou observação e salve (`PUT /api/v1/movimentacoes/{id}/transferencia`). As duas pernas mudam juntas.
+3. Pelo MCP: `editar_transferencia` com `id` e só os campos que mudam → resumo → "sim" → `confirmacao`.
+4. Bloqueada (movimentação de conta/fatura, cancelada, conciliada ou mês fechado)? Para contas use `estornar_lancamento`; para mês fechado, reabra o mês.
+
 ### Lançamento rápido (tela)
 
 1. Botão "Lançamento rápido" (ou `N`). Escolha o tipo: **pagar**, **receber** ou **transferência**.
@@ -522,7 +530,7 @@ Base `/api/v1`. Autenticação por JWT (tela) ou API key (`X-Api-Key` / `Authori
 | Importação de fatura | `POST faturas/importacoes`, `GET faturas/importacoes/{id}`, `POST …/{id}/retomar`, `POST …/{id}/cancelar` |
 | Revisão de fatura | `GET faturas/{faturaId}/conciliacoes`, `GET …/{id}`, `POST …/{id}/itens/{itemId}/vincular`, `/criar`, `/ignorar`, `/previa-reembolso`, `PUT …/{id}/itens/{itemId}/rascunho`, `POST …/{id}/itens/lote`, `PUT …/{id}/rascunhos`, `POST …/{id}/aceitar-leitura-parcial`, `POST …/{id}/sugerir` |
 | Conciliação bancária | `POST conciliacoes`, `GET conciliacoes`, `GET conciliacoes/paginado`, `GET conciliacoes/{id}`, `POST|PATCH …/itens/{itemId}/conciliar`, `POST …/itens/{itemId}/criar-lancamento`, `POST|PATCH …/itens/{itemId}/ignorar` |
-| Movimentações (extrato) | `GET movimentacoes`, `GET movimentacoes/{id}` |
+| Movimentações (extrato) | `GET movimentacoes`, `GET movimentacoes/{id}`, `PUT movimentacoes/{id}/transferencia` (editar transferência) |
 | Transferências | `GET transferencias`, `GET transferencias/{id}`, `POST transferencias`, `POST transferencias/{id}/cancelar` (ou `DELETE`) |
 | Pessoas | `GET pessoas`, `GET pessoas/{id}`, `POST pessoas`, `PUT pessoas/{id}`, `DELETE pessoas/{id}`, `PATCH {id}/ativar`, `PATCH {id}/inativar`, `GET {id}/resumo-financeiro`, `POST pessoas/avulsas`, `POST {id}/promover`, `POST {id}/mesclar`, `GET pessoas/sugestoes-promocao`, `POST {id}/sugestao-promocao/dispensar`, `GET pessoas/candidatas-arquivamento`, `POST pessoas/lote` |
 | Categorias | `GET contas-gerenciais`, `GET {id}`, `POST`, `PUT {id}`, `POST contas-gerenciais/seed-plano-inicial`, `DELETE {id}`, `POST contas-gerenciais/lote` |
@@ -572,7 +580,7 @@ Gerado automaticamente das ferramentas registradas: para cada uma, o resumo, a t
 
 <!-- INICIO_CATALOGO_GERADO (não edite à mão: CF_UPDATE_MANUAL=1 regrava) -->
 
-Total: 80 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
+Total: 81 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
 
 ### Começo e referência
 
@@ -1895,6 +1903,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - `criar_recebimento` [escrita] [lote] — Registra uma receita (conta a receber): salário, venda, aluguel recebido, reembolso, já recebida ou a receber.
 - `criar_transferencia` [escrita] — Transfere dinheiro entre duas contas bancárias da família (não é despesa nem receita).
 - `duplicar_lancamento` [escrita] — Cria uma cópia de um lançamento existente (como o botão Duplicar da tela).
+- `editar_transferencia` [escrita] — Edita uma transferência entre contas (data, valor, contas e observação), nas duas movimentações juntas.
 - `estornar_lancamento` [escrita] — Estorna a baixa de uma conta paga/recebida: a conta volta a ficar em aberto.
 - `excluir_lancamento` [escrita] [lote] — Exclui um lançamento para a lixeira (30 dias) ou remove uma compra da fatura aberta.
 - `liquidar_lancamento` [escrita] [lote] — Dá baixa (pagamento/recebimento) numa conta já lançada, total, parcial ou dividida em meios.
@@ -2618,6 +2627,60 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ##### Sequência de chamadas
 
 `buscar_contas_a_pagar` → `duplicar_lancamento` → "sim" → `confirmacao`.
+
+#### `editar_transferencia` [escrita]
+
+Edita uma transferência entre contas (data, valor, contas e observação), nas duas movimentações juntas.
+
+##### Para que serve
+
+Corrige uma transferência entre contas já registrada: data, valor, conta de origem, conta de destino e observação. A saída e a entrada mudam juntas.
+
+##### Quando usar e quando não usar
+
+Use só para transferências. Movimentação de conta a pagar/receber, fatura ou compra no cartão não é editada aqui (→ `estornar_lancamento` e lançar de novo; conta em aberto → `alterar_lancamento`).
+
+##### Campos (gerado do schema)
+
+Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omitido: vale o padrão indicado; sem padrão indicado, o campo não é aplicado — nas operações guiadas, o que for necessário e não puder ser inferido do cadastro/histórico volta como pergunta em status "incompleto". Campo fora desta lista é recusado.
+
+| Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
+|---|---|---|---|---|---|
+| `id` | string | sim | — | — | ID da transferência ou de uma das suas movimentações (saída ou entrada). |
+| `contaOrigem` | string | não | — | — | Nova conta bancária de onde o dinheiro sai. Aceita o nome (como o usuário falou) ou o ID. |
+| `contaDestino` | string | não | — | — | Nova conta bancária que recebe o dinheiro. Aceita o nome (como o usuário falou) ou o ID. |
+| `valor` | number | não | — | — | Novo valor em reais (maior que zero). |
+| `data` | string | não | — | — | Nova data da transferência. Formato AAAA-MM-DD (também aceita dd/MM/aaaa, 'hoje', 'ontem'). |
+| `observacao` | string | não | — | — | Nova observação/descrição. Envie "-" para limpar. |
+| `confirmacao` | string | não | — | — | Código devolvido em "aguardando_confirmacao". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo. |
+
+##### Regras de negócio
+
+- `id` é obrigatório: ID da transferência ou de qualquer uma das duas movimentações (saída ou entrada). Envie só os campos que mudam.
+- Bloqueios: movimentação que não é transferência ("Movimentações vinculadas a contas/faturas não podem ser editadas; use o estorno."), transferência cancelada, transferência conciliada com extrato, e mês fechado (o da data antiga e o da data nova precisam estar abertos).
+- Origem ≠ destino, valor > 0; conta nova precisa estar ativa.
+- O histórico fica na auditoria da transferência. Consulta: `buscar_transferencias`.
+
+##### Receitas
+
+###### Corrigir o valor
+```json
+{ "id": "3f1c2b8e-5a4d-4c7b-9e21-0a6b7c8d9e10", "valor": 550.00 }
+```
+
+###### Trocar a conta de destino e a data
+```json
+{ "id": "3f1c2b8e-5a4d-4c7b-9e21-0a6b7c8d9e10", "contaDestino": "Poupança", "data": "2026-12-05", "observacao": "Reserva" }
+```
+
+##### Erros comuns
+
+- Tentar editar a baixa de uma conta → use `estornar_lancamento`.
+- Mês fechado → reabra o fechamento (administrador) antes.
+
+##### Sequência de chamadas
+
+`buscar_transferencias` → `editar_transferencia` → resumo → "sim" → `confirmacao`.
 
 #### `estornar_lancamento` [escrita]
 
@@ -4603,6 +4666,8 @@ HTTP: 401 sem credencial (ou dono da API key fora da família), 403 sem permiss�
 | Escrita em mês fechado recusada | conta vence num mês fechado | reabrir o mês (admin, com justificativa) |
 | "Recorrência encerrada não pode ser pausada/retomada." | regra encerrada | criar nova regra |
 | "Conta de origem e destino não podem ser iguais." / conta inativa | transferência inválida | escolher contas diferentes e ativas |
+| "Movimentações vinculadas a contas/faturas não podem ser editadas; use o estorno." | editar movimentação que não é transferência | `estornar_lancamento` e lançar de novo |
+| "Transferência conciliada com o extrato bancário não pode ser editada…" / "Transferência cancelada não pode ser editada." | editar transferência conciliada ou cancelada | desfazer a conciliação / criar nova transferência |
 | Código de confirmação não confere / expirado | argumentos mudaram, passou de 15 min ou mesmo turno | refazer a primeira chamada e pedir novo "sim" |
 | Desfazer recusado | passou de 60 s ou algo mudou depois | usar a ação inversa |
 | 409 Conflict | registro alterado por outra pessoa/job (token de concorrência) | recarregar e repetir |

@@ -1,5 +1,7 @@
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
+using ControleFinanceiro.Application.Financeiro.Fechamentos;
+using ControleFinanceiro.Contracts.Financeiro.Movimentacoes;
 using ControleFinanceiro.Contracts.Financeiro.Transferencias;
 using ControleFinanceiro.Domain.Financeiro;
 using Microsoft.EntityFrameworkCore;
@@ -13,23 +15,7 @@ public sealed class TransferenciaAppService(IAppDbContext dbContext)
         CancellationToken cancellationToken)
     {
         // R2-BE-42: conta inativa não recebe nem origina transferência nova.
-        var contas = await dbContext.ContasBancarias.AsNoTracking()
-            .Where(x => x.Id == request.ContaBancariaOrigemId || x.Id == request.ContaBancariaDestinoId)
-            .Select(x => new { x.Id, x.Ativo })
-            .ToListAsync(cancellationToken);
-
-        var origem = contas.FirstOrDefault(x => x.Id == request.ContaBancariaOrigemId)
-            ?? throw ValidationExceptionFactory.Create("ContaBancariaOrigemId", "Conta bancária de origem não encontrada.");
-        var destino = contas.FirstOrDefault(x => x.Id == request.ContaBancariaDestinoId)
-            ?? throw ValidationExceptionFactory.Create("ContaBancariaDestinoId", "Conta bancária de destino não encontrada.");
-
-        if (!origem.Ativo)
-            throw ValidationExceptionFactory.Create("ContaBancariaOrigemId", "Conta bancária de origem está inativa.");
-        if (!destino.Ativo)
-            throw ValidationExceptionFactory.Create("ContaBancariaDestinoId", "Conta bancária de destino está inativa.");
-
-        if (request.ContaBancariaOrigemId == request.ContaBancariaDestinoId)
-            throw ValidationExceptionFactory.Create("ContaBancariaDestinoId", "Conta de origem e destino não podem ser iguais.");
+        await ValidarContasAsync(request.ContaBancariaOrigemId, request.ContaBancariaDestinoId, [], cancellationToken);
 
         var transferencia = Transferencia.Criar(
             request.ContaBancariaOrigemId,
@@ -64,6 +50,108 @@ public sealed class TransferenciaAppService(IAppDbContext dbContext)
 
         return await ProjetarAsync(transferencia.Id, cancellationToken)
             ?? throw new InvalidOperationException("Falha ao carregar transferência criada.");
+    }
+
+    /// <summary>
+    /// Edita a transferência a que pertence a movimentação <paramref name="movimentacaoId"/> (saída ou entrada):
+    /// data, valor, contas e observação, nas duas pernas e na transferência. Retorna null se a movimentação não existe.
+    /// </summary>
+    public async Task<Guid?> EditarPorMovimentacaoAsync(
+        Guid movimentacaoId,
+        EditarTransferenciaRequest request,
+        CancellationToken cancellationToken)
+    {
+        var movimentacao = await dbContext.MovimentacoesFinanceiras.AsNoTracking()
+            .Where(x => x.Id == movimentacaoId)
+            .Select(x => new { x.TransferenciaId })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (movimentacao is null)
+            return null;
+
+        if (movimentacao.TransferenciaId is null)
+            throw new InvalidOperationException(EdicaoTransferenciaRegras.MensagemNaoTransferencia);
+
+        await EditarAsync(movimentacao.TransferenciaId.Value, request, cancellationToken);
+        return movimentacao.TransferenciaId;
+    }
+
+    /// <summary>Edita a transferência (as duas movimentações juntas). Mesmas validações da criação.</summary>
+    public async Task<TransferenciaResumoResponse> EditarAsync(
+        Guid transferenciaId,
+        EditarTransferenciaRequest request,
+        CancellationToken cancellationToken)
+    {
+        var motivo = await EdicaoTransferenciaRegras.MotivoBloqueioAsync(dbContext, transferenciaId, cancellationToken);
+        if (motivo is not null)
+            throw new InvalidOperationException(motivo);
+
+        var transferencia = await dbContext.Transferencias.SingleAsync(x => x.Id == transferenciaId, cancellationToken);
+
+        if (request.Valor <= 0)
+            throw ValidationExceptionFactory.Create("Valor", "Valor da transferência deve ser maior que zero.");
+
+        // Conta que já era da transferência pode continuar nela mesmo inativa; conta nova precisa estar ativa.
+        await ValidarContasAsync(
+            request.ContaBancariaOrigemId,
+            request.ContaBancariaDestinoId,
+            [transferencia.ContaBancariaOrigemId, transferencia.ContaBancariaDestinoId],
+            cancellationToken);
+
+        await CompetenciaFechadaGuarda.GarantirAbertasAsync(
+            dbContext, [transferencia.DataTransferencia, request.Data], cancellationToken);
+
+        var pernas = await dbContext.MovimentacoesFinanceiras
+            .Where(x => x.TransferenciaId == transferenciaId)
+            .ToListAsync(cancellationToken);
+
+        transferencia.Atualizar(
+            request.ContaBancariaOrigemId,
+            request.ContaBancariaDestinoId,
+            request.Valor,
+            request.Data,
+            request.Observacao);
+
+        var observacao = string.IsNullOrWhiteSpace(request.Observacao)
+            ? "Transferência entre contas"
+            : request.Observacao.Trim();
+
+        foreach (var perna in pernas)
+        {
+            var conta = perna.Tipo == TipoMovimentacao.Saida
+                ? request.ContaBancariaOrigemId
+                : request.ContaBancariaDestinoId;
+            perna.AtualizarTransferencia(conta, request.Data, request.Valor, observacao);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return await ProjetarAsync(transferenciaId, cancellationToken)
+            ?? throw new InvalidOperationException("Falha ao carregar transferência editada.");
+    }
+
+    private async Task ValidarContasAsync(
+        Guid origemId,
+        Guid destinoId,
+        IReadOnlyCollection<Guid> inativasPermitidas,
+        CancellationToken cancellationToken)
+    {
+        var contas = await dbContext.ContasBancarias.AsNoTracking()
+            .Where(x => x.Id == origemId || x.Id == destinoId)
+            .Select(x => new { x.Id, x.Ativo })
+            .ToListAsync(cancellationToken);
+
+        var origem = contas.FirstOrDefault(x => x.Id == origemId)
+            ?? throw ValidationExceptionFactory.Create("ContaBancariaOrigemId", "Conta bancária de origem não encontrada.");
+        var destino = contas.FirstOrDefault(x => x.Id == destinoId)
+            ?? throw ValidationExceptionFactory.Create("ContaBancariaDestinoId", "Conta bancária de destino não encontrada.");
+
+        if (!origem.Ativo && !inativasPermitidas.Contains(origem.Id))
+            throw ValidationExceptionFactory.Create("ContaBancariaOrigemId", "Conta bancária de origem está inativa.");
+        if (!destino.Ativo && !inativasPermitidas.Contains(destino.Id))
+            throw ValidationExceptionFactory.Create("ContaBancariaDestinoId", "Conta bancária de destino está inativa.");
+
+        if (origemId == destinoId)
+            throw ValidationExceptionFactory.Create("ContaBancariaDestinoId", "Conta de origem e destino não podem ser iguais.");
     }
 
     public async Task<TransferenciaListResponse> ListarAsync(

@@ -182,6 +182,25 @@ public sealed class MovimentacaoFinanceira : TenantEntity
         Observacao = string.IsNullOrWhiteSpace(observacao) ? null : observacao.Trim();
     }
 
+    /// <summary>Edição de uma perna de transferência entre contas (saída ou entrada).</summary>
+    public void AtualizarTransferencia(
+        Guid contaBancariaId,
+        DateOnly dataMovimentacao,
+        decimal valor,
+        string? observacao)
+    {
+        if (TransferenciaId is null)
+            throw new InvalidOperationException("Apenas movimentacoes de transferencia podem ser atualizadas por este metodo.");
+
+        if (valor <= 0)
+            throw new ArgumentException("Valor da movimentacao deve ser maior que zero.", nameof(valor));
+
+        ContaBancariaId = contaBancariaId;
+        DataMovimentacao = dataMovimentacao;
+        Valor = decimal.Round(valor, 2, MidpointRounding.AwayFromZero);
+        Observacao = string.IsNullOrWhiteSpace(observacao) ? null : observacao.Trim();
+    }
+
     public void Cancelar(Guid statusMovimentacaoId)
     {
         StatusMovimentacaoId = statusMovimentacaoId;

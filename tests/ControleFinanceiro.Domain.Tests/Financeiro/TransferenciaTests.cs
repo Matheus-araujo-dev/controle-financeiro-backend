@@ -104,4 +104,24 @@ public class TransferenciaTests
         mov.TransferenciaId.Should().Be(transferenciaId);
         mov.Valor.Should().Be(200m);
     }
+
+    [Fact]
+    public void Atualizar_DeveTrocarDadosEValidar()
+    {
+        var t = Transferencia.Criar(Origem, Destino, 100m, new DateOnly(2026, 1, 1), "a");
+        var nova = Guid.NewGuid();
+
+        t.Atualizar(nova, Origem, 10.005m, new DateOnly(2026, 2, 2), "  ");
+
+        t.ContaBancariaOrigemId.Should().Be(nova);
+        t.ContaBancariaDestinoId.Should().Be(Origem);
+        t.Valor.Should().Be(10.01m);
+        t.DataTransferencia.Should().Be(new DateOnly(2026, 2, 2));
+        t.Descricao.Should().BeNull();
+
+        FluentActions.Invoking(() => t.Atualizar(Origem, Origem, 1m, default, null)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => t.Atualizar(Origem, Destino, 0m, default, null)).Should().Throw<ArgumentException>();
+        t.Cancelar();
+        FluentActions.Invoking(() => t.Atualizar(Origem, Destino, 1m, default, null)).Should().Throw<InvalidOperationException>();
+    }
 }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Dashboard;
 using ControleFinanceiro.SharedKernel.Abstractions;
 
@@ -20,8 +21,16 @@ public sealed class DashboardComparativoMensalService(IAppDbContext dbContext, I
         DashboardComparativoMensalQueryRequest query,
         CancellationToken cancellationToken)
     {
-        var meses = Math.Clamp(query.Meses, 2, 12);
-        var hoje = DataReferencia.Hoje(clock);
+        // CC-10: mesma validação para API e MCP (o validador da API repete a regra): nada de corte silencioso.
+        if (query.Meses is < DashboardComparativoMensalQueryValidator.MinimoMeses
+            or > DashboardComparativoMensalQueryValidator.MaximoMeses)
+            throw ValidationExceptionFactory.Create("Meses",
+                $"Meses deve ficar entre {DashboardComparativoMensalQueryValidator.MinimoMeses} e {DashboardComparativoMensalQueryValidator.MaximoMeses}.");
+        var meses = query.Meses;
+        // Último mês do comparativo: o mês de referência da tela (padrão: mês atual).
+        var hoje = string.IsNullOrWhiteSpace(query.MesReferencia)
+            ? DataReferencia.Hoje(clock)
+            : DashboardHelpers.ParseMesReferencia(query.MesReferencia);
         var inicioRange = new DateOnly(hoje.Year, hoje.Month, 1).AddMonths(-(meses - 1));
         var fimRange = new DateOnly(hoje.Year, hoje.Month, DateTime.DaysInMonth(hoje.Year, hoje.Month));
 

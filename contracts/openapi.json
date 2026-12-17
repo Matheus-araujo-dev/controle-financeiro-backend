@@ -11413,14 +11413,20 @@
             "name": "Origem",
             "in": "query",
             "schema": {
-              "$ref": "#/components/schemas/DashboardCentralPrevisaoOrigem"
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/DashboardCentralPrevisaoOrigem"
+              }
             }
           },
           {
             "name": "Status",
             "in": "query",
             "schema": {
-              "$ref": "#/components/schemas/DashboardCentralPrevisaoStatus"
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/DashboardCentralPrevisaoStatus"
+              }
             }
           }
         ],
@@ -11540,14 +11546,20 @@
             "name": "Origem",
             "in": "query",
             "schema": {
-              "$ref": "#/components/schemas/DashboardCentralPrevisaoOrigem"
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/DashboardCentralPrevisaoOrigem"
+              }
             }
           },
           {
             "name": "Status",
             "in": "query",
             "schema": {
-              "$ref": "#/components/schemas/DashboardCentralPrevisaoStatus"
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/DashboardCentralPrevisaoStatus"
+              }
             }
           }
         ],
@@ -11639,6 +11651,13 @@
               "type": "integer",
               "format": "int32"
             }
+          },
+          {
+            "name": "MesReferencia",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11658,6 +11677,26 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DashboardComparativoMensalResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
                 }
               }
             }
@@ -22424,6 +22463,306 @@
         ]
       }
     },
+    "/api/v1/relatorios/dre": {
+      "get": {
+        "tags": [
+          "Relatorios"
+        ],
+        "parameters": [
+          {
+            "name": "MesReferencia",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResponsavelId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelatorioDreResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelatorioDreResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelatorioDreResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/relatorios/alertas-inteligentes": {
+      "get": {
+        "tags": [
+          "Relatorios"
+        ],
+        "parameters": [
+          {
+            "name": "MesReferencia",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelatorioAlertasInteligentesResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelatorioAlertasInteligentesResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelatorioAlertasInteligentesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/relatorios/inadimplencia": {
+      "get": {
+        "tags": [
+          "Relatorios"
+        ],
+        "parameters": [
+          {
+            "name": "MesReferencia",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Tipo",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "Search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ResponsavelId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelatorioInadimplenciaResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelatorioInadimplenciaResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelatorioInadimplenciaResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
     "/api/v1/security/me": {
       "get": {
         "tags": [
@@ -27930,10 +28269,18 @@
             "nullable": true
           },
           "origem": {
-            "$ref": "#/components/schemas/DashboardCentralPrevisaoOrigem"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCentralPrevisaoOrigem"
+            },
+            "nullable": true
           },
           "status": {
-            "$ref": "#/components/schemas/DashboardCentralPrevisaoStatus"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCentralPrevisaoStatus"
+            },
+            "nullable": true
           },
           "itens": {
             "type": "array",
@@ -27994,10 +28341,18 @@
             "format": "int32"
           },
           "origem": {
-            "$ref": "#/components/schemas/DashboardCentralPrevisaoOrigem"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCentralPrevisaoOrigem"
+            },
+            "nullable": true
           },
           "status": {
-            "$ref": "#/components/schemas/DashboardCentralPrevisaoStatus"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCentralPrevisaoStatus"
+            },
+            "nullable": true
           },
           "itens": {
             "type": "array",
@@ -33235,6 +33590,226 @@
           },
           "auth": {
             "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RelatorioAlertaInteligenteResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "nullable": true
+          },
+          "severidade": {
+            "type": "string",
+            "nullable": true
+          },
+          "titulo": {
+            "type": "string",
+            "nullable": true
+          },
+          "descricao": {
+            "type": "string",
+            "nullable": true
+          },
+          "icone": {
+            "type": "string",
+            "nullable": true
+          },
+          "valor": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "quantidade": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RelatorioAlertasInteligentesResponse": {
+        "type": "object",
+        "properties": {
+          "mesReferencia": {
+            "type": "string",
+            "nullable": true
+          },
+          "itens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RelatorioAlertaInteligenteResponse"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RelatorioDreLinhaResponse": {
+        "type": "object",
+        "properties": {
+          "contaGerencialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "codigo": {
+            "type": "string",
+            "nullable": true
+          },
+          "descricao": {
+            "type": "string",
+            "nullable": true
+          },
+          "valor": {
+            "type": "number",
+            "format": "double"
+          },
+          "percentual": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RelatorioDreResponse": {
+        "type": "object",
+        "properties": {
+          "mesReferencia": {
+            "type": "string",
+            "nullable": true
+          },
+          "baseData": {
+            "type": "string",
+            "nullable": true
+          },
+          "receitas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RelatorioDreLinhaResponse"
+            },
+            "nullable": true
+          },
+          "totalReceitas": {
+            "type": "number",
+            "format": "double"
+          },
+          "despesas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RelatorioDreLinhaResponse"
+            },
+            "nullable": true
+          },
+          "totalDespesas": {
+            "type": "number",
+            "format": "double"
+          },
+          "resultado": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RelatorioInadimplenciaFaixaResponse": {
+        "type": "object",
+        "properties": {
+          "faixa": {
+            "type": "string",
+            "nullable": true
+          },
+          "quantidade": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "valor": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RelatorioInadimplenciaItemResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tipo": {
+            "type": "string",
+            "nullable": true
+          },
+          "descricao": {
+            "type": "string",
+            "nullable": true
+          },
+          "pessoa": {
+            "type": "string",
+            "nullable": true
+          },
+          "dataVencimento": {
+            "type": "string",
+            "format": "date"
+          },
+          "valor": {
+            "type": "number",
+            "format": "double"
+          },
+          "statusNome": {
+            "type": "string",
+            "nullable": true
+          },
+          "diasAtraso": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "faixa": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "RelatorioInadimplenciaResponse": {
+        "type": "object",
+        "properties": {
+          "mesReferencia": {
+            "type": "string",
+            "nullable": true
+          },
+          "dataReferencia": {
+            "type": "string",
+            "format": "date"
+          },
+          "quantidade": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "valorTotal": {
+            "type": "number",
+            "format": "double"
+          },
+          "maiorAtrasoDias": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "faixas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RelatorioInadimplenciaFaixaResponse"
+            },
+            "nullable": true
+          },
+          "itens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RelatorioInadimplenciaItemResponse"
+            },
             "nullable": true
           }
         },

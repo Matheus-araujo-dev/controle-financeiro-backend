@@ -101,6 +101,18 @@ public sealed class ItemConciliacao : TenantEntity
         StatusItem = StatusItemConciliacao.Conciliado;
     }
 
+    /// <summary>
+    /// Desfaz a conciliação ou o "ignorar" de um item de extrato bancário: volta a Pendente e solta a
+    /// movimentação vinculada (a movimentação e eventuais lançamentos criados continuam existindo).
+    /// </summary>
+    public void Desfazer()
+    {
+        if (ContaPagarVinculadaId.HasValue) throw new InvalidOperationException("Item de fatura não pode ser desfeito por aqui.");
+        if (StatusItem == StatusItemConciliacao.Pendente) throw new InvalidOperationException("O item já está pendente.");
+        MovimentacaoVinculadaId = null;
+        StatusItem = StatusItemConciliacao.Pendente;
+    }
+
     /// <summary>Ignora um item pendente; ignorar de novo não muda nada.</summary>
     public void Ignorar()
     {

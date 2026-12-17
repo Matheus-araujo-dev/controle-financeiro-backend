@@ -98,18 +98,10 @@ public sealed class GerenciarContaBancariaTool(ContaBancariaAppService contas, I
         if (atual is null)
             return RespostaFerramenta.NaoEncontrado("contaBancariaId", "Conta bancária não encontrada.");
 
-        // O saldo inicial reescreve o saldo de todo o histórico da conta: só o Administrador
-        // altera (SEG-13). Membro atualiza os demais dados.
+        // Mesma regra da tela e da API: quem edita a conta (Administrador ou Membro) pode alterar
+        // o saldo inicial e a data dele.
         var saldoInicial = args.Decimal("saldoInicial") ?? atual.SaldoInicial;
         var dataSaldoInicial = args.Data("dataSaldoInicial") ?? atual.DataSaldoInicial;
-        if (context.Papel != PapelFamilia.Administrador
-            && (saldoInicial != atual.SaldoInicial || dataSaldoInicial != atual.DataSaldoInicial))
-        {
-            return ErroFerramenta.Criar(
-                CodigoErroFerramenta.Permissao,
-                "Apenas administradores da família podem alterar o saldo inicial de uma conta bancária.",
-                "saldoInicial");
-        }
 
         var responsavel = await LerResponsavelAsync(args, ct);
         if (responsavel?.Erro is { } erroResp)

@@ -18,6 +18,25 @@ public sealed class CodigoPagamentoExtracaoService(IClock clock)
     public const int MaximoTextosInformados = 20;
     public const int MaximoPaginas = 30;
 
+    public const long MaximoBytesPdf = 10 * 1024 * 1024;
+
+    /// <summary>
+    /// Regras de entrada da extração, iguais para a tela (API) e o MCP: um PDF (até 10 MB) e/ou textos
+    /// lidos do arquivo (QR Codes decodificados). Devolve a mensagem de erro, ou null se válido.
+    /// </summary>
+    public static string? ValidarEntrada(string? nomeArquivo, string? contentType, long? tamanho, IReadOnlyCollection<string>? textos)
+    {
+        var temTexto = textos is not null && textos.Any(t => !string.IsNullOrWhiteSpace(t));
+        if (nomeArquivo is null && !temTexto)
+            return "Envie um PDF ou os códigos lidos do arquivo.";
+        if (nomeArquivo is null) return null;
+        if (tamanho > MaximoBytesPdf)
+            return "O PDF deve ter no máximo 10 MB.";
+        var ehPdf = string.Equals(contentType, "application/pdf", StringComparison.OrdinalIgnoreCase)
+            || nomeArquivo.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+        return ehPdf ? null : "Envie um arquivo PDF. Imagens são lidas no navegador.";
+    }
+
     public CodigoPagamentoAnaliseResponse Analisar(AnalisarCodigoPagamentoRequest request) =>
         CodigoPagamentoContaHelper.Analisar(request.Codigo, DataReferencia.Hoje(clock));
 

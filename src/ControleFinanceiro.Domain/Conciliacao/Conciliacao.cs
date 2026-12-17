@@ -129,6 +129,15 @@ public sealed class Conciliacao : TenantEntity
         AtualizarProgresso();
     }
 
+    public void DesfazerItem(Guid itemId)
+    {
+        var item = _itens.SingleOrDefault(i => i.Id == itemId)
+            ?? throw new InvalidOperationException("Item nao encontrado.");
+        if (FaturaId.HasValue) throw new InvalidOperationException("Esta ação vale só para conciliação de extrato bancário.");
+        item.Desfazer();
+        AtualizarProgresso();
+    }
+
     public void IgnorarItem(Guid itemId)
     {
         var item = _itens.SingleOrDefault(i => i.Id == itemId)

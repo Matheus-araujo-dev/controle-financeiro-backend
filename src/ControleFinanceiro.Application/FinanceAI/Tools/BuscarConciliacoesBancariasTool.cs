@@ -1,18 +1,23 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ControleFinanceiro.Application.Conciliacao;
+using ControleFinanceiro.Contracts.Conciliacao;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 public sealed class BuscarConciliacoesBancariasTool(ConciliacaoAppService conciliacao) : IFinanceTool
 {
     public string Name => "buscar_conciliacoes_bancarias";
-    public string Description => "Consulta conciliações bancárias. Sem parâmetros retorna lista das recentes; com conciliacaoId retorna detalhe com itens e sugestões de match.";
+    public string Description => "Consulta conciliações bancárias como a tela: sem conciliacaoId retorna a lista paginada (mais recentes primeiro), com busca pelo nome do arquivo e filtro por conta; com conciliacaoId retorna o detalhe com itens e sugestões de match.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
-            "conciliacaoId": { "type": "string", "description": "ID da conciliação (GUID). Se informado, retorna detalhe com itens." }
+            "conciliacaoId": { "type": "string", "description": "ID da conciliação (GUID). Se informado, retorna detalhe com itens." },
+            "busca": { "type": "string", "description": "Lista: trecho do nome do arquivo (sem diferenciar maiúsculas)." },
+            "contaBancariaId": { "type": "string", "description": "Lista: só conciliações desta conta bancária (GUID)." },
+            "pagina": { "type": "integer", "description": "Lista: página (padrão 1)." },
+            "tamanhoPagina": { "type": "integer", "description": "Lista: itens por página (padrão 20, como a tela)." }
           },
           "required": []
         }
@@ -57,16 +62,28 @@ public sealed class BuscarConciliacoesBancariasTool(ConciliacaoAppService concil
             });
         }
 
-        var lista = await conciliacao.ListarAsync(cancellationToken);
+        Guid? contaId = Guid.TryParse(input?["contaBancariaId"]?.GetValue<string>(), out var cid) ? cid : null;
+        var query = new ConciliacaoListQueryRequest
+        {
+            Busca = input?["busca"]?.GetValue<string>(),
+            ContaBancariaId = contaId,
+            Page = Inteiro(input?["pagina"]) ?? 1,
+            PageSize = Inteiro(input?["tamanhoPagina"]) ?? 20
+        };
+        var pagina = await conciliacao.ListarPaginadoAsync(query, cancellationToken);
 
-        if (lista.Count == 0)
+        if (pagina.TotalItems == 0)
             return JsonSerializer.Serialize(new { total = 0, mensagem = "Nenhuma conciliação bancária encontrada." });
 
         return JsonSerializer.Serialize(new
         {
-            total = lista.Count,
-            conciliacoes = lista.Select(c => new
+            total = pagina.TotalItems,
+            pagina = pagina.Page,
+            tamanhoPagina = pagina.PageSize,
+            totalPaginas = pagina.TotalPages,
+            conciliacoes = pagina.Items.Select(c => new
             {
+                contaBancariaNome = c.ContaBancariaNome,
                 id = c.Id,
                 arquivo = c.NomeArquivo,
                 formato = c.Formato,
@@ -78,5 +95,8 @@ public sealed class BuscarConciliacoesBancariasTool(ConciliacaoAppService concil
                 criadoEm = c.CriadoEmUtc.ToString("yyyy-MM-dd HH:mm")
             })
         });
-    }
+        }
+
+    private static int? Inteiro(JsonNode? no) =>
+        no is JsonValue v && (v.TryGetValue<int>(out var i) || (v.TryGetValue<string>(out var t) && int.TryParse(t, out i))) ? i : null;
 }

@@ -443,6 +443,8 @@ Regra única, usada por todas as consultas de resultado do mês: tela/widget **R
 - `GET /dashboard/fluxo-caixa` (saúde de caixa: primeiro saldo negativo, menor saldo, saldo final; `visao=Caixa` por vencimento ou `Economica` por emissão; `contaBancariaIds`), `/dashboard/comparativo-mensal`, `/dashboard/contas-gerenciais/resumo|serie|lancamentos` (filtros `tipo` e `responsavelId`; data de **emissão**), `/dashboard/responsaveis/resumo` (por pessoa, com cotas; emissão), `/dashboard/central-previsao/resumo|itens` (aba Previsões: `origem` e `status` aceitam **vários valores** repetindo o parâmetro, ex. `origem=Recorrencia&origem=Parcela`; valor desconhecido devolve 400; `data` filtra um dia nos itens).
 - **Paridade MCP**: `buscar_dashboard` chama os mesmos serviços de cada endpoint acima com os mesmos filtros (`competencia`, `dataInicial`, `dias`, `contaBancariaIds`, `visao`, `tipo`, `responsavelId`, `origem[]`, `status[]`, `data`, `meses`). `projetar_fluxo_caixa` = `/dashboard/fluxo-caixa?dataInicial=hoje&dias=N`. `buscar_agenda` (agenda/pendências) usa a mesma lista de pendências dos blocos Agenda e Pendências do dashboard. `buscar_metas_orcamento` = `GET /orcamentos`; `buscar_planos` = `GET /planos` (padrão `cancelado=false`, concluídos aparecem, como o card do dashboard); `buscar_investimentos` = `GET /investimentos` (busca, tipo, encerrado, conta vinculada); `buscar_saldo_atual` = saldo da tela Contas bancárias; `listar_cartoes` = `GET /cartoes`.
 - `GET /dashboard/anomalias?mesReferencia=aaaa-MM`: regras determinísticas sem IA — duplicidade provável; aumento recorrente (≥ 20% e R$ 10 acima da mediana de 3 meses); valor incomum não recorrente (≥ 50% e R$ 50); revisar recorrência (4 meses seguidos). Limite de 5.000 contas (`completo=false` acima).
+- **Relatórios calculados no backend** (a tela e o MCP consomem o mesmo cálculo): `GET /api/v1/relatorios/dre?mesReferencia&responsavelId` (DRE doméstica: receitas e despesas por conta gerencial, totais e resultado; base = contas-gerenciais/resumo, data de **emissão**), `GET /relatorios/alertas-inteligentes?mesReferencia` (contas vencidas, saldo negativo, risco no fluxo, variação de despesas/receitas acima de 20% contra o mês anterior, comprometimento das recorrências a pagar) e `GET /relatorios/inadimplencia?mesReferencia&tipo=pagar&tipo=receber&search&responsavelId` (aging: dias de atraso até hoje e faixas Até 7, 8 a 15, 16 a 30, Acima de 30 dias; vencidas até o fim do mês). MCP: `buscar_dashboard` com `consulta` `dre`, `alertas_inteligentes` e `inadimplencia`.
+- `GET /dashboard/comparativo-mensal?meses=2..12&mesReferencia=aaaa-MM`: meses fora de 2..12 ou mês inválido devolvem 400 (API e MCP), sem corte silencioso; `mesReferencia` é o último mês (padrão: atual).
 - Relatórios e arquivos pelo agente/MCP: `gerar_relatorio`, `gerar_excel`, `gerar_pdf`, `gerar_grafico`, `gerar_apresentacao` (arquivos voltam como `resource_link` e expiram em 7 dias).
 
 ### Planos, investimentos, compras planejadas, simulador
@@ -1092,6 +1094,9 @@ Consulta os blocos do Dashboard e das abas de Relatórios pela `consulta` escolh
 | `central_previsao_resumo` / `central_previsao_itens` | Aba Previsões | `/dashboard/central-previsao/resumo` e `/itens` |
 | `comparativo_mensal` | Aba Comparativo mensal | `/dashboard/comparativo-mensal` |
 | `resultado_mes` / `resultado_mes_composicao` | Widget Receitas vs Despesas e seu detalhamento | `/dashboard/resultado-mes` e `/composicao` |
+| `dre` | Aba DRE doméstica | `/relatorios/dre` |
+| `alertas_inteligentes` | Aba Alertas inteligentes | `/relatorios/alertas-inteligentes` |
+| `inadimplencia` | Aba Inadimplência (aging por faixa de atraso) | `/relatorios/inadimplencia` |
 
 ##### Regra do resultado do mês
 
@@ -1102,7 +1107,7 @@ Consulta os blocos do Dashboard e das abas de Relatórios pela `consulta` escolh
 ##### Qual data cada consulta usa
 
 - `resultado_mes`, `comparativo_mensal`: data de **vencimento**.
-- `contas_gerenciais_*` (Despesas por categoria, aba Contas gerenciais) e `responsaveis_resumo`: data de **emissão** (competência), soma dos rateios por categoria. Ainda não foram unificados ao vencimento; os totais podem diferir do widget Receitas vs Despesas.
+- `contas_gerenciais_*` (Despesas por categoria, aba Contas gerenciais), `dre` e `responsaveis_resumo`: data de **emissão** (competência), soma dos rateios por categoria. Ainda não foram unificados ao vencimento; os totais podem diferir do widget Receitas vs Despesas.
 - `fluxo_caixa`: vencimento na visão `Caixa` (padrão) ou emissão na visão `Economica`.
 - `central_previsao_*` e `resumo`: vencimento.
 
@@ -1120,19 +1125,21 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `consulta` | string | sim | `anomalias`, `resumo`, `fluxo_caixa`, `contas_gerenciais_resumo`, `contas_gerenciais_serie`, `contas_gerenciais_lancamentos`, `responsaveis_resumo`, `central_previsao_resumo`, `central_previsao_itens`, `comparativo_mensal`, `resultado_mes`, `resultado_mes_composicao` | — | Tipo de consulta. resultado_mes = widget Receitas vs Despesas (regra única por vencimento); resultado_mes_composicao lista os lançamentos que o compõem |
+| `consulta` | string | sim | `anomalias`, `resumo`, `fluxo_caixa`, `contas_gerenciais_resumo`, `contas_gerenciais_serie`, `contas_gerenciais_lancamentos`, `responsaveis_resumo`, `central_previsao_resumo`, `central_previsao_itens`, `comparativo_mensal`, `resultado_mes`, `resultado_mes_composicao`, `dre`, `alertas_inteligentes`, `inadimplencia` | — | Tipo de consulta. dre/alertas_inteligentes/inadimplencia = abas DRE doméstica, Alertas inteligentes e Inadimplência (aging) dos Relatórios. resultado_mes = widget Receitas vs Despesas (regra única por vencimento); resultado_mes_composicao lista os lançamentos que o compõem |
 | `competencia` | string | não | — | mês atual | Mês de referência YYYY-MM, como o filtro de mês da tela (padrão: mês atual). Com competência a janela é o mês inteiro e 'dias'/'dataInicial' são ignorados (igual à API) |
 | `dataInicial` | string | não | — | — | Data inicial YYYY-MM-DD para janela em dias (resumo, fluxo_caixa, contas_gerenciais_*, responsaveis_resumo, central_previsao_*). Só vale sem competência |
 | `dias` | integer | não | — | — | Tamanho da janela em dias a partir de dataInicial/hoje (1-365). Só vale sem competência. No resumo são os dias projetados |
 | `contaBancariaIds` | array<string> | não | — | — | resumo e fluxo_caixa: IDs das contas bancárias (filtro 'Contas' do dashboard). Vazio = todas |
 | `visao` | string | não | `Caixa`, `Economica` | — | fluxo_caixa: Caixa (por vencimento, padrão) ou Economica (competência, por emissão) |
 | `tipo` | string | não | — | Despesa | contas_gerenciais_*: Despesa ou Receita (resumo: vazio = ambos). resultado_mes_composicao: Receita ou Despesa (padrão Despesa) |
-| `responsavelId` | string | não | — | — | contas_gerenciais_resumo: ID do responsável (filtro Responsável da aba Contas gerenciais) |
+| `responsavelId` | string | não | — | — | contas_gerenciais_resumo, dre e inadimplencia: ID do responsável (filtro Responsável das abas) |
 | `contaGerencialId` | string | não | — | — | ID da conta gerencial (GUID) para filtrar série ou lançamentos |
 | `origem` | array<string> | não | `Recorrencia`, `Parcela`, `CompraRecorrenteImportada`, `CompraPlanejada`, `ContaFuturaGerada` | — | central_previsao_*: uma ou mais origens (vazio = todas) |
 | `status` | array<string> | não | `Realizado`, `Previsto`, `Substituido` | — | central_previsao_*: um ou mais status (vazio = todos) |
 | `data` | string | não | — | — | central_previsao_itens: só os itens deste dia (YYYY-MM-DD) |
-| `meses` | integer | não | — | — | comparativo_mensal: quantidade de meses (2 a 12, padrão 6), igual à tela |
+| `meses` | integer | não | — | — | comparativo_mensal: quantidade de meses (2 a 12, padrão 6), igual à tela; fora disso é erro |
+| `tipoInadimplencia` | array<string> | não | `pagar`, `receber` | — | inadimplencia: pagar e/ou receber (vazio = ambos) |
+| `busca` | string | não | — | — | inadimplencia: texto, como a busca da aba |
 
 ##### Regras de negócio
 
@@ -1143,7 +1150,9 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - `visao`: `Caixa` (padrão) ou `Economica`, em `fluxo_caixa`.
 - `tipo` (`Despesa`/`Receita`) e `responsavelId`: filtros da aba Contas gerenciais.
 - `origem` e `status`: listas com um ou mais valores (aba Previsões). Valor desconhecido é recusado pelo backend, como na API. `data` filtra um dia em `central_previsao_itens`.
-- `meses`: 2 a 12 no `comparativo_mensal` (fora disso devolve erro, igual à API).
+- `meses`: 2 a 12 no `comparativo_mensal` (fora disso devolve erro, igual à API; nunca é cortado em silêncio). `competencia` define o último mês do comparativo (padrão: mês atual).
+- `alertas_inteligentes`: contas vencidas (todas, não só as 5 do card), saldo atual negativo, dias com risco no fluxo do mês, despesas mais de 20% acima / receitas mais de 20% abaixo do mês anterior (comparativo pela regra do resultado do mês) e comprometimento das recorrências a pagar ativas.
+- `inadimplencia`: contas com status Vencida e vencimento até o fim do mês; dias de atraso contados até hoje; faixas Até 7, 8 a 15, 16 a 30 e Acima de 30 dias. Filtros `tipoInadimplencia` (`pagar`/`receber`), `busca`, `responsavelId` (pagador da conta a pagar, recebedor da conta a receber).
 
 ##### Receitas
 
@@ -1160,6 +1169,16 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ###### Contas gerenciais de despesa de um responsável
 ```json
 { "consulta": "contas_gerenciais_resumo", "competencia": "2026-12", "tipo": "Despesa", "responsavelId": "<id>" }
+```
+
+###### Aging da inadimplência a pagar
+```json
+{ "consulta": "inadimplencia", "competencia": "2026-12", "tipoInadimplencia": ["pagar"] }
+```
+
+###### Comparativo de 3 meses terminando em outubro
+```json
+{ "consulta": "comparativo_mensal", "competencia": "2026-10", "meses": 3 }
 ```
 
 ###### Resumo por responsável

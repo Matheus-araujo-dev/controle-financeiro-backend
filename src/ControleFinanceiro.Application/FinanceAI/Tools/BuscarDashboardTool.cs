@@ -14,29 +14,32 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class BuscarDashboardTool(
     DashboardAppService dashboardService,
     DashboardAnomaliasService anomaliasService,
+    RelatoriosAppService relatorios,
     IClock clock) : IFinanceTool
 {
     private const int MaximoDias = 365;
 
     public string Name => "buscar_dashboard";
-    public string Description => "Consulta os mesmos dados das telas Dashboard e Relatórios (mesmos serviços e filtros): resumo (KPIs, vencidas, a vencer), fluxo_caixa (saldo inicial, movimentações, recorrências; visão caixa ou competência), anomalias (alertas de cobranças), contas_gerenciais_resumo/serie/lancamentos, responsaveis_resumo, central_previsao_resumo/itens (aba Previsões), comparativo_mensal, resultado_mes e resultado_mes_composicao (widget Receitas vs Despesas).";
+    public string Description => "Consulta os mesmos dados das telas Dashboard e Relatórios (mesmos serviços e filtros): resumo (KPIs, vencidas, a vencer), fluxo_caixa (saldo inicial, movimentações, recorrências; visão caixa ou competência), anomalias (alertas de cobranças), contas_gerenciais_resumo/serie/lancamentos, responsaveis_resumo, central_previsao_resumo/itens (aba Previsões), comparativo_mensal, resultado_mes e resultado_mes_composicao (widget Receitas vs Despesas), dre, alertas_inteligentes e inadimplencia (aging), como as abas de Relatórios.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
-            "consulta":          { "type": "string", "enum": ["anomalias", "resumo", "fluxo_caixa", "contas_gerenciais_resumo", "contas_gerenciais_serie", "contas_gerenciais_lancamentos", "responsaveis_resumo", "central_previsao_resumo", "central_previsao_itens", "comparativo_mensal", "resultado_mes", "resultado_mes_composicao"], "description": "Tipo de consulta. resultado_mes = widget Receitas vs Despesas (regra única por vencimento); resultado_mes_composicao lista os lançamentos que o compõem" },
+            "consulta":          { "type": "string", "enum": ["anomalias", "resumo", "fluxo_caixa", "contas_gerenciais_resumo", "contas_gerenciais_serie", "contas_gerenciais_lancamentos", "responsaveis_resumo", "central_previsao_resumo", "central_previsao_itens", "comparativo_mensal", "resultado_mes", "resultado_mes_composicao", "dre", "alertas_inteligentes", "inadimplencia"], "description": "Tipo de consulta. dre/alertas_inteligentes/inadimplencia = abas DRE doméstica, Alertas inteligentes e Inadimplência (aging) dos Relatórios. resultado_mes = widget Receitas vs Despesas (regra única por vencimento); resultado_mes_composicao lista os lançamentos que o compõem" },
             "competencia":       { "type": "string", "description": "Mês de referência YYYY-MM, como o filtro de mês da tela (padrão: mês atual). Com competência a janela é o mês inteiro e 'dias'/'dataInicial' são ignorados (igual à API)" },
             "dataInicial":       { "type": "string", "description": "Data inicial YYYY-MM-DD para janela em dias (resumo, fluxo_caixa, contas_gerenciais_*, responsaveis_resumo, central_previsao_*). Só vale sem competência" },
             "dias":              { "type": "integer", "description": "Tamanho da janela em dias a partir de dataInicial/hoje (1-365). Só vale sem competência. No resumo são os dias projetados" },
             "contaBancariaIds":  { "type": "array", "items": { "type": "string" }, "description": "resumo e fluxo_caixa: IDs das contas bancárias (filtro 'Contas' do dashboard). Vazio = todas" },
             "visao":             { "type": "string", "enum": ["Caixa", "Economica"], "description": "fluxo_caixa: Caixa (por vencimento, padrão) ou Economica (competência, por emissão)" },
             "tipo":              { "type": "string", "description": "contas_gerenciais_*: Despesa ou Receita (resumo: vazio = ambos). resultado_mes_composicao: Receita ou Despesa (padrão Despesa)" },
-            "responsavelId":     { "type": "string", "description": "contas_gerenciais_resumo: ID do responsável (filtro Responsável da aba Contas gerenciais)" },
+            "responsavelId":     { "type": "string", "description": "contas_gerenciais_resumo, dre e inadimplencia: ID do responsável (filtro Responsável das abas)" },
             "contaGerencialId":  { "type": "string", "description": "ID da conta gerencial (GUID) para filtrar série ou lançamentos" },
             "origem":            { "type": "array", "items": { "type": "string", "enum": ["Recorrencia", "Parcela", "CompraRecorrenteImportada", "CompraPlanejada", "ContaFuturaGerada"] }, "description": "central_previsao_*: uma ou mais origens (vazio = todas)" },
             "status":            { "type": "array", "items": { "type": "string", "enum": ["Realizado", "Previsto", "Substituido"] }, "description": "central_previsao_*: um ou mais status (vazio = todos)" },
             "data":              { "type": "string", "description": "central_previsao_itens: só os itens deste dia (YYYY-MM-DD)" },
-            "meses":             { "type": "integer", "description": "comparativo_mensal: quantidade de meses (2 a 12, padrão 6), igual à tela" }
+            "meses":             { "type": "integer", "description": "comparativo_mensal: quantidade de meses (2 a 12, padrão 6), igual à tela; fora disso é erro" },
+            "tipoInadimplencia": { "type": "array", "items": { "type": "string", "enum": ["pagar", "receber"] }, "description": "inadimplencia: pagar e/ou receber (vazio = ambos)" },
+            "busca":             { "type": "string", "description": "inadimplencia: texto, como a busca da aba" }
           },
           "required": ["consulta"]
         }
@@ -98,18 +101,33 @@ public sealed class BuscarDashboardTool(
                 }, cancellationToken),
                 "comparativo_mensal" => await dashboardService.ObterComparativoMensalAsync(new DashboardComparativoMensalQueryRequest
                 {
-                    Meses = Inteiro(input, "meses") ?? 6
+                    Meses = Inteiro(input, "meses") ?? 6,
+                    MesReferencia = competencia
+                }, cancellationToken),
+                "dre" => await relatorios.ObterDreAsync(new RelatorioDreQueryRequest
+                {
+                    MesReferencia = competencia, ResponsavelId = Id(input, "responsavelId")
+                }, cancellationToken),
+                "alertas_inteligentes" => await relatorios.ObterAlertasInteligentesAsync(
+                    new RelatorioAlertasInteligentesQueryRequest { MesReferencia = competencia }, cancellationToken),
+                "inadimplencia" => await relatorios.ObterInadimplenciaAsync(new RelatorioInadimplenciaQueryRequest
+                {
+                    MesReferencia = competencia, Tipo = Lista(input, "tipoInadimplencia"),
+                    Search = Texto(input, "busca"), ResponsavelId = Id(input, "responsavelId")
                 }, cancellationToken),
                 "resultado_mes" => await ResultadoMesAsync(competencia, cancellationToken),
                 "resultado_mes_composicao" => await ResultadoMesComposicaoAsync(competencia, tipo, cancellationToken),
-                _ => throw new ArgumentException("Consulta inválida. Use: anomalias, resumo, fluxo_caixa, contas_gerenciais_resumo, contas_gerenciais_serie, contas_gerenciais_lancamentos, responsaveis_resumo, central_previsao_resumo, central_previsao_itens, comparativo_mensal, resultado_mes ou resultado_mes_composicao.")
+                _ => throw new ArgumentException("Consulta inválida. Use: anomalias, resumo, fluxo_caixa, contas_gerenciais_resumo, contas_gerenciais_serie, contas_gerenciais_lancamentos, responsaveis_resumo, central_previsao_resumo, central_previsao_itens, comparativo_mensal, resultado_mes, resultado_mes_composicao, dre, alertas_inteligentes ou inadimplencia.")
             };
             return AgenteJson.Serializar(resposta);
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException or JsonException
                                    or Common.Exceptions.ApplicationValidationException)
         {
-            return JsonSerializer.Serialize(new { erro = ex.Message.Split(" (Parameter")[0] });
+            var detalhes = ex is Common.Exceptions.ApplicationValidationException v && v.Errors.Count > 0
+                ? string.Join(" ", v.Errors.SelectMany(e => e.Value))
+                : ex.Message.Split(" (Parameter")[0];
+            return JsonSerializer.Serialize(new { erro = detalhes });
         }
     }
 

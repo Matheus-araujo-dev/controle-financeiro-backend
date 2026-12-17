@@ -267,9 +267,8 @@ public sealed class ImportacaoFaturaAgenteAppService(
                 Recorrencia: opcoes?.Recorrencia,
                 Reembolso: opcoes?.Reembolso,
                 Observacao: opcoes?.Observacao ?? "Importação de fatura",
-                // Sem pedido explícito, a importação pelo agente não aprende (a decisão foi da IA);
-                // com aprender/campos informados, vale o mesmo aprendizado da tela.
-                Aprender: opcoes?.Aprender ?? (opcoes?.CamposParaAprender is not null),
+                // Mesmo padrão da tela: aprende a memória do estabelecimento, salvo aprender=false.
+                Aprender: opcoes?.Aprender ?? true,
                 CamposParaAprender: opcoes?.CamposParaAprender,
                 PagadoresAdicionaisIds: opcoes?.PagadoresAdicionaisIds,
                 ValoresPorPagador: opcoes?.ValoresPorPagador,

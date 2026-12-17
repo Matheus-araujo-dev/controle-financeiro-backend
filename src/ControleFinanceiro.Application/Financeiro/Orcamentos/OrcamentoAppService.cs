@@ -39,7 +39,7 @@ public sealed class OrcamentoAppService(
             .GroupBy(c => c.ContaPaiId!.Value)
             .ToDictionary(g => g.Key, g => g.Select(conta => conta.Id).ToArray());
 
-        var rateios = await dashboardDbHelpers.CarregarRateiosPorEmissaoAsync(inicioMes, fimMes, cancellationToken);
+        var rateios = await dashboardDbHelpers.CarregarRateiosPorVencimentoAsync(inicioMes, fimMes, cancellationToken);
         var realizadoDiretoPorConta = rateios
             .Where(r => r.TipoLancamento == "ContaPagar")
             .GroupBy(r => r.ContaGerencialId)

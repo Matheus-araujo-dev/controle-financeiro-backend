@@ -137,8 +137,10 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
             .SingleOrDefaultAsync(c => c.Id == conciliacaoId && c.FaturaId == null, cancellationToken);
         if (conciliacao is null) return false;
 
-        if (request.MovimentacaoId is { } movimentacaoId)
-            await ValidarMovimentacaoAsync(conciliacao, itemId, movimentacaoId, cancellationToken);
+        // Como a tela: conciliar exige escolher a movimentação (sem vínculo não há o que conciliar).
+        if (request.MovimentacaoId is not { } movimentacaoId)
+            throw ValidationExceptionFactory.Create("MovimentacaoId", MensagemMovimentacaoObrigatoria);
+        await ValidarMovimentacaoAsync(conciliacao, itemId, movimentacaoId, cancellationToken);
 
         conciliacao.ConciliarItem(itemId, request.MovimentacaoId);
         try
@@ -152,6 +154,71 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
         }
 
         return true;
+    }
+
+    public const string MensagemMovimentacaoObrigatoria =
+        "Informe a movimentação a vincular. Sem movimentação correspondente, crie o lançamento ou ignore o item.";
+
+    /// <summary>Janela de datas (em dias, para mais e para menos) da sugestão automática e da lista de candidatos.</summary>
+    public const int JanelaDiasCandidatos = 3;
+
+    /// <summary>
+    /// Desfaz a conciliação (ou o "ignorar") de um item: volta a Pendente e solta a movimentação.
+    /// A movimentação e lançamentos criados pelo item continuam existindo.
+    /// </summary>
+    public async Task<bool> DesfazerItemAsync(Guid conciliacaoId, Guid itemId, CancellationToken cancellationToken)
+    {
+        var conciliacao = await dbContext.Conciliacoes
+            .Include(c => c.Itens)
+            .SingleOrDefaultAsync(c => c.Id == conciliacaoId && c.FaturaId == null, cancellationToken);
+        if (conciliacao is null) return false;
+        if (conciliacao.Itens.All(i => i.Id != itemId)) return false;
+
+        try
+        {
+            conciliacao.DesfazerItem(itemId);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw ValidationExceptionFactory.Create("ItemId", ex.Message);
+        }
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    /// <summary>
+    /// Movimentações que podem ser vinculadas a um item: mesma conta do extrato, mesmo sentido, data a até
+    /// <see cref="JanelaDiasCandidatos"/> dias do item, não canceladas e não vinculadas a outro item.
+    /// Ordenadas pela proximidade de valor e data. Usada pela tela ("Escolher movimentação") e pelo MCP.
+    /// </summary>
+    public async Task<IReadOnlyList<MovimentacaoConciliacaoResponse>?> ListarCandidatosAsync(
+        Guid conciliacaoId, Guid itemId, CancellationToken cancellationToken)
+    {
+        var conciliacao = await dbContext.Conciliacoes.AsNoTracking()
+            .Include(c => c.Itens)
+            .SingleOrDefaultAsync(c => c.Id == conciliacaoId && c.FaturaId == null, cancellationToken);
+        var item = conciliacao?.Itens.SingleOrDefault(i => i.Id == itemId);
+        if (conciliacao is null || item is null) return null;
+
+        var tipo = item.Valor < 0 ? TipoMovimentacao.Saida : TipoMovimentacao.Entrada;
+        var de = item.Data.AddDays(-JanelaDiasCandidatos);
+        var ate = item.Data.AddDays(JanelaDiasCandidatos);
+        var ids = await dbContext.MovimentacoesFinanceiras.AsNoTracking()
+            .Where(m => m.ContaBancariaId == conciliacao.ContaBancariaId
+                && m.Tipo == tipo
+                && m.DataMovimentacao >= de && m.DataMovimentacao <= ate
+                && m.StatusMovimentacaoId != StatusMovimentacao.CanceladaId
+                && !dbContext.ItensConciliacao.Any(i => i.MovimentacaoVinculadaId == m.Id && i.Id != itemId))
+            .Select(m => m.Id)
+            .ToArrayAsync(cancellationToken);
+
+        var resumos = await ResumirMovimentacoesAsync(ids, cancellationToken);
+        var valor = Math.Abs(item.Valor);
+        return resumos.Values
+            .OrderBy(m => Math.Abs(m.Valor - valor))
+            .ThenBy(m => Math.Abs(m.Data.DayNumber - item.Data.DayNumber))
+            .ThenBy(m => m.Id)
+            .ToList();
     }
 
     public async Task<bool> IgnorarItemAsync(Guid conciliacaoId, Guid itemId, CancellationToken cancellationToken)
@@ -200,8 +267,8 @@ public sealed class ConciliacaoAppService(IAppDbContext dbContext, ConciliacaoBa
     {
         return await dbContext.MovimentacoesFinanceiras.AsNoTracking()
             .Where(m => m.ContaBancariaId == contaBancariaId
-                && m.DataMovimentacao >= conciliacao.DataInicio.AddDays(-3)
-                && m.DataMovimentacao <= conciliacao.DataFim.AddDays(3)
+                && m.DataMovimentacao >= conciliacao.DataInicio.AddDays(-JanelaDiasCandidatos)
+                && m.DataMovimentacao <= conciliacao.DataFim.AddDays(JanelaDiasCandidatos)
                 && m.StatusMovimentacaoId != StatusMovimentacao.CanceladaId)
             .ToListAsync(cancellationToken);
     }

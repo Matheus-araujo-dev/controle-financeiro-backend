@@ -170,6 +170,84 @@ public sealed class ResultadoMesReconciliacaoTests(CustomWebApplicationFactory f
     }
 
     [Fact]
+    public async Task CategoriasOrcamentoEDre_UsamVencimento_EFechamComOResultadoDoMes()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var mesSeguinte = MesFechado.AddMonths(1);
+            var mesAnterior = MesFechado.AddMonths(-1);
+
+            // Emitida no mês anterior, vence no mês: entra.
+            await PagarAsync(client, f, mesAnterior.ToString("yyyy-MM-dd"), Dia(5), 10.10m, "Internet");
+            // Emitida e vencendo no mês: entra.
+            await PagarAsync(client, f, Dia(2), Dia(9), 200.02m, "Mercado");
+            // Emitida no mês, vence no seguinte: NÃO entra.
+            await PagarAsync(client, f, Dia(3), mesSeguinte.AddDays(2).ToString("yyyy-MM-dd"), 999.99m, "Vence depois");
+            // Cancelada: fora.
+            var cancelada = await PagarAsync(client, f, Dia(1), Dia(12), 77.77m, "Cancelada");
+            (await client.PostAsJsonAsync($"/api/v1/contas-pagar/{cancelada}/cancelar", new { })).EnsureSuccessStatusCode();
+            // Receitas: uma no mês, outra emitida no mês vencendo no seguinte.
+            await ReceberAsync(client, f, Dia(1), Dia(15), 1000.01m, "Salário");
+            await ReceberAsync(client, f, Dia(2), mesSeguinte.AddDays(4).ToString("yyyy-MM-dd"), 500.05m, "Salário seguinte");
+
+            (await client.PutAsJsonAsync("/api/v1/orcamentos/metas",
+                new { contaGerencialId = f.ContaGerencialDespesaId, competencia = Competencia, valorMeta = 1000m })).EnsureSuccessStatusCode();
+
+            var resultado = await client.GetFromJsonAsync<JsonElement>($"/api/v1/dashboard/resultado-mes?competencia={Competencia}");
+            var despesas = resultado.GetProperty("despesas").GetDecimal();
+            var receitas = resultado.GetProperty("receitas").GetDecimal();
+            despesas.Should().Be(10.10m + 200.02m);
+            receitas.Should().Be(1000.01m);
+
+            // Despesas por categoria (contas-gerenciais/resumo) = resultado do mês.
+            var resumo = await client.GetFromJsonAsync<JsonElement>($"/api/v1/dashboard/contas-gerenciais/resumo?mesReferencia={Competencia}");
+            resumo.GetProperty("totalDespesas").GetDecimal().Should().Be(despesas);
+            resumo.GetProperty("totalReceitas").GetDecimal().Should().Be(receitas);
+
+            // Cada total por categoria tem a lista de lançamentos que o compõe.
+            foreach (var item in resumo.GetProperty("itens").EnumerateArray())
+            {
+                var id = item.GetProperty("contaGerencialId").GetGuid();
+                var tipo = item.GetProperty("tipo").GetString();
+                var lanc = await client.GetFromJsonAsync<JsonElement>(
+                    $"/api/v1/dashboard/contas-gerenciais/lancamentos?mesReferencia={Competencia}&tipo={tipo}&contaGerencialId={id}");
+                lanc.GetProperty("itens").EnumerateArray().Sum(i => i.GetProperty("valorRateio").GetDecimal())
+                    .Should().Be(item.GetProperty("valorTotal").GetDecimal());
+                lanc.GetProperty("itens").EnumerateArray().Should().OnlyContain(i =>
+                    DateOnly.Parse(i.GetProperty("dataVencimento").GetString()!, CultureInfo.InvariantCulture).Month == MesFechado.Month);
+            }
+
+            // DRE.
+            var dre = await client.GetFromJsonAsync<JsonElement>($"/api/v1/relatorios/dre?mesReferencia={Competencia}");
+            dre.GetProperty("baseData").GetString().Should().Be("vencimento");
+            dre.GetProperty("totalDespesas").GetDecimal().Should().Be(despesas);
+            dre.GetProperty("totalReceitas").GetDecimal().Should().Be(receitas);
+            dre.GetProperty("resultado").GetDecimal().Should().Be(receitas - despesas);
+
+            // Orçamento (tela/API).
+            var orc = await client.GetFromJsonAsync<JsonElement>($"/api/v1/orcamentos?competencia={Competencia}");
+            orc.GetProperty("itens").EnumerateArray()
+                .Single(i => i.GetProperty("contaGerencialId").GetGuid() == f.ContaGerencialDespesaId)
+                .GetProperty("valorRealizado").GetDecimal().Should().Be(despesas);
+
+            // MCP: mesmos números.
+            await using var mcp = NovoEscopo();
+            var dreMcp = await ChamarAsync(mcp.ServiceProvider, "buscar_dashboard", new { consulta = "dre", competencia = Competencia });
+            dreMcp["totalDespesas"]!.GetValue<decimal>().Should().Be(despesas);
+            dreMcp["totalReceitas"]!.GetValue<decimal>().Should().Be(receitas);
+            var resumoMcp = await ChamarAsync(mcp.ServiceProvider, "buscar_dashboard", new { consulta = "contas_gerenciais_resumo", competencia = Competencia });
+            resumoMcp["totalDespesas"]!.GetValue<decimal>().Should().Be(despesas);
+            var metasMcp = await ChamarAsync(mcp.ServiceProvider, "buscar_metas_orcamento", new { competencia = Competencia });
+            metasMcp["baseDeData"]!.GetValue<string>().Should().Be("vencimento");
+            metasMcp["metas"]!.AsArray()
+                .Single(m => m!["contaGerencialId"]!.GetValue<Guid>() == f.ContaGerencialDespesaId)!["gastoReal"]!
+                .GetValue<decimal>().Should().Be(despesas);
+        }
+    }
+
+    [Fact]
     public async Task Composicao_ParametrosInvalidos_DeveRetornar400()
     {
         using var client = Factory.CreateClient();

@@ -11,8 +11,8 @@ namespace ControleFinanceiro.Api.Tests.FinanceAI.Agente;
 
 /// <summary>
 /// SEG-12: o código de confirmação é aleatório, guardado no servidor, de uso único e não vale
-/// no turno em que foi emitido. SEG-13: o papel é conferido no executor e a regra do saldo
-/// inicial fica na ferramenta de conta bancária.
+/// no turno em que foi emitido. SEG-13: o papel é conferido no executor; o saldo inicial
+/// segue a regra da tela/API (Membro também altera).
 /// </summary>
 public sealed class ConfirmacaoNoServidorTests(CustomWebApplicationFactory factory) : AgenteTestBase(factory)
 {
@@ -91,7 +91,7 @@ public sealed class ConfirmacaoNoServidorTests(CustomWebApplicationFactory facto
     }
 
     [Fact]
-    public async Task Membro_NaoAlteraSaldoInicialDaContaBancaria()
+    public async Task Membro_AlteraSaldoInicialDaContaBancaria_ComoNaTela()
     {
         var (scope, fixture) = await PrepararAsync();
         await using (scope)
@@ -103,11 +103,11 @@ public sealed class ConfirmacaoNoServidorTests(CustomWebApplicationFactory facto
                 saldoInicial = 999_999m
             });
 
-            // Validado antes de confirmar: nem código é emitido para operação proibida.
+            // Paridade tela = API = MCP: o PUT da tela aceita Membro, então o MCP também (pede confirmação).
             var resposta = await ChamarAsync(scope.ServiceProvider, "gerenciar_conta_bancaria", argumentos, PapelFamilia.Membro);
 
-            resposta.ToJsonString().Should().Contain(CodigoErroFerramenta.Permissao);
-            resposta.ContainsKey("confirmacao").Should().BeFalse(resposta.ToJsonString());
+            resposta.ToJsonString().Should().NotContain(CodigoErroFerramenta.Permissao);
+            resposta.ContainsKey("confirmacao").Should().BeTrue(resposta.ToJsonString());
         }
     }
 }

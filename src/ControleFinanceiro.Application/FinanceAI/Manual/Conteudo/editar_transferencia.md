@@ -13,7 +13,7 @@ Use só para transferências. Movimentação de conta a pagar/receber, fatura ou
 ## Regras de negócio {#regras}
 
 - `id` é obrigatório: ID da transferência ou de qualquer uma das duas movimentações (saída ou entrada). Envie só os campos que mudam.
-- Bloqueios: movimentação que não é transferência ("Movimentações vinculadas a contas/faturas não podem ser editadas; use o estorno."), transferência cancelada, transferência conciliada com extrato, e mês fechado (o da data antiga e o da data nova precisam estar abertos).
+- Bloqueios: movimentação que não é transferência ("Movimentações vinculadas a contas/faturas não podem ser editadas; use o estorno."), transferência cancelada, transferência conciliada com extrato (desfaça a conciliação do item com `gerenciar_item_conciliacao_bancaria` acao=desfazer), e mês fechado (o da data antiga e o da data nova precisam estar abertos).
 - Origem ≠ destino, valor > 0; conta nova precisa estar ativa.
 - O histórico fica na auditoria da transferência. Consulta: `buscar_transferencias`.
 

@@ -97,4 +97,29 @@ public sealed class ConciliacoesController(ConciliacaoAppService service, Lancam
         return await service.IgnorarItemAsync(conciliacaoId, itemId, cancellationToken)
             ? NoContent() : NotFoundResponse();
     }
+
+    /// <summary>Movimentações que podem ser vinculadas ao item (mesma conta e sentido, até 3 dias da data do item, livres).</summary>
+    [HttpGet("{conciliacaoId:guid}/itens/{itemId:guid}/candidatos")]
+    [ProducesResponseType(typeof(IReadOnlyList<MovimentacaoConciliacaoResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<MovimentacaoConciliacaoResponse>>> Candidatos(
+        Guid conciliacaoId, Guid itemId,
+        CancellationToken cancellationToken)
+    {
+        var candidatos = await service.ListarCandidatosAsync(conciliacaoId, itemId, cancellationToken);
+        return candidatos is null ? NotFoundResponse() : Ok(candidatos);
+    }
+
+    /// <summary>Desfaz a conciliação (ou o "ignorar") do item: volta a pendente e solta a movimentação vinculada.</summary>
+    [HttpPost("{conciliacaoId:guid}/itens/{itemId:guid}/desfazer")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DesfazerItem(
+        Guid conciliacaoId, Guid itemId,
+        CancellationToken cancellationToken)
+    {
+        return await service.DesfazerItemAsync(conciliacaoId, itemId, cancellationToken)
+            ? NoContent() : NotFoundResponse();
+    }
 }

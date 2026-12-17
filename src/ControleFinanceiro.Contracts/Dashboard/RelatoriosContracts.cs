@@ -13,7 +13,7 @@ public sealed record RelatorioDreQueryRequest
 
 /// <summary>
 /// DRE doméstica: receitas e despesas por conta gerencial, totais e resultado. Mesma base de
-/// /dashboard/contas-gerenciais/resumo (data de emissão, soma dos rateios).
+/// /dashboard/contas-gerenciais/resumo (data de vencimento, mesma base do resultado do mês, soma dos rateios).
 /// </summary>
 public sealed record RelatorioDreResponse(
     string MesReferencia,

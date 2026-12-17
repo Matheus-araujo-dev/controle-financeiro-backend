@@ -133,11 +133,14 @@ public sealed class DashboardController(DashboardAppService service, ISender med
 
     [HttpGet("comparativo-mensal")]
     [ProducesResponseType(typeof(DashboardComparativoMensalResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<DashboardComparativoMensalResponse>> ObterComparativoMensal(
         [FromQuery] DashboardComparativoMensalQueryRequest query,
         CancellationToken cancellationToken)
     {
+        var err = ValidateMesReferencia(query.MesReferencia);
+        if (err is not null) return err;
         return Ok(await service.ObterComparativoMensalAsync(query, cancellationToken));
     }
 

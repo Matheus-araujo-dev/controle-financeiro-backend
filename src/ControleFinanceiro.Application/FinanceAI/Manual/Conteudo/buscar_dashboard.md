@@ -17,6 +17,9 @@ Consulta os blocos do Dashboard e das abas de Relatórios pela `consulta` escolh
 | `central_previsao_resumo` / `central_previsao_itens` | Aba Previsões | `/dashboard/central-previsao/resumo` e `/itens` |
 | `comparativo_mensal` | Aba Comparativo mensal | `/dashboard/comparativo-mensal` |
 | `resultado_mes` / `resultado_mes_composicao` | Widget Receitas vs Despesas e seu detalhamento | `/dashboard/resultado-mes` e `/composicao` |
+| `dre` | Aba DRE doméstica | `/relatorios/dre` |
+| `alertas_inteligentes` | Aba Alertas inteligentes | `/relatorios/alertas-inteligentes` |
+| `inadimplencia` | Aba Inadimplência (aging por faixa de atraso) | `/relatorios/inadimplencia` |
 
 ## Regra do resultado do mês {#regra_resultado_mes}
 
@@ -27,7 +30,7 @@ Consulta os blocos do Dashboard e das abas de Relatórios pela `consulta` escolh
 ## Qual data cada consulta usa {#datas}
 
 - `resultado_mes`, `comparativo_mensal`: data de **vencimento**.
-- `contas_gerenciais_*` (Despesas por categoria, aba Contas gerenciais) e `responsaveis_resumo`: data de **emissão** (competência), soma dos rateios por categoria. Ainda não foram unificados ao vencimento; os totais podem diferir do widget Receitas vs Despesas.
+- `contas_gerenciais_*` (Despesas por categoria, aba Contas gerenciais), `dre` e `responsaveis_resumo`: data de **emissão** (competência), soma dos rateios por categoria. Ainda não foram unificados ao vencimento; os totais podem diferir do widget Receitas vs Despesas.
 - `fluxo_caixa`: vencimento na visão `Caixa` (padrão) ou emissão na visão `Economica`.
 - `central_previsao_*` e `resumo`: vencimento.
 
@@ -48,7 +51,9 @@ Não use para:
 - `visao`: `Caixa` (padrão) ou `Economica`, em `fluxo_caixa`.
 - `tipo` (`Despesa`/`Receita`) e `responsavelId`: filtros da aba Contas gerenciais.
 - `origem` e `status`: listas com um ou mais valores (aba Previsões). Valor desconhecido é recusado pelo backend, como na API. `data` filtra um dia em `central_previsao_itens`.
-- `meses`: 2 a 12 no `comparativo_mensal` (fora disso devolve erro, igual à API).
+- `meses`: 2 a 12 no `comparativo_mensal` (fora disso devolve erro, igual à API; nunca é cortado em silêncio). `competencia` define o último mês do comparativo (padrão: mês atual).
+- `alertas_inteligentes`: contas vencidas (todas, não só as 5 do card), saldo atual negativo, dias com risco no fluxo do mês, despesas mais de 20% acima / receitas mais de 20% abaixo do mês anterior (comparativo pela regra do resultado do mês) e comprometimento das recorrências a pagar ativas.
+- `inadimplencia`: contas com status Vencida e vencimento até o fim do mês; dias de atraso contados até hoje; faixas Até 7, 8 a 15, 16 a 30 e Acima de 30 dias. Filtros `tipoInadimplencia` (`pagar`/`receber`), `busca`, `responsavelId` (pagador da conta a pagar, recebedor da conta a receber).
 
 ## Receitas {#receitas}
 
@@ -65,6 +70,16 @@ Não use para:
 ### Contas gerenciais de despesa de um responsável
 ```json
 { "consulta": "contas_gerenciais_resumo", "competencia": "2026-12", "tipo": "Despesa", "responsavelId": "<id>" }
+```
+
+### Aging da inadimplência a pagar
+```json
+{ "consulta": "inadimplencia", "competencia": "2026-12", "tipoInadimplencia": ["pagar"] }
+```
+
+### Comparativo de 3 meses terminando em outubro
+```json
+{ "consulta": "comparativo_mensal", "competencia": "2026-10", "meses": 3 }
 ```
 
 ### Resumo por responsável

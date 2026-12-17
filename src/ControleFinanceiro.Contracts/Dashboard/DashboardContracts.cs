@@ -311,7 +311,11 @@ public sealed record DashboardResponsavelResumoResponse(
 
 public sealed record DashboardComparativoMensalQueryRequest
 {
+    /// <summary>Quantidade de meses (2 a 12). Fora disso é recusado (400), nunca cortado em silêncio.</summary>
     public int Meses { get; init; } = 6;
+
+    /// <summary>Último mês do comparativo (yyyy-MM). Padrão: mês atual.</summary>
+    public string? MesReferencia { get; init; }
 }
 
 public sealed record DashboardComparativoMensalItemResponse(

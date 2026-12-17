@@ -1068,8 +1068,8 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         response!.DataInicial.Should().Be(new DateOnly(2026, 5, 1));
         response.Dias.Should().Be(31);
         response.Data.Should().Be(new DateOnly(2026, 5, 25));
-        response.Origem.Should().Be("CompraPlanejada");
-        response.Status.Should().Be("Previsto");
+        response.Origem.Should().Equal("CompraPlanejada");
+        response.Status.Should().Equal("Previsto");
         response.Itens.Should().BeEmpty();
     }
 
@@ -1541,8 +1541,8 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
     private sealed record DashboardCentralPrevisaoResumoResponse(
         DateOnly DataInicial,
         int Dias,
-        string? Origem,
-        string? Status,
+        IReadOnlyList<string> Origem,
+        IReadOnlyList<string> Status,
         IReadOnlyCollection<DashboardCentralPrevisaoResumoItemResponse> Itens);
 
     private sealed record DashboardCentralPrevisaoResumoItemResponse(
@@ -1557,8 +1557,8 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         DateOnly DataInicial,
         int Dias,
         DateOnly? Data,
-        string? Origem,
-        string? Status,
+        IReadOnlyList<string> Origem,
+        IReadOnlyList<string> Status,
         IReadOnlyCollection<DashboardCentralPrevisaoItemResponse> Itens);
 
     private sealed record DashboardCentralPrevisaoItemResponse(

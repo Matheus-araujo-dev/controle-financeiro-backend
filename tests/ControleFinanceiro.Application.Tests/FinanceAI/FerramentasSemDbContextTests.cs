@@ -17,21 +17,13 @@ public sealed class FerramentasSemDbContextTests
     [
         // TODO(PR-4): dashboard, resumo mensal, comparativo, relatório, fluxo e agenda passam a usar os
         // serviços de Dashboard (lote do resultado do mês).
-        nameof(BuscarAgendaTool),
-        nameof(BuscarDashboardTool),
         nameof(BuscarGastosPorCategoriaTool),
         nameof(BuscarGastosPorMembroTool),
         nameof(BuscarResumoMensalTool),
         nameof(CompararMesesTool),
         nameof(GerarRelatorioTool),
-        nameof(ProjetarFluxoCaixaTool),
         nameof(BuscarFechamentosMensaisTool),
         // TODO(PR-5): saldo, investimentos, planos, metas de orçamento e contas bancárias por serviços de resumo.
-        nameof(BuscarSaldoAtualTool),
-        nameof(BuscarInvestimentosTool),
-        nameof(BuscarPlanosTool),
-        nameof(BuscarMetasOrcamentoTool),
-        nameof(ListarCartoesTool),
         nameof(BuscarFaturasCartaoTool),
         // TODO(PR-7/PR-8): importação e conciliação de fatura de cartão.
         nameof(ImportarFaturaCartaoTool),

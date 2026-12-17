@@ -30,7 +30,8 @@ Consulta os blocos do Dashboard e das abas de Relatórios pela `consulta` escolh
 ## Qual data cada consulta usa {#datas}
 
 - `resultado_mes`, `comparativo_mensal`: data de **vencimento**.
-- `contas_gerenciais_*` (Despesas por categoria, aba Contas gerenciais), `dre` e `responsaveis_resumo`: data de **emissão** (competência), soma dos rateios por categoria. Ainda não foram unificados ao vencimento; os totais podem diferir do widget Receitas vs Despesas.
+- `contas_gerenciais_*` (Despesas por categoria, aba Contas gerenciais) e `dre`: data de **vencimento**, mesma base de `resultado_mes` (sem canceladas, sem a conta da fatura), soma dos rateios por categoria; as categorias fecham com o widget Receitas vs Despesas e `contas_gerenciais_lancamentos` lista os lançamentos de cada total.
+- `responsaveis_resumo`: data de **emissão** (competência), soma dos rateios.
 - `fluxo_caixa`: vencimento na visão `Caixa` (padrão) ou emissão na visão `Economica`.
 - `central_previsao_*` e `resumo`: vencimento.
 

@@ -105,17 +105,19 @@ public sealed class DashboardDbHelpers(
         return (porContaPagar, porContaReceber);
     }
 
-    internal async Task<List<RateioLancamentoInfo>> CarregarRateiosPorEmissaoAsync(
+    /// <summary>
+    /// Rateios por categoria (conta gerencial) dos lançamentos que compõem o resultado do mês: mesma base de
+    /// <see cref="ResultadoMes"/> (data de vencimento, sem canceladas, sem a conta consolidada da fatura).
+    /// Usado por Despesas por categoria, Orçamento e DRE, que assim fecham com o resultado do mês.
+    /// </summary>
+    internal async Task<List<RateioLancamentoInfo>> CarregarRateiosPorVencimentoAsync(
         DateOnly dataInicial,
         DateOnly dataFinal,
         CancellationToken cancellationToken)
     {
         var rateiosPagar = await (
             from rateio in dbContext.RateiosContaGerencial.AsNoTracking()
-            join conta in ContasPagarSemDuplicarFatura() on rateio.ContaPagarId equals (Guid?)conta.Id
-            where conta.DataEmissao >= dataInicial &&
-                  conta.DataEmissao <= dataFinal &&
-                  conta.StatusContaId != StatusConta.CanceladaId
+            join conta in ResultadoMes.Despesas(dbContext, dataInicial, dataFinal) on rateio.ContaPagarId equals (Guid?)conta.Id
             select new RateioLancamentoInfo(
                 conta.Id, "ContaPagar", conta.Descricao, conta.RecebedorId,
                 conta.DataEmissao, conta.DataVencimento, conta.ValorLiquido,
@@ -124,10 +126,7 @@ public sealed class DashboardDbHelpers(
 
         var rateiosReceber = await (
             from rateio in dbContext.RateiosContaGerencial.AsNoTracking()
-            join conta in dbContext.ContasReceber.AsNoTracking() on rateio.ContaReceberId equals (Guid?)conta.Id
-            where conta.DataEmissao >= dataInicial &&
-                  conta.DataEmissao <= dataFinal &&
-                  conta.StatusContaId != StatusConta.CanceladaId
+            join conta in ResultadoMes.Receitas(dbContext, dataInicial, dataFinal) on rateio.ContaReceberId equals (Guid?)conta.Id
             select new RateioLancamentoInfo(
                 conta.Id, "ContaReceber", conta.Descricao, conta.PagadorId,
                 conta.DataEmissao, conta.DataVencimento, conta.ValorLiquido,

@@ -7,13 +7,13 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
 /// <summary>
 /// Mesma consulta da tela Orçamento (GET /orcamentos): <see cref="OrcamentoAppService.ObterPorCompetenciaAsync"/>.
-/// O realizado segue a regra da tela (data de emissão, rateio, categoria pai soma as filhas, sem a conta
+/// O realizado segue a regra da tela (data de vencimento, rateio, categoria pai soma as filhas, sem a conta
 /// consolidada da fatura).
 /// </summary>
 public sealed class BuscarMetasOrcamentoTool(OrcamentoAppService orcamentos, IClock clock) : IFinanceTool
 {
     public string Name => "buscar_metas_orcamento";
-    public string Description => "Orçamento da competência, igual à tela Orçamento: metas por categoria (pai soma as filhas), realizado (por data de EMISSÃO, soma dos rateios, sem a conta consolidada da fatura), percentual consumido e estouros.";
+    public string Description => "Orçamento da competência, igual à tela Orçamento: metas por categoria (pai soma as filhas), realizado (por data de VENCIMENTO, mesma base do resultado do mês, soma dos rateios, sem a conta consolidada da fatura), percentual consumido e estouros.";
     public string InputSchema => """
         {
           "type": "object",
@@ -59,7 +59,7 @@ public sealed class BuscarMetasOrcamentoTool(OrcamentoAppService orcamentos, ICl
             totalGasto = resposta.TotalRealizado,
             percentualConsumido = resposta.PercentualConsumido,
             possuiEstouro = resposta.PossuiEstouro,
-            baseDeData = "emissão",
+            baseDeData = "vencimento",
             metas = itens,
             mensagem = itens.Count == 0 ? "Nenhuma meta cadastrada para esta competência." : null
         });

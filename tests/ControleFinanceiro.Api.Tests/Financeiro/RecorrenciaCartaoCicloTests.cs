@@ -21,7 +21,7 @@ public sealed class RecorrenciaCartaoCicloTests(CustomWebApplicationFactory fact
     private static object Payload(FinancialFixtureSeed.FixtureIds f, bool recorrente, int dia = 5) => new
     {
         dataEmissao = MesAtual.AddDays(dia - 1), dataCompra = MesAtual.AddDays(dia - 1),
-        dataVencimento = MesAtual.AddDays(dia - 1), recebedorId = f.RecebedorId,
+        dataVencimento = MesAtual.AddDays(dia - 1), recebedorId = f.RecebedorId, pagadorId = f.MembroId,
         formaPagamentoId = f.FormaPagamentoCartaoId, cartaoId = f.CartaoId,
         valorOriginal = 100m, quantidadeParcelas = 1, descricao = "Assinatura cartão",
         rateios = new[] { new { contaGerencialId = f.ContaGerencialDespesaId, valor = 100m } },

@@ -7898,6 +7898,107 @@
         ]
       }
     },
+    "/api/v1/contas-pagar/{id}/alterar-futuras/previa": {
+      "get": {
+        "tags": [
+          "ContasPagar"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "escopo",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviaAlteracaoRecorrenciaResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviaAlteracaoRecorrenciaResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviaAlteracaoRecorrenciaResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
     "/api/v1/contas-pagar/{id}/alterar-futuras": {
       "post": {
         "tags": [
@@ -9628,6 +9729,107 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ContaReceberDetalheResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "DebugUser": []
+          },
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/contas-receber/{id}/alterar-futuras/previa": {
+      "get": {
+        "tags": [
+          "ContasReceber"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "escopo",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviaAlteracaoRecorrenciaResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviaAlteracaoRecorrenciaResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviaAlteracaoRecorrenciaResponse"
                 }
               }
             }
@@ -30682,6 +30884,35 @@
         },
         "additionalProperties": false
       },
+      "ItemPreviaAlteracaoRecorrencia": {
+        "type": "object",
+        "properties": {
+          "contaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "competencia": {
+            "type": "string",
+            "nullable": true
+          },
+          "vencimento": {
+            "type": "string",
+            "format": "date"
+          },
+          "valorAtual": {
+            "type": "number",
+            "format": "double"
+          },
+          "statusCodigo": {
+            "type": "string",
+            "nullable": true
+          },
+          "editadaIndividualmente": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "ItemPropagacaoReembolso": {
         "type": "object",
         "properties": {
@@ -32567,6 +32798,50 @@
         },
         "additionalProperties": false
       },
+      "PreviaAlteracaoRecorrenciaResponse": {
+        "type": "object",
+        "properties": {
+          "contaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "regraRecorrenciaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "escopo": {
+            "type": "string",
+            "nullable": true
+          },
+          "totalAlteradas": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "liquidadasIgnoradas": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "editadasSobrescritas": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "atualizaModelo": {
+            "type": "boolean"
+          },
+          "itens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemPreviaAlteracaoRecorrencia"
+            },
+            "nullable": true
+          },
+          "resumo": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "PreviaReembolsoFaturaRequest": {
         "type": "object",
         "properties": {
@@ -33196,6 +33471,9 @@
           "recorrenciaDespesaDescricao": {
             "type": "string",
             "nullable": true
+          },
+          "semResponsavel": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

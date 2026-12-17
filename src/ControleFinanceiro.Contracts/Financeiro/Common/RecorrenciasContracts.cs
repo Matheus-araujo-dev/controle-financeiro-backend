@@ -79,7 +79,12 @@ public sealed record RecorrenciaListItemResponse(
     /// <summary>Reembolso recorrente: recorrência da despesa de origem (nasce e morre com ela).</summary>
     Guid? RecorrenciaDespesaId = null,
     /// <summary>Reembolso recorrente: descrição da despesa de origem.</summary>
-    string? RecorrenciaDespesaDescricao = null);
+    string? RecorrenciaDespesaDescricao = null,
+    /// <summary>
+    /// O modelo da recorrência não tem membro responsável (pagador da conta a pagar / recebedor da conta a
+    /// receber): as próximas ocorrências nascem sem responsável. A tela e o MCP acusam para corrigir.
+    /// </summary>
+    bool SemResponsavel = false);
 
 public sealed record RecorrenciaListSummaryResponse(
     int TotalRegistros,
@@ -121,3 +126,31 @@ public sealed record ConfiguracaoRecorrenciaResponse(
     DateOnly HorizonteAte,
     DateOnly LimiteGeracaoManualAte,
     int? OcorrenciasGeradas = null);
+
+/// <summary>Uma ocorrência que a edição de uma conta recorrente vai alterar.</summary>
+public sealed record ItemPreviaAlteracaoRecorrencia(
+    Guid ContaId,
+    /// <summary>Competência "aaaa-mm" do vencimento da ocorrência.</summary>
+    string Competencia,
+    DateOnly Vencimento,
+    decimal ValorAtual,
+    string StatusCodigo,
+    /// <summary>A ocorrência futura já tinha sido editada à mão (difere do modelo) e será sobrescrita.</summary>
+    bool EditadaIndividualmente);
+
+/// <summary>
+/// Prévia do alcance da edição de uma ocorrência de recorrência (conta a pagar ou a receber), calculada no
+/// backend: a mesma na tela ("só esta" ou "esta e as futuras") e no MCP (alterar_lancamento com escopoRecorrencia).
+/// "EstaEFuturas" muda esta e as futuras em aberto (liquidadas/parciais/canceladas nunca mudam) e o modelo da
+/// recorrência, de onde nascem as próximas ocorrências do horizonte.
+/// </summary>
+public sealed record PreviaAlteracaoRecorrenciaResponse(
+    Guid ContaId,
+    Guid RegraRecorrenciaId,
+    string Escopo,
+    int TotalAlteradas,
+    int LiquidadasIgnoradas,
+    int EditadasSobrescritas,
+    bool AtualizaModelo,
+    IReadOnlyList<ItemPreviaAlteracaoRecorrencia> Itens,
+    string Resumo);

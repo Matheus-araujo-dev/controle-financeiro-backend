@@ -72,6 +72,7 @@ public sealed class ContaPagarRecorrenciaService(
             // R2-BE-33: regra encerrada não é reescrita pela edição de uma ocorrência antiga.
             if (request.Recorrencia is not null && !regra.Encerrada)
             {
+                helper.GarantirResponsavelRecorrencia(request.PagadorId);
                 regra.Atualizar(
                     helper.MapearTipoPeriodicidadeDominio(request.Recorrencia.TipoPeriodicidade),
                     helper.MapearTipoDiaDominio(request.Recorrencia.TipoDia),
@@ -246,6 +247,7 @@ public sealed class ContaPagarRecorrenciaService(
             ? request with { DataVencimento = contexto.DataVencimentoEfetivo.Value }
             : request;
 
+        helper.GarantirResponsavelRecorrencia(request.PagadorId);
         regra.Atualizar(
             helper.MapearTipoPeriodicidadeDominio(recorrencia.TipoPeriodicidade),
             helper.MapearTipoDiaDominio(recorrencia.TipoDia),

@@ -174,11 +174,27 @@ public sealed class ContaPagarSharedHelper(
     internal void ValidarRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest? recorrencia, int quantidadeParcelas) =>
         RecorrenciaContaConfiguracao.Validar(dataEmissao, recorrencia, quantidadeParcelas);
 
-    internal RegraRecorrencia CriarRegraRecorrencia(CriarContaPagarRequest request, RecorrenciaConfigRequest recorrencia) =>
-        BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
+    internal RegraRecorrencia CriarRegraRecorrencia(CriarContaPagarRequest request, RecorrenciaConfigRequest recorrencia)
+    {
+        GarantirResponsavelRecorrencia(request.PagadorId);
+        return BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
+    }
 
-    internal RegraRecorrencia CriarRegraRecorrencia(AtualizarContaPagarRequest request, RecorrenciaConfigRequest recorrencia) =>
-        BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
+    internal RegraRecorrencia CriarRegraRecorrencia(AtualizarContaPagarRequest request, RecorrenciaConfigRequest recorrencia)
+    {
+        GarantirResponsavelRecorrencia(request.PagadorId);
+        return BuildRegraRecorrencia(request.DataEmissao, recorrencia, SerializarTemplate(request));
+    }
+
+    internal const string MensagemRecorrenciaSemResponsavel =
+        "Recorrência precisa de um membro responsável (pagador): sem ele as próximas ocorrências nascem sem responsável.";
+
+    /// <summary>Recorrência a pagar não nasce (nem tem o modelo regravado) sem membro responsável.</summary>
+    internal void GarantirResponsavelRecorrencia(Guid? pagadorId)
+    {
+        if (pagadorId is null || pagadorId == Guid.Empty)
+            throw validationFactory.Create("PagadorId", MensagemRecorrenciaSemResponsavel);
+    }
 
     private RegraRecorrencia BuildRegraRecorrencia(DateOnly dataEmissao, RecorrenciaConfigRequest recorrencia, string templateJson) =>
         RecorrenciaContaConfiguracao.CriarRegra(TipoLancamentoRecorrencia.ContaPagar, dataEmissao, recorrencia, templateJson);

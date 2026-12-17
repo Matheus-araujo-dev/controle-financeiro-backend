@@ -203,6 +203,7 @@ public sealed class ConfiguracaoRecorrenciaTests : IAsyncLifetime
         {
             dataEmissao = Inicio,
             pagadorId = fixture.PagadorId,
+            recebedorId = fixture.MembroId,
             dataVencimento = Inicio,
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = 100m,

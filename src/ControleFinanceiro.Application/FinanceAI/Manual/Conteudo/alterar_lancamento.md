@@ -29,7 +29,15 @@ Não use para:
 - `numeroDocumento` e `observacao`: `"-"` limpa. `codigoPagamento`: `""` remove (só conta a pagar).
 - Parcelado: `atualizarParcelasFuturas: true` aplica às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece).
 - `propagarParaVinculada: true` leva descrição, vencimento e valores à conta vinculada (reembolso) na mesma transação.
-- Recorrência: `recorrente: true` (+ dia/tipo/data fim) cria a regra para um lançamento que ainda não tem; se já tem, use `gerenciar_recorrencia`.
+- Recorrência: `recorrente: true` (+ dia/tipo/data fim) cria a regra para um lançamento que ainda não tem; se já tem, use `gerenciar_recorrencia`. A recorrência exige membro responsável (pagador na conta a pagar, recebedor na conta a receber).
+
+## Ocorrência de recorrência: escopo {#escopo_recorrencia}
+
+- Igual à tela ("apenas esta ou esta e todas as futuras?"): editar uma ocorrência de recorrência exige `escopoRecorrencia`. Sem ele a resposta volta `incompleto` pedindo o escopo — pergunte ao usuário.
+- `SoEsta`: muda só esta ocorrência; as futuras e o modelo da recorrência ficam como estão.
+- `EstaEFuturas`: muda esta e as futuras em aberto **e o modelo da recorrência** (valor, pagador/divisão, categoria, forma de pagamento, dia). As próximas ocorrências geradas pelo horizonte já nascem com os valores novos. Vale para conta a pagar e a receber.
+- O resumo da confirmação traz o alcance calculado no backend (o mesmo de `GET /contas-pagar|contas-receber/{id}/alterar-futuras/previa`): quantas contas mudam, de quais meses, quantas liquidadas ficam intocadas e quais futuras editadas à mão serão sobrescritas (aviso).
+- Não corrija uma recorrência editando as ocorrências futuras em lote: o modelo ficaria com o valor antigo e as próximas ocorrências nasceriam erradas de novo.
 
 ## Divisão da conta única {#divisao}
 
@@ -98,6 +106,11 @@ Não use para:
 { "id": "<ID da conta>", "tipo": "pagar", "codigoPagamento": "" }
 ```
 
+### Corrigir valor e responsável desta e das próximas ocorrências (e do modelo)
+```json
+{ "id": "<ID da ocorrência de janeiro>", "valor": 869.22, "pagador": "Ana", "escopoRecorrencia": "EstaEFuturas" }
+```
+
 ### Lote: corrigir dois valores
 ```json
 { "itens": [ { "id": "<ID 1>", "valor": 99.90 }, { "id": "<ID 2>", "valor": 59.90 } ], "atomico": true }
@@ -114,6 +127,8 @@ Não use para:
 - Mandar `modoDivisao` na alteração → campo não existe aqui; a divisão na alteração é sempre da conta única.
 - `dataVencimento` em compra no cartão → altere `dataCompra` ou o cartão.
 - `recorrente: true` num lançamento que já tem regra → `gerenciar_recorrencia`.
+- Ocorrência de recorrência sem `escopoRecorrencia` → pergunte "só esta" (`SoEsta`) ou "esta e as futuras" (`EstaEFuturas`).
+- Editar as futuras uma a uma para corrigir uma recorrência → use uma única alteração com `EstaEFuturas`.
 
 ## Sequência de chamadas {#sequencia}
 

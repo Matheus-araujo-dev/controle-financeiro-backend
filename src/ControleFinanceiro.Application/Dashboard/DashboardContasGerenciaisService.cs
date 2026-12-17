@@ -24,7 +24,7 @@ public sealed class DashboardContasGerenciaisService(IAppDbContext dbContext, Da
         var (dataInicial, dias, _) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias, DataReferencia.Hoje(clock));
         var dataFinal = dataInicial.AddDays(dias - 1);
 
-        var rateios = await db.CarregarRateiosPorEmissaoAsync(dataInicial, dataFinal, cancellationToken);
+        var rateios = await db.CarregarRateiosPorVencimentoAsync(dataInicial, dataFinal, cancellationToken);
         var contasGerenciais = await db.CarregarContasGerenciaisAsync(cancellationToken);
 
         var rateiosFiltrados = query.ResponsavelId.HasValue
@@ -41,7 +41,7 @@ public sealed class DashboardContasGerenciaisService(IAppDbContext dbContext, Da
                     g.Key, cg.Codigo, cg.Descricao, cg.Tipo.ToString(),
                     decimal.Round(g.Sum(r => r.ValorRateio), 2, MidpointRounding.AwayFromZero),
                     g.Select(r => r.LancamentoId).Distinct().Count(),
-                    g.Max(r => r.DataEmissao));
+                    g.Max(r => r.DataVencimento));
             })
             .Where(item => !tipoFiltro.HasValue || item.Tipo == tipoFiltro.Value.ToString())
             .OrderByDescending(item => item.ValorTotal).ThenBy(item => item.Descricao)
@@ -62,7 +62,7 @@ public sealed class DashboardContasGerenciaisService(IAppDbContext dbContext, Da
         var (dataInicial, dias, _) = DashboardHelpers.ResolverJanela(query.MesReferencia, query.DataInicial, query.Dias, DataReferencia.Hoje(clock));
         var dataFinal = dataInicial.AddDays(dias - 1);
 
-        var rateios = await db.CarregarRateiosPorEmissaoAsync(dataInicial, dataFinal, cancellationToken);
+        var rateios = await db.CarregarRateiosPorVencimentoAsync(dataInicial, dataFinal, cancellationToken);
         var contasGerenciais = await db.CarregarContasGerenciaisAsync(cancellationToken);
 
         var rateiosFiltrados = rateios
@@ -75,7 +75,7 @@ public sealed class DashboardContasGerenciaisService(IAppDbContext dbContext, Da
         for (var i = 0; i < dias; i++)
         {
             var data = dataInicial.AddDays(i);
-            var rateiosDia = rateiosFiltrados.Where(r => r.DataEmissao == data).ToList();
+            var rateiosDia = rateiosFiltrados.Where(r => r.DataVencimento == data).ToList();
             var totalReceitas = decimal.Round(rateiosDia.Where(r => contasGerenciais[r.ContaGerencialId].Tipo == TipoContaGerencial.Receita).Sum(r => r.ValorRateio), 2, MidpointRounding.AwayFromZero);
             var totalDespesas = decimal.Round(rateiosDia.Where(r => contasGerenciais[r.ContaGerencialId].Tipo == TipoContaGerencial.Despesa).Sum(r => r.ValorRateio), 2, MidpointRounding.AwayFromZero);
             itens.Add(new DashboardContaGerencialSerieDiaResponse(data, totalReceitas, totalDespesas, decimal.Round(totalReceitas - totalDespesas, 2, MidpointRounding.AwayFromZero)));
@@ -102,11 +102,11 @@ public sealed class DashboardContasGerenciaisService(IAppDbContext dbContext, Da
             ?? throw ValidationExceptionFactory.Create("ContaGerencialId", "Conta gerencial não encontrada.");
 
         var pessoas = await db.CarregarPessoasAsync(cancellationToken);
-        var rateios = await db.CarregarRateiosPorEmissaoAsync(dataInicial, dataFinal, cancellationToken);
+        var rateios = await db.CarregarRateiosPorVencimentoAsync(dataInicial, dataFinal, cancellationToken);
 
         var itens = rateios
             .Where(r => r.ContaGerencialId == query.ContaGerencialId.Value)
-            .OrderBy(r => r.DataEmissao).ThenBy(r => r.Descricao)
+            .OrderBy(r => r.DataVencimento).ThenBy(r => r.Descricao)
             .Select(r =>
             {
                 var status = DashboardHelpers.StatusContasLookup.GetValueOrDefault(r.StatusContaId, new StatusContaInfo(string.Empty, string.Empty));

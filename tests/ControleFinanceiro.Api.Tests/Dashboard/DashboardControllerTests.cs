@@ -403,7 +403,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
     }
 
     [Fact]
-    public async Task GetContasGerenciaisResumo_DeveConsolidarRateiosPorDataEmissao()
+    public async Task GetContasGerenciaisResumo_DeveConsolidarRateiosPorDataVencimento()
     {
         await _factory.ResetDatabaseAsync();
         using var client = _factory.CreateClient();
@@ -446,11 +446,11 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
             contaGerencialId: fixture.ContaGerencialDespesaId);
 
         var resumo = await client.GetFromJsonAsync<DashboardContaGerencialResumoResponse>(
-            "/api/v1/dashboard/contas-gerenciais/resumo?dataInicial=2026-04-05&dias=5");
+            "/api/v1/dashboard/contas-gerenciais/resumo?dataInicial=2026-04-05&dias=16");
 
         resumo.Should().NotBeNull();
         resumo!.DataInicial.Should().Be(new DateOnly(2026, 4, 5));
-        resumo.Dias.Should().Be(5);
+        resumo.Dias.Should().Be(16);
         resumo.TotalReceitas.Should().Be(500m);
         resumo.TotalDespesas.Should().Be(450m);
         resumo.Saldo.Should().Be(50m);
@@ -462,7 +462,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
             item.Tipo == "Despesa" &&
             item.ValorTotal == 300m &&
             item.QuantidadeLancamentos == 1 &&
-            item.UltimaDataLancamento == new DateOnly(2026, 4, 5));
+            item.UltimaDataLancamento == new DateOnly(2026, 4, 20));
         resumo.Itens.Should().Contain(item =>
             item.ContaGerencialId == fixture.ContaGerencialDespesaId &&
             item.Codigo == "DESP" &&
@@ -470,7 +470,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
             item.Tipo == "Despesa" &&
             item.ValorTotal == 150m &&
             item.QuantidadeLancamentos == 1 &&
-            item.UltimaDataLancamento == new DateOnly(2026, 4, 6));
+            item.UltimaDataLancamento == new DateOnly(2026, 4, 10));
         resumo.Itens.Should().Contain(item =>
             item.ContaGerencialId == fixture.ContaGerencialReceitaId &&
             item.Codigo == "REC" &&
@@ -478,7 +478,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
             item.Tipo == "Receita" &&
             item.ValorTotal == 500m &&
             item.QuantidadeLancamentos == 1 &&
-            item.UltimaDataLancamento == new DateOnly(2026, 4, 7));
+            item.UltimaDataLancamento == new DateOnly(2026, 4, 8));
     }
 
     [Fact]
@@ -620,30 +620,27 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
             contaGerencialId: fixture.ContaGerencialDespesaId);
 
         var serie = await client.GetFromJsonAsync<DashboardContaGerencialSerieResponse>(
-            $"/api/v1/dashboard/contas-gerenciais/serie?dataInicial=2026-04-05&dias=5&tipo=Despesa&contaGerencialId={fixture.ContaGerencialAdministrativaId}");
+            $"/api/v1/dashboard/contas-gerenciais/serie?dataInicial=2026-04-05&dias=16&tipo=Despesa&contaGerencialId={fixture.ContaGerencialAdministrativaId}");
 
         serie.Should().NotBeNull();
         serie!.DataInicial.Should().Be(new DateOnly(2026, 4, 5));
-        serie.Dias.Should().Be(5);
+        serie.Dias.Should().Be(16);
         serie.Tipo.Should().Be("Despesa");
         serie.ContaGerencialId.Should().Be(fixture.ContaGerencialAdministrativaId);
-        serie.Itens.Should().HaveCount(5);
+        serie.Itens.Should().HaveCount(16);
+        // Por vencimento: a compra no cartão entra no vencimento da fatura (20/04), a licença em 10/04.
         serie.Itens.Should().ContainSingle(item =>
-            item.Data == new DateOnly(2026, 4, 5) &&
+            item.Data == new DateOnly(2026, 4, 20) &&
             item.TotalDespesas == 300m &&
             item.TotalReceitas == 0m &&
             item.Saldo == -300m);
         serie.Itens.Should().ContainSingle(item =>
-            item.Data == new DateOnly(2026, 4, 7) &&
+            item.Data == new DateOnly(2026, 4, 10) &&
             item.TotalDespesas == 50m &&
             item.TotalReceitas == 0m &&
             item.Saldo == -50m);
-        serie.Itens.Should().OnlyContain(item =>
-            item.Data == new DateOnly(2026, 4, 5) ||
-            item.Data == new DateOnly(2026, 4, 6) ||
-            item.Data == new DateOnly(2026, 4, 7) ||
-            item.Data == new DateOnly(2026, 4, 8) ||
-            item.Data == new DateOnly(2026, 4, 9));
+        serie.Itens.Where(item => item.Data != new DateOnly(2026, 4, 20) && item.Data != new DateOnly(2026, 4, 10))
+            .Should().OnlyContain(item => item.TotalDespesas == 0m);
     }
 
     [Fact]
@@ -692,11 +689,11 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
             contaGerencialId: fixture.ContaGerencialDespesaId);
 
         var response = await client.GetFromJsonAsync<DashboardContaGerencialLancamentosResponse>(
-            $"/api/v1/dashboard/contas-gerenciais/lancamentos?dataInicial=2026-04-05&dias=5&contaGerencialId={fixture.ContaGerencialAdministrativaId}");
+            $"/api/v1/dashboard/contas-gerenciais/lancamentos?dataInicial=2026-04-05&dias=16&contaGerencialId={fixture.ContaGerencialAdministrativaId}");
 
         response.Should().NotBeNull();
         response!.DataInicial.Should().Be(new DateOnly(2026, 4, 5));
-        response.Dias.Should().Be(5);
+        response.Dias.Should().Be(16);
         response.ContaGerencialId.Should().Be(fixture.ContaGerencialAdministrativaId);
         response.ContaGerencialCodigo.Should().Be("ADM");
         response.ContaGerencialDescricao.Should().Be("Administrativo");

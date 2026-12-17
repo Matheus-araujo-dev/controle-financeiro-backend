@@ -54,7 +54,7 @@ public sealed class RelatoriosAppService(
                 total != 0 ? decimal.Round(i.ValorTotal / total * 100m, 1, MidpointRounding.AwayFromZero) : null))
             .ToList();
 
-        return new RelatorioDreResponse(mes, "emissao",
+        return new RelatorioDreResponse(mes, "vencimento",
             Linhas("Receita", resumo.TotalReceitas), resumo.TotalReceitas,
             Linhas("Despesa", resumo.TotalDespesas), resumo.TotalDespesas,
             resumo.Saldo);

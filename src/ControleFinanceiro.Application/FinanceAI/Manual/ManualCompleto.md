@@ -622,7 +622,7 @@ Gerado automaticamente das ferramentas registradas: para cada uma, o resumo, a t
 
 <!-- INICIO_CATALOGO_GERADO (não edite à mão: CF_UPDATE_MANUAL=1 regrava) -->
 
-Total: 87 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
+Total: 88 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
 
 ### Começo e referência
 

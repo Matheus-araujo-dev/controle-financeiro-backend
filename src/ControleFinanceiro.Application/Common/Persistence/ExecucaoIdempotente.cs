@@ -14,6 +14,7 @@ namespace ControleFinanceiro.Application.Common.Persistence;
 public sealed class ExecucaoIdempotente(IAppDbContext dbContext, IAtomicOperation atomico)
 {
     private const string FalhaDeSerializacao = "40001";
+    private const int MaximoTentativas = 5;
 
     public async Task<T> ExecutarAsync<T>(
         string operacao,
@@ -36,36 +37,36 @@ public sealed class ExecucaoIdempotente(IAppDbContext dbContext, IAtomicOperatio
         }
 
         var hashCorpo = HashDoCorpo(corpo);
-        var existente = await BuscarAsync(operacao, chave, cancellationToken);
-        if (existente is not null)
+        for (var tentativa = 1; ; tentativa++)
         {
-            ExigirMesmoCorpo(existente, hashCorpo);
-            return await obterExistente(existente.RecursoId);
-        }
-
-        try
-        {
-            var resultado = await atomico.ExecutarAsync(async () =>
+            var existente = await BuscarAsync(operacao, chave, cancellationToken);
+            if (existente is not null)
             {
-                var criado = await criar();
-                dbContext.ChavesIdempotencia.Add(ChaveIdempotencia.Criar(operacao, chave, criado.RecursoId, hashCorpo));
-                await dbContext.SaveChangesAsync(cancellationToken);
-                return criado;
-            }, cancellationToken);
-            return resultado.Resultado;
-        }
-        catch (Exception ex) when (ConflitoDeGravacaoConcorrente.Eh(ex) || EhFalhaDeSerializacao(ex))
-        {
-            // Outra requisição com a mesma chave gravou primeiro (a transação desta foi desfeita e o
-            // change tracker limpo por IAtomicOperation): devolve o que ela criou.
-            var vencedora = await BuscarAsync(operacao, chave, cancellationToken);
-            if (vencedora is null)
-            {
-                throw;
+                ExigirMesmoCorpo(existente, hashCorpo);
+                return await obterExistente(existente.RecursoId);
             }
 
-            ExigirMesmoCorpo(vencedora, hashCorpo);
-            return await obterExistente(vencedora.RecursoId);
+            try
+            {
+                var resultado = await atomico.ExecutarAsync(async () =>
+                {
+                    var criado = await criar();
+                    dbContext.ChavesIdempotencia.Add(ChaveIdempotencia.Criar(operacao, chave, criado.RecursoId, hashCorpo));
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                    return criado;
+                }, cancellationToken);
+                return resultado.Resultado;
+            }
+            catch (Exception ex) when (
+                (ConflitoDeGravacaoConcorrente.Eh(ex) || EhFalhaDeSerializacao(ex)) && tentativa < MaximoTentativas)
+            {
+                // Outra requisição com a mesma chave disputou a gravação (a transação desta foi desfeita e
+                // o change tracker limpo por IAtomicOperation). No Postgres, a falha de serialização (40001)
+                // pode chegar antes de a vencedora confirmar — ou abortar as duas —, então a chave ainda
+                // pode não estar visível: espera um pouco e repete. Na próxima volta, se a vencedora já
+                // gravou, o recurso dela é devolvido; senão, esta tenta criar de novo.
+                await Task.Delay(TimeSpan.FromMilliseconds(20 * tentativa + Random.Shared.Next(0, 30)), cancellationToken);
+            }
         }
     }
 

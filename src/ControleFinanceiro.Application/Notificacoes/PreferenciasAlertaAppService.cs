@@ -173,9 +173,12 @@ public sealed class PreferenciasAlertaAppService(
     }
 
     /// <summary>Dispensa um alerta da tela inicial (para este usuário). Idempotente.</summary>
-    public async Task DispensarAsync(DispensarAlertaRequest request, CancellationToken ct)
+    public Task DispensarAsync(DispensarAlertaRequest request, CancellationToken ct) =>
+        DispensarAsync(currentUser.ExigirUsuarioId(), request, ct);
+
+    /// <summary>Dispensa um alerta da tela inicial (mesma regra da tela; MCP usa o usuário do contexto).</summary>
+    public async Task DispensarAsync(Guid usuarioId, DispensarAlertaRequest request, CancellationToken ct)
     {
-        var usuarioId = currentUser.ExigirUsuarioId();
         var definicao = TipoAlerta.Obter(request.Tipo)
             ?? throw ValidationExceptionFactory("tipo", $"Tipo de alerta desconhecido: {request.Tipo}.");
         var chave = request.Chave.Trim();

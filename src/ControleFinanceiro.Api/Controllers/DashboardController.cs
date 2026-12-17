@@ -113,7 +113,7 @@ public sealed class DashboardController(DashboardAppService service, ISender med
         [FromQuery] DashboardCentralPrevisaoQueryRequest query,
         CancellationToken cancellationToken)
     {
-        var err = ValidateMesReferencia(query.MesReferencia);
+        var err = ValidateMesReferencia(query.MesReferencia) ?? ValidateFiltrosPrevisao(query.Origem, query.Status);
         if (err is not null) return err;
         return Ok(await service.ObterCentralPrevisaoResumoAsync(query, cancellationToken));
     }
@@ -126,18 +126,21 @@ public sealed class DashboardController(DashboardAppService service, ISender med
         [FromQuery] DashboardCentralPrevisaoItensQueryRequest query,
         CancellationToken cancellationToken)
     {
-        var err = ValidateMesReferencia(query.MesReferencia);
+        var err = ValidateMesReferencia(query.MesReferencia) ?? ValidateFiltrosPrevisao(query.Origem, query.Status);
         if (err is not null) return err;
         return Ok(await service.ObterCentralPrevisaoItensAsync(query, cancellationToken));
     }
 
     [HttpGet("comparativo-mensal")]
     [ProducesResponseType(typeof(DashboardComparativoMensalResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<DashboardComparativoMensalResponse>> ObterComparativoMensal(
         [FromQuery] DashboardComparativoMensalQueryRequest query,
         CancellationToken cancellationToken)
     {
+        var err = ValidateMesReferencia(query.MesReferencia);
+        if (err is not null) return err;
         return Ok(await service.ObterComparativoMensalAsync(query, cancellationToken));
     }
 
@@ -179,6 +182,20 @@ public sealed class DashboardController(DashboardAppService service, ISender med
         if (query.Tipo is not ("receitas" or "despesas"))
             return BadRequestResponse("Tipo deve ser 'receitas' ou 'despesas'.", "tipo");
         return Ok(await service.ObterResultadoMesComposicaoAsync(mes.Year, mes.Month, query.Tipo, cancellationToken));
+    }
+
+    private BadRequestObjectResult? ValidateFiltrosPrevisao(
+        IReadOnlyCollection<DashboardCentralPrevisaoOrigem>? origem, IReadOnlyCollection<DashboardCentralPrevisaoStatus>? status)
+    {
+        try
+        {
+            CentralPrevisaoFiltros.Normalizar(origem, status);
+            return null;
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequestResponse(ex.Message.Split(" (Parameter")[0], ex.ParamName ?? "origem");
+        }
     }
 
     private BadRequestObjectResult? ValidateMesReferencia(string? mesReferencia)

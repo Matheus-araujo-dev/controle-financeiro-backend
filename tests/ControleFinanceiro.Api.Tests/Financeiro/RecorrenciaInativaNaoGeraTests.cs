@@ -51,7 +51,7 @@ public sealed class RecorrenciaInativaNaoGeraTests(CustomWebApplicationFactory f
             },
             Tipo.PagarCartao => new
             {
-                dataEmissao = data, dataCompra = data, dataVencimento = data, recebedorId = f.RecebedorId,
+                dataEmissao = data, dataCompra = data, dataVencimento = data, recebedorId = f.RecebedorId, pagadorId = f.MembroId,
                 formaPagamentoId = f.FormaPagamentoCartaoId, cartaoId = f.CartaoId, valorOriginal = 100m,
                 quantidadeParcelas = 1, descricao = "Assinatura cartão",
                 rateios = new[] { new { contaGerencialId = f.ContaGerencialDespesaId, valor = 100m } },

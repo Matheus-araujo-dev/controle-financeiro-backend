@@ -77,6 +77,24 @@ public sealed class ContasReceberController(ContaReceberAppService service) : Ap
         return response is null ? NotFoundResponse() : Ok(response);
     }
 
+    /// <summary>
+    /// Prévia do alcance da edição de uma ocorrência de recorrência: escopo "SoEsta" ou "EstaEFuturas" (esta e as
+    /// futuras em aberto e o modelo da recorrência). Mesmo resumo que o MCP mostra no alterar_lancamento.
+    /// </summary>
+    [HttpGet("{id:guid}/alterar-futuras/previa")]
+    [ProducesResponseType(typeof(PreviaAlteracaoRecorrenciaResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PreviaAlteracaoRecorrenciaResponse>> PreviaAlterarFuturas(
+        Guid id,
+        [FromQuery] string? escopo,
+        [FromServices] ControleFinanceiro.Application.Financeiro.Recorrencias.PreviaAlteracaoRecorrenciaService previa,
+        CancellationToken cancellationToken)
+    {
+        var response = await previa.PreverContaReceberAsync(id, escopo ?? "EstaEFuturas", cancellationToken);
+        return response is null ? NotFoundResponse() : Ok(response);
+    }
+
     [HttpPost("{id:guid}/alterar-futuras")]
     [ProducesResponseType(typeof(ContaReceberDetalheResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]

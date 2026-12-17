@@ -221,7 +221,7 @@ public sealed class ContaUnicaParticipantesTests(CustomWebApplicationFactory fac
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
         var recorrencia = new RecorrenciaConfigRequest(TipoPeriodicidadeRecorrencia.Mensal, TipoDiaRecorrencia.DiaFixo,
             5, Emissao, Emissao.AddMonths(2), true, null);
-        var request = new CriarContaReceberRequest(null, Emissao, null, fixture.MembroId, Emissao,
+        var request = new CriarContaReceberRequest(null, Emissao, fixture.MembroId, fixture.MembroId, Emissao,
             fixture.FormaPagamentoManualId, null, null, null, 100m, 0m, 0m, 0m, 1, "Aluguel recebido", null,
             [new RateioRequest(fixture.ContaGerencialReceitaId, 100m)], recorrencia,
             PagadoresAdicionaisIds: [fixture.MembroId, fixture.PagadorId], ValoresPorPagador: [30m, 70m],

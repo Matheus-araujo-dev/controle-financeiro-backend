@@ -51,6 +51,7 @@ public sealed class PessoaAvulsaTests(CustomWebApplicationFactory factory) : Age
         {
             dataEmissao = emissao,
             recebedorId,
+            pagadorId = recorrencia is null ? (Guid?)null : f.MembroId,
             dataVencimento = emissao.AddDays(5),
             formaPagamentoId = f.FormaPagamentoManualId,
             valorOriginal = 10m,
@@ -333,6 +334,7 @@ public sealed class PessoaAvulsaTests(CustomWebApplicationFactory factory) : Age
             recebedorNome = "Academia Avulsa Nova",
             categoria = "Despesa Operacional",
             formaPagamento = "Pix manual",
+            pagador = "Membro Fase 3",
             recorrente = true
         };
         var resumo = await ChamarAsync(scope.ServiceProvider, "criar_lancamento", argumentos);

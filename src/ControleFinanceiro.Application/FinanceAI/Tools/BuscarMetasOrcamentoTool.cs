@@ -1,97 +1,67 @@
-using ControleFinanceiro.Application.Dashboard;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
-using ControleFinanceiro.Domain.Financeiro;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Application.Financeiro.Orcamentos;
+using ControleFinanceiro.Contracts.Financeiro.Orcamentos;
 using ControleFinanceiro.SharedKernel.Abstractions;
-using Microsoft.EntityFrameworkCore;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class BuscarMetasOrcamentoTool(IAppDbContext db, IClock clock) : IFinanceTool
+/// <summary>
+/// Mesma consulta da tela Orçamento (GET /orcamentos): <see cref="OrcamentoAppService.ObterPorCompetenciaAsync"/>.
+/// O realizado segue a regra da tela (data de emissão, rateio, categoria pai soma as filhas, sem a conta
+/// consolidada da fatura).
+/// </summary>
+public sealed class BuscarMetasOrcamentoTool(OrcamentoAppService orcamentos, IClock clock) : IFinanceTool
 {
     public string Name => "buscar_metas_orcamento";
-    public string Description => "Lista metas de orçamento por categoria e competência, comparando o valor da meta com o gasto real (contas a pagar liquidadas ou pendentes no período).";
+    public string Description => "Orçamento da competência, igual à tela Orçamento: metas por categoria (pai soma as filhas), realizado (por data de EMISSÃO, soma dos rateios, sem a conta consolidada da fatura), percentual consumido e estouros.";
     public string InputSchema => """
         {
           "type": "object",
           "properties": {
-            "competencia": { "type": "string", "description": "Competência no formato yyyy-MM (ex: 2026-10). Se omitida, usa o mês atual." }
+            "competencia": { "type": "string", "description": "Competência no formato yyyy-MM (ex: 2026-10). Se omitida, usa o mês atual." },
+            "apenasComMeta": { "type": "boolean", "description": "Se true, lista só as categorias com meta cadastrada (padrão true). A tela mostra todas." }
           }
         }
         """;
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var competenciaStr = input?["competencia"]?.GetValue<string>();
-
         var hoje = DataReferencia.Hoje(clock);
-        var competencia = string.IsNullOrWhiteSpace(competenciaStr)
-            ? $"{hoje.Year:D4}-{hoje.Month:D2}"
-            : competenciaStr.Trim();
+        var args = ArgumentosFerramenta.De(inputJson, hoje);
+        var competencia = args.Texto("competencia") ?? hoje.ToString("yyyy-MM");
+        if (!DateOnly.TryParseExact(competencia, "yyyy-MM", out _))
+            return AgenteJson.Serializar(new { erro = "Competência inválida. Use o formato yyyy-MM." });
+        var apenasComMeta = args.Booleano("apenasComMeta") ?? true;
 
-        var metas = await db.MetasOrcamento
-            .AsNoTracking()
-            .Where(m => m.Competencia == competencia)
-            .ToListAsync(cancellationToken);
-
-        if (metas.Count == 0)
-            return JsonSerializer.Serialize(new { competencia, mensagem = "Nenhuma meta cadastrada para esta competência.", metas = Array.Empty<object>() });
-
-        var categoriaIds = metas.Select(m => m.ContaGerencialId).Distinct().ToList();
-
-        var categoriasDict = await db.ContasGerenciais
-            .AsNoTracking()
-            .Where(c => categoriaIds.Contains(c.Id))
-            .Select(c => new { c.Id, c.Descricao })
-            .ToDictionaryAsync(c => c.Id, c => c.Descricao, cancellationToken);
-
-        if (!DateOnly.TryParseExact($"{competencia}-01", "yyyy-MM-dd",
-            System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.None, out var inicioMes))
-        {
-            return JsonSerializer.Serialize(new { erro = "Competência inválida. Use o formato yyyy-MM." });
-        }
-
-        var fimMes = inicioMes.AddMonths(1).AddDays(-1);
-
-        var gastosReais = await ResultadoMes.Despesas(db, inicioMes, fimMes)
-            .Join(db.RateiosContaGerencial.AsNoTracking(),
-                cp => cp.Id,
-                r => r.ContaPagarId,
-                (cp, r) => new { r.ContaGerencialId, r.Valor })
-            .Where(x => categoriaIds.Contains(x.ContaGerencialId))
-            .GroupBy(x => x.ContaGerencialId)
-            .Select(g => new { ContaGerencialId = g.Key, TotalGasto = g.Sum(x => x.Valor) })
-            .ToDictionaryAsync(x => x.ContaGerencialId, x => x.TotalGasto, cancellationToken);
-
-        var resultado = metas.Select(m =>
-        {
-            var gasto = gastosReais.GetValueOrDefault(m.ContaGerencialId, 0m);
-            var percentual = m.ValorMeta > 0 ? Math.Round((double)(gasto / m.ValorMeta * 100m), 1) : 0;
-            return new
+        var resposta = await orcamentos.ObterPorCompetenciaAsync(new OrcamentoQueryRequest { Competencia = competencia }, cancellationToken);
+        var itens = resposta.Itens.Where(i => !apenasComMeta || i.ValorMeta.HasValue)
+            .OrderByDescending(i => i.PercentualConsumido ?? 0m)
+            .Select(i => new
             {
-                id = m.Id,
-                categoria = categoriasDict.GetValueOrDefault(m.ContaGerencialId, "Desconhecida"),
-                contaGerencialId = m.ContaGerencialId,
-                valorMeta = m.ValorMeta,
-                gastoReal = gasto,
-                saldoRestante = m.ValorMeta - gasto,
-                percentualUtilizado = percentual,
-                estourou = gasto > m.ValorMeta
-            };
-        })
-        .OrderByDescending(x => x.percentualUtilizado)
-        .ToList();
+                id = i.MetaId,
+                contaGerencialId = i.ContaGerencialId,
+                contaPaiId = i.ContaPaiId,
+                codigo = i.ContaGerencialCodigo,
+                categoria = i.ContaGerencialDescricao,
+                valorMeta = i.ValorMeta,
+                gastoReal = i.ValorRealizado,
+                saldoRestante = i.ValorMeta - i.ValorRealizado,
+                percentualUtilizado = i.PercentualConsumido,
+                estourou = i.Estourado
+            })
+            .ToList();
 
-        return JsonSerializer.Serialize(new
+        return AgenteJson.Serializar(new
         {
-            competencia,
-            totalMetas = resultado.Count,
-            totalOrcado = resultado.Sum(x => x.valorMeta),
-            totalGasto = resultado.Sum(x => x.gastoReal),
-            metas = resultado
+            competencia = resposta.Competencia,
+            totalMetas = resposta.Itens.Count(i => i.ValorMeta.HasValue),
+            totalOrcado = resposta.TotalMeta,
+            totalGasto = resposta.TotalRealizado,
+            percentualConsumido = resposta.PercentualConsumido,
+            possuiEstouro = resposta.PossuiEstouro,
+            baseDeData = "emissão",
+            metas = itens,
+            mensagem = itens.Count == 0 ? "Nenhuma meta cadastrada para esta competência." : null
         });
     }
 }

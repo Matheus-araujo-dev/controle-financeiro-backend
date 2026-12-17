@@ -171,6 +171,7 @@ public static class DependencyInjection
         services.AddScoped<IFinanceTool, SimularCompraTool>();
         services.AddScoped<IFinanceTool, BuscarFamiliaTool>();
         services.AddScoped<IFinanceTool, BuscarAlertasTool>();
+        services.AddScoped<IFinanceTool, DispensarAlertaTool>();
         services.AddScoped<IFinanceTool, BuscarConfiguracaoAlertasTool>();
         services.AddScoped<IFinanceTool, AtualizarConfiguracaoAlertasTool>();
         services.AddScoped<IFinanceTool, GerarGraficoTool>();

@@ -95,9 +95,11 @@ public sealed record DashboardCentralPrevisaoQueryRequest
 
     public int Dias { get; init; } = 30;
 
-    public DashboardCentralPrevisaoOrigem? Origem { get; init; }
+    /// <summary>Uma ou mais origens (repita o parâmetro: origem=Recorrencia&amp;origem=Parcela). Vazio = todas.</summary>
+    public IReadOnlyCollection<DashboardCentralPrevisaoOrigem>? Origem { get; init; }
 
-    public DashboardCentralPrevisaoStatus? Status { get; init; }
+    /// <summary>Um ou mais status (repita o parâmetro). Vazio = todos.</summary>
+    public IReadOnlyCollection<DashboardCentralPrevisaoStatus>? Status { get; init; }
 }
 
 public sealed record DashboardCentralPrevisaoItensQueryRequest
@@ -110,9 +112,11 @@ public sealed record DashboardCentralPrevisaoItensQueryRequest
 
     public DateOnly? Data { get; init; }
 
-    public DashboardCentralPrevisaoOrigem? Origem { get; init; }
+    /// <summary>Uma ou mais origens (repita o parâmetro: origem=Recorrencia&amp;origem=Parcela). Vazio = todas.</summary>
+    public IReadOnlyCollection<DashboardCentralPrevisaoOrigem>? Origem { get; init; }
 
-    public DashboardCentralPrevisaoStatus? Status { get; init; }
+    /// <summary>Um ou mais status (repita o parâmetro). Vazio = todos.</summary>
+    public IReadOnlyCollection<DashboardCentralPrevisaoStatus>? Status { get; init; }
 }
 
 public sealed record DashboardResumoResponse(
@@ -247,8 +251,8 @@ public sealed record DashboardContaGerencialLancamentoItemResponse(
 public sealed record DashboardCentralPrevisaoResumoResponse(
     DateOnly DataInicial,
     int Dias,
-    DashboardCentralPrevisaoOrigem? Origem,
-    DashboardCentralPrevisaoStatus? Status,
+    IReadOnlyCollection<DashboardCentralPrevisaoOrigem> Origem,
+    IReadOnlyCollection<DashboardCentralPrevisaoStatus> Status,
     IReadOnlyCollection<DashboardCentralPrevisaoResumoItemResponse> Itens);
 
 public sealed record DashboardCentralPrevisaoResumoItemResponse(
@@ -263,8 +267,8 @@ public sealed record DashboardCentralPrevisaoItensResponse(
     DateOnly DataInicial,
     int Dias,
     DateOnly? Data,
-    DashboardCentralPrevisaoOrigem? Origem,
-    DashboardCentralPrevisaoStatus? Status,
+    IReadOnlyCollection<DashboardCentralPrevisaoOrigem> Origem,
+    IReadOnlyCollection<DashboardCentralPrevisaoStatus> Status,
     IReadOnlyCollection<DashboardCentralPrevisaoItemResponse> Itens);
 
 public sealed record DashboardCentralPrevisaoItemResponse(
@@ -307,7 +311,11 @@ public sealed record DashboardResponsavelResumoResponse(
 
 public sealed record DashboardComparativoMensalQueryRequest
 {
+    /// <summary>Quantidade de meses (2 a 12). Fora disso é recusado (400), nunca cortado em silêncio.</summary>
     public int Meses { get; init; } = 6;
+
+    /// <summary>Último mês do comparativo (yyyy-MM). Padrão: mês atual.</summary>
+    public string? MesReferencia { get; init; }
 }
 
 public sealed record DashboardComparativoMensalItemResponse(

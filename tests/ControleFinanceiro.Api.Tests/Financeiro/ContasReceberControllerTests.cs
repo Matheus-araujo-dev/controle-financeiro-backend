@@ -155,7 +155,7 @@ public sealed class ContasReceberControllerTests(CustomWebApplicationFactory fac
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
 
         await client.PostAsJsonAsync("/api/v1/contas-receber", new
-        {
+        { recebedorId = fixture.MembroId,
             numeroDocumento = "DOC-REC-001",
             dataEmissao = "2026-04-04",
             pagadorId = fixture.PagadorId,
@@ -382,7 +382,7 @@ public sealed class ContasReceberControllerTests(CustomWebApplicationFactory fac
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
 
         var createResponse = await client.PostAsJsonAsync("/api/v1/contas-receber", new
-        {
+        { recebedorId = fixture.MembroId,
             dataEmissao = "2026-04-04",
             pagadorId = fixture.PagadorId,
             dataVencimento = "2026-04-25",

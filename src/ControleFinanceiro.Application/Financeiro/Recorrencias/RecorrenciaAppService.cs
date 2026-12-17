@@ -109,6 +109,13 @@ public sealed class RecorrenciaAppService(
         if (incluiReceber)
         {
             rows.AddRange(await ConsultarOrigensReceberAsync(query, termo, cancellationToken));
+        }
+
+        // Valor, descrição e pessoas vêm do modelo da regra (de onde nascem as próximas ocorrências).
+        rows = (await AplicarModeloAsync(rows, cancellationToken)).ToList();
+
+        if (incluiReceber)
+        {
             rows.AddRange(await ConsultarReembolsosRecorrentesAsync(query, cancellationToken));
         }
 
@@ -166,9 +173,13 @@ public sealed class RecorrenciaAppService(
                 regra.DataInicio, regra.DataFim, regra.Ativa, regra.Encerrada, regra.PermiteEdicaoOcorrenciaIndividual, regra.Observacao,
                 "ContaPagar", conta.Id, conta.Descricao, conta.ValorLiquido,
                 recebedor.Nome, pagador.Nome, conta.RecebedorId, conta.PagadorId)
+            {
+                TemplateJson = regra.TemplateJson
+            }
         ).FirstOrDefaultAsync(cancellationToken);
 
-        if (pagar != null) return (await ComReembolsoRecorrenteAsync([MapearRow(pagar)], cancellationToken))[0];
+        if (pagar != null)
+            return (await ComReembolsoRecorrenteAsync([MapearRow((await AplicarModeloAsync([pagar], cancellationToken))[0])], cancellationToken))[0];
 
         var receber = await (
             from regra in dbContext.RegrasRecorrencia.AsNoTracking()
@@ -185,9 +196,12 @@ public sealed class RecorrenciaAppService(
                 regra.DataInicio, regra.DataFim, regra.Ativa, regra.Encerrada, regra.PermiteEdicaoOcorrenciaIndividual, regra.Observacao,
                 "ContaReceber", conta.Id, conta.Descricao, conta.ValorLiquido,
                 pagador.Nome, recebedor.Nome, conta.PagadorId, conta.RecebedorId)
+            {
+                TemplateJson = regra.TemplateJson
+            }
         ).FirstOrDefaultAsync(cancellationToken);
 
-        return receber != null ? MapearRow(receber) : null;
+        return receber != null ? MapearRow((await AplicarModeloAsync([receber], cancellationToken))[0]) : null;
     }
 
     public async Task<RecorrenciaListItemResponse> PausarAsync(Guid id, CancellationToken cancellationToken)
@@ -413,7 +427,10 @@ public sealed class RecorrenciaAppService(
                 regra.Id, regra.TipoPeriodicidade, regra.TipoDia, regra.DiaOrdemMensal,
                 regra.DataInicio, regra.DataFim, regra.Ativa, regra.Encerrada, regra.PermiteEdicaoOcorrenciaIndividual, regra.Observacao,
                 "ContaPagar", conta.Id, conta.Descricao, conta.ValorLiquido,
-                recebedor.Nome, pagador.Nome, conta.RecebedorId, conta.PagadorId);
+                recebedor.Nome, pagador.Nome, conta.RecebedorId, conta.PagadorId)
+            {
+                TemplateJson = regra.TemplateJson
+            };
 
         return consulta.ToListAsync(cancellationToken);
     }
@@ -448,7 +465,10 @@ public sealed class RecorrenciaAppService(
                 regra.Id, regra.TipoPeriodicidade, regra.TipoDia, regra.DiaOrdemMensal,
                 regra.DataInicio, regra.DataFim, regra.Ativa, regra.Encerrada, regra.PermiteEdicaoOcorrenciaIndividual, regra.Observacao,
                 "ContaReceber", conta.Id, conta.Descricao, conta.ValorLiquido,
-                pagador.Nome, recebedor.Nome, conta.PagadorId, conta.RecebedorId);
+                pagador.Nome, recebedor.Nome, conta.PagadorId, conta.RecebedorId)
+            {
+                TemplateJson = regra.TemplateJson
+            };
 
         return consulta.ToListAsync(cancellationToken);
     }
@@ -486,7 +506,47 @@ public sealed class RecorrenciaAppService(
             row.PessoaSecundariaId,
             GrupoReembolsoId: row.GrupoReembolsoId,
             RecorrenciaDespesaId: row.RecorrenciaDespesaId,
-            RecorrenciaDespesaDescricao: row.RecorrenciaDespesaDescricao);
+            RecorrenciaDespesaDescricao: row.RecorrenciaDespesaDescricao,
+            SemResponsavel: row.SemResponsavel);
+    }
+
+    /// <summary>
+    /// Troca os dados da conta de origem pelos do modelo da regra (TemplateJson): valor líquido, descrição,
+    /// pessoa e responsável. Editar uma ocorrência com "esta e as futuras" atualiza o modelo; a conta de
+    /// origem (às vezes já liquidada) fica com o valor antigo, e a tela mostrava esse valor velho.
+    /// Também marca as recorrências sem membro responsável.
+    /// </summary>
+    internal async Task<IReadOnlyList<RecorrenciaRow>> AplicarModeloAsync(
+        IReadOnlyList<RecorrenciaRow> rows, CancellationToken cancellationToken)
+    {
+        var modelos = rows.ToDictionary(r => r, r => ModeloRecorrencia.Ler(r.TemplateJson));
+        var ids = modelos.Values.Where(m => m is not null)
+            .SelectMany(m => new[] { m!.PagadorId, m.RecebedorId })
+            .Where(x => x.HasValue).Select(x => x!.Value).Distinct().ToArray();
+        var nomes = ids.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await dbContext.Pessoas.AsNoTracking().Where(p => ids.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, p => p.Nome, cancellationToken);
+
+        return rows.Select(row =>
+        {
+            var modelo = modelos[row];
+            if (modelo is null)
+                return row with { SemResponsavel = row.PessoaSecundariaId is null };
+            var pagar = row.ContaOrigemTipo == "ContaPagar";
+            var principalId = pagar ? modelo.RecebedorId : modelo.PagadorId;
+            var responsavelId = pagar ? modelo.PagadorId : modelo.RecebedorId;
+            return row with
+            {
+                Descricao = string.IsNullOrWhiteSpace(modelo.Descricao) ? row.Descricao : modelo.Descricao,
+                ValorLiquido = modelo.ValorLiquido > 0 ? modelo.ValorLiquido : row.ValorLiquido,
+                PessoaPrincipalId = principalId ?? row.PessoaPrincipalId,
+                PessoaPrincipalNome = principalId is { } p && nomes.TryGetValue(p, out var np) ? np : row.PessoaPrincipalNome,
+                PessoaSecundariaId = responsavelId,
+                PessoaSecundariaNome = responsavelId is { } r && nomes.TryGetValue(r, out var nr) ? nr : null,
+                SemResponsavel = responsavelId is null
+            };
+        }).ToArray();
     }
 
     internal sealed record RecorrenciaRow(
@@ -510,6 +570,8 @@ public sealed class RecorrenciaAppService(
         Guid? PessoaSecundariaId)
     {
         public Guid? GrupoReembolsoId { get; init; }
+        public string? TemplateJson { get; init; }
+        public bool SemResponsavel { get; init; }
         public Guid? RecorrenciaDespesaId { get; init; }
         public string? RecorrenciaDespesaDescricao { get; init; }
     }

@@ -83,7 +83,8 @@ public sealed class CotasPorPessoaTests(CustomWebApplicationFactory factory)
 
         var dashboard = await ExecutarAsync("buscar_dashboard", new JsonObject { ["consulta"] = "responsaveis_resumo", ["competencia"] = "2026-04" });
         dashboard.ToJsonString().Should().Contain(fixture.MembroId.ToString());
-        Total(dashboard["responsaveis"]!.AsArray(), "responsavelId", fixture.MembroId).Should().Be(40m);
+        dashboard["itens"]!.AsArray().Single(x => x!["responsavelId"]?.GetValue<string>() == fixture.MembroId.ToString())!["totalDespesas"]!
+            .GetValue<decimal>().Should().Be(40m);
 
         var relatorio = await ExecutarAsync("gerar_relatorio", new JsonObject { ["mes"] = 4, ["ano"] = 2026 });
         relatorio["despesasPorResponsavel"]!.AsArray()

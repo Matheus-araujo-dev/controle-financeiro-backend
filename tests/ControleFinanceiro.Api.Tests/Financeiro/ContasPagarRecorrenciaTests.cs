@@ -87,7 +87,7 @@ public sealed class ContasPagarRecorrenciaTests(CustomWebApplicationFactory fact
         {
             id,
             dataEmissao = "2026-04-04",
-            pagadorId = (Guid?)null,
+            pagadorId = (Guid?)fixture.MembroId,
             recebedorId = fixture.RecebedorId,
             dataVencimento = "2026-04-10",
             formaPagamentoId = fixture.FormaPagamentoManualId,

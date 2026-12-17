@@ -243,6 +243,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         {
             dataEmissao = "2026-04-05",
             recebedorId = fixture.RecebedorId,
+            pagadorId = fixture.MembroId,
             dataVencimento = "2026-04-15",
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = 50m,
@@ -329,6 +330,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         {
             dataEmissao = "2026-04-05",
             recebedorId = fixture.RecebedorId,
+            pagadorId = fixture.MembroId,
             dataVencimento = "2026-04-15",
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = 50m,
@@ -949,6 +951,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         {
             dataEmissao,
             recebedorId = fixture.RecebedorId,
+            pagadorId = fixture.MembroId,
             dataVencimento,
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = 50m,
@@ -1006,6 +1009,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         {
             dataEmissao,
             recebedorId = fixture.RecebedorId,
+            pagadorId = fixture.MembroId,
             dataVencimento,
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = 81m,
@@ -1068,8 +1072,8 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         response!.DataInicial.Should().Be(new DateOnly(2026, 5, 1));
         response.Dias.Should().Be(31);
         response.Data.Should().Be(new DateOnly(2026, 5, 25));
-        response.Origem.Should().Be("CompraPlanejada");
-        response.Status.Should().Be("Previsto");
+        response.Origem.Should().Equal("CompraPlanejada");
+        response.Status.Should().Equal("Previsto");
         response.Itens.Should().BeEmpty();
     }
 
@@ -1203,6 +1207,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         {
             dataEmissao,
             recebedorId = fixture.RecebedorId,
+            pagadorId = fixture.MembroId,
             dataVencimento,
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = valor,
@@ -1244,6 +1249,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         {
             dataEmissao,
             pagadorId = fixture.PagadorId,
+            recebedorId = fixture.MembroId,
             dataVencimento,
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = valor,
@@ -1541,8 +1547,8 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
     private sealed record DashboardCentralPrevisaoResumoResponse(
         DateOnly DataInicial,
         int Dias,
-        string? Origem,
-        string? Status,
+        IReadOnlyList<string> Origem,
+        IReadOnlyList<string> Status,
         IReadOnlyCollection<DashboardCentralPrevisaoResumoItemResponse> Itens);
 
     private sealed record DashboardCentralPrevisaoResumoItemResponse(
@@ -1557,8 +1563,8 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         DateOnly DataInicial,
         int Dias,
         DateOnly? Data,
-        string? Origem,
-        string? Status,
+        IReadOnlyList<string> Origem,
+        IReadOnlyList<string> Status,
         IReadOnlyCollection<DashboardCentralPrevisaoItemResponse> Itens);
 
     private sealed record DashboardCentralPrevisaoItemResponse(

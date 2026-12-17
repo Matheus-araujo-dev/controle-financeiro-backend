@@ -15,7 +15,7 @@ namespace ControleFinanceiro.Api.Tests.Dashboard;
 
 /// <summary>
 /// Reconciliação do resultado do mês: widget Receitas vs Despesas (comparativo-mensal) = gerar_relatorio =
-/// buscar_dashboard fluxo_caixa = comparar_meses = composição (drill-down) = soma dos lançamentos pela regra,
+/// buscar_dashboard resultado_mes = comparar_meses = composição (drill-down) = soma dos lançamentos pela regra,
 /// centavo a centavo, num mês fechado com item de cartão + conta da fatura paga, transferência, reembolso,
 /// cancelada, liquidação parcial e conta emitida no mês mas vencendo no seguinte.
 /// </summary>
@@ -149,9 +149,9 @@ public sealed class ResultadoMesReconciliacaoTests(CustomWebApplicationFactory f
             relatorio["resumo"]!["totalDespesas"]!.GetValue<decimal>().Should().Be(despesasEsperadas);
             relatorio["despesasPorCategoria"]!.AsArray().Sum(c => c!["total"]!.GetValue<decimal>()).Should().Be(despesasEsperadas);
 
-            var fluxo = await ChamarAsync(mcp.ServiceProvider, "buscar_dashboard", new { consulta = "fluxo_caixa", competencia = Competencia });
-            fluxo["totalEntradas"]!.GetValue<decimal>().Should().Be(receitasEsperadas);
-            fluxo["totalSaidas"]!.GetValue<decimal>().Should().Be(despesasEsperadas);
+            var resultadoMcp = await ChamarAsync(mcp.ServiceProvider, "buscar_dashboard", new { consulta = "resultado_mes", competencia = Competencia });
+            resultadoMcp["receitas"]!.GetValue<decimal>().Should().Be(receitasEsperadas);
+            resultadoMcp["despesas"]!.GetValue<decimal>().Should().Be(despesasEsperadas);
 
             var comparar = await ChamarAsync(mcp.ServiceProvider, "comparar_meses", new
             {
@@ -161,11 +161,11 @@ public sealed class ResultadoMesReconciliacaoTests(CustomWebApplicationFactory f
             comparar["periodo1"]!["totalDespesas"]!.GetValue<decimal>().Should().Be(despesasEsperadas);
 
             var comparativoMcp = await ChamarAsync(mcp.ServiceProvider, "buscar_dashboard", new { consulta = "comparativo_mensal", meses = 2 });
-            comparativoMcp["Itens"]!.AsArray().Single(x => x!["Competencia"]!.GetValue<string>() == Competencia)!["Despesas"]!
+            comparativoMcp["itens"]!.AsArray().Single(x => x!["competencia"]!.GetValue<string>() == Competencia)!["despesas"]!
                 .GetValue<decimal>().Should().Be(despesasEsperadas);
 
             var composicaoMcp = await ChamarAsync(mcp.ServiceProvider, "buscar_dashboard", new { consulta = "resultado_mes_composicao", competencia = Competencia, tipo = "Despesa" });
-            composicaoMcp["Total"]!.GetValue<decimal>().Should().Be(despesasEsperadas);
+            composicaoMcp["total"]!.GetValue<decimal>().Should().Be(despesasEsperadas);
         }
     }
 

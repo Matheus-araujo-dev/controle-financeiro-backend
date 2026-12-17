@@ -59,7 +59,7 @@ public static class SelecaoFerramentas
         new(["agenda", "pendencia", "vencimento", "vencendo", "alerta", "notifica"],
             ["buscar_agenda", "buscar_alertas"]),
         new(["alerta", "notifica", "aviso", "avisar", "lembrete", "lembrar", "push", "e-mail", "email"],
-            ["buscar_alertas", "buscar_configuracao_alertas", "atualizar_configuracao_alertas"]),
+            ["buscar_alertas", "dispensar_alerta", "buscar_configuracao_alertas", "atualizar_configuracao_alertas"]),
         new(["simula", "vale a pena parcelar", "a vista ou parcelado"],
             ["simular_compra"]),
         new(["familia", "espaco", "membros", "quem participa"],

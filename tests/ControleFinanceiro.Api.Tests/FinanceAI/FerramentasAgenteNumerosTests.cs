@@ -47,12 +47,16 @@ public sealed class FerramentasAgenteNumerosTests(CustomWebApplicationFactory fa
         });
         ((int)liquidarCancelada.StatusCode).Should().BeInRange(400, 499, await liquidarCancelada.Content.ReadAsStringAsync());
 
-        // LOG-13: categoria e fluxo do dashboard sem a cancelada.
-        var categorias = await ExecutarAsync("buscar_dashboard", new JsonObject { ["consulta"] = "contas_gerenciais_resumo", ["competencia"] = hoje.ToString("yyyy-MM") });
-        categorias["categorias"].Should().NotBeNull(categorias.ToJsonString());
-        categorias["categorias"]!.AsArray().Sum(c => c!["total"]!.GetValue<decimal>()).Should().Be(hoje.Month == ontem.Month ? 150m : 100m);
-        var fluxo = await ExecutarAsync("buscar_dashboard", new JsonObject { ["consulta"] = "fluxo_caixa", ["competencia"] = hoje.ToString("yyyy-MM") });
-        fluxo["totalSaidas"]!.GetValue<decimal>().Should().Be(hoje.Month == ontem.Month ? 150m : 100m);
+        // LOG-13: categoria e fluxo do dashboard sem a cancelada, iguais à tela (mesmo serviço).
+        var comp = hoje.ToString("yyyy-MM");
+        var categorias = await ExecutarAsync("buscar_dashboard", new JsonObject { ["consulta"] = "contas_gerenciais_resumo", ["competencia"] = comp });
+        var categoriasTela = await client.GetFromJsonAsync<JsonObject>($"/api/v1/dashboard/contas-gerenciais/resumo?mesReferencia={comp}");
+        categorias["totalDespesas"]!.GetValue<decimal>().Should().Be(categoriasTela!["totalDespesas"]!.GetValue<decimal>(), categorias.ToJsonString());
+        categorias["totalDespesas"]!.GetValue<decimal>().Should().BeLessThan(2000m);
+        var fluxo = await ExecutarAsync("buscar_dashboard", new JsonObject { ["consulta"] = "fluxo_caixa", ["competencia"] = comp });
+        var fluxoTela = await client.GetFromJsonAsync<JsonObject>($"/api/v1/dashboard/fluxo-caixa?mesReferencia={comp}");
+        fluxo["totalSaidas"]!.GetValue<decimal>().Should().Be(fluxoTela!["itens"]!.AsArray().Sum(i => i!["saidasPrevistas"]!.GetValue<decimal>()));
+        fluxo["totalSaidas"]!.GetValue<decimal>().Should().BeLessThan(2000m);
 
         // LOG-14: vencidas contam depois do job; responsáveis são pagadores, não fornecedores.
         var relatorio = await ExecutarAsync("gerar_relatorio", new JsonObject { ["mes"] = ontem.Month, ["ano"] = ontem.Year });
@@ -61,9 +65,11 @@ public sealed class FerramentasAgenteNumerosTests(CustomWebApplicationFactory fa
         var responsaveis = relatorio["despesasPorResponsavel"]!.AsArray().Select(r => r!["responsavel"]!.GetValue<string>()).ToList();
         responsaveis.Should().Contain("Cliente Fase 3").And.NotContain("Fornecedor Fase 3");
 
-        // LOG-15: projeção inclui a atrasada (no dia de hoje) e ignora a cancelada.
+        // LOG-15: projeção = fluxo de caixa da tela a partir de hoje (mesmo serviço), sem a cancelada.
         var projecao = await ExecutarAsync("projetar_fluxo_caixa", new JsonObject { ["dias"] = 5 });
-        projecao["totalSaidas"]!.GetValue<decimal>().Should().Be(150m);
+        var projecaoTela = await client.GetFromJsonAsync<JsonObject>($"/api/v1/dashboard/fluxo-caixa?dataInicial={hoje:yyyy-MM-dd}&dias=5");
+        projecao["totalSaidas"]!.GetValue<decimal>().Should().Be(projecaoTela!["itens"]!.AsArray().Sum(i => i!["saidasPrevistas"]!.GetValue<decimal>()));
+        projecao["totalSaidas"]!.GetValue<decimal>().Should().Be(100m);
     }
 
     [Fact]

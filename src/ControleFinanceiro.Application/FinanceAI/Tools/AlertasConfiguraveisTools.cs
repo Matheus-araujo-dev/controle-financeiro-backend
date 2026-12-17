@@ -8,19 +8,54 @@ using ControleFinanceiro.Domain.FinanceAI;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-/// <summary>Alertas vigentes hoje para o usuário (todos os tipos ativos, em qualquer canal). Somente leitura.</summary>
+/// <summary>
+/// Alertas vigentes hoje. Padrão igual ao banner da tela inicial (GET /alertas/ativos): tipos com o canal
+/// "tela" e sem os dispensados. Com todosOsCanais=true, todos os tipos ativos em qualquer canal.
+/// </summary>
 public sealed class BuscarAlertasTool(PreferenciasAlertaAppService preferencias) : IFinanceTool
 {
     public string Name => "buscar_alertas";
     public string Description =>
-        "Lista os alertas vigentes hoje para o usuário, segundo a configuração de alertas dele: contas a pagar/receber vencendo, " +
-        "faturas fechando/vencendo, recorrências importantes, contas vencidas e limites de categoria. Somente leitura.";
-    public string InputSchema => """{"type":"object","properties":{},"required":[]}""";
+        "Lista os alertas vigentes hoje, como o banner da tela inicial (tipos com o canal tela, sem os dispensados): contas a pagar/receber vencendo, " +
+        "faturas fechando/vencendo, recorrências importantes, contas vencidas e limites de categoria. todosOsCanais=true inclui os tipos " +
+        "que só vão por push/e-mail e os já dispensados. Para dispensar um alerta use dispensar_alerta (tipo + chave).";
+    public string InputSchema => """{"type":"object","properties":{"todosOsCanais":{"type":"boolean","description":"Se true, lista todos os tipos ativos em qualquer canal, inclusive dispensados (padrão false = igual à tela)"}},"required":[]}""";
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var alertas = await preferencias.ListarAtivosAsync(context.FamiliaId, context.UsuarioId, somenteTela: false, cancellationToken);
-        return AgenteJson.Serializar(new { total = alertas.Count, alertas });
+        var todos = JsonNode.Parse(string.IsNullOrWhiteSpace(inputJson) ? "{}" : inputJson)?["todosOsCanais"]?.GetValue<bool>() ?? false;
+        var alertas = await preferencias.ListarAtivosAsync(context.FamiliaId, context.UsuarioId, somenteTela: !todos, cancellationToken);
+        return AgenteJson.Serializar(new { total = alertas.Count, somenteTela = !todos, alertas });
+    }
+}
+
+/// <summary>Dispensa um alerta do banner da tela inicial (mesmo efeito do botão Dispensar: POST /alertas/ativos/dispensar).</summary>
+public sealed class DispensarAlertaTool(PreferenciasAlertaAppService preferencias) : IFinanceTool
+{
+    public string Name => "dispensar_alerta";
+    public string Description =>
+        "Dispensa um alerta do banner da tela inicial, como o botão Dispensar: ele some da tela (e de buscar_alertas) para o usuário. " +
+        "Informe tipo e chave exatamente como vieram em buscar_alertas.";
+    public string InputSchema => """
+        {
+          "type": "object",
+          "properties": {
+            "tipo":  { "type": "string", "description": "Tipo do alerta (campo tipo de buscar_alertas)" },
+            "chave": { "type": "string", "description": "Chave do alerta (campo chave de buscar_alertas)" }
+          },
+          "required": ["tipo", "chave"]
+        }
+        """;
+
+    public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
+    {
+        var input = JsonNode.Parse(string.IsNullOrWhiteSpace(inputJson) ? "{}" : inputJson);
+        var tipo = input?["tipo"]?.GetValue<string>() ?? string.Empty;
+        var chave = input?["chave"]?.GetValue<string>() ?? string.Empty;
+        if (tipo.Length is 0 or > 50) throw new ArgumentException("Informe o tipo do alerta (até 50 caracteres).");
+        if (chave.Length > 150) throw new ArgumentException("chave deve ter até 150 caracteres.");
+        await preferencias.DispensarAsync(context.UsuarioId, new DispensarAlertaRequest(tipo, chave), cancellationToken);
+        return AgenteJson.Serializar(new { sucesso = true, tipo, chave = chave.Trim(), mensagem = "Alerta dispensado da tela inicial." });
     }
 }
 

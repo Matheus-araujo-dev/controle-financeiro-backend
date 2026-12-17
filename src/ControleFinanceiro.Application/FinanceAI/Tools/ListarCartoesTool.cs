@@ -1,39 +1,27 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using ControleFinanceiro.Application.Common.Persistence;
-using Microsoft.EntityFrameworkCore;
+using ControleFinanceiro.Application.Cadastros.Cartoes;
+using ControleFinanceiro.Application.FinanceAI.Agente;
+using ControleFinanceiro.Contracts.Cadastros.Cartoes;
+using ControleFinanceiro.SharedKernel.Abstractions;
 
 namespace ControleFinanceiro.Application.FinanceAI.Tools;
 
-public sealed class ListarCartoesTool(IAppDbContext db) : IFinanceTool
+/// <summary>Mesma listagem da tela Cartões e da aba Cartões dos relatórios (GET /cartoes): <see cref="CartaoAppService.ListarAsync"/>.</summary>
+public sealed class ListarCartoesTool(CartaoAppService cartoes, IClock clock) : IFinanceTool
 {
     public string Name => "listar_cartoes";
-    public string Description => "Detalhes dos cartões de crédito (bandeira, limite, últimos dígitos). Os nomes e dias de fechamento/vencimento já vêm em carregar_contexto.";
+    public string Description => "Detalhes dos cartões de crédito como na tela Cartões: bandeira, final, fechamento/vencimento, limite efetivo, comprometido e disponível.";
     public string InputSchema => """{"type":"object","properties":{"apenasAtivos":{"type":"boolean","description":"Se true (padrão), retorna apenas cartões ativos."}},"required":[]}""";
 
     public async Task<string> ExecuteAsync(string inputJson, ToolContext context, CancellationToken cancellationToken)
     {
-        var input = JsonNode.Parse(inputJson);
-        var apenasAtivos = input?["apenasAtivos"]?.GetValue<bool>() ?? true;
+        var args = ArgumentosFerramenta.De(inputJson, DataReferencia.Hoje(clock));
+        var apenasAtivos = args.Booleano("apenasAtivos") ?? true;
+        var lista = await cartoes.ListarAsync(new CartaoListQueryRequest { Ativo = apenasAtivos ? true : null, Page = 1, PageSize = 1000 }, cancellationToken);
 
-        var query = db.Cartoes.AsNoTracking().AsQueryable();
-        if (apenasAtivos)
-            query = query.Where(c => c.Ativo);
-
-        var cartoes = await query
-            .OrderBy(c => c.Nome)
-            .Select(c => new
-            {
-                c.Id, c.Nome, c.Bandeira, c.NumeroFinal,
-                c.DiaFechamentoFatura, c.DiaVencimentoFatura,
-                c.LimiteCredito, c.Ativo
-            })
-            .ToListAsync(cancellationToken);
-
-        return JsonSerializer.Serialize(new
+        return AgenteJson.Serializar(new
         {
-            total = cartoes.Count,
-            cartoes = cartoes.Select(c => new
+            total = lista.Items.Count,
+            cartoes = lista.Items.OrderBy(c => c.Nome).Select(c => new
             {
                 id = c.Id,
                 nome = c.Nome,
@@ -42,6 +30,9 @@ public sealed class ListarCartoesTool(IAppDbContext db) : IFinanceTool
                 diaFechamento = c.DiaFechamentoFatura,
                 diaVencimento = c.DiaVencimentoFatura,
                 limiteCredito = c.LimiteCredito,
+                limiteEfetivo = c.LimiteEfetivo,
+                limiteComprometido = c.LimiteComprometido,
+                limiteDisponivel = c.LimiteDisponivel,
                 ativo = c.Ativo
             })
         });

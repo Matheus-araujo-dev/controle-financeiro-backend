@@ -400,7 +400,7 @@ Tipos (cada usuário escolhe, por tipo: ativo, canais **push**, **e-mail** e **t
 - Sem preferências salvas, os tipos começam ativos **só na tela inicial** (sem push/e-mail novos), herdando da configuração antiga de e-mail/push para vencimento e limite.
 - Horários de envio (padrão 07:00 e 18:00, até 8) no fuso do usuário (padrão `America/Sao_Paulo`); o job verifica a cada poucos minutos com tolerância; envio idempotente por item/dia/horário.
 - Severidades: `info`, `atencao`, `critica`. Dispensar um alerta da tela: `POST /alertas/ativos/dispensar` (por usuário).
-- API: `GET/PUT /api/v1/alertas/preferencias`, `GET /alertas/ativos`, `GET /alertas/recorrencias` + `PUT /alertas/recorrencias/{id}/avisar`, `GET/PUT /alertas/configuracao`, push (`/alertas/push/...`). MCP: `buscar_alertas`, `buscar_configuracao_alertas`, `atualizar_configuracao_alertas`.
+- API: `GET/PUT /api/v1/alertas/preferencias`, `GET /alertas/ativos`, `GET /alertas/recorrencias` + `PUT /alertas/recorrencias/{id}/avisar`, `GET/PUT /alertas/configuracao`, push (`/alertas/push/...`). MCP: `buscar_alertas` (padrão = a mesma lista do banner da tela inicial, `somenteTela`; `todosOsCanais: true` inclui push/e-mail e dispensados), `dispensar_alerta` (mesmo efeito do botão Dispensar), `buscar_configuracao_alertas`, `atualizar_configuracao_alertas`.
 
 ### Lote, lixeira e desfazer
 
@@ -418,7 +418,7 @@ Tipos (cada usuário escolhe, por tipo: ativo, canais **push**, **e-mail** e **t
 
 ### Resultado do mês (receitas × despesas)
 
-Regra única, usada por todas as consultas de resultado do mês: tela/widget **Receitas vs Despesas**, fechamento mensal (totais), insights da IA, `buscar_metas_orcamento` (gasto real sem a conta da fatura), `buscar_dashboard` (`comparativo_mensal`, `fluxo_caixa` e `resultado_mes_composicao`), `gerar_relatorio` e `comparar_meses`. Nenhuma delas soma de outro jeito.
+Regra única, usada por todas as consultas de resultado do mês: tela/widget **Receitas vs Despesas**, fechamento mensal (totais), insights da IA, `buscar_dashboard` (`comparativo_mensal`, `resultado_mes` e `resultado_mes_composicao`), `gerar_relatorio` e `comparar_meses`. Nenhuma delas soma de outro jeito.
 
 - **Data**: entra pela **data de vencimento** da conta (a mesma base dos cards a pagar/a receber e de `buscar_resumo_mensal`). A data de emissão não conta: conta emitida em dezembro que vence em janeiro é de janeiro.
 - **Status**: canceladas ficam fora. Liquidadas, parciais, pendentes, vencidas, futuras e em fatura entram pelo **valor líquido** (parcial entra inteira, não só o que já foi pago).
@@ -427,6 +427,8 @@ Regra única, usada por todas as consultas de resultado do mês: tela/widget **R
 - **Reembolso** segue a mesma regra dos dois lados: a despesa de origem é despesa e a conta a receber do reembolso é receita, cada uma no mês do seu vencimento.
 - **Tela**: o widget Receitas vs Despesas do dashboard lê `GET /api/v1/dashboard/resultado-mes?competencia=AAAA-MM`. Os gráficos por categoria ("Despesas por categoria") continuam agrupando rateios pela data de emissão e não são o resultado do mês.
 - **Composição**: clicar no total de receitas ou despesas do widget abre a lista de lançamentos que o compõem (`GET /api/v1/dashboard/resultado-mes/composicao`, no MCP `buscar_dashboard` com `consulta: "resultado_mes_composicao"`); a soma da lista é exatamente o total exibido.
+- **Não seguem esta regra (ainda usam a data de emissão)**: "Despesas por categoria" e a aba Contas gerenciais (`GET /dashboard/contas-gerenciais/resumo`, soma dos rateios por categoria pela **data de emissão**), a aba Responsáveis (`/dashboard/responsaveis/resumo`, emissão) e o **Orçamento** (`GET /orcamentos` e `buscar_metas_orcamento`: realizado pela **data de emissão**, rateios, categoria pai soma as filhas, sem a conta da fatura). Por isso esses totais podem diferir do widget Receitas vs Despesas. A unificação delas está pendente de decisão do dono.
+- O fluxo de caixa (`/dashboard/fluxo-caixa`, `buscar_dashboard` `fluxo_caixa`, `projetar_fluxo_caixa`) é o fluxo diário (saldo + contas em aberto + movimentações + previsões), não o resultado do mês.
 - No `gerar_relatorio`, contas sem rateio de categoria aparecem como "Sem categoria" para que a soma por categoria feche com o total.
 
 ### Fechamento mensal
@@ -438,7 +440,8 @@ Regra única, usada por todas as consultas de resultado do mês: tela/widget **R
 ### Dashboard e relatórios
 
 - `GET /api/v1/dashboard/resumo`: cards "A pagar"/"A receber", pendências e projetado do mês. Entram obrigações com vencimento até o fim do mês selecionado, **inclusive vencidas de meses anteriores**, pelo saldo em aberto (`PENDENTE`, `VENCIDA`, `PARCIAL`, `FUTURO`). Compras no cartão entram pela **fatura** (conta consolidada quando existe, senão o valor da fatura), uma vez. Filtro de conta bancária inclui contas sem conta definida.
-- `GET /dashboard/fluxo-caixa` (saúde de caixa: primeiro saldo negativo, menor saldo, saldo final), `/dashboard/comparativo-mensal`, `/dashboard/contas-gerenciais/resumo|serie|lancamentos`, `/dashboard/responsaveis/resumo` (por pessoa, com cotas), `/dashboard/central-previsao/resumo|itens` (agenda/previsão).
+- `GET /dashboard/fluxo-caixa` (saúde de caixa: primeiro saldo negativo, menor saldo, saldo final; `visao=Caixa` por vencimento ou `Economica` por emissão; `contaBancariaIds`), `/dashboard/comparativo-mensal`, `/dashboard/contas-gerenciais/resumo|serie|lancamentos` (filtros `tipo` e `responsavelId`; data de **emissão**), `/dashboard/responsaveis/resumo` (por pessoa, com cotas; emissão), `/dashboard/central-previsao/resumo|itens` (aba Previsões: `origem` e `status` aceitam **vários valores** repetindo o parâmetro, ex. `origem=Recorrencia&origem=Parcela`; valor desconhecido devolve 400; `data` filtra um dia nos itens).
+- **Paridade MCP**: `buscar_dashboard` chama os mesmos serviços de cada endpoint acima com os mesmos filtros (`competencia`, `dataInicial`, `dias`, `contaBancariaIds`, `visao`, `tipo`, `responsavelId`, `origem[]`, `status[]`, `data`, `meses`). `projetar_fluxo_caixa` = `/dashboard/fluxo-caixa?dataInicial=hoje&dias=N`. `buscar_agenda` (agenda/pendências) usa a mesma lista de pendências dos blocos Agenda e Pendências do dashboard. `buscar_metas_orcamento` = `GET /orcamentos`; `buscar_planos` = `GET /planos` (padrão `cancelado=false`, concluídos aparecem, como o card do dashboard); `buscar_investimentos` = `GET /investimentos` (busca, tipo, encerrado, conta vinculada); `buscar_saldo_atual` = saldo da tela Contas bancárias; `listar_cartoes` = `GET /cartoes`.
 - `GET /dashboard/anomalias?mesReferencia=aaaa-MM`: regras determinísticas sem IA — duplicidade provável; aumento recorrente (≥ 20% e R$ 10 acima da mediana de 3 meses); valor incomum não recorrente (≥ 50% e R$ 50); revisar recorrência (4 meses seguidos). Limite de 5.000 contas (`completo=false` acima).
 - Relatórios e arquivos pelo agente/MCP: `gerar_relatorio`, `gerar_excel`, `gerar_pdf`, `gerar_grafico`, `gerar_apresentacao` (arquivos voltam como `resource_link` e expiram em 7 dias).
 
@@ -617,7 +620,7 @@ Gerado automaticamente das ferramentas registradas: para cada uma, o resumo, a t
 
 <!-- INICIO_CATALOGO_GERADO (não edite à mão: CF_UPDATE_MANUAL=1 regrava) -->
 
-Total: 84 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
+Total: 85 ferramentas. Legenda: [leitura] não grava; [escrita] grava em duas etapas (prévia + confirmação); [lote] aceita `itens`/`atomico`; [admin] só Administrador.
 
 ### Começo e referência
 
@@ -758,7 +761,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - `buscar_conciliacoes_bancarias` [leitura] — Consulta conciliações bancárias (lista ou detalhe com sugestões).
 - `buscar_contas_a_pagar` [leitura] — Lista contas a pagar com filtros ricos e paginação (inclui código de pagamento).
 - `buscar_contas_a_receber` [leitura] — Lista contas a receber com filtros ricos e paginação.
-- `buscar_dashboard` [leitura] — Dados do dashboard: anomalias, resumo, fluxo de caixa, categorias, responsáveis, previsão, comparativo.
+- `buscar_dashboard` [leitura] — Os mesmos blocos das telas Dashboard e Relatórios, pelos mesmos serviços e filtros da tela.
 - `buscar_detalhe` [leitura] — Detalhe completo de um registro pelo ID (conta, plano, investimento, compra planejada).
 - `buscar_familia` [leitura] — Mostra a família/espaço, meu papel, membros e convites.
 - `buscar_faturas_cartao` [leitura] — Lista faturas de cartão (competência, vencimento, valor, status) e, opcionalmente, as compras.
@@ -791,7 +794,7 @@ Agenda de vencimentos, pendências e configuração de alertas.
 
 ##### Para que serve
 
-Três modos: `agenda` (calendário do mês/janela com itens previstos e realizados por dia), `pendencias` (vencidos e próximos a pagar/receber + importações do WhatsApp aguardando revisão) e `alertas` (configuração de notificações por e-mail/push). É somente leitura: não grava nada e não pede confirmação.
+Três modos, sobre a MESMA lista de pendências que alimenta os blocos Agenda e Pendências e os totais A pagar/A receber do dashboard (saldo em aberto; compras no cartão entram pela fatura, uma vez; fatura sem conta consolidada entra pelo valor da fatura): `agenda` (o que vence no mês de referência, por dia, com o total das vencidas à parte; a tela mostra os 10 primeiros, aqui vêm todos até `limite`), `pendencias` (vencidas e a vencer até hoje + `dias`, com os totais, + importações do WhatsApp aguardando revisão) e `alertas` (configuração de notificações por e-mail/push). É somente leitura: não grava nada e não pede confirmação.
 
 ##### Quando usar e quando não usar
 
@@ -808,14 +811,17 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
 | `modo` | string | não | `agenda`, `pendencias`, `alertas` | agenda | O que consultar (padrão: agenda) |
-| `mes` | integer | não | — | mês atual | agenda: mês (1-12); padrão: mês atual |
+| `mes` | integer | não | — | mês atual | agenda: mês de referência (1-12); padrão: mês atual |
 | `ano` | integer | não | — | ano atual | agenda: ano; padrão: ano atual |
-| `dias` | integer | não | — | 30, inclui vencidos | pendencias: horizonte em dias a partir de hoje (padrão 30, inclui vencidos). agenda sem mes/ano: janela em dias. |
-| `limite` | integer | não | — | — | Máximo de itens listados (1-1000, padrão 100) |
+| `dias` | integer | não | — | 30, 0-365; vencidas sempre entram | pendencias: horizonte em dias a partir de hoje (padrão 30, 0-365; vencidas sempre entram) |
+| `contaBancariaIds` | array<string> | não | — | — | Filtro de contas bancárias do dashboard (vazio = todas) |
+| `limite` | integer | não | — | — | Máximo de itens listados por grupo (1-1000, padrão 100) |
 
 ##### Regras de negócio
 
-- `dias` define a janela; `limite` limita itens.
+- `dias` define a janela das pendências (0 a 365); `limite` limita itens por grupo.
+- `contaBancariaIds`: filtro de contas do dashboard (entram as da conta e as sem conta definida).
+- Recorrências ainda não geradas não entram (estão na aba Previsões: `buscar_dashboard` `central_previsao_itens`).
 
 ##### Receitas
 
@@ -1069,22 +1075,44 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 #### `buscar_dashboard` [leitura]
 
-Dados do dashboard: anomalias, resumo, fluxo de caixa, categorias, responsáveis, previsão, comparativo.
+Os mesmos blocos das telas Dashboard e Relatórios, pelos mesmos serviços e filtros da tela.
 
 ##### Para que serve
 
-Consulta os blocos do dashboard pela `consulta` escolhida. É somente leitura: não grava nada e não pede confirmação.
+Consulta os blocos do Dashboard e das abas de Relatórios pela `consulta` escolhida. Cada consulta chama o mesmo serviço do endpoint `/api/v1/dashboard/*` que a tela usa, com os mesmos filtros, e devolve a mesma resposta. É somente leitura: não grava nada e não pede confirmação.
+
+| consulta | Tela | Endpoint |
+|---|---|---|
+| `resumo` | KPIs, vencidas, a vencer, lançamentos recentes | `/dashboard/resumo` |
+| `fluxo_caixa` | Saúde do caixa, Cash Pulse, aba Fluxo de caixa | `/dashboard/fluxo-caixa` |
+| `anomalias` | Alertas de cobranças | `/dashboard/anomalias` |
+| `contas_gerenciais_resumo` | Despesas por categoria, aba Contas gerenciais | `/dashboard/contas-gerenciais/resumo` |
+| `contas_gerenciais_serie` / `contas_gerenciais_lancamentos` | Detalhe de categoria | `/dashboard/contas-gerenciais/serie` e `/lancamentos` |
+| `responsaveis_resumo` | Aba Responsáveis | `/dashboard/responsaveis/resumo` |
+| `central_previsao_resumo` / `central_previsao_itens` | Aba Previsões | `/dashboard/central-previsao/resumo` e `/itens` |
+| `comparativo_mensal` | Aba Comparativo mensal | `/dashboard/comparativo-mensal` |
+| `resultado_mes` / `resultado_mes_composicao` | Widget Receitas vs Despesas e seu detalhamento | `/dashboard/resultado-mes` e `/composicao` |
 
 ##### Regra do resultado do mês
 
-Receitas e despesas seguem a regra única do resultado do mês (manual: "Resultado do mês"): por vencimento, sem canceladas, item de cartão entra uma vez e a conta da fatura não, pagamento de fatura e transferência não são despesa/receita, reembolso é receita e a origem é despesa. Os totais batem com o widget Receitas vs Despesas, `gerar_relatorio`, `comparar_meses` e `buscar_dashboard` (`comparativo_mensal`, `fluxo_caixa`). A lista que compõe o total: `buscar_dashboard` com `consulta: "resultado_mes_composicao"`.
+`resultado_mes`, `comparativo_mensal`, `gerar_relatorio` e `comparar_meses` seguem a regra única do resultado do mês (manual: "Resultado do mês"): por vencimento, sem canceladas, item de cartão entra uma vez e a conta da fatura não, pagamento de fatura e transferência não são despesa/receita, reembolso é receita e a origem é despesa. A lista que compõe o total: `resultado_mes_composicao`.
+
+`fluxo_caixa` NÃO é o resultado do mês: é o fluxo diário da tela (saldo realizado antes da janela + contas em aberto + movimentações + recorrências e compras importadas projetadas), igual ao gráfico.
+
+##### Qual data cada consulta usa
+
+- `resultado_mes`, `comparativo_mensal`: data de **vencimento**.
+- `contas_gerenciais_*` (Despesas por categoria, aba Contas gerenciais) e `responsaveis_resumo`: data de **emissão** (competência), soma dos rateios por categoria. Ainda não foram unificados ao vencimento; os totais podem diferir do widget Receitas vs Despesas.
+- `fluxo_caixa`: vencimento na visão `Caixa` (padrão) ou emissão na visão `Economica`.
+- `central_previsao_*` e `resumo`: vencimento.
 
 ##### Quando usar e quando não usar
 
-Use para: indicadores e gráficos do painel; gastos por responsável (usa as cotas da conta única).
+Use para: indicadores e gráficos do painel e dos relatórios; gastos por responsável (usa as cotas da conta única).
 
 Não use para:
 - Lista de contas → `buscar_contas_a_pagar`.
+- Agenda/pendências com todos os itens → `buscar_agenda`.
 
 ##### Campos (gerado do schema)
 
@@ -1092,18 +1120,47 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `consulta` | string | sim | `anomalias`, `resumo`, `fluxo_caixa`, `contas_gerenciais_resumo`, `contas_gerenciais_serie`, `contas_gerenciais_lancamentos`, `responsaveis_resumo`, `central_previsao_resumo`, `central_previsao_itens`, `comparativo_mensal`, `resultado_mes_composicao` | — | Tipo de consulta. resultado_mes_composicao lista os lançamentos que compõem receitas ou despesas do mês (mesma regra do comparativo_mensal, gerar_relatorio, fluxo_caixa e comparar_meses) |
-| `competencia` | string | não | — | mês atual | Competência YYYY-MM (padrão: mês atual) |
-| `dias` | integer | não | — | 30, máximo 365 | Número de dias para projeção/análise (padrão: 30, máximo 365) |
-| `tipo` | string | não | — | — | Tipo de conta gerencial: Despesa ou Receita (para contas_gerenciais_serie, lancamentos e resultado_mes_composicao; padrão Despesa) |
+| `consulta` | string | sim | `anomalias`, `resumo`, `fluxo_caixa`, `contas_gerenciais_resumo`, `contas_gerenciais_serie`, `contas_gerenciais_lancamentos`, `responsaveis_resumo`, `central_previsao_resumo`, `central_previsao_itens`, `comparativo_mensal`, `resultado_mes`, `resultado_mes_composicao` | — | Tipo de consulta. resultado_mes = widget Receitas vs Despesas (regra única por vencimento); resultado_mes_composicao lista os lançamentos que o compõem |
+| `competencia` | string | não | — | mês atual | Mês de referência YYYY-MM, como o filtro de mês da tela (padrão: mês atual). Com competência a janela é o mês inteiro e 'dias'/'dataInicial' são ignorados (igual à API) |
+| `dataInicial` | string | não | — | — | Data inicial YYYY-MM-DD para janela em dias (resumo, fluxo_caixa, contas_gerenciais_*, responsaveis_resumo, central_previsao_*). Só vale sem competência |
+| `dias` | integer | não | — | — | Tamanho da janela em dias a partir de dataInicial/hoje (1-365). Só vale sem competência. No resumo são os dias projetados |
+| `contaBancariaIds` | array<string> | não | — | — | resumo e fluxo_caixa: IDs das contas bancárias (filtro 'Contas' do dashboard). Vazio = todas |
+| `visao` | string | não | `Caixa`, `Economica` | — | fluxo_caixa: Caixa (por vencimento, padrão) ou Economica (competência, por emissão) |
+| `tipo` | string | não | — | Despesa | contas_gerenciais_*: Despesa ou Receita (resumo: vazio = ambos). resultado_mes_composicao: Receita ou Despesa (padrão Despesa) |
+| `responsavelId` | string | não | — | — | contas_gerenciais_resumo: ID do responsável (filtro Responsável da aba Contas gerenciais) |
 | `contaGerencialId` | string | não | — | — | ID da conta gerencial (GUID) para filtrar série ou lançamentos |
-| `meses` | integer | não | — | 6, máximo 24 | Número de meses para comparativo mensal (padrão: 6, máximo 24) |
+| `origem` | array<string> | não | `Recorrencia`, `Parcela`, `CompraRecorrenteImportada`, `CompraPlanejada`, `ContaFuturaGerada` | — | central_previsao_*: uma ou mais origens (vazio = todas) |
+| `status` | array<string> | não | `Realizado`, `Previsto`, `Substituido` | — | central_previsao_*: um ou mais status (vazio = todos) |
+| `data` | string | não | — | — | central_previsao_itens: só os itens deste dia (YYYY-MM-DD) |
+| `meses` | integer | não | — | — | comparativo_mensal: quantidade de meses (2 a 12, padrão 6), igual à tela |
 
 ##### Regras de negócio
 
-- `consulta` obrigatória; `competencia` (AAAA-MM), `dias`, `tipo`, `contaGerencialId`, `meses` conforme a consulta.
+- `consulta` obrigatória.
+- `competencia` (AAAA-MM) é o filtro de mês da tela. Com competência a janela é o mês inteiro e `dias`/`dataInicial` são ignorados, como na API. Sem competência e sem `dataInicial`, usa o mês atual.
+- `dataInicial` (AAAA-MM-DD) + `dias` (1 a 365): janela em dias, só sem competência. No `resumo`, `dias` são os dias projetados a partir de `dataInicial`/hoje.
+- `contaBancariaIds` (lista de IDs): filtro "Contas" do dashboard, em `resumo` e `fluxo_caixa`.
+- `visao`: `Caixa` (padrão) ou `Economica`, em `fluxo_caixa`.
+- `tipo` (`Despesa`/`Receita`) e `responsavelId`: filtros da aba Contas gerenciais.
+- `origem` e `status`: listas com um ou mais valores (aba Previsões). Valor desconhecido é recusado pelo backend, como na API. `data` filtra um dia em `central_previsao_itens`.
+- `meses`: 2 a 12 no `comparativo_mensal` (fora disso devolve erro, igual à API).
 
 ##### Receitas
+
+###### Fluxo de caixa do mês só de uma conta
+```json
+{ "consulta": "fluxo_caixa", "competencia": "2026-12", "contaBancariaIds": ["<id da conta>"] }
+```
+
+###### Previsões de recorrências e parcelas ainda previstas
+```json
+{ "consulta": "central_previsao_resumo", "competencia": "2026-12", "origem": ["Recorrencia", "Parcela"], "status": ["Previsto"] }
+```
+
+###### Contas gerenciais de despesa de um responsável
+```json
+{ "consulta": "contas_gerenciais_resumo", "competencia": "2026-12", "tipo": "Despesa", "responsavelId": "<id>" }
+```
 
 ###### Resumo por responsável
 ```json
@@ -1398,7 +1455,7 @@ Lista investimentos da família.
 
 ##### Para que serve
 
-Investimentos com filtros por ativos e tipo. É somente leitura: não grava nada e não pede confirmação.
+Mesma listagem da tela Investimentos e do card do Dashboard (`GET /investimentos`), com os filtros da tela: busca, tipo, encerrado e conta vinculada. Padrão: não encerrados, como o dashboard. É somente leitura: não grava nada e não pede confirmação.
 
 ##### Quando usar e quando não usar
 
@@ -1413,14 +1470,27 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `apenasAtivos` | boolean | não | — | true | Se true, retorna apenas investimentos ativos (padrão true) |
+| `encerrado` | boolean | não | — | — | false = ativos (padrão, igual ao dashboard); true = só encerrados |
+| `incluirEncerrados` | boolean | não | — | — | Se true, lista ativos e encerrados (tela sem filtro) |
+| `apenasAtivos` | boolean | não | — | — | Compatibilidade: true = encerrado false; false = todos |
 | `tipo` | string | não | `renda_fixa`, `renda_variavel`, `fundo_imobiliario`, `criptomoeda`, `outro` | — | Filtrar por tipo (opcional) |
+| `busca` | string | não | — | — | Texto no nome/emissor, como a busca da tela |
+| `contaBancariaVinculadaId` | string | não | — | — | ID da conta bancária vinculada |
+
+##### Regras de negócio
+
+- `encerrado` (padrão false), `incluirEncerrados`, `tipo`, `busca`, `contaBancariaVinculadaId`.
 
 ##### Receitas
 
 ###### Ativos
 ```json
-{ "apenasAtivos": true }
+{}
+```
+
+###### Só encerrados
+```json
+{ "encerrado": true }
 ```
 
 #### `buscar_metas_orcamento` [leitura]
@@ -1429,7 +1499,9 @@ Metas de orçamento × gasto real.
 
 ##### Para que serve
 
-Metas por categoria e competência comparadas com o gasto real. É somente leitura: não grava nada e não pede confirmação.
+Mesma consulta da tela Orçamento (`GET /orcamentos`): metas por categoria e competência comparadas com o realizado. A categoria pai soma as filhas.
+
+**Data usada:** o realizado do orçamento usa a data de **emissão** (não o vencimento), soma dos rateios, sem a conta consolidada da fatura. Por isso pode diferir do widget Receitas vs Despesas, que usa vencimento. É somente leitura: não grava nada e não pede confirmação.
 
 ##### Quando usar e quando não usar
 
@@ -1445,6 +1517,12 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
 | `competencia` | string | não | — | — | Competência no formato yyyy-MM (ex: 2026-10). Se omitida, usa o mês atual. |
+| `apenasComMeta` | boolean | não | — | true | Se true, lista só as categorias com meta cadastrada (padrão true). A tela mostra todas. |
+
+##### Regras de negócio
+
+- `competencia` AAAA-MM (padrão: mês atual).
+- `apenasComMeta` (padrão true): `false` lista todas as categorias de despesa, como a tela.
 
 ##### Receitas
 
@@ -1527,7 +1605,7 @@ Planos de poupança com progresso.
 
 ##### Para que serve
 
-Planos com valor mensal, parcelas pagas, acumulado e progresso. É somente leitura: não grava nada e não pede confirmação.
+Mesma listagem da tela Planos e do card do Dashboard (`GET /planos`): valor mensal, parcelas pagas, acumulado e progresso. Padrão igual ao card do dashboard: não cancelados, **inclusive os concluídos**. É somente leitura: não grava nada e não pede confirmação.
 
 ##### Quando usar e quando não usar
 
@@ -1542,13 +1620,25 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `apenasAtivos` | boolean | não | — | true | Se true, retorna apenas planos ativos (padrão true) |
+| `cancelado` | boolean | não | — | — | false = não cancelados (padrão, igual ao dashboard), true = só cancelados. Use incluirCancelados para todos |
+| `incluirCancelados` | boolean | não | — | — | Se true, ignora o filtro de cancelado e lista todos (como a tela Planos sem filtro) |
+| `busca` | string | não | — | — | Texto no nome do plano |
+| `contaBancariaCaixaId` | string | não | — | — | ID da conta bancária caixa do plano |
+
+##### Regras de negócio
+
+- `cancelado` (padrão false), `incluirCancelados`, `busca` e `contaBancariaCaixaId`: os filtros da tela.
 
 ##### Receitas
 
-###### Ativos
+###### Como no dashboard
 ```json
-{ "apenasAtivos": true }
+{}
+```
+
+###### Só cancelados
+```json
+{ "cancelado": true }
 ```
 
 #### `buscar_resumo_mensal` [leitura]
@@ -1979,7 +2069,7 @@ Projeção diária de saldo para os próximos dias.
 
 ##### Para que serve
 
-Projeta o saldo diário com contas em aberto (inclusive atrasadas, parciais, futuras e compras em fatura) e o saldo atual; aponta dias de risco. É somente leitura: não grava nada e não pede confirmação.
+Projeta o saldo diário de hoje até hoje + `dias` com a MESMA implementação do fluxo de caixa do dashboard (`/dashboard/fluxo-caixa?dataInicial=hoje&dias=N`, visão Caixa): saldo realizado até ontem, contas em aberto pelo vencimento dentro da janela (descontado o já pago das parciais), movimentações, recorrências e compras importadas. Contas vencidas antes de hoje ficam fora da janela, como no gráfico da tela (veja-as em `buscar_agenda` modo `pendencias`). Aponta dias de risco. É somente leitura: não grava nada e não pede confirmação.
 
 ##### Quando usar e quando não usar
 
@@ -1994,7 +2084,13 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `dias` | integer | não | — | 30, máximo 90 | Quantidade de dias para projetar (padrão 30, máximo 90) |
+| `dias` | integer | não | — | 30, 1 a 90 | Quantidade de dias para projetar (padrão 30, 1 a 90) |
+| `contaBancariaIds` | array<string> | não | — | — | Contas bancárias consideradas (vazio = todas), igual ao filtro do dashboard |
+
+##### Regras de negócio
+
+- `dias` de 1 a 90 (padrão 30).
+- `contaBancariaIds`: filtro de contas, como no dashboard.
 
 ##### Receitas
 
@@ -4826,6 +4922,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - `atualizar_configuracao_alertas` [escrita] — Altera a configuração de alertas do usuário e a marca "avisar" de recorrências.
 - `buscar_alertas` [leitura] — Alertas vigentes hoje para o usuário, segundo a configuração de alertas dele.
 - `buscar_configuracao_alertas` [leitura] — Mostra a configuração de alertas do usuário (tipos, canais, antecedências, horários, fuso e e-mail).
+- `dispensar_alerta` [escrita] — Dispensa um alerta do banner da tela inicial, como o botão Dispensar.
 
 #### `atualizar_configuracao_alertas` [escrita]
 
@@ -4895,7 +4992,7 @@ Alertas vigentes hoje para o usuário, segundo a configuração de alertas dele.
 
 ##### Para que serve
 
-Lista o que está "acendendo" hoje para quem pergunta: contas a pagar/receber vencendo, faturas fechando/vencendo, ocorrências de recorrências marcadas com "avisar", contas vencidas e categorias perto ou acima do limite. Respeita a configuração do próprio usuário (tipos ativos e antecedências), em qualquer canal. Somente leitura: não pede confirmação.
+Lista o que está "acendendo" hoje para quem pergunta: contas a pagar/receber vencendo, faturas fechando/vencendo, ocorrências de recorrências marcadas com "avisar", contas vencidas e categorias perto ou acima do limite. Por padrão devolve a mesma lista do banner da tela inicial (`GET /alertas/ativos`): só os tipos com o canal "tela" e sem os dispensados. Com `todosOsCanais: true` inclui os tipos que vão só por push/e-mail e os dispensados. Respeita a configuração do próprio usuário (tipos ativos e antecedências). Somente leitura: não pede confirmação.
 
 ##### Quando usar e quando não usar
 
@@ -4903,11 +5000,16 @@ Use para: "tenho algum alerta hoje?", "o que eu preciso ver hoje?".
 
 Não use para:
 - Ver ou mudar como os alertas estão configurados → `buscar_configuracao_alertas` / `atualizar_configuracao_alertas`.
+- Dispensar um alerta da tela → `dispensar_alerta`.
 - Calendário completo do mês ou pendências detalhadas → `buscar_agenda`.
 
 ##### Campos (gerado do schema)
 
-Esta ferramenta não recebe campos.
+Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omitido: vale o padrão indicado; sem padrão indicado, o campo não é aplicado — nas operações guiadas, o que for necessário e não puder ser inferido do cadastro/histórico volta como pergunta em status "incompleto". Campo fora desta lista é recusado.
+
+| Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
+|---|---|---|---|---|---|
+| `todosOsCanais` | boolean | não | — | false = igual à tela | Se true, lista todos os tipos ativos em qualquer canal, inclusive dispensados (padrão false = igual à tela) |
 
 ##### Regras de negócio
 
@@ -4920,6 +5022,11 @@ Esta ferramenta não recebe campos.
 ###### Alertas de hoje
 ```json
 {}
+```
+
+###### Todos os alertas, inclusive push/e-mail e dispensados
+```json
+{ "todosOsCanais": true }
 ```
 
 #### `buscar_configuracao_alertas` [leitura]
@@ -4950,6 +5057,45 @@ Esta ferramenta não recebe campos.
 ###### Ver configuração
 ```json
 {}
+```
+
+#### `dispensar_alerta` [escrita]
+
+Dispensa um alerta do banner da tela inicial, como o botão Dispensar.
+
+##### Para que serve
+
+Faz o mesmo que o botão **Dispensar** do banner de alertas da tela inicial (`POST /api/v1/alertas/ativos/dispensar`): o alerta some da tela e de `buscar_alertas` para o próprio usuário. Grava, então passa pela confirmação.
+
+##### Quando usar e quando não usar
+
+Use para: "dispensa esse alerta", "não quero mais ver o aviso da fatura".
+
+Não use para:
+- Desligar um tipo de alerta de vez → `atualizar_configuracao_alertas`.
+
+##### Campos (gerado do schema)
+
+Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omitido: vale o padrão indicado; sem padrão indicado, o campo não é aplicado — nas operações guiadas, o que for necessário e não puder ser inferido do cadastro/histórico volta como pergunta em status "incompleto". Campo fora desta lista é recusado.
+
+| Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
+|---|---|---|---|---|---|
+| `tipo` | string | sim | — | — | Tipo do alerta (campo tipo de buscar_alertas) |
+| `chave` | string | sim | — | — | Chave do alerta (campo chave de buscar_alertas) |
+| `confirmacao` | string | não | — | — | Código devolvido em "aguardando_confirmacao". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo. |
+
+##### Regras de negócio
+
+- `tipo` e `chave` obrigatórios, exatamente como vieram em `buscar_alertas`.
+- Tipo desconhecido ou chave vazia: erro, como na tela.
+- Dispensar de novo o mesmo alerta não faz nada.
+- Vale só para o usuário que dispensou e só para o canal tela.
+
+##### Receitas
+
+###### Dispensar um alerta
+```json
+{ "tipo": "fatura_vencendo", "chave": "<chave de buscar_alertas>" }
 ```
 
 <!-- FIM_CATALOGO_GERADO -->

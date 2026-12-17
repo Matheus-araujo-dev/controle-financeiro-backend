@@ -248,7 +248,7 @@ public sealed class ContasPagarControllerTests(CustomWebApplicationFactory facto
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
 
         await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
+        { pagadorId = fixture.MembroId,
             numeroDocumento = "DOC-REC-001",
             dataEmissao = "2026-04-04",
             recebedorId = fixture.RecebedorId,
@@ -677,7 +677,7 @@ public sealed class ContasPagarControllerTests(CustomWebApplicationFactory facto
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
 
         var createResponse = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
+        { pagadorId = fixture.MembroId,
             dataEmissao = "2026-04-04",
             recebedorId = fixture.RecebedorId,
             dataVencimento = "2026-04-20",
@@ -748,7 +748,7 @@ public sealed class ContasPagarControllerTests(CustomWebApplicationFactory facto
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
 
         var createResponse = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
+        { pagadorId = fixture.MembroId,
             dataEmissao = "2026-04-04",
             recebedorId = fixture.RecebedorId,
             dataVencimento = "2026-04-20",
@@ -885,7 +885,7 @@ public sealed class ContasPagarControllerTests(CustomWebApplicationFactory facto
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
 
         var createResponse = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
+        { pagadorId = fixture.MembroId,
             dataEmissao = "2026-04-04",
             recebedorId = fixture.RecebedorId,
             dataVencimento = "2026-04-20",
@@ -924,7 +924,7 @@ public sealed class ContasPagarControllerTests(CustomWebApplicationFactory facto
         var junho = listResponse!.Items.Single(item => item.DataVencimento == new DateOnly(2026, 6, 20));
 
         var alterarResponse = await client.PostAsJsonAsync($"/api/v1/contas-pagar/{junho.Id}/alterar-futuras", new
-        {
+        { pagadorId = fixture.MembroId,
             dataEmissao = "2026-06-04",
             recebedorId = fixture.RecebedorId,
             dataVencimento = "2026-06-20",
@@ -976,7 +976,7 @@ public sealed class ContasPagarControllerTests(CustomWebApplicationFactory facto
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
 
         var createResponse = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
+        { pagadorId = fixture.MembroId,
             dataEmissao = "2026-04-04",
             recebedorId = fixture.RecebedorId,
             dataVencimento = "2026-04-15",

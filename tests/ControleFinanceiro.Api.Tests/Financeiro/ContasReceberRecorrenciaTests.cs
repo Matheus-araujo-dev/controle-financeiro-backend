@@ -16,7 +16,7 @@ public sealed class ContasReceberRecorrenciaTests(CustomWebApplicationFactory fa
     private static async Task<Guid> CriarRecorrenteAsync(HttpClient client, FinancialFixtureSeed.FixtureIds fixture)
     {
         var resp = await client.PostAsJsonAsync("/api/v1/contas-receber", new
-        {
+        { recebedorId = fixture.MembroId,
             dataEmissao = "2026-04-04",
             pagadorId = fixture.PagadorId,
             dataVencimento = "2026-04-15",

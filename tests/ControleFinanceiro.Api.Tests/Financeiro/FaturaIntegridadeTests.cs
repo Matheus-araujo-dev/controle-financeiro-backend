@@ -294,7 +294,7 @@ public sealed class FaturaIntegridadeTests(CustomWebApplicationFactory factory)
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
         var inicio = MesAtual.AddDays(14);
         var pagar = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
+        { pagadorId = fixture.MembroId,
             dataEmissao = inicio, recebedorId = fixture.RecebedorId, dataVencimento = inicio,
             formaPagamentoId = fixture.FormaPagamentoManualId, valorOriginal = 80m, quantidadeParcelas = 1,
             descricao = "Aluguel",
@@ -304,7 +304,7 @@ public sealed class FaturaIntegridadeTests(CustomWebApplicationFactory factory)
         });
         pagar.StatusCode.Should().Be(HttpStatusCode.Created, await pagar.Content.ReadAsStringAsync());
         var receber = await client.PostAsJsonAsync("/api/v1/contas-receber", new
-        {
+        { recebedorId = fixture.MembroId,
             dataEmissao = inicio, pagadorId = fixture.PagadorId, dataVencimento = inicio,
             formaPagamentoId = fixture.FormaPagamentoManualId, valorOriginal = 90m, quantidadeParcelas = 1,
             descricao = "Mensalidade",
@@ -418,7 +418,7 @@ public sealed class FaturaIntegridadeTests(CustomWebApplicationFactory factory)
     {
         var data = MesAtual.AddDays(4);
         var response = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
-        {
+        { pagadorId = fixture.MembroId,
             dataEmissao = data, dataCompra = data, dataVencimento = data,
             recebedorId = fixture.RecebedorId, formaPagamentoId = fixture.FormaPagamentoCartaoId,
             cartaoId = fixture.CartaoId, valorOriginal = 100m, quantidadeParcelas = 1, descricao = "Assinatura cartão",

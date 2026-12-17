@@ -65,7 +65,8 @@ internal static class ApiTestClient
             OrigemCompraPlanejadaId: null,
             NumeroDocumento: numeroDocumento,
             DataEmissao: dataEmissao,
-            PagadorId: pagadorId,
+            // Recorrência exige membro responsável: sem pagador explícito, usa o membro da família.
+            PagadorId: pagadorId ?? (recorrencia is null ? null : fixture.MembroId),
             RecebedorId: fixture.RecebedorId,
             DataVencimento: dataVencimento,
             FormaPagamentoId: formaPagamentoId ?? fixture.FormaPagamentoManualId,

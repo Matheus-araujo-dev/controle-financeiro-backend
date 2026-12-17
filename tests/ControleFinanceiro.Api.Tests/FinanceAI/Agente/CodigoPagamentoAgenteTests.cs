@@ -89,7 +89,7 @@ public sealed class CodigoPagamentoAgenteTests(CustomWebApplicationFactory facto
             var criado = await ConfirmarAsync(scope.ServiceProvider, "criar_lancamento", new
             {
                 descricao = "Condomínio", valor = 100, recebedor = "Fornecedor Fase 3",
-                categoria = "despesa operacional", formaPagamento = "pix", recorrente = true,
+                categoria = "despesa operacional", formaPagamento = "pix", recorrente = true, pagador = "Membro Fase 3",
                 vencimento = mes.AddDays(9).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                 data = mes.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                 codigosPorCompetencia = new[] { new { competencia = proximo, codigo = Pix } }

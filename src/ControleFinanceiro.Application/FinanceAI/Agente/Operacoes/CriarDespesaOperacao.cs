@@ -254,6 +254,9 @@ public sealed class CriarDespesaOperacao(
         var recorrencia = RecorrenciaOperacao.Planejar(plano, dados, forma is { EhCartao: true } ? data : vencimento, parcelas);
         PlanejadorLancamento.ValidarRecorrenciaComDivisao(plano, dados, modoDivisao,
             recorrencia is not null || dados.Booleano("recorrente") == true, "criar_lancamento");
+        // Mesma regra da tela/API: recorrência não nasce sem membro responsável.
+        if ((recorrencia is not null || dados.Booleano("recorrente") == true) && pagador is null && divisao is null)
+            plano.Pendente("pagador", "Recorrência precisa de um membro responsável (pagador): quem da família é o responsável por esta conta?");
         var codigoPagamento = CodigoPagamentoOperacao.Planejar(plano, dados);
         var codigosPorCompetencia = CodigoPagamentoOperacao.PlanejarCompetencias(plano, dados, recorrencia is not null);
 

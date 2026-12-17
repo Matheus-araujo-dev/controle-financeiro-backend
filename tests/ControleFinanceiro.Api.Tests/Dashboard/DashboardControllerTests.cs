@@ -243,6 +243,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         {
             dataEmissao = "2026-04-05",
             recebedorId = fixture.RecebedorId,
+            pagadorId = fixture.MembroId,
             dataVencimento = "2026-04-15",
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = 50m,
@@ -329,6 +330,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         {
             dataEmissao = "2026-04-05",
             recebedorId = fixture.RecebedorId,
+            pagadorId = fixture.MembroId,
             dataVencimento = "2026-04-15",
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = 50m,
@@ -949,6 +951,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         {
             dataEmissao,
             recebedorId = fixture.RecebedorId,
+            pagadorId = fixture.MembroId,
             dataVencimento,
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = 50m,
@@ -1006,6 +1009,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         {
             dataEmissao,
             recebedorId = fixture.RecebedorId,
+            pagadorId = fixture.MembroId,
             dataVencimento,
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = 81m,
@@ -1203,6 +1207,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         {
             dataEmissao,
             recebedorId = fixture.RecebedorId,
+            pagadorId = fixture.MembroId,
             dataVencimento,
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = valor,
@@ -1244,6 +1249,7 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         {
             dataEmissao,
             pagadorId = fixture.PagadorId,
+            recebedorId = fixture.MembroId,
             dataVencimento,
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = valor,

@@ -11,7 +11,7 @@ namespace ControleFinanceiro.Application.FinanceAI.Tools;
 public sealed class ListarRecorrenciasTool(IAppDbContext db, ConfiguracaoRecorrenciaAppService configuracao) : IFinanceTool
 {
     public string Name => "listar_recorrencias";
-    public string Description => "Lista as regras de recorrência (contas que se repetem todo mês). Mostra descrição, valor, tipo (pagar/receber), dia do vencimento, status (ativa/pausada/encerrada) e o horizonte de geração da família (meses à frente ou gerar todas). Inclui os códigos de pagamento por competência (aaaa-mm → Pix/boleto) das recorrências a pagar. Reembolsos recorrentes aparecem como itens a receber com categoria='ReembolsoRecorrente', a despesa de origem (recorrenciaDespesaId/Descricao) e as contas geradas; a despesa com reembolso traz reembolsoRecorrente. Editar: gerenciar_reembolso_recorrente; cancelar os futuros em aberto: cancelar_reembolso com o grupoReembolsoId. Pode filtrar por ativas ou tipo.";
+    public string Description => "Lista as regras de recorrência (contas que se repetem todo mês). Mostra descrição, valor, tipo (pagar/receber), dia do vencimento, status (ativa/pausada/encerrada) e o horizonte de geração da família (meses à frente ou gerar todas). Inclui os códigos de pagamento por competência (aaaa-mm → Pix/boleto) das recorrências a pagar. Reembolsos recorrentes aparecem como itens a receber com categoria='ReembolsoRecorrente', a despesa de origem (recorrenciaDespesaId/Descricao) e as contas geradas; a despesa com reembolso traz reembolsoRecorrente. Editar: gerenciar_reembolso_recorrente; cancelar os futuros em aberto: cancelar_reembolso com o grupoReembolsoId. Verificador de saúde: recorrências cujo modelo não tem membro responsável (pagador da conta a pagar / recebedor da conta a receber) vêm com semResponsavel=true e entram em 'alertas' — as próximas ocorrências nasceriam sem responsável; corrija com alterar_lancamento numa ocorrência em aberto (pagador/recebedor, escopoRecorrencia='EstaEFuturas'). Pode filtrar por ativas ou tipo.";
     public string InputSchema => """
         {
           "type": "object",
@@ -46,9 +46,16 @@ public sealed class ListarRecorrenciasTool(IAppDbContext db, ConfiguracaoRecorre
         var reembolsos = await ReembolsoRecorrenteVisao.ListarAsync(db, cancellationToken);
         var reembolsoPorRegra = reembolsos.ToDictionary(x => x.RegraId);
 
+        var modelos = regras.ToDictionary(r => r.Id, r => ModeloRecorrencia.Ler(r.TemplateJson));
+        var idsResponsaveis = regras.Select(r => modelos[r.Id]?.ResponsavelId(r.TipoLancamento))
+            .Where(x => x.HasValue).Select(x => x!.Value).Distinct().ToArray();
+        var nomesResponsaveis = await db.Pessoas.AsNoTracking().Where(p => idsResponsaveis.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => p.Nome, cancellationToken);
+
         var resultado = regras.Select(r =>
         {
             var template = TryParseTemplate(r.TemplateJson);
+            var responsavelId = modelos[r.Id]?.ResponsavelId(r.TipoLancamento);
             reembolsoPorRegra.TryGetValue(r.Id, out var reembolso);
             return (object)new
             {
@@ -56,6 +63,9 @@ public sealed class ListarRecorrenciasTool(IAppDbContext db, ConfiguracaoRecorre
                 tipo = r.TipoLancamento == TipoLancamentoRecorrencia.ContaPagar ? "Pagar" : "Receber",
                 descricao = template.Descricao,
                 valor = template.Valor,
+                valorLiquido = modelos[r.Id]?.ValorLiquido,
+                responsavel = responsavelId is { } rid ? nomesResponsaveis.GetValueOrDefault(rid) : null,
+                semResponsavel = responsavelId is null,
                 diaVencimento = r.DiaOrdemMensal,
                 tipoDia = r.TipoDia == TipoDiaRecorrencia.DiaUtil ? "Dia útil" : "Dia fixo",
                 dataInicio = r.DataInicio.ToString("dd/MM/yyyy"),
@@ -106,6 +116,13 @@ public sealed class ListarRecorrenciasTool(IAppDbContext db, ConfiguracaoRecorre
                 }));
         }
 
+        var alertas = regras
+            .Where(r => !r.Encerrada && modelos[r.Id]?.ResponsavelId(r.TipoLancamento) is null)
+            .Select(r => $"Recorrência '{modelos[r.Id]?.Descricao ?? r.Id.ToString()}' sem membro responsável: as próximas ocorrências nascem sem " +
+                         (r.TipoLancamento == TipoLancamentoRecorrencia.ContaPagar ? "pagador" : "recebedor") +
+                         ". Corrija numa ocorrência em aberto com escopoRecorrencia='EstaEFuturas'.")
+            .ToArray();
+
         var horizonte = await configuracao.ObterAsync(context.FamiliaId, cancellationToken);
         return JsonSerializer.Serialize(new
         {
@@ -117,6 +134,7 @@ public sealed class ListarRecorrenciasTool(IAppDbContext db, ConfiguracaoRecorre
                 horizonteAte = horizonte.HorizonteAte.ToString("yyyy-MM-dd"),
                 limiteGeracaoManualAte = horizonte.LimiteGeracaoManualAte.ToString("yyyy-MM-dd")
             },
+            alertas = alertas.Length == 0 ? null : alertas,
             recorrencias = resultado
         });
     }

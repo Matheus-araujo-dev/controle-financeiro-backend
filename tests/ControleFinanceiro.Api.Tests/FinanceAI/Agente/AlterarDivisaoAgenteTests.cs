@@ -155,6 +155,7 @@ public sealed class AlterarDivisaoAgenteTests(CustomWebApplicationFactory factor
             var criado = await ConfirmarAsync(scope.ServiceProvider, "criar_recebimento", new
             {
                 descricao = "Aluguel dividido",
+                recebedor = "Carla Divisao",
                 valor = 900m,
                 formaPagamento = "Pix manual",
                 data = vencimento.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -166,7 +167,7 @@ public sealed class AlterarDivisaoAgenteTests(CustomWebApplicationFactory factor
             var id = Guid.Parse(criado["resultado"]!["id"]!.GetValue<string>());
             var args = new
             {
-                id, tipo = "receber",
+                id, tipo = "receber", escopoRecorrencia = "SoEsta",
                 divisaoEntrePagadores = new[] { new { pagador = "Ana Divisao" }, new { pagador = "Bruno Divisao" }, new { pagador = "Carla Divisao" } }
             };
 

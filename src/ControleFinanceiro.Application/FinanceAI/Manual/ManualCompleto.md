@@ -236,7 +236,7 @@ Transições:
 - **Edição**: não muda a quantidade de parcelas (cancele e lance de novo). `AtualizarParcelasFuturas`/"alterar futuras" aplica a mudança às próximas parcelas/ocorrências em aberto. Mudar o valor sem mexer no rateio redistribui o rateio na mesma proporção; `categoria` substitui o rateio por 100% nela.
 - **Liquidação** (`POST …/{id}/liquidar`): `ValorLiquidacao`, `DataLiquidacao`, `ContaBancariaId`, forma de pagamento opcional, `AtualizarValorConta` (pagar mais que o saldo vira juros/multa e atualiza a conta), `AtualizarRecorrencia` (só a baixa **total** com valor diferente atualiza o modelo da regra), `CancelarValorRestante` (baixa parcial cancelando o resto), `MeiosPagamento` (baixa dividida em vários meios). Pagar menos que o saldo = baixa parcial (`Parcial`). Pagamento acima do saldo com baixas parciais é bloqueado nas operações guiadas.
 - **Liquidação em lote**: `POST /contas-pagar/liquidar-lote` e `/contas-receber/liquidar-lote`.
-- **Cancelamento** (`POST …/{id}/cancelar`): opções `CancelarPlanejamentoRelacionado` (compra planejada), `PausarRecorrenciaRelacionada`, `CancelarParcelasFuturas`, `CancelarContaVinculada` (cancela a vinculada na mesma transação). Em parcela com parcelas seguintes (inclusive a 1ª), a tela pergunta "só esta" ou "esta e as seguintes"; no MCP `cancelarParcelasFuturas` é obrigatório nesse caso (sem padrão).
+- **Cancelamento** (`POST …/{id}/cancelar`): opções `CancelarPlanejamentoRelacionado` (compra planejada), `PausarRecorrenciaRelacionada`, `CancelarParcelasFuturas`, `CancelarContaVinculada` (cancela a vinculada na mesma transação). Em parcela com parcelas seguintes (inclusive a 1ª), a tela pergunta "só esta" ou "esta e as seguintes"; no MCP `cancelarParcelasFuturas` é obrigatório nesse caso (sem padrão). Do mesmo jeito, conta de recorrência pergunta se pausa a recorrência e conta gerada de compra planejada pergunta se cancela o planejamento (só quando a condição se aplica; ordem: planejamento, recorrência, parcelas): `PausarRecorrenciaRelacionada`/`CancelarPlanejamentoRelacionado` são obrigatórios na API (400 sem eles) e `pausarRecorrencia`/`cancelarPlanejamento` no MCP (sem eles a ferramenta devolve a pergunta e não grava). Sem valor padrão. A conta vinculada cancelada junto não pausa recorrência nem cancela planejamento.
 - **Compra no cartão em fatura paga/fechada** (criação ou edição): 422 `FATURA_INDISPONIVEL`; a tela pergunta e reenvia com `ForcarProximaFatura: true`. No MCP, `criar_lancamento` e `alterar_lancamento` aceitam `forcarProximaFatura`.
 - **Exclusão** (vai para a lixeira): recusada se a conta tem pagamento ("estorne a liquidação antes"), é parcela de plano ("cancele-a pelo plano"), tem conta vinculada ou reembolso ("cancele-a"), tem movimentação financeira ("cancele-a") ou está numa conciliação. Para manter histórico, cancele em vez de excluir.
 - **Histórico** de cada conta: `GET …/{id}/historico` (trilha de auditoria legível).
@@ -2406,7 +2406,7 @@ Cancela uma conta a pagar/receber mantendo o histórico (Membro e administrador,
 
 ##### Para que serve
 
-Cancela uma conta a pagar ou a receber pelas regras da tela: a conta fica **Cancelada** e continua no histórico. Pode cancelar junto as parcelas seguintes, pausar a recorrência, cancelar a compra planejada de origem e a conta vinculada. Em lançamento parcelado com parcelas seguintes (inclusive a 1ª parcela), a escolha `cancelarParcelasFuturas` é obrigatória, como na tela: sem ela a prévia pergunta "só esta" ou "esta e as seguintes". Membro e administrador podem cancelar, como na tela.
+Cancela uma conta a pagar ou a receber pelas regras da tela: a conta fica **Cancelada** e continua no histórico. Pode cancelar junto as parcelas seguintes, pausar a recorrência, cancelar a compra planejada de origem e a conta vinculada. Em lançamento parcelado com parcelas seguintes (inclusive a 1ª parcela), a escolha `cancelarParcelasFuturas` é obrigatória, como na tela: sem ela a prévia pergunta "só esta" ou "esta e as seguintes". Do mesmo jeito, conta de **recorrência** exige `pausarRecorrencia` e conta gerada de **compra planejada** exige `cancelarPlanejamento`: sem a escolha, a ferramenta devolve a pergunta (as mesmas da tela) e não grava. Não há valor padrão. Membro e administrador podem cancelar, como na tela.
 
 ##### Quando usar e quando não usar
 
@@ -2427,8 +2427,8 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `id` | string | sim | — | — | ID do lançamento a cancelar. |
 | `tipo` | string | não | `pagar`, `receber` | — | 'pagar' ou 'receber' (opcional: sem ele, o ID é procurado nos dois). |
 | `cancelarParcelasFuturas` | boolean | não | — | — | Lançamento parcelado com parcelas seguintes (inclusive a 1ª parcela): escolha obrigatória, como na tela. true cancela também as parcelas seguintes em aberto; false cancela só esta. |
-| `pausarRecorrencia` | boolean | não | — | não | Lançamento recorrente: pausar a recorrência e cancelar as ocorrências futuras não pagas. Padrão: não. |
-| `cancelarPlanejamento` | boolean | não | — | não (o planejamento volta a 'planejada' | Conta gerada de compra planejada: cancelar também o planejamento. Padrão: não (o planejamento volta a 'planejada'). |
+| `pausarRecorrencia` | boolean | não | — | — | Lançamento de uma recorrência: escolha obrigatória, como na tela (sem padrão). true pausa a recorrência e cancela as ocorrências futuras não pagas; false cancela só este lançamento e a recorrência continua gerando contas. |
+| `cancelarPlanejamento` | boolean | não | — | — | Conta gerada de compra planejada: escolha obrigatória, como na tela (sem padrão). true cancela também o planejamento; false devolve a compra planejada a 'planejada'. |
 | `cancelarContaVinculada` | boolean | não | — | não | Lançamento com conta vinculada (reembolso): cancelar também a conta vinculada, como na tela. Padrão: não. |
 | `confirmacao` | string | não | — | — | Código devolvido em "aguardando_confirmacao". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo. |
 | `itens` | array | não | — | — | Lote: lista de itens, cada um com os mesmos campos da chamada individual. Com "itens", não envie campos de item no topo. |
@@ -2438,9 +2438,11 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 - Conta **liquidada** não pode ser cancelada: estorne antes. Com **pagamento parcial**, só o restante é cancelado e a conta fica liquidada pelo valor pago.
 - Compra em fatura fechada ou paga não pode ser cancelada.
-- `cancelarParcelasFuturas`: padrão sim na 1ª parcela, não nas demais.
-- `pausarRecorrencia: true` pausa a regra e cancela as ocorrências futuras não pagas (padrão: não).
-- `cancelarPlanejamento: true` cancela também a compra planejada de origem (padrão: ela volta a "planejada").
+- `cancelarParcelasFuturas`: obrigatório quando há parcelas seguintes (inclusive na 1ª parcela).
+- `pausarRecorrencia` (só em conta de recorrência, obrigatório, sem padrão): `true` pausa a regra e cancela as ocorrências futuras não pagas; `false` cancela só este lançamento e a recorrência continua gerando contas. A prévia mostra a escolha e o efeito.
+- `cancelarPlanejamento` (só em conta gerada de compra planejada, obrigatório, sem padrão): `true` cancela também a compra planejada; `false` a devolve a "planejada".
+- Ordem das perguntas, como na tela: compra planejada, recorrência, parcelas. Com pagamento parcial nenhuma delas se aplica (só o restante é cancelado).
+- A API (`POST …/{id}/cancelar`) aplica a mesma regra: sem `PausarRecorrenciaRelacionada`/`CancelarPlanejamentoRelacionado` quando se aplicam, responde 400.
 - `cancelarContaVinculada: true` cancela também a conta vinculada (reembolso).
 
 ##### Diferenças: cancelar × excluir × estornar
@@ -2468,6 +2470,16 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 { "id": "<ID da ocorrência>", "pausarRecorrencia": true }
 ```
 
+###### Cancelar só esta ocorrência (a recorrência continua)
+```json
+{ "id": "<ID da ocorrência>", "pausarRecorrencia": false }
+```
+
+###### Cancelar conta de compra planejada, devolvendo a compra a "planejada"
+```json
+{ "id": "<ID da conta>", "cancelarPlanejamento": false }
+```
+
 ###### Lote
 ```json
 { "itens": [ { "id": "<ID 1>" }, { "id": "<ID 2>", "tipo": "receber" } ] }
@@ -2477,6 +2489,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 - "Lançamento liquidado não pode ser cancelado" → `estornar_lancamento` primeiro.
 - `cancelarContaVinculada` sem conta vinculada → remova o campo.
+- Status `incompleto` pedindo `pausarRecorrencia` ou `cancelarPlanejamento` → pergunte ao usuário e repita com a escolha dele (nunca escolha por ele).
 - Papel Visualizador → somente leitura (`codigo: "PERMISSAO"`).
 
 ##### Sequência de chamadas

@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Financeiro.Common;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Common.Validation;
 using ControleFinanceiro.Contracts.Financeiro.ContasReceber;
@@ -181,6 +182,9 @@ public sealed class ContaReceberLiquidacaoService(
             await dbContext.SaveChangesAsync(cancellationToken);
             return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
         }
+
+        if (EscolhasCancelamento.Cancelavel(conta.StatusContaId))
+            EscolhasCancelamento.Exigir(false, null, conta.EhRecorrente, request?.PausarRecorrenciaRelacionada);
 
         try
         {

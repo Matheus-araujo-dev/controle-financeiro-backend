@@ -25,7 +25,9 @@ public sealed class CancelarLancamentoOperacao(
     public string Descricao =>
         "Cancela uma conta a pagar ou a receber pelas mesmas regras da tela: com pagamento parcial, só o restante é cancelado " +
         "(a conta fica liquidada pelo valor já pago); compra em fatura fechada ou paga não pode ser cancelada; parcelas seguintes " +
-        "do parcelamento: o usuário escolhe se cancela só esta ou também as seguintes (obrigatório, como na tela); a compra planejada de origem volta a 'planejada'. Contas liquidadas precisam " +
+        "do parcelamento: o usuário escolhe se cancela só esta ou também as seguintes (obrigatório, como na tela); conta de recorrência: o usuário escolhe se pausa a recorrência " +
+        "(pausarRecorrencia, obrigatório, sem padrão); conta gerada de compra planejada: o usuário escolhe se cancela o planejamento ou o devolve a 'planejada' " +
+        "(cancelarPlanejamento, obrigatório, sem padrão). Sem a escolha, a ferramenta devolve a pergunta e não grava. Contas liquidadas precisam " +
         "ser estornadas antes (estornar_lancamento). Membro e administrador podem cancelar, como na tela. Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
 
     public IReadOnlyList<CampoOperacao> Campos { get; } =
@@ -36,9 +38,9 @@ public sealed class CancelarLancamentoOperacao(
         new("cancelarParcelasFuturas", TipoCampo.Booleano,
             "Lançamento parcelado com parcelas seguintes (inclusive a 1ª parcela): escolha obrigatória, como na tela. true cancela também as parcelas seguintes em aberto; false cancela só esta."),
         new("pausarRecorrencia", TipoCampo.Booleano,
-            "Lançamento recorrente: pausar a recorrência e cancelar as ocorrências futuras não pagas. Padrão: não."),
+            "Lançamento de uma recorrência: escolha obrigatória, como na tela (sem padrão). true pausa a recorrência e cancela as ocorrências futuras não pagas; false cancela só este lançamento e a recorrência continua gerando contas."),
         new("cancelarPlanejamento", TipoCampo.Booleano,
-            "Conta gerada de compra planejada: cancelar também o planejamento. Padrão: não (o planejamento volta a 'planejada')."),
+            "Conta gerada de compra planejada: escolha obrigatória, como na tela (sem padrão). true cancela também o planejamento; false devolve a compra planejada a 'planejada'."),
         new("cancelarContaVinculada", TipoCampo.Booleano,
             "Lançamento com conta vinculada (reembolso): cancelar também a conta vinculada, como na tela. Padrão: não.")
     ];
@@ -89,6 +91,50 @@ public sealed class CancelarLancamentoOperacao(
             return plano;
         }
 
+        // Como na tela (SummarySidebar), na mesma ordem: compra planejada, recorrência e parcelas.
+        // Cada pergunta só aparece quando a condição se aplica e não tem padrão: sem escolha, não grava.
+        bool? cancelarPlanejamento = null;
+        if (lancamento.Pagar?.OrigemCompraPlanejadaId is not null)
+        {
+            cancelarPlanejamento = dados.Booleano("cancelarPlanejamento");
+            if (cancelarPlanejamento is null)
+            {
+                plano.Pendente("cancelarPlanejamento",
+                    "Esta conta nasceu de uma compra planejada. Cancelar também o planejamento ou devolver a compra ao status 'planejada'?",
+                    [
+                        new OpcaoSugerida("false", "Não, manter planejamento (volta a 'planejada')"),
+                        new OpcaoSugerida("true", "Sim, cancelar planejamento")
+                    ]);
+                return plano;
+            }
+
+            plano.Definir("cancelarPlanejamento", "Cancelar a compra planejada de origem",
+                Formato.SimNao(cancelarPlanejamento.Value), cancelarPlanejamento.Value, OrigemValor.Informado);
+            if (!cancelarPlanejamento.Value)
+                plano.Avisar("A compra planejada de origem volta para 'planejada'.");
+        }
+
+        bool? pausarRecorrencia = null;
+        if (lancamento.EhRecorrente)
+        {
+            pausarRecorrencia = dados.Booleano("pausarRecorrencia");
+            if (pausarRecorrencia is null)
+            {
+                plano.Pendente("pausarRecorrencia",
+                    "Este lançamento está vinculado a uma recorrência ativa. Deseja pausar a recorrência para que novas contas não sejam geradas?",
+                    [
+                        new OpcaoSugerida("false", "Cancelar apenas este lançamento"),
+                        new OpcaoSugerida("true", "Cancelar e pausar a recorrência (cancela as ocorrências futuras não pagas)")
+                    ]);
+                return plano;
+            }
+
+            plano.Definir("pausarRecorrencia", "Pausar a recorrência", Formato.SimNao(pausarRecorrencia.Value), pausarRecorrencia.Value, OrigemValor.Informado);
+            plano.Avisar(pausarRecorrencia.Value
+                ? "A recorrência será pausada e as ocorrências futuras não pagas serão canceladas."
+                : "A recorrência continua ativa: as próximas contas seguem sendo geradas.");
+        }
+
         bool? parcelasFuturas = null;
         // Como na tela: havendo parcelas seguintes, o usuário escolhe explicitamente (sem padrão)
         // entre cancelar só esta parcela ou também as seguintes em aberto.
@@ -110,27 +156,6 @@ public sealed class CancelarLancamentoOperacao(
             plano.Definir("cancelarParcelasFuturas", "Cancelar parcelas seguintes em aberto",
                 $"{Formato.SimNao(parcelasFuturas.Value)} (parcela {lancamento.NumeroParcela}/{lancamento.QuantidadeParcelas})",
                 parcelasFuturas.Value, OrigemValor.Informado);
-        }
-
-        bool? pausarRecorrencia = null;
-        if (lancamento.EhRecorrente)
-        {
-            pausarRecorrencia = dados.Booleano("pausarRecorrencia");
-            var origem = pausarRecorrencia is null ? OrigemValor.Padrao : OrigemValor.Informado;
-            pausarRecorrencia ??= false;
-            plano.Definir("pausarRecorrencia", "Pausar a recorrência", Formato.SimNao(pausarRecorrencia.Value), pausarRecorrencia.Value, origem);
-        }
-
-        bool? cancelarPlanejamento = null;
-        if (lancamento.Pagar?.OrigemCompraPlanejadaId is not null)
-        {
-            cancelarPlanejamento = dados.Booleano("cancelarPlanejamento");
-            var origem = cancelarPlanejamento is null ? OrigemValor.Padrao : OrigemValor.Informado;
-            cancelarPlanejamento ??= false;
-            plano.Definir("cancelarPlanejamento", "Cancelar a compra planejada de origem",
-                Formato.SimNao(cancelarPlanejamento.Value), cancelarPlanejamento.Value, origem);
-            if (!cancelarPlanejamento.Value)
-                plano.Avisar("A compra planejada de origem volta para 'planejada'.");
         }
 
         plano.Comando = new Cancelamento(lancamento, parcelasFuturas, pausarRecorrencia, cancelarPlanejamento, cancelarVinculada);

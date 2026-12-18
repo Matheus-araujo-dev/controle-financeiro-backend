@@ -97,8 +97,7 @@ public sealed class ContaPagarCriacaoService(
         {
             // Erro de validação vence o aviso: compra planejada já convertida é 400, não duplicata.
             await helper.ObterCompraPlanejadaOrigemAsync(request.OrigemCompraPlanejadaId, cancellationToken);
-            var valorLiquido = CalculoFinanceiro.ValorLiquido(request.ValorOriginal, request.ValorDesconto, request.ValorJuros, request.ValorMulta);
-            var duplicadas = await duplicidade.BuscarPagarAsync(request.Descricao, request.DataVencimento, request.RecebedorId, valorLiquido, cancellationToken);
+            var duplicadas = await duplicidade.BuscarPagarAsync(request, cancellationToken);
             ControleFinanceiro.Application.Financeiro.Common.DuplicidadeContaService.Garantir(duplicadas, request.CriarMesmoAssim);
         }
 

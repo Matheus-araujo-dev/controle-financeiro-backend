@@ -75,8 +75,7 @@ public sealed class ContaReceberCriacaoService(
         // (parcelas, recorrência, importação, conciliação) criam contas iguais legítimas.
         if (origem == OrigemLancamento.AgenteIA || verificarDuplicidade)
         {
-            var valorLiquido = CalculoFinanceiro.ValorLiquido(request.ValorOriginal, request.ValorDesconto, request.ValorJuros, request.ValorMulta);
-            var duplicadas = await duplicidade.BuscarReceberAsync(request.Descricao, request.DataVencimento, request.PagadorId, valorLiquido, cancellationToken);
+            var duplicadas = await duplicidade.BuscarReceberAsync(request, cancellationToken);
             ControleFinanceiro.Application.Financeiro.Common.DuplicidadeContaService.Garantir(duplicadas, request.CriarMesmoAssim);
         }
 

@@ -1,3 +1,4 @@
+using ControleFinanceiro.Application.Financeiro.Common;
 using ControleFinanceiro.Application.Anexos;
 using ControleFinanceiro.Application.Common.Persistence;
 using ControleFinanceiro.Application.Financeiro.Faturas;
@@ -223,6 +224,11 @@ public sealed class ContaPagarLiquidacaoService(
             await dbContext.SaveChangesAsync(cancellationToken);
             return await queryService.ObterPorIdAsync(conta.Id, cancellationToken);
         }
+
+        // Valida antes de mudar a entidade: um erro aqui não pode deixar a conta cancelada no contexto (lote).
+        if (EscolhasCancelamento.Cancelavel(conta.StatusContaId))
+            EscolhasCancelamento.Exigir(conta.OrigemCompraPlanejadaId.HasValue, request?.CancelarPlanejamentoRelacionado,
+                conta.EhRecorrente, request?.PausarRecorrenciaRelacionada);
 
         try { conta.Cancelar(); }
         catch (InvalidOperationException ex) { throw helper.ConverterParaValidacao(ex); }

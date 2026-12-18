@@ -39,6 +39,10 @@ public sealed class ContaVinculadaCommandService(
 
     private sealed record Vinculo(Guid Id, TipoContaVinculada Tipo);
 
+    // A vinculada é cancelada junto sem perguntas próprias (como na tela): não pausa recorrência nem cancela planejamento.
+    private static readonly CancelarContaPagarRequest ContaVinculadaSemEfeitosPagar = new(CancelarPlanejamentoRelacionado: false, PausarRecorrenciaRelacionada: false);
+    private static readonly CancelarContaReceberRequest ContaVinculadaSemEfeitosReceber = new(PausarRecorrenciaRelacionada: false);
+
     public Task<ContaPagarDetalheResponse?> CancelarContaPagarAsync(
         Guid id, CancelarContaPagarRequest request, CancellationToken cancellationToken) =>
         atomico.ExecutarAsync(async () =>
@@ -110,8 +114,8 @@ public sealed class ContaVinculadaCommandService(
         if (status == StatusConta.CanceladaId) return;
 
         var cancelada = vinculo.Tipo == TipoContaVinculada.Pagar
-            ? await contasPagar.CancelarAsync(vinculo.Id, null, cancellationToken) is not null
-            : await contasReceber.CancelarAsync(vinculo.Id, null, cancellationToken) is not null;
+            ? await contasPagar.CancelarAsync(vinculo.Id, ContaVinculadaSemEfeitosPagar, cancellationToken) is not null
+            : await contasReceber.CancelarAsync(vinculo.Id, ContaVinculadaSemEfeitosReceber, cancellationToken) is not null;
         if (!cancelada)
             throw ValidationExceptionFactory.Create("CancelarContaVinculada", "A conta vinculada não foi encontrada.");
     }

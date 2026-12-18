@@ -4,7 +4,7 @@ resumo: Cancela uma conta a pagar/receber mantendo o histórico (Membro e admini
 ---
 ## Para que serve {#para_que_serve}
 
-Cancela uma conta a pagar ou a receber pelas regras da tela: a conta fica **Cancelada** e continua no histórico. Pode cancelar junto as parcelas seguintes, pausar a recorrência, cancelar a compra planejada de origem e a conta vinculada. Em lançamento parcelado com parcelas seguintes (inclusive a 1ª parcela), a escolha `cancelarParcelasFuturas` é obrigatória, como na tela: sem ela a prévia pergunta "só esta" ou "esta e as seguintes". Membro e administrador podem cancelar, como na tela.
+Cancela uma conta a pagar ou a receber pelas regras da tela: a conta fica **Cancelada** e continua no histórico. Pode cancelar junto as parcelas seguintes, pausar a recorrência, cancelar a compra planejada de origem e a conta vinculada. Em lançamento parcelado com parcelas seguintes (inclusive a 1ª parcela), a escolha `cancelarParcelasFuturas` é obrigatória, como na tela: sem ela a prévia pergunta "só esta" ou "esta e as seguintes". Do mesmo jeito, conta de **recorrência** exige `pausarRecorrencia` e conta gerada de **compra planejada** exige `cancelarPlanejamento`: sem a escolha, a ferramenta devolve a pergunta (as mesmas da tela) e não grava. Não há valor padrão. Membro e administrador podem cancelar, como na tela.
 
 ## Quando usar e quando não usar {#quando_usar}
 
@@ -20,9 +20,11 @@ Não use para:
 
 - Conta **liquidada** não pode ser cancelada: estorne antes. Com **pagamento parcial**, só o restante é cancelado e a conta fica liquidada pelo valor pago.
 - Compra em fatura fechada ou paga não pode ser cancelada.
-- `cancelarParcelasFuturas`: padrão sim na 1ª parcela, não nas demais.
-- `pausarRecorrencia: true` pausa a regra e cancela as ocorrências futuras não pagas (padrão: não).
-- `cancelarPlanejamento: true` cancela também a compra planejada de origem (padrão: ela volta a "planejada").
+- `cancelarParcelasFuturas`: obrigatório quando há parcelas seguintes (inclusive na 1ª parcela).
+- `pausarRecorrencia` (só em conta de recorrência, obrigatório, sem padrão): `true` pausa a regra e cancela as ocorrências futuras não pagas; `false` cancela só este lançamento e a recorrência continua gerando contas. A prévia mostra a escolha e o efeito.
+- `cancelarPlanejamento` (só em conta gerada de compra planejada, obrigatório, sem padrão): `true` cancela também a compra planejada; `false` a devolve a "planejada".
+- Ordem das perguntas, como na tela: compra planejada, recorrência, parcelas. Com pagamento parcial nenhuma delas se aplica (só o restante é cancelado).
+- A API (`POST …/{id}/cancelar`) aplica a mesma regra: sem `PausarRecorrenciaRelacionada`/`CancelarPlanejamentoRelacionado` quando se aplicam, responde 400.
 - `cancelarContaVinculada: true` cancela também a conta vinculada (reembolso).
 
 ## Diferenças: cancelar × excluir × estornar {#diferencas}
@@ -50,6 +52,16 @@ Não use para:
 { "id": "<ID da ocorrência>", "pausarRecorrencia": true }
 ```
 
+### Cancelar só esta ocorrência (a recorrência continua)
+```json
+{ "id": "<ID da ocorrência>", "pausarRecorrencia": false }
+```
+
+### Cancelar conta de compra planejada, devolvendo a compra a "planejada"
+```json
+{ "id": "<ID da conta>", "cancelarPlanejamento": false }
+```
+
 ### Lote
 ```json
 { "itens": [ { "id": "<ID 1>" }, { "id": "<ID 2>", "tipo": "receber" } ] }
@@ -59,6 +71,7 @@ Não use para:
 
 - "Lançamento liquidado não pode ser cancelado" → `estornar_lancamento` primeiro.
 - `cancelarContaVinculada` sem conta vinculada → remova o campo.
+- Status `incompleto` pedindo `pausarRecorrencia` ou `cancelarPlanejamento` → pergunte ao usuário e repita com a escolha dele (nunca escolha por ele).
 - Papel Visualizador → somente leitura (`codigo: "PERMISSAO"`).
 
 ## Sequência de chamadas {#sequencia}

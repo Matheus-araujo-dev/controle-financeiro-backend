@@ -200,9 +200,15 @@ public sealed class FerramentasEscritaDelegadasTests(CustomWebApplicationFactory
             using var client = Factory.CreateClient();
             var id = await CriarDespesaAsync(client, f, "Curso parcelado", 300m, parcelas: 3);
 
-            var resumo = await ChamarAsync(scope.ServiceProvider, "cancelar_lancamento", new { id, tipo = "pagar" });
+            // Como na tela: na 1ª parcela a escolha é explícita (sem padrão).
+            var semEscolha = await ChamarAsync(scope.ServiceProvider, "cancelar_lancamento", new { id, tipo = "pagar" });
+            Status(semEscolha).Should().Be("incompleto", semEscolha.ToJsonString());
+            Campos(semEscolha).Should().Contain("cancelarParcelasFuturas");
+
+            var args = new { id, tipo = "pagar", cancelarParcelasFuturas = true };
+            var resumo = await ChamarAsync(scope.ServiceProvider, "cancelar_lancamento", args);
             Preenchido(resumo, "cancelarParcelasFuturas").Should().StartWith("sim");
-            await ConfirmarAsync(scope.ServiceProvider, "cancelar_lancamento", new { id, tipo = "pagar" });
+            await ConfirmarAsync(scope.ServiceProvider, "cancelar_lancamento", args);
 
             await using var novo = NovoEscopo();
             var db = novo.ServiceProvider.GetRequiredService<IAppDbContext>();

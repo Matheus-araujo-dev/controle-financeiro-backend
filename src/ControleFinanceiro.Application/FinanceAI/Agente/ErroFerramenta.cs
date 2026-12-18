@@ -9,6 +9,7 @@ public static class CodigoErroFerramenta
     public const string Validacao = "VALIDACAO";
     public const string RegraNegocio = "REGRA_NEGOCIO";
     public const string FaturaIndisponivel = "FATURA_INDISPONIVEL";
+    public const string ContaDuplicada = "CONTA_DUPLICADA";
     public const string Permissao = "PERMISSAO";
     public const string FerramentaDesconhecida = "FERRAMENTA_DESCONHECIDA";
     public const string ErroInterno = "ERRO_INTERNO";

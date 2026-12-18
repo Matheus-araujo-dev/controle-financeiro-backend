@@ -41,6 +41,10 @@ public sealed class ContaReceberRecorrenciaService(
     private async Task<ContaReceberDetalheResponse?> AtualizarNaTransacaoAsync(
         Guid id, AtualizarContaReceberRequest request, CancellationToken cancellationToken)
     {
+        ControleFinanceiro.Application.Financeiro.Common.RegrasLancamentoConta.Garantir(
+            request.NumeroDocumento, request.Descricao, request.Observacao,
+            request.ValorDesconto, request.ValorJuros, request.ValorMulta, request.QuantidadeParcelas,
+            dataLiquidacao: null, DataReferencia.Hoje(clock), receber: true);
         var conta = await dbContext.ContasReceber.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (conta is null) return null;
 
@@ -184,6 +188,10 @@ public sealed class ContaReceberRecorrenciaService(
     private async Task<ContaReceberDetalheResponse?> AlterarFuturasNaTransacaoAsync(
         Guid id, AtualizarContaReceberRequest request, CancellationToken cancellationToken)
     {
+        ControleFinanceiro.Application.Financeiro.Common.RegrasLancamentoConta.Garantir(
+            request.NumeroDocumento, request.Descricao, request.Observacao,
+            request.ValorDesconto, request.ValorJuros, request.ValorMulta, request.QuantidadeParcelas,
+            dataLiquidacao: null, DataReferencia.Hoje(clock), receber: true);
         var conta = await dbContext.ContasReceber.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (conta is null) return null;
 

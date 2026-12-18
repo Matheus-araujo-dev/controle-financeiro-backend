@@ -25,8 +25,8 @@ public sealed class CancelarLancamentoOperacao(
     public string Descricao =>
         "Cancela uma conta a pagar ou a receber pelas mesmas regras da tela: com pagamento parcial, só o restante é cancelado " +
         "(a conta fica liquidada pelo valor já pago); compra em fatura fechada ou paga não pode ser cancelada; parcelas seguintes " +
-        "do parcelamento podem ser canceladas juntas; a compra planejada de origem volta a 'planejada'. Contas liquidadas precisam " +
-        "ser estornadas antes (estornar_lancamento). Apenas administradores. Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
+        "do parcelamento: o usuário escolhe se cancela só esta ou também as seguintes (obrigatório, como na tela); a compra planejada de origem volta a 'planejada'. Contas liquidadas precisam " +
+        "ser estornadas antes (estornar_lancamento). Membro e administrador podem cancelar, como na tela. Para achar o ID use buscar_contas_a_pagar/buscar_contas_a_receber.";
 
     public IReadOnlyList<CampoOperacao> Campos { get; } =
     [
@@ -34,7 +34,7 @@ public sealed class CancelarLancamentoOperacao(
         new("tipo", TipoCampo.Texto, "'pagar' ou 'receber' (opcional: sem ele, o ID é procurado nos dois).",
             Valores: [LancamentoExistente.TipoPagar, LancamentoExistente.TipoReceber]),
         new("cancelarParcelasFuturas", TipoCampo.Booleano,
-            "Lançamento parcelado: cancelar também as parcelas seguintes em aberto. Padrão: sim na 1ª parcela, não nas demais."),
+            "Lançamento parcelado com parcelas seguintes (inclusive a 1ª parcela): escolha obrigatória, como na tela. true cancela também as parcelas seguintes em aberto; false cancela só esta."),
         new("pausarRecorrencia", TipoCampo.Booleano,
             "Lançamento recorrente: pausar a recorrência e cancelar as ocorrências futuras não pagas. Padrão: não."),
         new("cancelarPlanejamento", TipoCampo.Booleano,
@@ -90,14 +90,26 @@ public sealed class CancelarLancamentoOperacao(
         }
 
         bool? parcelasFuturas = null;
-        if (lancamento.GrupoParcelamentoId is not null && lancamento.QuantidadeParcelas > 1)
+        // Como na tela: havendo parcelas seguintes, o usuário escolhe explicitamente (sem padrão)
+        // entre cancelar só esta parcela ou também as seguintes em aberto.
+        if (lancamento.GrupoParcelamentoId is not null && lancamento.QuantidadeParcelas > 1
+            && lancamento.NumeroParcela < lancamento.QuantidadeParcelas)
         {
             parcelasFuturas = dados.Booleano("cancelarParcelasFuturas");
-            var origem = parcelasFuturas is null ? OrigemValor.Padrao : OrigemValor.Informado;
-            parcelasFuturas ??= lancamento.NumeroParcela == 1;
+            if (parcelasFuturas is null)
+            {
+                plano.Pendente("cancelarParcelasFuturas",
+                    $"Este lançamento é a parcela {lancamento.NumeroParcela} de {lancamento.QuantidadeParcelas}. Cancelar só esta parcela ou também as parcelas seguintes ainda em aberto?",
+                    [
+                        new OpcaoSugerida("false", "Cancelar só esta parcela"),
+                        new OpcaoSugerida("true", "Cancelar esta e as parcelas seguintes em aberto")
+                    ]);
+                return plano;
+            }
+
             plano.Definir("cancelarParcelasFuturas", "Cancelar parcelas seguintes em aberto",
                 $"{Formato.SimNao(parcelasFuturas.Value)} (parcela {lancamento.NumeroParcela}/{lancamento.QuantidadeParcelas})",
-                parcelasFuturas.Value, origem);
+                parcelasFuturas.Value, OrigemValor.Informado);
         }
 
         bool? pausarRecorrencia = null;

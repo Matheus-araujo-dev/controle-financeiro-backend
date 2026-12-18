@@ -150,9 +150,9 @@ public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory fa
 
     [Theory]
     [InlineData("gerenciar_fechamento")]
-    [InlineData("cancelar_lancamento")]
+    [InlineData("gerenciar_fatura")]
     [InlineData("gerenciar_categoria")]
-    [InlineData("cancelar_reembolso")]
+    [InlineData("gerenciar_forma_pagamento")]
     public async Task Membro_NaoExecutaFerramentaApenasAdministrador(string nome)
     {
         var (scope, _) = await PrepararAsync();
@@ -166,6 +166,32 @@ public sealed class ExecutorFerramentasPapelTests(CustomWebApplicationFactory fa
             saida["codigo"]!.GetValue<string>().Should().Be(CodigoErroFerramenta.Permissao);
             saida["erro"]!.GetValue<string>().Should().Contain("administradores");
             espia.Executou.Should().BeFalse("a ferramenta não pode rodar para um Membro");
+        }
+    }
+
+    /// <summary>
+    /// Paridade de papel com a tela/API: o Membro cancela lançamento, cria/cancela reembolso e
+    /// pausa/retoma recorrência na tela (sem [ApenasAdministrador]), então o MCP também deixa.
+    /// </summary>
+    [Theory]
+    [InlineData("cancelar_lancamento")]
+    [InlineData("cancelar_reembolso")]
+    [InlineData("criar_reembolso")]
+    [InlineData("criar_reembolso_conta_receber")]
+    [InlineData("gerenciar_recorrencia")]
+    [InlineData("gerenciar_reembolso_recorrente")]
+    public async Task Membro_ExecutaComoNaTela(string nome)
+    {
+        var (scope, _) = await PrepararAsync();
+        await using (scope)
+        {
+            FerramentasApenasAdministrador.Contem(nome).Should().BeFalse();
+            var espia = new FerramentaEspia(nome);
+
+            var (resultado, _) = await ExecutarConfirmandoAsync(scope.ServiceProvider, espia, PapelFamilia.Membro);
+
+            resultado.Sucesso.Should().BeTrue();
+            espia.Executou.Should().BeTrue();
         }
     }
 

@@ -23,7 +23,7 @@ Não use para:
 
 - **Envie só o que o usuário disse.** Omitido = inferido (cadastro/histórico) ou perguntado (`status: "incompleto"`). Não preencha campos por conta própria.
 - `valor` é o **total** (se parcelado, o total da compra). `desconto`/`juros`/`multa` ≥ 0; o líquido (valor − desconto + juros + multa) precisa ser > 0.
-- `descricao` até 200 caracteres; `observacao` até 1000; `numeroDocumento` até 50; `parcelas` de 1 a 120.
+- `descricao` até 200 caracteres; `observacao` até 1000; `numeroDocumento` até 80; `parcelas` de 1 a 120 (mesmos limites da tela e da API).
 - **Recebedor**: `recebedor` ou `recebedorNome` (nome livre). Se não existir pessoa com esse nome (sem diferença de maiúsculas, acentos e espaços), vira **pessoa avulsa** (aviso no resumo): não entra nas opções do cadastro e é reaproveitada pelo nome da próxima vez. Nunca cria cadastrada; para cadastro fixo use `gerenciar_pessoa`. Com nomes parecidos a operação pergunta; para confirmar que é novo, `cadastrarRecebedor: true`. Sem recebedor, a descrição é usada para identificá-lo ("Netflix").
 - **Recorrência com avulsa**: a avulsa é promovida a cadastrada automaticamente; o resumo e o resultado (`pessoaPromovida`) avisam.
 - **Cartão**: forma de cartão exige `cartao` (ou o cartão do histórico). Compra no cartão vai para a fatura pela regra de fechamento; `pago`, `dataPagamento` e `contaBancaria` não valem (é quitada pela fatura). Fatura da data já fechada/paga → pergunta `forcarProximaFatura`.
@@ -35,7 +35,8 @@ Não use para:
 - **Recorrência**: `recorrente: true` cria a regra mensal (o lançamento é a 1ª ocorrência). Não combina com `parcelas` > 1 nem com `modoDivisao: "cada"`.
 - **Código de pagamento**: Pix copia e cola, chave Pix ou linha digitável/código de barras; validado e com tipo detectado. Chave Pix vai para todas as parcelas; copia e cola/boleto só para a primeira. `codigosPorCompetencia` só com `recorrente: true`.
 - **Conta vinculada**: `contaVinculadaOrigemId` = ID de uma conta a **receber** existente e ainda não vinculada.
-- Data futura: emissão hoje e vencimento na data informada (aviso).
+- Data futura: emissão hoje e vencimento na data informada (aviso). Vencimento futuro é permitido; só a **data do pagamento** não pode ser futura.
+- **Duplicata (aviso, não bloqueio)**: se já existe conta em aberto (pendente, vencida, futura ou parcial) com descrição parecida, mesmo vencimento, mesmo valor líquido e mesma pessoa, a prévia lista essas contas e pergunta `criarMesmoAssim`. Só grava com `criarMesmoAssim: true`, depois de o usuário confirmar que não é duplicata. É a mesma regra da tela/API (409 `CONTA_DUPLICADA`). Parcelas da mesma compra e ocorrências de recorrência não são marcadas como duplicata entre si.
 
 ## Divisão entre pagadores {#divisao}
 

@@ -8,8 +8,8 @@ public class CreateContaReceberValidator : DomainValidator<CriarContaReceberRequ
     public CreateContaReceberValidator()
     {
         RuleFor(x => x.NumeroDocumento)
-            .MaximumLength(50)
-            .WithMessage("Número do documento deve ter no máximo 50 caracteres.");
+            .MaximumLength(Financeiro.Common.RegrasLancamentoConta.TamanhoMaximoNumeroDocumento)
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemNumeroDocumento);
 
         RuleFor(x => x.PagadorId)
             .NotEmpty()
@@ -31,29 +31,29 @@ public class CreateContaReceberValidator : DomainValidator<CriarContaReceberRequ
 
         RuleFor(x => x.ValorDesconto)
             .GreaterThanOrEqualTo(0)
-            .WithMessage("Valor desconto não pode ser negativo.");
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemDesconto);
 
         RuleFor(x => x.ValorJuros)
             .GreaterThanOrEqualTo(0)
-            .WithMessage("Valor juros não pode ser negativo.");
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemJuros);
 
         RuleFor(x => x.ValorMulta)
             .GreaterThanOrEqualTo(0)
-            .WithMessage("Valor multa não pode ser negativo.");
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemMulta);
 
         RuleFor(x => x.QuantidadeParcelas)
-            .InclusiveBetween(1, 360)
-            .WithMessage("Quantidade de parcelas deve estar entre 1 e 360.");
+            .InclusiveBetween(1, Financeiro.Common.RegrasLancamentoConta.MaximoParcelas)
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemParcelas);
 
         RuleFor(x => x.Descricao)
             .NotEmpty()
             .WithMessage("Descrição é obrigatória.")
-            .MaximumLength(200)
-            .WithMessage("Descrição deve ter no máximo 200 caracteres.");
+            .MaximumLength(Financeiro.Common.RegrasLancamentoConta.TamanhoMaximoDescricao)
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemDescricao);
 
         RuleFor(x => x.Observacao)
-            .MaximumLength(500)
-            .WithMessage("Observação deve ter no máximo 500 caracteres.");
+            .MaximumLength(Financeiro.Common.RegrasLancamentoConta.TamanhoMaximoObservacao)
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemObservacao);
 
         RuleFor(x => x.Rateios)
             .NotEmpty()
@@ -85,8 +85,8 @@ public class UpdateContaReceberValidator : DomainValidator<AtualizarContaReceber
         // O id vem da rota (o corpo do PUT não traz "id"); exigir aqui rejeitaria toda edição.
 
         RuleFor(x => x.NumeroDocumento)
-            .MaximumLength(50)
-            .WithMessage("Número do documento deve ter no máximo 50 caracteres.");
+            .MaximumLength(Financeiro.Common.RegrasLancamentoConta.TamanhoMaximoNumeroDocumento)
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemNumeroDocumento);
 
         RuleFor(x => x.PagadorId)
             .NotEmpty()
@@ -106,29 +106,29 @@ public class UpdateContaReceberValidator : DomainValidator<AtualizarContaReceber
 
         RuleFor(x => x.ValorDesconto)
             .GreaterThanOrEqualTo(0)
-            .WithMessage("Valor desconto não pode ser negativo.");
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemDesconto);
 
         RuleFor(x => x.ValorJuros)
             .GreaterThanOrEqualTo(0)
-            .WithMessage("Valor juros não pode ser negativo.");
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemJuros);
 
         RuleFor(x => x.ValorMulta)
             .GreaterThanOrEqualTo(0)
-            .WithMessage("Valor multa não pode ser negativo.");
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemMulta);
 
         RuleFor(x => x.QuantidadeParcelas)
-            .InclusiveBetween(1, 360)
-            .WithMessage("Quantidade de parcelas deve estar entre 1 e 360.");
+            .InclusiveBetween(1, Financeiro.Common.RegrasLancamentoConta.MaximoParcelas)
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemParcelas);
 
         RuleFor(x => x.Descricao)
             .NotEmpty()
             .WithMessage("Descrição é obrigatória.")
-            .MaximumLength(200)
-            .WithMessage("Descrição deve ter no máximo 200 caracteres.");
+            .MaximumLength(Financeiro.Common.RegrasLancamentoConta.TamanhoMaximoDescricao)
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemDescricao);
 
         RuleFor(x => x.Observacao)
-            .MaximumLength(500)
-            .WithMessage("Observação deve ter no máximo 500 caracteres.");
+            .MaximumLength(Financeiro.Common.RegrasLancamentoConta.TamanhoMaximoObservacao)
+            .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemObservacao);
 
         RuleFor(x => x.Rateios)
             .NotEmpty()

@@ -27,7 +27,7 @@ public sealed class AlterarCategoriaLancamentoTests(CustomWebApplicationFactory 
         using var client = factory.CreateClient();
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
         var conta = await client.CriarContaPagarAsync(ApiTestClient.NovaContaPagar(
-            fixture, 100m, new DateOnly(2027, 5, 2), new DateOnly(2027, 5, 10), "Conta liquidada categoria"));
+            fixture, 100m, new DateOnly(2026, 5, 2), new DateOnly(2026, 5, 10), "Conta liquidada categoria"));
         await LiquidarAsync(client, conta.Id, fixture.ContaBancariaId, 100m);
 
         var resposta = await client.PutAsJsonAsync($"/api/v1/contas-pagar/{conta.Id}/categoria",
@@ -66,7 +66,7 @@ public sealed class AlterarCategoriaLancamentoTests(CustomWebApplicationFactory 
         using var client = factory.CreateClient();
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
         var conta = await client.CriarContaPagarAsync(ApiTestClient.NovaContaPagar(
-            fixture, 100m, new DateOnly(2027, 5, 2), new DateOnly(2027, 5, 10), "Conta liquidada valor"));
+            fixture, 100m, new DateOnly(2026, 5, 2), new DateOnly(2026, 5, 10), "Conta liquidada valor"));
         await LiquidarAsync(client, conta.Id, fixture.ContaBancariaId, 100m);
 
         var edicao = await client.PutAsJsonAsync($"/api/v1/contas-pagar/{conta.Id}", new AtualizarContaPagarRequest(
@@ -116,10 +116,10 @@ public sealed class AlterarCategoriaLancamentoTests(CustomWebApplicationFactory 
             await db.SaveChangesAsync(CancellationToken.None);
         }
 
-        var compraId = await client.CriarCompraCartaoAsync(fixture, new DateOnly(2027, 1, 5), new DateOnly(2027, 2, 10),
+        var compraId = await client.CriarCompraCartaoAsync(fixture, new DateOnly(2026, 1, 5), new DateOnly(2026, 2, 10),
             80m, "Compra fatura paga", fixture.PagadorId);
         var faturas = await client.GetFromJsonAsync<FaturaListResponse>("/api/v1/faturas?pageSize=50");
-        var faturaId = faturas!.Items.Single(x => x.Competencia == "2027-01").Id;
+        var faturaId = faturas!.Items.Single(x => x.Competencia == "2026-01").Id;
         (await client.PostAsync($"/api/v1/faturas/{faturaId}/fechar", null)).EnsureSuccessStatusCode();
         Guid contaFaturaId;
         using (var scope = factory.Services.CreateWorkspaceScope())
@@ -208,7 +208,7 @@ public sealed class AlterarCategoriaLancamentoTests(CustomWebApplicationFactory 
     {
         var resposta = await client.PostAsJsonAsync($"/api/v1/contas-pagar/{id}/liquidar", new
         {
-            dataLiquidacao = "2027-05-10",
+            dataLiquidacao = "2026-05-10",
             contaBancariaId,
             valorLiquidacao = valor
         });

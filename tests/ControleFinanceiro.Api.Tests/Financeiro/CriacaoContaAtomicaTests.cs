@@ -126,8 +126,13 @@ public sealed class CriacaoContaAtomicaTests(CustomWebApplicationFactory factory
         var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
         (await db.ContasPagar.CountAsync()).Should().Be(1);
 
-        // Chave diferente cria outra conta.
+        // Chave diferente é outra criação: a conta igual gera o aviso de duplicata (409) e só é
+        // criada com criarMesmoAssim=true.
         (await EnviarComChave(client, "/api/v1/contas-pagar", corpo, Guid.NewGuid().ToString())).StatusCode
+            .Should().Be(HttpStatusCode.Conflict);
+        var confirmado = System.Text.Json.JsonSerializer.SerializeToNode(corpo, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!.AsObject();
+        confirmado["criarMesmoAssim"] = true;
+        (await EnviarComChave(client, "/api/v1/contas-pagar", confirmado, Guid.NewGuid().ToString())).StatusCode
             .Should().Be(HttpStatusCode.Created);
         (await db.ContasPagar.CountAsync()).Should().Be(2);
     }

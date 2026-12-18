@@ -27,7 +27,8 @@ public sealed class ContaReceberCriacaoService(
     IAtomicOperation atomico,
     ExecucaoIdempotente idempotente,
     IClock clock,
-    ParticipantesContaHelper participantes) : IContaReceberCriacaoService
+    ParticipantesContaHelper participantes,
+    ControleFinanceiro.Application.Financeiro.Common.DuplicidadeContaService duplicidade) : IContaReceberCriacaoService
 {
     private Task<DateOnly> HorizonteDaFamiliaAsync(CancellationToken cancellationToken) =>
         HorizonteRecorrencia.LimiteDaFamiliaAsync(dbContext, DataReferencia.Hoje(clock), cancellationToken);
@@ -55,7 +56,7 @@ public sealed class ContaReceberCriacaoService(
             chaveIdempotencia,
             async () =>
             {
-                var criada = await CriarNaTransacaoAsync(request, OrigemLancamento.Manual, cancellationToken);
+                var criada = await CriarNaTransacaoAsync(request, OrigemLancamento.Manual, cancellationToken, verificarDuplicidade: true);
                 return (criada.Id, criada);
             },
             async id => await queryService.ObterPorIdAsync(id, cancellationToken)
@@ -64,8 +65,21 @@ public sealed class ContaReceberCriacaoService(
             request);
 
     private async Task<ContaReceberDetalheResponse> CriarNaTransacaoAsync(
-        CriarContaReceberRequest request, OrigemLancamento origem, CancellationToken cancellationToken)
+        CriarContaReceberRequest request, OrigemLancamento origem, CancellationToken cancellationToken, bool verificarDuplicidade = false)
     {
+        ControleFinanceiro.Application.Financeiro.Common.RegrasLancamentoConta.Garantir(
+            request.NumeroDocumento, request.Descricao, request.Observacao,
+            request.ValorDesconto, request.ValorJuros, request.ValorMulta, request.QuantidadeParcelas,
+            request.DataLiquidacao, DataReferencia.Hoje(clock), receber: true);
+        // Aviso de duplicata só na criação pela tela/API e pelo MCP; os demais fluxos internos
+        // (parcelas, recorrência, importação, conciliação) criam contas iguais legítimas.
+        if (origem == OrigemLancamento.AgenteIA || verificarDuplicidade)
+        {
+            var valorLiquido = CalculoFinanceiro.ValorLiquido(request.ValorOriginal, request.ValorDesconto, request.ValorJuros, request.ValorMulta);
+            var duplicadas = await duplicidade.BuscarReceberAsync(request.Descricao, request.DataVencimento, request.PagadorId, valorLiquido, cancellationToken);
+            ControleFinanceiro.Application.Financeiro.Common.DuplicidadeContaService.Garantir(duplicadas, request.CriarMesmoAssim);
+        }
+
         var pagadoresIds = ParticipantesContaHelper.Normalizar(request.PagadoresAdicionaisIds);
         if (ParticipantesContaHelper.EhContaUnica(request.ModoDivisao, pagadoresIds.Length))
             return await CriarContaUnicaAsync(request, pagadoresIds, origem, cancellationToken);

@@ -26,7 +26,7 @@ public sealed class CancelarReembolsoOperacao(
         "abertas são canceladas e a conta de origem é liberada (pode gerar um novo reembolso depois). Se alguma conta " +
         "gerada já foi liquidada ou paga parcialmente, o cancelamento é recusado até estornar a liquidação — exceto no " +
         "reembolso recorrente, em que as liquidadas ficam e só as em aberto são canceladas. " +
-        "Informe o grupoReembolsoId ou o lancamentoId de qualquer conta do grupo (origem ou gerada). Apenas administradores.";
+        "Informe o grupoReembolsoId ou o lancamentoId de qualquer conta do grupo (origem ou gerada). Membro e administrador podem cancelar, como na tela.";
 
     public IReadOnlyList<CampoOperacao> Campos { get; } =
     [

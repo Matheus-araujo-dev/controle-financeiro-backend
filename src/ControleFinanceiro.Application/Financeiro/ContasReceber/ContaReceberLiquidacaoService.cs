@@ -24,6 +24,7 @@ public sealed class ContaReceberLiquidacaoService(
     public async Task<ContaReceberDetalheResponse?> LiquidarAsync(
         Guid id, LiquidarContaReceberRequest request, CancellationToken cancellationToken)
     {
+        ControleFinanceiro.Application.Financeiro.Common.RegrasLancamentoConta.GarantirDataLiquidacao(request.DataLiquidacao, DataReferencia.Hoje(clock), receber: true);
         var conta = await dbContext.ContasReceber.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (conta is null) return null;
 

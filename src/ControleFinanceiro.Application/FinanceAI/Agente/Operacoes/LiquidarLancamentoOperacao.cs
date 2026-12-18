@@ -86,7 +86,9 @@ public sealed partial class LiquidarLancamentoOperacao(
         var lancamento = await LocalizarAsync(plano, dados, tipo, cancellationToken);
         var data = dados.Data("data") ?? dados.Hoje;
         if (data > dados.Hoje)
-            plano.Pendente("data", "A data do pagamento/recebimento não pode ser futura (regra da tela).");
+            plano.Pendente("data", lancamento is null
+                ? "A data do pagamento/recebimento não pode ser futura."
+                : Financeiro.Common.RegrasLancamentoConta.MensagemDataFutura(receber: lancamento.Tipo != TipoPagar));
 
         if (lancamento is not null)
         {

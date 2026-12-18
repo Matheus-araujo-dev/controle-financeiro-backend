@@ -31,8 +31,8 @@ public sealed class LiquidacaoFaturaCompetenciaTests(CustomWebApplicationFactory
         // A emissão da 2ª parcela é truncada para 28/02, que pela DataEmissao cairia de novo em 02.
         (await client.PostAsJsonAsync("/api/v1/contas-pagar", new
         {
-            dataEmissao = "2027-01-30",
-            dataVencimento = "2027-03-10",
+            dataEmissao = "2026-01-30",
+            dataVencimento = "2026-03-10",
             recebedorId = fixture.RecebedorId,
             formaPagamentoId = fixture.FormaPagamentoCartaoId,
             cartaoId = fixture.CartaoId,
@@ -42,13 +42,13 @@ public sealed class LiquidacaoFaturaCompetenciaTests(CustomWebApplicationFactory
             rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor = 300m } }
         })).EnsureSuccessStatusCode();
 
-        var faturaId = await ObterFaturaIdAsync(client, "2027-02");
+        var faturaId = await ObterFaturaIdAsync(client, "2026-02");
         (await client.PostAsync($"/api/v1/faturas/{faturaId}/fechar", null)).EnsureSuccessStatusCode();
         var contaFaturaId = await ObterContaDaFaturaAsync(faturaId);
 
         var liquidar = await client.PostAsJsonAsync($"/api/v1/contas-pagar/{contaFaturaId}/liquidar", new
         {
-            dataLiquidacao = "2027-03-10",
+            dataLiquidacao = "2026-03-10",
             contaBancariaId = fixture.ContaBancariaId,
             valorLiquidacao = 100m
         });
@@ -69,9 +69,9 @@ public sealed class LiquidacaoFaturaCompetenciaTests(CustomWebApplicationFactory
         // Emissão em 05/01 (competência 01 pela emissão), mas a compra é de 30/01: fatura 02.
         (await client.PostAsJsonAsync("/api/v1/contas-pagar", new
         {
-            dataEmissao = "2027-01-05",
-            dataCompra = "2027-01-30",
-            dataVencimento = "2027-03-10",
+            dataEmissao = "2026-01-05",
+            dataCompra = "2026-01-30",
+            dataVencimento = "2026-03-10",
             recebedorId = fixture.RecebedorId,
             formaPagamentoId = fixture.FormaPagamentoCartaoId,
             cartaoId = fixture.CartaoId,
@@ -81,13 +81,13 @@ public sealed class LiquidacaoFaturaCompetenciaTests(CustomWebApplicationFactory
             rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor = 120m } }
         })).EnsureSuccessStatusCode();
 
-        var faturaId = await ObterFaturaIdAsync(client, "2027-02");
+        var faturaId = await ObterFaturaIdAsync(client, "2026-02");
         (await client.PostAsync($"/api/v1/faturas/{faturaId}/fechar", null)).EnsureSuccessStatusCode();
         var contaFaturaId = await ObterContaDaFaturaAsync(faturaId);
 
         (await client.PostAsJsonAsync($"/api/v1/contas-pagar/{contaFaturaId}/liquidar", new
         {
-            dataLiquidacao = "2027-03-10",
+            dataLiquidacao = "2026-03-10",
             contaBancariaId = fixture.ContaBancariaId,
             valorLiquidacao = 120m
         })).StatusCode.Should().Be(HttpStatusCode.OK);

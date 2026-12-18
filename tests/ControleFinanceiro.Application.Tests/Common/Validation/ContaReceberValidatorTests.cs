@@ -78,7 +78,7 @@ public sealed class ContaReceberValidatorTests
             ValorJuros = -1m,
             ValorMulta = -1m,
             Descricao = new string('a', 201),
-            Observacao = new string('b', 501)
+            Observacao = new string('b', 1001)
         };
 
         var erros = Create.Validate(req).Errors.Select(e => e.PropertyName).ToArray();

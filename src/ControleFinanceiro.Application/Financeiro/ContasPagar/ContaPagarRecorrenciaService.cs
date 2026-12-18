@@ -41,6 +41,10 @@ public sealed class ContaPagarRecorrenciaService(
 
     private async Task<ContaPagarDetalheResponse?> AtualizarNaTransacaoAsync(Guid id, AtualizarContaPagarRequest request, CancellationToken cancellationToken)
     {
+        ControleFinanceiro.Application.Financeiro.Common.RegrasLancamentoConta.Garantir(
+            request.NumeroDocumento, request.Descricao, request.Observacao,
+            request.ValorDesconto, request.ValorJuros, request.ValorMulta, request.QuantidadeParcelas,
+            dataLiquidacao: null, DataReferencia.Hoje(clock), receber: false);
         var conta = await dbContext.ContasPagar.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (conta is null) return null;
 
@@ -218,6 +222,10 @@ public sealed class ContaPagarRecorrenciaService(
 
     public async Task<ContaPagarDetalheResponse?> AlterarFuturasAsync(Guid id, AtualizarContaPagarRequest request, CancellationToken cancellationToken)
     {
+        ControleFinanceiro.Application.Financeiro.Common.RegrasLancamentoConta.Garantir(
+            request.NumeroDocumento, request.Descricao, request.Observacao,
+            request.ValorDesconto, request.ValorJuros, request.ValorMulta, request.QuantidadeParcelas,
+            dataLiquidacao: null, DataReferencia.Hoje(clock), receber: false);
         var conta = await dbContext.ContasPagar.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (conta is null) return null;
 

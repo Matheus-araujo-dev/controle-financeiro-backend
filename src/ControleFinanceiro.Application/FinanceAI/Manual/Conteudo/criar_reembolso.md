@@ -1,6 +1,6 @@
 ---
 grupo: recorrencia_reembolso
-resumo: Gera contas a receber de reembolso a partir de uma conta a pagar (só administrador).
+resumo: Gera contas a receber de reembolso a partir de uma conta a pagar (Membro e administrador, como na tela).
 ---
 ## Para que serve {#para_que_serve}
 

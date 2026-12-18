@@ -23,6 +23,8 @@ public sealed class ApiKeyAuthenticationHandler(
 
     /// <summary>Id da chave usada na requisição (o "sub" é o do membro dono, quando houver).</summary>
     public const string ApiKeyIdClaim = "api_key_id";
+    // Nome da própria chave (ClaimTypes.Name traz o nome do dono quando a chave é de um membro).
+    public const string ApiKeyNomeClaim = "api_key_name";
 
     /// <summary>Prefixo das chaves geradas pelo sistema (permite enviá-las como Bearer, padrão de clientes MCP).</summary>
     public const string PrefixoChave = "cfk_";
@@ -127,6 +129,7 @@ public sealed class ApiKeyAuthenticationHandler(
             new Claim(JwtTokenService.PapelClaim, papel),
             new Claim("auth_method", "api_key"),
             new Claim("api_key_scope", apiKey.Escopo),
+            new Claim(ApiKeyNomeClaim, apiKey.Nome),
             new Claim(ApiKeyIdClaim, apiKey.Id.ToString())
         };
 

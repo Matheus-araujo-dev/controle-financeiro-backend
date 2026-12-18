@@ -168,7 +168,7 @@ public class UpdateContaPagarValidator : DomainValidator<AtualizarContaPagarRequ
             .WithMessage("Valor multa deve ter no máximo 18 dígitos e 2 casas decimais.");
 
         RuleFor(x => x.QuantidadeParcelas)
-            .InclusiveBetween(1, Financeiro.Common.RegrasLancamentoConta.MaximoParcelas)
+            .GreaterThanOrEqualTo(1) // teto: a quantidade que a conta já tem (no serviço); 120 é só na criação
             .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemParcelas);
 
         RuleFor(x => x.Descricao)

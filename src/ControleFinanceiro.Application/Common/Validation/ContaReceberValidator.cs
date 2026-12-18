@@ -117,7 +117,7 @@ public class UpdateContaReceberValidator : DomainValidator<AtualizarContaReceber
             .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemMulta);
 
         RuleFor(x => x.QuantidadeParcelas)
-            .InclusiveBetween(1, Financeiro.Common.RegrasLancamentoConta.MaximoParcelas)
+            .GreaterThanOrEqualTo(1) // teto: a quantidade que a conta já tem (no serviço); 120 é só na criação
             .WithMessage(Financeiro.Common.RegrasLancamentoConta.MensagemParcelas);
 
         RuleFor(x => x.Descricao)

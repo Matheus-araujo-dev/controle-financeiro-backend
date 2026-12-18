@@ -199,6 +199,75 @@ public sealed class EdicaoContaValidacoesTests(CustomWebApplicationFactory facto
         }
     }
 
+    private async Task<(Guid Id, AtualizarContaReceberRequest Edicao)> CriarReceberParcela2Async(
+        HttpClient client, IServiceProvider sp, FinancialFixtureSeed.FixtureIds f, string descricao, DateOnly emissao)
+    {
+        var criada = await client.PostAsJsonAsync("/api/v1/contas-receber", new
+        {
+            dataEmissao = Data(emissao),
+            pagadorId = f.PagadorId,
+            dataVencimento = Data(emissao.AddDays(10)),
+            formaPagamentoId = f.FormaPagamentoManualId,
+            valorOriginal = 400m,
+            quantidadeParcelas = 2,
+            descricao,
+            rateios = new[] { new { contaGerencialId = f.ContaGerencialReceitaId, valor = 400m } }
+        });
+        criada.StatusCode.Should().Be(HttpStatusCode.Created, await criada.Content.ReadAsStringAsync());
+        var db = sp.GetRequiredService<IAppDbContext>();
+        var id = await db.ContasReceber.AsNoTracking()
+            .Where(c => c.Descricao.StartsWith(descricao) && c.NumeroParcela == 2).Select(c => c.Id).SingleAsync();
+        var c = await client.ObterAsync<ContaReceberDetalheResponse>($"/api/v1/contas-receber/{id}");
+        return (id, new AtualizarContaReceberRequest(
+            c.Id, c.NumeroDocumento, c.DataEmissao, c.RecebedorId, c.PagadorId, c.DataVencimento, f.FormaPagamentoAutoId,
+            c.CartaoId, f.ContaBancariaId, null, c.ValorOriginal, c.ValorDesconto, c.ValorJuros, c.ValorMulta,
+            c.QuantidadeParcelas, c.Descricao, c.Observacao,
+            [new RateioRequest(f.ContaGerencialReceitaId, c.ValorLiquido)], Recorrencia: null));
+    }
+
+    [Fact]
+    public async Task EditarContaReceber_BaixaAutomatica_DataEfetivaFutura_Recusa400_ENaoLiquida()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var (id, edicao) = await CriarReceberParcela2Async(client, scope.ServiceProvider, f, "Receber auto futura", Hoje);
+
+            var resposta = await client.PutAsJsonAsync($"/api/v1/contas-receber/{id}", edicao, ApiTestClient.Json);
+
+            resposta.StatusCode.Should().Be(HttpStatusCode.BadRequest, await resposta.Content.ReadAsStringAsync());
+            (await resposta.Content.ReadAsStringAsync()).Should().Contain(RegrasLancamentoConta.MensagemRecebimentoFuturo);
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            var salva = await db.ContasReceber.AsNoTracking().SingleAsync(c => c.Id == id);
+            salva.StatusContaId.Should().NotBe(StatusConta.LiquidadaId);
+            salva.FormaPagamentoId.Should().Be(f.FormaPagamentoManualId, "a edição recusada não grava nada");
+            (await db.MovimentacoesFinanceiras.AsNoTracking().AnyAsync(m => m.ContaReceberId == id)).Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task EditarContaReceber_BaixaAutomatica_DataEfetivaPassadaOuHoje_Aceita()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var (idPassada, passada) = await CriarReceberParcela2Async(client, scope.ServiceProvider, f, "Receber auto passada", Hoje.AddMonths(-2));
+            var r1 = await client.PutAsJsonAsync($"/api/v1/contas-receber/{idPassada}", passada, ApiTestClient.Json);
+            r1.StatusCode.Should().Be(HttpStatusCode.OK, await r1.Content.ReadAsStringAsync());
+
+            var (idHoje, hoje) = await CriarReceberParcela2Async(client, scope.ServiceProvider, f, "Receber auto hoje", Hoje.AddMonths(-1));
+            var r2 = await client.PutAsJsonAsync($"/api/v1/contas-receber/{idHoje}",
+                hoje with { DataLiquidacao = Hoje.AddMonths(-1) }, ApiTestClient.Json);
+            r2.StatusCode.Should().Be(HttpStatusCode.OK, await r2.Content.ReadAsStringAsync());
+
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasReceber.AsNoTracking().Where(c => c.Id == idPassada || c.Id == idHoje).Select(c => c.StatusContaId).ToListAsync())
+                .Should().HaveCount(2).And.OnlyContain(s => s == StatusConta.LiquidadaId);
+        }
+    }
+
     // ---- Review #394: alterar-futuras com data de liquidação futura ----
 
     [Fact]

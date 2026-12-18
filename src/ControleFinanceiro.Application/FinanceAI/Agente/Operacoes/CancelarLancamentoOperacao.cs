@@ -121,7 +121,7 @@ public sealed class CancelarLancamentoOperacao(
             if (pausarRecorrencia is null)
             {
                 plano.Pendente("pausarRecorrencia",
-                    "Este lançamento está vinculado a uma recorrência ativa. Deseja pausar a recorrência para que novas contas não sejam geradas?",
+                    "Este lançamento é recorrente (pertence a uma recorrência). Deseja pausar a recorrência para que novas contas não sejam geradas?",
                     [
                         new OpcaoSugerida("false", "Cancelar apenas este lançamento"),
                         new OpcaoSugerida("true", "Cancelar e pausar a recorrência (cancela as ocorrências futuras não pagas)")

@@ -155,14 +155,16 @@ public sealed class MuseLlmController(
         if (currentUser.FamiliaId is null)
             return false;
 
-        if (!string.Equals(currentUser.Papel, "Agente", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        // R2-BE-38: chave de escopo Worker opera a fila; Leitura e Escrita nunca. A chave antiga
-        // (Legado) segue a regra anterior, inclusive o prefixo de nome quando configurado.
+        // R2-BE-38: chave de escopo Worker opera a fila; Leitura e Escrita nunca. O escopo Worker
+        // basta: desde a chave vinculada ao membro (#314) o papel emitido é o do dono (ex.:
+        // Administrador), não "Agente". O PapelEscritaFilter já restringe essa chave à fila.
         var escopo = currentUser.EscopoApiKey;
         if (Domain.Identidade.EscopoApiKey.EhWorker(escopo))
             return true;
+
+        // A chave antiga (Legado) segue a regra anterior: papel Agente e, quando configurado, o prefixo de nome.
+        if (!string.Equals(currentUser.Papel, "Agente", StringComparison.OrdinalIgnoreCase))
+            return false;
         if (!Domain.Identidade.EscopoApiKey.EhLegado(escopo))
             return false;
 

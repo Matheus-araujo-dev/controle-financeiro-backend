@@ -180,6 +180,172 @@ public sealed class DuplicidadeContaParidadeTests(CustomWebApplicationFactory fa
         }
     }
 
+    // ---- Review #397 (1): lote ----
+
+    private static async Task<JsonArray> LoteAsync(HttpClient client, string recurso, bool atomico, params JsonObject[] dados)
+    {
+        var lote = new JsonObject
+        {
+            ["atomico"] = atomico,
+            ["itens"] = new JsonArray(dados.Select(d => (JsonNode)new JsonObject { ["acao"] = "criar", ["dados"] = d }).ToArray())
+        };
+        var resposta = await client.PostAsync($"/api/v1/{recurso}/lote",
+            new StringContent(lote.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
+        var corpo = await resposta.Content.ReadAsStringAsync();
+        resposta.StatusCode.Should().Be(HttpStatusCode.OK, corpo);
+        return JsonNode.Parse(corpo)!["itens"]!.AsArray();
+    }
+
+    private static JsonObject CorpoReceber(FinancialFixtureSeed.FixtureIds f, string descricao, decimal valor, DateOnly venc,
+        Guid[]? pagadores = null, decimal[]? valores = null) => JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            dataEmissao = Data(Hoje),
+            pagadorId = pagadores?[0] ?? f.PagadorId,
+            dataVencimento = Data(venc),
+            formaPagamentoId = f.FormaPagamentoManualId,
+            valorOriginal = valor,
+            quantidadeParcelas = 1,
+            descricao,
+            rateios = new[] { new { contaGerencialId = f.ContaGerencialReceitaId, valor } },
+            pagadoresAdicionaisIds = pagadores,
+            valoresPorPagador = valores,
+            modoDivisao = pagadores is null ? null : "ContaPorPessoa"
+        }))!.AsObject();
+
+    [Fact]
+    public async Task LoteAtomico_ComUmItemDuplicado_NaoGravaNada()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var venc = Hoje.AddDays(7);
+            await CriadaAsync(client, Corpo(f, "Agua atomico", 80m, venc));
+
+            var itens = await LoteAsync(client, "contas-pagar", atomico: true,
+                Corpo(f, "Luz atomico", 50m, venc), Corpo(f, "Agua atomico", 80m, venc));
+
+            itens.Select(i => i!["status"]!.GetValue<string>()).Should().NotContain("ok");
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasPagar.AsNoTracking().CountAsync(c => c.Descricao == "Luz atomico")).Should().Be(0);
+            (await db.ContasPagar.AsNoTracking().CountAsync(c => c.Descricao == "Agua atomico")).Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task DoisItensIguaisNoMesmoLote_OSegundoEhDuplicataDoPrimeiro()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var venc = Hoje.AddDays(7);
+            var itens = await LoteAsync(client, "contas-pagar", atomico: false,
+                Corpo(f, "Gas repetido", 60m, venc), Corpo(f, "Gas repetido", 60m, venc));
+
+            itens[0]!["status"]!.GetValue<string>().Should().Be("ok");
+            itens[1]!["status"]!.GetValue<string>().Should().Be("recusado");
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasPagar.AsNoTracking().CountAsync(c => c.Descricao == "Gas repetido")).Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task LoteDeContasAReceber_PassaPeloAviso()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var venc = Hoje.AddDays(7);
+            var itens = await LoteAsync(client, "contas-receber", atomico: false,
+                CorpoReceber(f, "Aluguel recebido", 500m, venc), CorpoReceber(f, "Aluguel recebido", 500m, venc));
+
+            itens[0]!["status"]!.GetValue<string>().Should().Be("ok");
+            itens[1]!["status"]!.GetValue<string>().Should().Be("recusado");
+            itens[1]!["motivo"]!.GetValue<string>().Should().Contain("Já existe um lançamento em aberto");
+        }
+    }
+
+    [Fact]
+    public async Task LoteDoMcp_DoisItensIguais_OSegundoEhRecusadoComoNaApi()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            var venc = Data(Hoje.AddDays(7));
+            object Item() => new
+            {
+                descricao = "Pao repetido", valor = 12m, recebedor = "Fornecedor Fase 3",
+                categoria = "Despesa Operacional", formaPagamento = "Pix manual", data = Data(Hoje), vencimento = venc
+            };
+            var args = new { itens = new[] { Item(), Item() }, atomico = false };
+            var resumo = await ChamarAsync(scope.ServiceProvider, "criar_lancamento", args);
+            var comCodigo = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(args))!.AsObject();
+            comCodigo["confirmacao"] = resumo["confirmacao"]?.GetValue<string>();
+            var resultado = await ChamarAsync(scope.ServiceProvider, "criar_lancamento", comCodigo.ToJsonString());
+
+            var db = scope.ServiceProvider.GetRequiredService<IAppDbContext>();
+            (await db.ContasPagar.AsNoTracking().CountAsync(c => c.Descricao == "Pao repetido")).Should().Be(1, resultado.ToJsonString());
+            resultado.ToJsonString().Should().Contain("recusado");
+        }
+    }
+
+    // ---- Review #397 (2): valor amarrado à pessoa ----
+
+    [Fact]
+    public async Task ReceberDividido_ValorAmarradoAPessoa_NaoCruzaPessoas()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var venc = Hoje.AddDays(7);
+            Guid a = f.PagadorId, b = f.MembroId;
+            // Existente: só A, R$ 70.
+            (await client.PostAsJsonAsync("/api/v1/contas-receber", CorpoReceber(f, "Mensalidade div", 70m, venc, pagadores: [a])))
+                .StatusCode.Should().Be(HttpStatusCode.Created);
+
+            // Nova: A=30, B=70 — a conta de 70 seria de B, não de A: não é duplicata.
+            var nova = await client.PostAsJsonAsync("/api/v1/contas-receber",
+                CorpoReceber(f, "Mensalidade div", 100m, venc, pagadores: [a, b], valores: [30m, 70m]));
+            nova.StatusCode.Should().Be(HttpStatusCode.Created, await nova.Content.ReadAsStringAsync());
+
+            // Nova: A=70, B=30 — A já tem 70: é duplicata.
+            var dup = await client.PostAsJsonAsync("/api/v1/contas-receber",
+                CorpoReceber(f, "Mensalidade div", 100m, venc, pagadores: [a, b], valores: [70m, 30m]));
+            dup.StatusCode.Should().Be(HttpStatusCode.Conflict, await dup.Content.ReadAsStringAsync());
+        }
+    }
+
+    // ---- Review #397 (3): valor filtrado no banco ----
+
+    [Fact]
+    public async Task MuitasCandidatasParecidas_ADuplicataRealNaoSomeAtrasDaJanela()
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var venc = Hoje.AddDays(7);
+            Guid a = f.PagadorId, b = f.MembroId;
+            // 25 contas "Rateio X" de A entre 30 e 70 (a faixa min–max da divisão), nenhuma igual.
+            for (var i = 0; i < 25; i++)
+                await CriadaAsync(client, Corpo(f, $"Rateio X {i:00}", 31m + i, venc, pagadores: [a]));
+            // A duplicata real: B com 70, descrição que ordena por último.
+            await CriadaAsync(client, Corpo(f, "Rateio X zz", 70m, venc, pagadores: [b]));
+
+            var nova = await PostAsync(client, CorpoComValores(Corpo(f, "Rateio X", 100m, venc, pagadores: [a, b]), [30m, 70m]));
+            nova.StatusCode.Should().Be(HttpStatusCode.Conflict, await nova.Content.ReadAsStringAsync());
+        }
+    }
+
+    private static JsonObject CorpoComValores(JsonObject corpo, decimal[] valores)
+    {
+        corpo["valoresPorPagador"] = new JsonArray(valores.Select(v => (JsonNode)v).ToArray());
+        return corpo;
+    }
+
     // ---- Item 9 ----
 
     [Fact]

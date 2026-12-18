@@ -72,9 +72,14 @@ Agente externo ──┴─> McpServidor ─────────┴─> IExe
   mesmo código. É uma barreira contra a autoconfirmação imediata, não uma prova
   de presença humana: isso depende de `elicitation` do MCP ou de aprovação fora
   do canal (pendente).
-* **Worker Muse** (R2-BE-38): com `LlmProvider:Muse:PrefixoNomeChaveWorker`
-  configurado, só a API key cujo nome começa com o prefixo opera a fila do
-  provedor Muse. Sem a configuração, qualquer API key da família opera.
+* **Worker Muse** (R2-BE-38): operam a fila do provedor Muse a API key de
+  escopo `Worker` (qualquer que seja o papel do dono, inclusive Membro) e a
+  chave antiga (Legado) com papel `Agente`. Com
+  `LlmProvider:Muse:PrefixoNomeChaveWorker` configurado, a chave também precisa
+  ter **nome** (o da própria chave, não o do dono) começando com o prefixo —
+  vale para Worker e Legado. Chaves de Leitura/Escrita recebem 403; chave
+  revogada ou expirada não autentica. A chave Worker só lê a fila e responde:
+  qualquer outro endpoint (leitura, escrita, MCP, chat, gestão) é recusado.
 * **Conteúdo de terceiros marcado**: saídas de `ler_documento_anexo`,
   `buscar_importacoes_whatsapp` e `importar_fatura_cartao` levam
   `avisoConteudoExterno` (dados, não instruções); o texto do documento vai entre
@@ -170,7 +175,8 @@ Proteções:
   opera como Membro). O escopo da chave é sempre o teto (chave de leitura atua
   como Visualizador mesmo sendo de um administrador). Na fila do Muse
   (`/agente/muse/pendentes` e `/responder`) vale o escopo: a chave Worker opera a
-  fila qualquer que seja o papel do dono, e não alcança nenhum outro endpoint.
+  fila qualquer que seja o papel do dono (respeitado o prefixo de nome, se
+  configurado), e não alcança nenhum outro endpoint.
 * Credencial sem usuário (API key) só continua conversas criadas sem usuário.
 
 ## Paridade de cadastros e demais áreas (MCP × telas)

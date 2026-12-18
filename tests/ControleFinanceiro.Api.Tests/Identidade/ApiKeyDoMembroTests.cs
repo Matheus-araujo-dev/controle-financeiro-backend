@@ -110,6 +110,43 @@ public sealed class ApiKeyDoMembroTests
         reembolso["structuredContent"]!.ToJsonString().Should().NotContain(MensagemAdmin);
     }
 
+    /// <summary>
+    /// configurar_horizonte é só do administrador, como o PUT /recorrencias/configuracao da tela/API.
+    /// Integração de ponta a ponta (chave real do Membro no endpoint MCP, sem espia): a prévia já
+    /// recusa com PERMISSAO, a mesma mensagem do 403 da API, e o horizonte não muda.
+    /// </summary>
+    [Fact]
+    public async Task ChaveDeMembro_ConfigurarHorizonte_RecusaPermissao_ComoAApi()
+    {
+        await using var host = await HostVariasFamilias.CriarAsync();
+        var (admin, sessao) = await host.EntrarAsync("ana");
+        var familiaId = sessao.Usuario.Familia.Id;
+        var (membroWeb, sessaoMembro) = await host.EntrarNaFamiliaAsync(admin, familiaId, "bia", "Membro");
+        var raw = await SemearChaveAsync(host, familiaId, sessaoMembro.Usuario.Id);
+        using var agente = host.ClienteCom(raw);
+
+        var api = await membroWeb.PutAsJsonAsync("/api/v1/recorrencias/configuracao", new { mesesAFrente = 12, gerarTodas = false });
+        api.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var mensagemApi = JsonNode.Parse(await api.Content.ReadAsStringAsync())!["message"]!.GetValue<string>();
+
+        var previa = await ChamarAsync(agente, "gerenciar_recorrencia", new { acao = "configurar_horizonte", mesesAFrente = 12 });
+        previa["isError"]!.GetValue<bool>().Should().BeTrue(previa.ToJsonString());
+        previa["structuredContent"]!["codigo"]!.GetValue<string>().Should().Be(CodigoPermissao);
+        previa["structuredContent"]!["erro"]!.GetValue<string>().Should().Be(mensagemApi);
+
+        // Nem forjando um código de confirmação a execução passa.
+        var forcada = await ChamarAsync(agente, "gerenciar_recorrencia",
+            new { acao = "configurar_horizonte", mesesAFrente = 12, confirmacao = "000000" });
+        forcada["structuredContent"]!["codigo"]!.GetValue<string>().Should().Be(CodigoPermissao, forcada.ToJsonString());
+
+        var config = JsonNode.Parse(await (await admin.GetAsync("/api/v1/recorrencias/configuracao")).Content.ReadAsStringAsync())!;
+        config["mesesAFrente"]!.GetValue<int>().Should().Be(6);
+
+        // As outras ações de recorrência seguem liberadas ao Membro, como na tela.
+        var listar = await ChamarAsync(agente, "gerenciar_recorrencia", new { acao = "gerar_ocorrencias" });
+        (listar["structuredContent"]?["codigo"]?.GetValue<string>()).Should().NotBe(CodigoPermissao, listar.ToJsonString());
+    }
+
     [Fact]
     public async Task DonoRemovidoDaFamilia_ChaveRetorna401()
     {

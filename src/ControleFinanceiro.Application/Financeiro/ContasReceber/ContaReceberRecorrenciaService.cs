@@ -41,12 +41,15 @@ public sealed class ContaReceberRecorrenciaService(
     private async Task<ContaReceberDetalheResponse?> AtualizarNaTransacaoAsync(
         Guid id, AtualizarContaReceberRequest request, CancellationToken cancellationToken)
     {
+        var conta = await dbContext.ContasReceber.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (conta is null) return null;
+        // Edição: valida a data de liquidação informada (não futura), aceita a quantidade de parcelas
+        // que a conta já tem (teto de 120 é só da criação) e não reavalia descrição que não mudou.
         ControleFinanceiro.Application.Financeiro.Common.RegrasLancamentoConta.Garantir(
             request.NumeroDocumento, request.Descricao, request.Observacao,
             request.ValorDesconto, request.ValorJuros, request.ValorMulta, request.QuantidadeParcelas,
-            dataLiquidacao: null, DataReferencia.Hoje(clock), receber: true);
-        var conta = await dbContext.ContasReceber.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
-        if (conta is null) return null;
+            request.DataLiquidacao, DataReferencia.Hoje(clock), receber: true,
+            maximoParcelas: conta.QuantidadeParcelas, descricaoAtual: conta.Descricao);
 
         if (request.QuantidadeParcelas != conta.QuantidadeParcelas)
             throw ValidationExceptionFactory.Create("QuantidadeParcelas", "Não é permitido alterar o parcelamento na edição.");
@@ -128,6 +131,10 @@ public sealed class ContaReceberRecorrenciaService(
             !await dbContext.MovimentacoesFinanceiras.AnyAsync(
                 x => x.ContaReceberId == conta.Id && x.StatusMovimentacaoId != StatusMovimentacao.CanceladaId, cancellationToken))
         {
+            // Data efetiva da baixa (a informada, ou a emissão na forma com baixa automática, mais o
+            // deslocamento da parcela): também não pode ser futura.
+            ControleFinanceiro.Application.Financeiro.Common.RegrasLancamentoConta.GarantirDataLiquidacao(
+                (request.DataLiquidacao ?? conta.DataEmissao).AddMonths(conta.NumeroParcela - 1), DataReferencia.Hoje(clock), receber: true);
             dbContext.MovimentacoesFinanceiras.AddRange(
                 ContaReceberSharedHelper.AplicarLiquidacaoAutomatica([conta], request.DataLiquidacao, request.ContaBancariaId!.Value));
         }
@@ -188,12 +195,15 @@ public sealed class ContaReceberRecorrenciaService(
     private async Task<ContaReceberDetalheResponse?> AlterarFuturasNaTransacaoAsync(
         Guid id, AtualizarContaReceberRequest request, CancellationToken cancellationToken)
     {
+        var conta = await dbContext.ContasReceber.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (conta is null) return null;
+        // Edição: valida a data de liquidação informada (não futura), aceita a quantidade de parcelas
+        // que a conta já tem (teto de 120 é só da criação) e não reavalia descrição que não mudou.
         ControleFinanceiro.Application.Financeiro.Common.RegrasLancamentoConta.Garantir(
             request.NumeroDocumento, request.Descricao, request.Observacao,
             request.ValorDesconto, request.ValorJuros, request.ValorMulta, request.QuantidadeParcelas,
-            dataLiquidacao: null, DataReferencia.Hoje(clock), receber: true);
-        var conta = await dbContext.ContasReceber.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
-        if (conta is null) return null;
+            request.DataLiquidacao, DataReferencia.Hoje(clock), receber: true,
+            maximoParcelas: conta.QuantidadeParcelas, descricaoAtual: conta.Descricao);
 
         var regra = await helper.ObterRegraRecorrenciaObrigatoriaAsync(conta, cancellationToken);
         ContaReceberSharedHelper.ValidarRecorrencia(request.DataEmissao, request.Recorrencia, request.QuantidadeParcelas);

@@ -25,7 +25,8 @@ Não use para:
 - Líquido (valor − desconto + juros + multa) precisa continuar > 0. `desconto`/`juros`/`multa` 0 limpa.
 - `categoria` substitui o rateio por 100% nela; `rateios` substitui o rateio inteiro (itens `{categoria, valor}` somando o líquido); não envie os dois. Sem mexer no rateio, mudar o valor redistribui o rateio na mesma proporção.
 - Cartão: `cartao` exige forma de cartão; `removerCartao: true` exige uma forma que não seja cartão; compra no cartão não tem conta bancária (`removerContaBancaria: true` limpa) e o vencimento é o da fatura — para mudar de fatura, altere `dataCompra` ou o cartão.
-- `dataCompra` só vale para conta a pagar no cartão.
+- `dataCompra` só vale para conta a pagar no cartão. Se a fatura de destino já estiver paga ou fechada, a resposta volta `FATURA_INDISPONIVEL` com a pergunta da tela: repita com `forcarProximaFatura: true` para lançar na próxima fatura em aberto.
+- Limites iguais aos da tela/API: `descricao` até 200, `observacao` até 1000, `numeroDocumento` até 80; `desconto`/`juros`/`multa` não podem ser negativos.
 - `numeroDocumento` e `observacao`: `"-"` limpa. `codigoPagamento`: `""` remove (só conta a pagar).
 - Parcelado: `atualizarParcelasFuturas: true` aplica às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece).
 - `propagarParaVinculada: true` leva descrição, vencimento e valores à conta vinculada (reembolso) na mesma transação.

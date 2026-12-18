@@ -168,7 +168,9 @@ Proteções:
   ligada a um membro (`api_keys.UsuarioId`) age como esse membro, com o papel
   atual dele; chave antiga sem dono usa o papel gravado na chave (`Agente`
   opera como Membro). O escopo da chave é sempre o teto (chave de leitura atua
-  como Visualizador mesmo sendo de um administrador).
+  como Visualizador mesmo sendo de um administrador). Na fila do Muse
+  (`/agente/muse/pendentes` e `/responder`) vale o escopo: a chave Worker opera a
+  fila qualquer que seja o papel do dono, e não alcança nenhum outro endpoint.
 * Credencial sem usuário (API key) só continua conversas criadas sem usuário.
 
 ## Paridade de cadastros e demais áreas (MCP × telas)

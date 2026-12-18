@@ -93,6 +93,7 @@ public sealed class AlterarLancamentoOperacao(
         new("dataVencimento", TipoCampo.Data, "Nova data de vencimento (não vale para compras no cartão: o vencimento é o da fatura)."),
         new("dataEmissao", TipoCampo.Data, "Nova data de emissão."),
         new("dataCompra", TipoCampo.Data, "Nova data da compra no cartão (muda a fatura de destino, como na tela). Só conta a pagar no cartão."),
+        new("forcarProximaFatura", TipoCampo.Booleano, "true para lançar na próxima fatura em aberto quando a fatura de destino (pela data da compra/cartão) já estiver paga ou fechada, como a confirmação da tela. Só conta a pagar no cartão."),
         new("numeroDocumento", TipoCampo.Texto, "Novo número do documento. Envie \"-\" para limpar."),
         new("recebedor", TipoCampo.Referencia, "Novo recebedor: o fornecedor (conta a pagar) ou o membro da família que recebe (conta a receber)."),
         new("pagador", TipoCampo.Referencia, "Novo pagador: o membro da família responsável (conta a pagar) ou quem paga (conta a receber)."),
@@ -262,6 +263,12 @@ public sealed class AlterarLancamentoOperacao(
                 $"{(atual.DataCompra is { } compraAtual ? Formato.Data(compraAtual) : "—")} → {Formato.Data(novaDataCompra)}",
                 novaDataCompra, OrigemValor.Informado);
 
+        var forcarProximaFatura = dados.Booleano("forcarProximaFatura") == true;
+        if (dados.Informado("forcarProximaFatura") && (!ehPagar || cartaoEfetivoId is null))
+            plano.Pendente("forcarProximaFatura", "Lançar na próxima fatura só vale para conta a pagar no cartão.");
+        else if (forcarProximaFatura)
+            plano.Definir("forcarProximaFatura", "Fatura", "Próxima fatura em aberto, se a de destino estiver paga/fechada", true, OrigemValor.Informado);
+
         var numeroDocumento = TextoAnulavel(plano, dados, "numeroDocumento", "Número do documento", atual.NumeroDocumento);
         var observacao = TextoAnulavel(plano, dados, "observacao", "Observação", lancamento.Observacao);
 
@@ -353,7 +360,7 @@ public sealed class AlterarLancamentoOperacao(
             numeroDocumento, recebedorId, pagadorId, formaId, cartaoId, removerCartao,
             contaBancariaId, removerContaBancaria, categoriaId, rateiosInformados, observacao,
             parcelasFuturas, propagar, recorrencia, codigoPagamento, divisao?.Participantes, somenteCategoria,
-            escopoRecorrencia);
+            escopoRecorrencia, forcarProximaFatura);
         plano.AdicionarPendencias(dados.ErrosFormato);
         return plano;
     }
@@ -394,6 +401,7 @@ public sealed class AlterarLancamentoOperacao(
                 rateios, Recorrencia: alteracao.Recorrencia,
                 AtualizarParcelasFuturas: alteracao.ParcelasFuturas,
                 DataCompra: cartaoId is null ? null : alteracao.DataCompra ?? p.DataCompra,
+                ForcarProximaFatura: alteracao.ForcarProximaFatura,
                 PropagarParaVinculada: alteracao.PropagarParaVinculada,
                 CodigoPagamento: alteracao.CodigoPagamento,
                 Participantes: alteracao.Participantes);
@@ -814,7 +822,8 @@ public sealed class AlterarLancamentoOperacao(
         string? CodigoPagamento = null,
         IReadOnlyList<ParticipanteContaRequest>? Participantes = null,
         bool SomenteCategoria = false,
-        string? EscopoRecorrencia = null);
+        string? EscopoRecorrencia = null,
+        bool ForcarProximaFatura = false);
 
     /// <summary>Nova divisão (vazia = remover) e, quando muda, o novo pagador principal.</summary>
     private sealed record DivisaoAlterada(IReadOnlyList<ParticipanteContaRequest> Participantes, Guid? PrincipalId);

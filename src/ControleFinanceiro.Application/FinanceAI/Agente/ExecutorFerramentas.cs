@@ -422,6 +422,15 @@ public sealed class ExecutorFerramentas(
                 pendencias: pendencias,
                 proximoPasso: "Explique a regra ao usuário, pergunte o dado correto e tente de novo. Não invente valores."));
         }
+        catch (ContaDuplicadaException ex)
+        {
+            return Falha(ErroFerramenta.Criar(
+                CodigoErroFerramenta.ContaDuplicada,
+                ex.Message + " " + string.Join("; ", ex.Duplicadas.Select(d => $"{d.Descricao} ({d.PessoaNome}, {d.ValorLiquido:N2}, vence {d.DataVencimento:dd/MM/yyyy})")),
+                campo: "criarMesmoAssim",
+                opcoes: [new OpcaoSugerida("true", "Criar mesmo assim"), new OpcaoSugerida("false", "Não criar")],
+                proximoPasso: "Mostre as contas parecidas ao usuário; se ele confirmar que não é duplicata, repita com criarMesmoAssim=true."));
+        }
         catch (FaturaIndisponivelException ex)
         {
             return Falha(ErroFerramenta.Criar(

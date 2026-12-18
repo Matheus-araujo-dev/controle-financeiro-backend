@@ -29,6 +29,8 @@ Não use para:
 - Recorrência mensal com `recorrente: true` (não combina com parcelas nem com `modoDivisao: "cada"`).
 - `contaVinculadaOrigemId` = ID de uma conta a **pagar** existente, não vinculada.
 - Não há `codigoPagamento` em conta a receber.
+- Limites iguais aos da tela/API: `descricao` até 200, `observacao` até 1000, `numeroDocumento` até 80, `parcelas` de 1 a 120; a **data do recebimento** não pode ser futura (vencimento futuro é permitido).
+- **Duplicata (aviso, não bloqueio)**: se já existe conta em aberto (pendente, vencida, futura ou parcial) com descrição parecida, mesmo vencimento, mesmo valor líquido e mesmo pagador, a prévia lista essas contas e pergunta `criarMesmoAssim`. Só grava com `criarMesmoAssim: true`, depois de o usuário confirmar que não é duplicata. É a mesma regra da tela/API (409 `CONTA_DUPLICADA`). Parcelas da mesma compra e ocorrências de recorrência não são marcadas como duplicata entre si.
 
 ## Divisão entre pagadores {#divisao}
 

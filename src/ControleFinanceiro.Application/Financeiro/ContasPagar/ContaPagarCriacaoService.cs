@@ -27,7 +27,8 @@ public sealed class ContaPagarCriacaoService(
     IAtomicOperation atomico,
     ExecucaoIdempotente idempotente,
     IClock clock,
-    ParticipantesContaHelper participantes) : IContaPagarCriacaoService
+    ParticipantesContaHelper participantes,
+    ControleFinanceiro.Application.Financeiro.Common.DuplicidadeContaService duplicidade) : IContaPagarCriacaoService
 {
     private Task<DateOnly> HorizonteDaFamiliaAsync(CancellationToken cancellationToken) =>
         HorizonteRecorrencia.LimiteDaFamiliaAsync(dbContext, DataReferencia.Hoje(clock), cancellationToken);
@@ -52,7 +53,7 @@ public sealed class ContaPagarCriacaoService(
             chaveIdempotencia,
             async () =>
             {
-                var criada = await CriarNaTransacaoAsync(request, OrigemLancamento.Manual, cancellationToken);
+                var criada = await CriarNaTransacaoAsync(request, OrigemLancamento.Manual, cancellationToken, verificarDuplicidade: true);
                 return (criada.Id, criada);
             },
             async id => await queryService.ObterPorIdAsync(id, cancellationToken)
@@ -84,8 +85,23 @@ public sealed class ContaPagarCriacaoService(
     }
 
     private async Task<ContaPagarDetalheResponse> CriarNaTransacaoAsync(
-        CriarContaPagarRequest request, OrigemLancamento origem, CancellationToken cancellationToken)
+        CriarContaPagarRequest request, OrigemLancamento origem, CancellationToken cancellationToken, bool verificarDuplicidade = false)
     {
+        ControleFinanceiro.Application.Financeiro.Common.RegrasLancamentoConta.Garantir(
+            request.NumeroDocumento, request.Descricao, request.Observacao,
+            request.ValorDesconto, request.ValorJuros, request.ValorMulta, request.QuantidadeParcelas,
+            request.DataLiquidacao, DataReferencia.Hoje(clock), receber: false);
+        // Aviso de duplicata só na criação pela tela/API e pelo MCP; os demais fluxos internos
+        // (parcelas, recorrência, importação, conciliação) criam contas iguais legítimas.
+        if (origem == OrigemLancamento.AgenteIA || verificarDuplicidade)
+        {
+            // Erro de validação vence o aviso: compra planejada já convertida é 400, não duplicata.
+            await helper.ObterCompraPlanejadaOrigemAsync(request.OrigemCompraPlanejadaId, cancellationToken);
+            var valorLiquido = CalculoFinanceiro.ValorLiquido(request.ValorOriginal, request.ValorDesconto, request.ValorJuros, request.ValorMulta);
+            var duplicadas = await duplicidade.BuscarPagarAsync(request.Descricao, request.DataVencimento, request.RecebedorId, valorLiquido, cancellationToken);
+            ControleFinanceiro.Application.Financeiro.Common.DuplicidadeContaService.Garantir(duplicadas, request.CriarMesmoAssim);
+        }
+
         var responsaveisIds = ParticipantesContaHelper.Normalizar(request.PagadoresAdicionaisIds);
         if (ParticipantesContaHelper.EhContaUnica(request.ModoDivisao, responsaveisIds.Length))
             return await CriarContaUnicaAsync(request, responsaveisIds, origem, cancellationToken);

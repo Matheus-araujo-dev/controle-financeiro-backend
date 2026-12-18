@@ -1,10 +1,10 @@
 ---
 grupo: lancamentos
-resumo: Cancela uma conta a pagar/receber mantendo o histórico (só administrador).
+resumo: Cancela uma conta a pagar/receber mantendo o histórico (Membro e administrador, como na tela).
 ---
 ## Para que serve {#para_que_serve}
 
-Cancela uma conta a pagar ou a receber pelas regras da tela: a conta fica **Cancelada** e continua no histórico. Pode cancelar junto as parcelas seguintes, pausar a recorrência, cancelar a compra planejada de origem e a conta vinculada. Apenas administradores.
+Cancela uma conta a pagar ou a receber pelas regras da tela: a conta fica **Cancelada** e continua no histórico. Pode cancelar junto as parcelas seguintes, pausar a recorrência, cancelar a compra planejada de origem e a conta vinculada. Em lançamento parcelado com parcelas seguintes (inclusive a 1ª parcela), a escolha `cancelarParcelasFuturas` é obrigatória, como na tela: sem ela a prévia pergunta "só esta" ou "esta e as seguintes". Membro e administrador podem cancelar, como na tela.
 
 ## Quando usar e quando não usar {#quando_usar}
 
@@ -59,7 +59,7 @@ Não use para:
 
 - "Lançamento liquidado não pode ser cancelado" → `estornar_lancamento` primeiro.
 - `cancelarContaVinculada` sem conta vinculada → remova o campo.
-- Papel Membro → peça a um administrador (`codigo: "PERMISSAO"`).
+- Papel Visualizador → somente leitura (`codigo: "PERMISSAO"`).
 
 ## Sequência de chamadas {#sequencia}
 

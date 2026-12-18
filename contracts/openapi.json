@@ -7577,6 +7577,26 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContaDuplicadaErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContaDuplicadaErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContaDuplicadaErrorResponse"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Unauthorized"
           }
@@ -9574,6 +9594,26 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContaDuplicadaErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContaDuplicadaErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContaDuplicadaErrorResponse"
                 }
               }
             }
@@ -26431,6 +26471,65 @@
         },
         "additionalProperties": false
       },
+      "ContaDuplicadaErrorResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "nullable": true
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "duplicadas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContaDuplicadaResponse"
+            },
+            "nullable": true
+          },
+          "traceId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "ContaDuplicadaResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "descricao": {
+            "type": "string",
+            "nullable": true
+          },
+          "pessoaNome": {
+            "type": "string",
+            "nullable": true
+          },
+          "valorLiquido": {
+            "type": "number",
+            "format": "double"
+          },
+          "dataVencimento": {
+            "type": "string",
+            "format": "date"
+          },
+          "statusNome": {
+            "type": "string",
+            "nullable": true
+          },
+          "statusCodigo": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "ContaGerencialDetalheResponse": {
         "type": "object",
         "properties": {
@@ -27901,6 +28000,9 @@
           "codigoPagamento": {
             "type": "string",
             "nullable": true
+          },
+          "criarMesmoAssim": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -28009,6 +28111,9 @@
           },
           "modoDivisao": {
             "$ref": "#/components/schemas/ModoDivisaoConta"
+          },
+          "criarMesmoAssim": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

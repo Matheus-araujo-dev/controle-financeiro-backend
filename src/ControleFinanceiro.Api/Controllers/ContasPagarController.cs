@@ -49,6 +49,7 @@ public sealed class ContasPagarController(ContaPagarAppService service, ISender 
     [HttpPost]
     [ProducesResponseType(typeof(ContaPagarDetalheResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ControleFinanceiro.Contracts.Financeiro.Common.ContaDuplicadaErrorResponse), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ContaPagarDetalheResponse>> Criar(
         [FromBody] CriarContaPagarRequest request,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,

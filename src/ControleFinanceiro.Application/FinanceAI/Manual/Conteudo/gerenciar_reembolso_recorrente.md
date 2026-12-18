@@ -1,6 +1,6 @@
 ---
 grupo: recorrencia_reembolso
-resumo: Reembolso recorrente de despesa recorrente: aplicar a toda a recorrência (backfill) e editar com propagação (só administrador).
+resumo: Reembolso recorrente de despesa recorrente: aplicar a toda a recorrência (backfill) e editar com propagação (Membro e administrador, como na tela).
 ---
 ## Para que serve {#para_que_serve}
 

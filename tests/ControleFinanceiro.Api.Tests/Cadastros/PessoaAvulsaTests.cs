@@ -58,7 +58,9 @@ public sealed class PessoaAvulsaTests(CustomWebApplicationFactory factory) : Age
             quantidadeParcelas = 1,
             descricao = "Compra avulsa",
             rateios = new[] { new { contaGerencialId = f.ContaGerencialDespesaId, valor = 10m } },
-            recorrencia
+            recorrencia,
+            // Contas iguais de propósito (contagem de contas da avulsa): confirma o aviso de duplicata.
+            criarMesmoAssim = true
         });
         resposta.StatusCode.Should().Be(HttpStatusCode.Created, await resposta.Content.ReadAsStringAsync());
         return (await resposta.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<Guid>();
@@ -359,7 +361,9 @@ public sealed class PessoaAvulsaTests(CustomWebApplicationFactory factory) : Age
             valor = 60,
             recebedorNome = nome,
             categoria = "Despesa Operacional",
-            formaPagamento = "Pix manual"
+            formaPagamento = "Pix manual",
+            // A segunda conta é igual à primeira de propósito (mesma pessoa reaproveitada).
+            criarMesmoAssim = true
         };
 
         var resumo = await ChamarAsync(scope.ServiceProvider, "criar_lancamento", Args("Bicicletaria do Jorge"));

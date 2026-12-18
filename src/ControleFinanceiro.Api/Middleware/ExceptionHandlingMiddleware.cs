@@ -45,6 +45,17 @@ public sealed class ExceptionHandlingMiddleware(
                 exception.Message,
                 new Dictionary<string, string[]>());
         }
+        catch (ContaDuplicadaException exception)
+        {
+            // Aviso, não bloqueio: o cliente mostra as contas parecidas e reenvia com criarMesmoAssim=true.
+            if (!context.Response.HasStarted)
+            {
+                context.Response.StatusCode = StatusCodes.Status409Conflict;
+                context.Response.ContentType = "application/json";
+                await context.Response.WriteAsJsonAsync(new ControleFinanceiro.Contracts.Financeiro.Common.ContaDuplicadaErrorResponse(
+                    "CONTA_DUPLICADA", exception.Message, exception.Duplicadas, context.TraceIdentifier));
+            }
+        }
         catch (FaturaIndisponivelException exception)
         {
             await WriteErrorAsync(

@@ -239,7 +239,7 @@ public sealed class ExecutorLote(
             case KeyNotFoundException:
                 return new ItemLoteResultado(indice, StatusItemLote.Recusado, null,
                     string.IsNullOrWhiteSpace(ex.Message) ? "Registro não encontrado." : ex.Message);
-            case ForbiddenException or FaturaIndisponivelException or ArgumentException or InvalidOperationException
+            case ForbiddenException or FaturaIndisponivelException or ContaDuplicadaException or ArgumentException or InvalidOperationException
                 or FormatException:
                 return new ItemLoteResultado(indice, StatusItemLote.Recusado, null, ex.Message);
             case DbUpdateConcurrencyException:

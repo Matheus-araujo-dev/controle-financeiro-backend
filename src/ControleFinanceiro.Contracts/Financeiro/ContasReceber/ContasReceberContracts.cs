@@ -81,7 +81,9 @@ public sealed record CriarContaReceberRequest(
     IReadOnlyList<Guid>? PagadoresAdicionaisIds = null,
     IReadOnlyList<decimal>? ValoresPorPagador = null,
     /// <summary>Com 2+ pessoas: uma conta por pessoa (padrão) ou uma conta única com cotas (principal = RecebedorId).</summary>
-    ModoDivisaoConta? ModoDivisao = null);
+    ModoDivisaoConta? ModoDivisao = null,
+    /// <summary>Confirma a criação mesmo com aviso de possível duplicata (409 CONTA_DUPLICADA).</summary>
+    bool CriarMesmoAssim = false);
 
 public sealed record AtualizarContaReceberRequest(
     Guid Id,

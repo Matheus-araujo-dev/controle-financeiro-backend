@@ -48,8 +48,8 @@ O chat, o WhatsApp e o MCP usam **as mesmas ferramentas** e o mesmo pipeline (`E
 - Todo dado financeiro pertence a uma **família**. Um usuário pode participar de até **3 famílias** e tem uma família ativa por sessão (troca em `POST /api/v1/familias/{id}/selecionar`). Dados de uma família nunca aparecem em outra (filtro global por `FamiliaId`; sem família definida, as consultas devolvem zero linhas).
 - **Papéis** (`PapelFamilia`): `Administrador`, `Membro`, `Visualizador`.
   - **Visualizador**: só leitura (GET e as poucas ações sobre a própria conta: sessão, perfil, notificações, privacidade). No agente/MCP só executa ferramentas de leitura.
-  - **Membro**: lança, altera, baixa e consulta.
-  - **Administrador**: tudo, inclusive auditoria, fechamento mensal, API keys, convites e papéis, configuração do horizonte de recorrência, exportação/exclusão da família e as ferramentas `[admin]` do MCP (`cancelar_lancamento`, `cancelar_reembolso`, `confirmar_importacao_fatura`, `criar_reembolso`, `criar_reembolso_conta_receber`, `gerenciar_categoria`, `gerenciar_fatura`, `gerenciar_fechamento`, `gerenciar_forma_pagamento`, `gerenciar_meta_orcamento`, `gerenciar_recorrencia`, `gerenciar_reembolso_recorrente`). Exceção: `gerenciar_categoria` também é liberada para API key de escrita.
+  - **Membro**: lança, altera, baixa, consulta, cancela lançamentos, cria/cancela reembolsos e pausa/retoma/encerra recorrências. No MCP faz exatamente o que a tela deixa: `cancelar_lancamento`, `criar_reembolso`, `criar_reembolso_conta_receber`, `cancelar_reembolso`, `gerenciar_reembolso_recorrente` e `gerenciar_recorrencia` (menos `configurar_horizonte`) valem para Membro.
+  - **Administrador**: tudo, inclusive auditoria, fechamento mensal, API keys, convites e papéis, configuração do horizonte de recorrência, exportação/exclusão da família e as ferramentas `[admin]` do MCP (`confirmar_importacao_fatura`, `gerenciar_categoria`, `gerenciar_fatura`, `gerenciar_fechamento`, `gerenciar_forma_pagamento`, `gerenciar_meta_orcamento`). Exceção: `gerenciar_categoria` também é liberada para API key de escrita.
   - A família precisa de ao menos um administrador.
 - **Convites**: até 20 convites pendentes por família; o convidado aceita explicitamente (por link/token, que confere o e-mail, ou em "convites recebidos"). Estados do convite: `Pendente`, `Aceito`, `Revogado`, `Expirado`.
 - **Membro da família (pessoa)** ≠ **membro do workspace (usuário)**: o cadastro de *Pessoas* tem as pessoas que aparecem nos lançamentos; "membro da família" no sentido financeiro é a pessoa ativa marcada como pagador **e** recebedor (ver *Pessoas*).
@@ -224,6 +224,9 @@ Transições:
 ### Contas a pagar e a receber
 
 - **Obrigatórios**: descrição, recebedor (pagar) / pagador (receber), forma de pagamento, valor. Valor líquido > 0.
+- **Limites (iguais na tela, API e MCP, conferidos no serviço compartilhado `RegrasLancamentoConta`)**: descrição até 200 caracteres, observação até 1000, número do documento até 80, parcelas de 1 a 120; desconto, juros e multa não podem ser negativos. Fora disso: 400 com a mensagem do campo.
+- **Data de pagamento/recebimento**: a **data de liquidação** não pode ser futura (400 "A data do pagamento não pode ser futura." / "A data do recebimento não pode ser futura."), na criação já paga e na liquidação (pela tela, API e MCP). Vencimento futuro continua permitido.
+- **Aviso de possível duplicata** (criação pela tela/API e pelo MCP): se já existe conta em aberto (pendente, vencida, futura ou parcial) com descrição contendo a informada, mesmo vencimento, mesmo valor líquido (±R$ 0,01) e mesma pessoa (recebedor na conta a pagar, pagador na conta a receber), `POST /contas-pagar` e `POST /contas-receber` respondem **409 `CONTA_DUPLICADA`** com a lista `duplicadas` (até 5). Não é bloqueio: reenviar com `criarMesmoAssim: true` cria. A tela mostra o aviso "Lançamento similar encontrado" com essas contas e o botão "Criar mesmo assim"; no MCP a prévia de `criar_lancamento`/`criar_recebimento` lista as contas e pergunta `criarMesmoAssim`. Parcelas da mesma compra, ocorrências de recorrência e fluxos internos (importação, conciliação, lote, reembolso) não passam pelo aviso.
 - **Datas**: `data` = emissão/compra (padrão hoje). Data futura vira emissão hoje e vencimento na data informada (aviso no resumo). `vencimento` padrão = a própria data.
 - **Pessoa inativa/arquivada** não pode ser usada em lançamentos ("A pessoa 'X' está inativa…"): reative ou escolha outra.
 - **Listagem igual em todos os canais**: `GET /contas-pagar` / `GET /contas-receber` (tela) e `buscar_contas_a_pagar` / `buscar_contas_a_receber` (MCP) usam a mesma consulta do backend (`ContaPagarQueryService`/`ContaReceberQueryService`): mesmos filtros (inclusive `recebedorNome`/`pagadorNome`, `formaPagamentoNome`, `cartaoIds`/`cartaoNome`, `contaGerencialIds`/`contaGerencialNome` e `ehParcelado`), status efetivo (pendente vencida aparece como Vencida), compra de cartão só com o status EM_FATURA, ordenação e totais do `summary`. Filtros de texto não diferenciam maiúsculas. Sem filtros, tela e MCP usam o mesmo padrão: todos os vencimentos, status Pendente+Vencida. Filtros multi-ID (`pessoaIds`, `responsavelIds`, `formaPagamentoIds`), ordenação, cards do resumo (pendente, vencido, vence hoje, liquidado), `valorPago`/saldo das parciais, `contaVinculadaId` (reembolso) e participantes vêm do mesmo serviço.
@@ -233,7 +236,8 @@ Transições:
 - **Edição**: não muda a quantidade de parcelas (cancele e lance de novo). `AtualizarParcelasFuturas`/"alterar futuras" aplica a mudança às próximas parcelas/ocorrências em aberto. Mudar o valor sem mexer no rateio redistribui o rateio na mesma proporção; `categoria` substitui o rateio por 100% nela.
 - **Liquidação** (`POST …/{id}/liquidar`): `ValorLiquidacao`, `DataLiquidacao`, `ContaBancariaId`, forma de pagamento opcional, `AtualizarValorConta` (pagar mais que o saldo vira juros/multa e atualiza a conta), `AtualizarRecorrencia` (só a baixa **total** com valor diferente atualiza o modelo da regra), `CancelarValorRestante` (baixa parcial cancelando o resto), `MeiosPagamento` (baixa dividida em vários meios). Pagar menos que o saldo = baixa parcial (`Parcial`). Pagamento acima do saldo com baixas parciais é bloqueado nas operações guiadas.
 - **Liquidação em lote**: `POST /contas-pagar/liquidar-lote` e `/contas-receber/liquidar-lote`.
-- **Cancelamento** (`POST …/{id}/cancelar`): opções `CancelarPlanejamentoRelacionado` (compra planejada), `PausarRecorrenciaRelacionada`, `CancelarParcelasFuturas`, `CancelarContaVinculada` (cancela a vinculada na mesma transação).
+- **Cancelamento** (`POST …/{id}/cancelar`): opções `CancelarPlanejamentoRelacionado` (compra planejada), `PausarRecorrenciaRelacionada`, `CancelarParcelasFuturas`, `CancelarContaVinculada` (cancela a vinculada na mesma transação). Em parcela com parcelas seguintes (inclusive a 1ª), a tela pergunta "só esta" ou "esta e as seguintes"; no MCP `cancelarParcelasFuturas` é obrigatório nesse caso (sem padrão).
+- **Compra no cartão em fatura paga/fechada** (criação ou edição): 422 `FATURA_INDISPONIVEL`; a tela pergunta e reenvia com `ForcarProximaFatura: true`. No MCP, `criar_lancamento` e `alterar_lancamento` aceitam `forcarProximaFatura`.
 - **Exclusão** (vai para a lixeira): recusada se a conta tem pagamento ("estorne a liquidação antes"), é parcela de plano ("cancele-a pelo plano"), tem conta vinculada ou reembolso ("cancele-a"), tem movimentação financeira ("cancele-a") ou está numa conciliação. Para manter histórico, cancele em vez de excluir.
 - **Histórico** de cada conta: `GET …/{id}/historico` (trilha de auditoria legível).
 - **Mês fechado**: nenhuma escrita (criar, editar, liquidar, estornar, cancelar, excluir) em contas que vencem num mês fechado — vale para tela, importação, conciliação, agente e jobs. Reabra o mês com justificativa.
@@ -2198,7 +2202,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ### Lançamentos: criar, alterar, baixar, cancelar
 
 - `alterar_lancamento` [escrita] [lote] — Altera campos de uma conta a pagar ou a receber existente (só o que muda).
-- `cancelar_lancamento` [escrita] [lote] [admin] — Cancela uma conta a pagar/receber mantendo o histórico (só administrador).
+- `cancelar_lancamento` [escrita] [lote] — Cancela uma conta a pagar/receber mantendo o histórico (Membro e administrador, como na tela).
 - `cancelar_transferencia` [escrita] — Cancela uma transferência entre contas (as duas movimentações juntas).
 - `criar_lancamento` [escrita] [lote] — Registra uma despesa (conta a pagar): à vista, parcelada, no cartão, já paga, dividida ou recorrente.
 - `criar_recebimento` [escrita] [lote] — Registra uma receita (conta a receber): salário, venda, aluguel recebido, reembolso, já recebida ou a receber.
@@ -2244,6 +2248,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `dataVencimento` | string | não | — | — | Nova data de vencimento (não vale para compras no cartão: o vencimento é o da fatura). Formato AAAA-MM-DD (também aceita dd/MM/aaaa, 'hoje', 'ontem'). |
 | `dataEmissao` | string | não | — | — | Nova data de emissão. Formato AAAA-MM-DD (também aceita dd/MM/aaaa, 'hoje', 'ontem'). |
 | `dataCompra` | string | não | — | — | Nova data da compra no cartão (muda a fatura de destino, como na tela). Só conta a pagar no cartão. Formato AAAA-MM-DD (também aceita dd/MM/aaaa, 'hoje', 'ontem'). |
+| `forcarProximaFatura` | boolean | não | — | — | true para lançar na próxima fatura em aberto quando a fatura de destino (pela data da compra/cartão) já estiver paga ou fechada, como a confirmação da tela. Só conta a pagar no cartão. |
 | `numeroDocumento` | string | não | — | — | Novo número do documento. Envie "-" para limpar. |
 | `recebedor` | string | não | — | — | Novo recebedor: o fornecedor (conta a pagar) ou o membro da família que recebe (conta a receber). Aceita o nome (como o usuário falou) ou o ID. |
 | `pagador` | string | não | — | — | Novo pagador: o membro da família responsável (conta a pagar) ou quem paga (conta a receber). Aceita o nome (como o usuário falou) ou o ID. |
@@ -2283,7 +2288,8 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - Líquido (valor − desconto + juros + multa) precisa continuar > 0. `desconto`/`juros`/`multa` 0 limpa.
 - `categoria` substitui o rateio por 100% nela; `rateios` substitui o rateio inteiro (itens `{categoria, valor}` somando o líquido); não envie os dois. Sem mexer no rateio, mudar o valor redistribui o rateio na mesma proporção.
 - Cartão: `cartao` exige forma de cartão; `removerCartao: true` exige uma forma que não seja cartão; compra no cartão não tem conta bancária (`removerContaBancaria: true` limpa) e o vencimento é o da fatura — para mudar de fatura, altere `dataCompra` ou o cartão.
-- `dataCompra` só vale para conta a pagar no cartão.
+- `dataCompra` só vale para conta a pagar no cartão. Se a fatura de destino já estiver paga ou fechada, a resposta volta `FATURA_INDISPONIVEL` com a pergunta da tela: repita com `forcarProximaFatura: true` para lançar na próxima fatura em aberto.
+- Limites iguais aos da tela/API: `descricao` até 200, `observacao` até 1000, `numeroDocumento` até 80; `desconto`/`juros`/`multa` não podem ser negativos.
 - `numeroDocumento` e `observacao`: `"-"` limpa. `codigoPagamento`: `""` remove (só conta a pagar).
 - Parcelado: `atualizarParcelasFuturas: true` aplica às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece).
 - `propagarParaVinculada: true` leva descrição, vencimento e valores à conta vinculada (reembolso) na mesma transação.
@@ -2394,13 +2400,13 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 2. `alterar_lancamento` com `id` + campos que mudam → `aguardando_confirmacao` com o "antes → depois".
 3. Após o "sim", repita com `confirmacao`.
 
-#### `cancelar_lancamento` [escrita] [lote] [admin]
+#### `cancelar_lancamento` [escrita] [lote]
 
-Cancela uma conta a pagar/receber mantendo o histórico (só administrador).
+Cancela uma conta a pagar/receber mantendo o histórico (Membro e administrador, como na tela).
 
 ##### Para que serve
 
-Cancela uma conta a pagar ou a receber pelas regras da tela: a conta fica **Cancelada** e continua no histórico. Pode cancelar junto as parcelas seguintes, pausar a recorrência, cancelar a compra planejada de origem e a conta vinculada. Apenas administradores.
+Cancela uma conta a pagar ou a receber pelas regras da tela: a conta fica **Cancelada** e continua no histórico. Pode cancelar junto as parcelas seguintes, pausar a recorrência, cancelar a compra planejada de origem e a conta vinculada. Em lançamento parcelado com parcelas seguintes (inclusive a 1ª parcela), a escolha `cancelarParcelasFuturas` é obrigatória, como na tela: sem ela a prévia pergunta "só esta" ou "esta e as seguintes". Membro e administrador podem cancelar, como na tela.
 
 ##### Quando usar e quando não usar
 
@@ -2420,7 +2426,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 |---|---|---|---|---|---|
 | `id` | string | sim | — | — | ID do lançamento a cancelar. |
 | `tipo` | string | não | `pagar`, `receber` | — | 'pagar' ou 'receber' (opcional: sem ele, o ID é procurado nos dois). |
-| `cancelarParcelasFuturas` | boolean | não | — | sim na 1ª parcela, não nas demais | Lançamento parcelado: cancelar também as parcelas seguintes em aberto. Padrão: sim na 1ª parcela, não nas demais. |
+| `cancelarParcelasFuturas` | boolean | não | — | — | Lançamento parcelado com parcelas seguintes (inclusive a 1ª parcela): escolha obrigatória, como na tela. true cancela também as parcelas seguintes em aberto; false cancela só esta. |
 | `pausarRecorrencia` | boolean | não | — | não | Lançamento recorrente: pausar a recorrência e cancelar as ocorrências futuras não pagas. Padrão: não. |
 | `cancelarPlanejamento` | boolean | não | — | não (o planejamento volta a 'planejada' | Conta gerada de compra planejada: cancelar também o planejamento. Padrão: não (o planejamento volta a 'planejada'). |
 | `cancelarContaVinculada` | boolean | não | — | não | Lançamento com conta vinculada (reembolso): cancelar também a conta vinculada, como na tela. Padrão: não. |
@@ -2471,7 +2477,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 - "Lançamento liquidado não pode ser cancelado" → `estornar_lancamento` primeiro.
 - `cancelarContaVinculada` sem conta vinculada → remova o campo.
-- Papel Membro → peça a um administrador (`codigo: "PERMISSAO"`).
+- Papel Visualizador → somente leitura (`codigo: "PERMISSAO"`).
 
 ##### Sequência de chamadas
 
@@ -2572,6 +2578,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `contaVinculadaOrigemId` | string | não | — | — | ID da conta a receber de origem à qual esta despesa fica vinculada (conta vinculada/reembolso). Use buscar_contas_a_receber para localizar. |
 | `observacao` | string | não | — | — | Observação livre. |
 | `codigoPagamento` | string | não | — | — | Código para pagar a conta: Pix copia e cola, chave Pix (CPF, CNPJ, e-mail, telefone ou aleatória) ou linha digitável/código de barras do boleto. O tipo é detectado. Na alteração, null ou "" remove o código. |
+| `criarMesmoAssim` | boolean | não | — | — | true para criar mesmo havendo conta em aberto parecida (mesma descrição, vencimento, valor e pessoa). A prévia mostra as contas parecidas; só confirme depois de o usuário dizer que não é duplicata. |
 | `forcarProximaFatura` | boolean | não | — | — | true para lançar na próxima fatura quando a da data da compra já estiver paga/fechada. |
 | `cadastrarRecebedor` | boolean | não | — | — | true para registrar o recebedor informado como nova pessoa avulsa mesmo havendo nomes parecidos. |
 | `recorrente` | boolean | não | — | — | true para lançar como recorrência automática mensal (igual à tela): cria o lançamento e a regra que gera os próximos meses. |
@@ -2589,7 +2596,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 - **Envie só o que o usuário disse.** Omitido = inferido (cadastro/histórico) ou perguntado (`status: "incompleto"`). Não preencha campos por conta própria.
 - `valor` é o **total** (se parcelado, o total da compra). `desconto`/`juros`/`multa` ≥ 0; o líquido (valor − desconto + juros + multa) precisa ser > 0.
-- `descricao` até 200 caracteres; `observacao` até 1000; `numeroDocumento` até 50; `parcelas` de 1 a 120.
+- `descricao` até 200 caracteres; `observacao` até 1000; `numeroDocumento` até 80; `parcelas` de 1 a 120 (mesmos limites da tela e da API).
 - **Recebedor**: `recebedor` ou `recebedorNome` (nome livre). Se não existir pessoa com esse nome (sem diferença de maiúsculas, acentos e espaços), vira **pessoa avulsa** (aviso no resumo): não entra nas opções do cadastro e é reaproveitada pelo nome da próxima vez. Nunca cria cadastrada; para cadastro fixo use `gerenciar_pessoa`. Com nomes parecidos a operação pergunta; para confirmar que é novo, `cadastrarRecebedor: true`. Sem recebedor, a descrição é usada para identificá-lo ("Netflix").
 - **Recorrência com avulsa**: a avulsa é promovida a cadastrada automaticamente; o resumo e o resultado (`pessoaPromovida`) avisam.
 - **Cartão**: forma de cartão exige `cartao` (ou o cartão do histórico). Compra no cartão vai para a fatura pela regra de fechamento; `pago`, `dataPagamento` e `contaBancaria` não valem (é quitada pela fatura). Fatura da data já fechada/paga → pergunta `forcarProximaFatura`.
@@ -2601,7 +2608,8 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - **Recorrência**: `recorrente: true` cria a regra mensal (o lançamento é a 1ª ocorrência). Não combina com `parcelas` > 1 nem com `modoDivisao: "cada"`.
 - **Código de pagamento**: Pix copia e cola, chave Pix ou linha digitável/código de barras; validado e com tipo detectado. Chave Pix vai para todas as parcelas; copia e cola/boleto só para a primeira. `codigosPorCompetencia` só com `recorrente: true`.
 - **Conta vinculada**: `contaVinculadaOrigemId` = ID de uma conta a **receber** existente e ainda não vinculada.
-- Data futura: emissão hoje e vencimento na data informada (aviso).
+- Data futura: emissão hoje e vencimento na data informada (aviso). Vencimento futuro é permitido; só a **data do pagamento** não pode ser futura.
+- **Duplicata (aviso, não bloqueio)**: se já existe conta em aberto (pendente, vencida, futura ou parcial) com descrição parecida, mesmo vencimento, mesmo valor líquido e mesma pessoa, a prévia lista essas contas e pergunta `criarMesmoAssim`. Só grava com `criarMesmoAssim: true`, depois de o usuário confirmar que não é duplicata. É a mesma regra da tela/API (409 `CONTA_DUPLICADA`). Parcelas da mesma compra e ocorrências de recorrência não são marcadas como duplicata entre si.
 
 ##### Divisão entre pagadores
 
@@ -2794,6 +2802,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `formaRecebimentoBaixa` | string | não | — | — | Forma usada na baixa/recebimento, se diferente da forma do título. Como na tela, o lançamento guarda uma forma só: a da baixa. Aceita o nome (como o usuário falou) ou o ID. |
 | `contaVinculadaOrigemId` | string | não | — | — | ID da conta a pagar de origem à qual esta receita fica vinculada (conta vinculada/reembolso). Use buscar_contas_a_pagar para localizar. |
 | `observacao` | string | não | — | — | Observação livre. |
+| `criarMesmoAssim` | boolean | não | — | — | true para criar mesmo havendo conta em aberto parecida (mesma descrição, vencimento, valor e pessoa). A prévia mostra as contas parecidas; só confirme depois de o usuário dizer que não é duplicata. |
 | `cadastrarPagador` | boolean | não | — | — | true para registrar o pagador informado como nova pessoa avulsa mesmo havendo nomes parecidos. |
 | `recorrente` | boolean | não | — | — | true para lançar como recorrência automática mensal (igual à tela): cria o lançamento e a regra que gera os próximos meses. |
 | `recorrenciaDiaVencimento` | integer | não | — | o dia do vencimento deste lançamento | Dia do vencimento de cada ocorrência mensal (1 a 31; padrão: o dia do vencimento deste lançamento). |
@@ -2816,6 +2825,8 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - Recorrência mensal com `recorrente: true` (não combina com parcelas nem com `modoDivisao: "cada"`).
 - `contaVinculadaOrigemId` = ID de uma conta a **pagar** existente, não vinculada.
 - Não há `codigoPagamento` em conta a receber.
+- Limites iguais aos da tela/API: `descricao` até 200, `observacao` até 1000, `numeroDocumento` até 80, `parcelas` de 1 a 120; a **data do recebimento** não pode ser futura (vencimento futuro é permitido).
+- **Duplicata (aviso, não bloqueio)**: se já existe conta em aberto (pendente, vencida, futura ou parcial) com descrição parecida, mesmo vencimento, mesmo valor líquido e mesmo pagador, a prévia lista essas contas e pergunta `criarMesmoAssim`. Só grava com `criarMesmoAssim: true`, depois de o usuário confirmar que não é duplicata. É a mesma regra da tela/API (409 `CONTA_DUPLICADA`). Parcelas da mesma compra e ocorrências de recorrência não são marcadas como duplicata entre si.
 
 ##### Divisão entre pagadores
 
@@ -3697,19 +3708,19 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 ### Recorrência e reembolso
 
-- `cancelar_reembolso` [escrita] [admin] — Cancela um reembolso: contas abertas geradas são canceladas e a origem é liberada (só administrador).
-- `criar_reembolso` [escrita] [admin] — Gera contas a receber de reembolso a partir de uma conta a pagar (só administrador).
-- `criar_reembolso_conta_receber` [escrita] [admin] — Gera contas a pagar de reembolso a partir de uma conta a receber (só administrador).
-- `gerenciar_recorrencia` [escrita] [lote] [admin] — Pausa, retoma, encerra, exclui regras de recorrência, gera ocorrências, configura horizonte e códigos por mês.
-- `gerenciar_reembolso_recorrente` [escrita] [admin] — Reembolso recorrente de despesa recorrente: aplicar a toda a recorrência (backfill) e editar com propagação (só administrador).
+- `cancelar_reembolso` [escrita] — Cancela um reembolso: contas abertas geradas são canceladas e a origem é liberada (Membro e administrador, como na tela).
+- `criar_reembolso` [escrita] — Gera contas a receber de reembolso a partir de uma conta a pagar (Membro e administrador, como na tela).
+- `criar_reembolso_conta_receber` [escrita] — Gera contas a pagar de reembolso a partir de uma conta a receber (Membro e administrador, como na tela).
+- `gerenciar_recorrencia` [escrita] [lote] — Pausa, retoma, encerra, exclui regras de recorrência, gera ocorrências, configura horizonte e códigos por mês.
+- `gerenciar_reembolso_recorrente` [escrita] — Reembolso recorrente de despesa recorrente: aplicar a toda a recorrência (backfill) e editar com propagação (Membro e administrador, como na tela).
 
-#### `cancelar_reembolso` [escrita] [admin]
+#### `cancelar_reembolso` [escrita]
 
-Cancela um reembolso: contas abertas geradas são canceladas e a origem é liberada (só administrador).
+Cancela um reembolso: contas abertas geradas são canceladas e a origem é liberada (Membro e administrador, como na tela).
 
 ##### Para que serve
 
-Cancela um reembolso existente: as contas geradas pelo reembolso que ainda estão abertas são canceladas e a conta de origem é liberada (pode gerar novo reembolso depois). Apenas administradores.
+Cancela um reembolso existente: as contas geradas pelo reembolso que ainda estão abertas são canceladas e a conta de origem é liberada (pode gerar novo reembolso depois). Membro e administrador podem cancelar, como na tela.
 
 ##### Quando usar e quando não usar
 
@@ -3750,9 +3761,9 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 `buscar_detalhe` (tipo conta) → `cancelar_reembolso` → "sim" → `confirmacao`.
 
-#### `criar_reembolso` [escrita] [admin]
+#### `criar_reembolso` [escrita]
 
-Gera contas a receber de reembolso a partir de uma conta a pagar (só administrador).
+Gera contas a receber de reembolso a partir de uma conta a pagar (Membro e administrador, como na tela).
 
 ##### Para que serve
 
@@ -3815,9 +3826,9 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 { "contaOrigemId": "<ID da ocorrência>", "valorTotal": 272.00, "pagadoresIds": ["Atitude Pilates"], "recebedorId": "Michelle", "formaPagamentoId": "Pix", "dataVencimento": "2026-12-15", "descricao": "Reembolso Nextfit", "rateios": [ { "contaGerencialId": "Reembolsos", "valor": 272.00 } ] }
 ```
 
-#### `criar_reembolso_conta_receber` [escrita] [admin]
+#### `criar_reembolso_conta_receber` [escrita]
 
-Gera contas a pagar de reembolso a partir de uma conta a receber (só administrador).
+Gera contas a pagar de reembolso a partir de uma conta a receber (Membro e administrador, como na tela).
 
 ##### Para que serve
 
@@ -3868,13 +3879,13 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 { "contaOrigemId": "<ID de uma parcela da receita>", "parcelarIgual": true, "valorTotal": 500.00, "recebedoresIds": ["Pedro"], "pagadorId": "Matheus", "formaPagamentoId": "Pix", "descricao": "Repasse aluguel", "rateios": [ { "contaGerencialId": "Repasses", "valor": 500.00 } ] }
 ```
 
-#### `gerenciar_recorrencia` [escrita] [lote] [admin]
+#### `gerenciar_recorrencia` [escrita] [lote]
 
 Pausa, retoma, encerra, exclui regras de recorrência, gera ocorrências, configura horizonte e códigos por mês.
 
 ##### Para que serve
 
-Ações sobre regras de recorrência já existentes: `pausar`, `retomar`, `encerrar` (com `dataFim`), `excluir` (regra e ocorrências futuras em aberto para a lixeira; as pagas ficam), `gerar_ocorrencias` (até `ateData`), `configurar_horizonte` (meses à frente ou gerar todas) e `definir_codigos_pagamento` (Pix/boleto por competência). Apenas administradores.
+Ações sobre regras de recorrência já existentes: `pausar`, `retomar`, `encerrar` (com `dataFim`), `excluir` (regra e ocorrências futuras em aberto para a lixeira; as pagas ficam), `gerar_ocorrencias` (até `ateData`), `configurar_horizonte` (meses à frente ou gerar todas) e `definir_codigos_pagamento` (Pix/boleto por competência). Membro e administrador usam todas as ações, como na tela; só `configurar_horizonte` é do administrador.
 
 ##### Quando usar e quando não usar
 
@@ -3954,9 +3965,9 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 `listar_recorrencias` (pegar o ID) → `gerenciar_recorrencia` → "sim" → `confirmacao`.
 
-#### `gerenciar_reembolso_recorrente` [escrita] [admin]
+#### `gerenciar_reembolso_recorrente` [escrita]
 
-Reembolso recorrente de despesa recorrente: aplicar a toda a recorrência (backfill) e editar com propagação (só administrador).
+Reembolso recorrente de despesa recorrente: aplicar a toda a recorrência (backfill) e editar com propagação (Membro e administrador, como na tela).
 
 ##### Para que serve
 

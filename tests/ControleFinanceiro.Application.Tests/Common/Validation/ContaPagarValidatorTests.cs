@@ -89,7 +89,7 @@ public sealed class ContaPagarValidatorTests
     [Fact]
     public void Create_DescricaoEObservacaoMuitoLongas_DeveFalhar()
     {
-        var req = ValidaCriacao() with { Descricao = new string('a', 201), Observacao = new string('b', 501) };
+        var req = ValidaCriacao() with { Descricao = new string('a', 201), Observacao = new string('b', 1001) };
 
         var erros = Create.Validate(req).Errors.Select(e => e.PropertyName).ToArray();
         erros.Should().Contain(["Descricao", "Observacao"]);

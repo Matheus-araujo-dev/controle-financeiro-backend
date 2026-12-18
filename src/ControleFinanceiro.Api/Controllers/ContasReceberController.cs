@@ -37,6 +37,7 @@ public sealed class ContasReceberController(ContaReceberAppService service) : Ap
     [HttpPost]
     [ProducesResponseType(typeof(ContaReceberDetalheResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ControleFinanceiro.Contracts.Financeiro.Common.ContaDuplicadaErrorResponse), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ContaReceberDetalheResponse>> Criar(
         [FromBody] CriarContaReceberRequest request,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,

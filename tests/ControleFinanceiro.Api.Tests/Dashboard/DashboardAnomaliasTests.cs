@@ -58,7 +58,8 @@ public sealed class DashboardAnomaliasTests(CustomWebApplicationFactory factory)
                 pagadorId = fixture.MembroId, recebedorId = fixture.RecebedorId,
                 formaPagamentoId = fixture.FormaPagamentoManualId, valorOriginal = 100m,
                 quantidadeParcelas = 1, descricao = "Internet",
-                rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor = 100m } }
+                rateios = new[] { new { contaGerencialId = fixture.ContaGerencialDespesaId, valor = 100m } },
+                criarMesmoAssim = true
             });
             result.EnsureSuccessStatusCode();
         }

@@ -22,7 +22,8 @@ public sealed class CriarReceitaOperacao(
     ISugestaoLancamentoService sugestoes,
     IContaReceberCriacaoService criacao,
     IAtomicOperation atomico,
-    Cadastros.Pessoas.PessoaAvulsaAppService avulsas) : IOperacaoAgente
+    Cadastros.Pessoas.PessoaAvulsaAppService avulsas,
+    Financeiro.Common.DuplicidadeContaService duplicidade) : IOperacaoAgente
 {
     public string Nome => "criar_recebimento";
 
@@ -60,6 +61,7 @@ public sealed class CriarReceitaOperacao(
         new("formaRecebimentoBaixa", TipoCampo.Referencia, "Forma usada na baixa/recebimento, se diferente da forma do título. Como na tela, o lançamento guarda uma forma só: a da baixa."),
         new("contaVinculadaOrigemId", TipoCampo.Texto, "ID da conta a pagar de origem à qual esta receita fica vinculada (conta vinculada/reembolso). Use buscar_contas_a_pagar para localizar."),
         new("observacao", TipoCampo.Texto, "Observação livre."),
+        PlanejadorLancamento.CampoCriarMesmoAssim,
         new(PlanejadorLancamento.CampoCadastrar("pagador"), TipoCampo.Booleano, "true para registrar o pagador informado como nova pessoa avulsa mesmo havendo nomes parecidos."),
         .. RecorrenciaOperacao.Campos
     ];
@@ -73,7 +75,7 @@ public sealed class CriarReceitaOperacao(
         if (descricao is null)
             plano.Pendente("descricao", "Do que se trata essa receita?");
         else if (descricao.Length > CriarDespesaOperacao.TamanhoMaximoDescricao)
-            plano.Pendente("descricao", $"A descrição deve ter no máximo {CriarDespesaOperacao.TamanhoMaximoDescricao} caracteres.");
+            plano.Pendente("descricao", Financeiro.Common.RegrasLancamentoConta.MensagemDescricao);
         else
             plano.Definir("descricao", "Descrição", descricao, descricao, OrigemValor.Informado);
 
@@ -94,7 +96,7 @@ public sealed class CriarReceitaOperacao(
         // Baixa com data própria: "recebi ontem" sem data de emissão usa o dia do recebimento.
         var dataRecebimento = dados.Data("dataRecebimento");
         if (dataRecebimento is { } recebimento && recebimento > hoje)
-            plano.Pendente("dataRecebimento", "A data do recebimento não pode ser futura.");
+            plano.Pendente("dataRecebimento", Financeiro.Common.RegrasLancamentoConta.MensagemRecebimentoFuturo);
 
         var data = dados.Data("data") ?? dataRecebimento ?? hoje;
         plano.Definir("data", "Data", Formato.Data(data), data, dados.Informado("data") ? OrigemValor.Informado : OrigemValor.Padrao);
@@ -107,13 +109,13 @@ public sealed class CriarReceitaOperacao(
 
         var parcelas = dados.Inteiro("parcelas") ?? 1;
         if (parcelas is < 1 or > CriarDespesaOperacao.MaximoParcelas)
-            plano.Pendente("parcelas", $"Parcelas deve ficar entre 1 e {CriarDespesaOperacao.MaximoParcelas}.");
+            plano.Pendente("parcelas", Financeiro.Common.RegrasLancamentoConta.MensagemParcelas);
         else if (parcelas > 1 || dados.Informado("parcelas"))
             plano.Definir("parcelas", "Parcelas", parcelas.ToString(CultureInfo.InvariantCulture), parcelas, OrigemValor.Informado);
 
         var observacao = dados.Texto("observacao");
         if (observacao is { Length: > CriarDespesaOperacao.TamanhoMaximoObservacao })
-            plano.Pendente("observacao", $"A observação deve ter no máximo {CriarDespesaOperacao.TamanhoMaximoObservacao} caracteres.");
+            plano.Pendente("observacao", Financeiro.Common.RegrasLancamentoConta.MensagemObservacao);
         else if (observacao is not null)
             plano.Definir("observacao", "Observação", observacao, observacao, OrigemValor.Informado);
 
@@ -266,7 +268,15 @@ public sealed class CriarReceitaOperacao(
             ContaVinculadaOrigemId: contaVinculadaOrigemId,
             PagadoresAdicionaisIds: divisao?.PessoaIds,
             ValoresPorPagador: divisao?.Valores,
-            ModoDivisao: divisao is null ? null : modoDivisao);
+            ModoDivisao: divisao is null ? null : modoDivisao,
+            CriarMesmoAssim: dados.Booleano(PlanejadorLancamento.CampoMesmoAssim) == true);
+
+        // Mesmo aviso de duplicata da tela/API: aparece na prévia e só grava com criarMesmoAssim=true.
+        var duplicadas = pagador.Nova ? [] : await duplicidade.BuscarReceberAsync(request.Descricao, request.DataVencimento, request.PagadorId,
+            CalculoFinanceiro.ValorLiquido(request.ValorOriginal, request.ValorDesconto, request.ValorJuros, request.ValorMulta),
+            cancellationToken);
+        if (!PlanejadorLancamento.PlanejarDuplicidade(plano, duplicadas, request.CriarMesmoAssim))
+            return plano;
 
         var promover = recorrencia is not null && (pagador.Nova || pagador.Avulsa);
         if (promover)

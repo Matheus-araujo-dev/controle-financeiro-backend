@@ -175,7 +175,7 @@ Ferramentas marcadas com [lote] (criar_lancamento, criar_recebimento, alterar_la
 ## Papéis e permissões {#permissoes}
 
 - **Visualizador** só executa ferramentas de leitura.
-- **Membro** lança, altera, baixa e consulta. São só de **Administrador**: `cancelar_lancamento`, `cancelar_reembolso`, `criar_reembolso`, `criar_reembolso_conta_receber`, `confirmar_importacao_fatura`, `gerenciar_categoria` (também liberada para chave de API de escrita), `gerenciar_fatura`, `gerenciar_fechamento`, `gerenciar_forma_pagamento`, `gerenciar_meta_orcamento` e `gerenciar_recorrencia`. A recusa traz `codigo: "PERMISSAO"`.
+- **Membro** faz no MCP exatamente o que a tela deixa: lança, altera, baixa, consulta, cancela lançamentos (`cancelar_lancamento`), cria e cancela reembolsos (`criar_reembolso`, `criar_reembolso_conta_receber`, `cancelar_reembolso`, `gerenciar_reembolso_recorrente`) e pausa/retoma/encerra recorrências (`gerenciar_recorrencia`; `configurar_horizonte` é só do administrador). São só de **Administrador**: `confirmar_importacao_fatura`, `gerenciar_categoria` (também liberada para chave de API de escrita), `gerenciar_fatura`, `gerenciar_fechamento`, `gerenciar_forma_pagamento` e `gerenciar_meta_orcamento`. A recusa traz `codigo: "PERMISSAO"`.
 - Chave de API com escopo de leitura não grava.
 
 ## Erros estruturados {#erros}

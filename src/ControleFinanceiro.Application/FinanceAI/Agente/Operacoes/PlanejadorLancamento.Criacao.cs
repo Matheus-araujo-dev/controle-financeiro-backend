@@ -46,7 +46,36 @@ public sealed partial class PlanejadorLancamento
         "pago/recebido como uma cobrança só (baixa uma vez; aceita parcelas e recorrência). \"cada\": uma conta separada para cada pessoa — " +
         "só quando cada um tem de fato a sua própria conta/cobrança (não aceita recorrência). Se o usuário não disse, pergunte a ele.";
 
-    public const int TamanhoMaximoNumeroDocumento = 50;
+    public const int TamanhoMaximoNumeroDocumento = Financeiro.Common.RegrasLancamentoConta.TamanhoMaximoNumeroDocumento;
+
+    public const string CampoMesmoAssim = "criarMesmoAssim";
+
+    public static readonly CampoOperacao CampoCriarMesmoAssim = new(CampoMesmoAssim, TipoCampo.Booleano,
+        "true para criar mesmo havendo conta em aberto parecida (mesma descrição, vencimento, valor e pessoa). " +
+        "A prévia mostra as contas parecidas; só confirme depois de o usuário dizer que não é duplicata.");
+
+    /// <summary>
+    /// Aviso de duplicata (mesma regra da tela/API): lista as contas parecidas na prévia e, sem
+    /// criarMesmoAssim=true, deixa a pendência para o usuário decidir. Devolve false se ficou pendente.
+    /// </summary>
+    public static bool PlanejarDuplicidade(
+        PlanoOperacao plano, IReadOnlyList<ControleFinanceiro.Contracts.Financeiro.Common.ContaDuplicadaResponse> duplicadas, bool criarMesmoAssim)
+    {
+        if (duplicadas.Count == 0) return true;
+        var lista = string.Join("; ", duplicadas.Select(d =>
+            $"{d.Descricao} — {d.PessoaNome}, {Formato.Moeda(d.ValorLiquido)}, vence {Formato.Data(d.DataVencimento)} ({d.StatusNome})"));
+        plano.Avisar($"Possível duplicata: {lista}.");
+        if (criarMesmoAssim)
+        {
+            plano.Definir(CampoMesmoAssim, "Criar mesmo assim", Formato.SimNao(true), true, OrigemValor.Informado);
+            return true;
+        }
+
+        plano.Pendente(CampoMesmoAssim,
+            Common.Exceptions.ContaDuplicadaException.Mensagem(duplicadas.Count),
+            [new OpcaoSugerida("true", "Criar mesmo assim"), new OpcaoSugerida("false", "Não criar")]);
+        return false;
+    }
 
     /// <summary>Subcampos do rateio, compartilhados pelo schema de despesa e receita.</summary>
     public static IReadOnlyList<CampoOperacao> ItensRateio(string tipoCategoria) =>
@@ -119,7 +148,7 @@ public sealed partial class PlanejadorLancamento
             return null;
         if (documento.Length > TamanhoMaximoNumeroDocumento)
         {
-            plano.Pendente("numeroDocumento", $"Número do documento deve ter no máximo {TamanhoMaximoNumeroDocumento} caracteres.");
+            plano.Pendente("numeroDocumento", Financeiro.Common.RegrasLancamentoConta.MensagemNumeroDocumento);
             return null;
         }
 

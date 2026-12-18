@@ -897,9 +897,10 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
 
         _ = await CriarContaPagarRecorrenteAsync(client, fixture, dataEmissao, dataVencimentoAberta, 300m, "Contabilidade", dataInicioRecorrencia);
 
+        // Pagamento antecipado: a data do pagamento não pode ser futura, então a baixa é hoje.
         var liquidarResponse = await client.PostAsJsonAsync($"/api/v1/contas-pagar/{contaPagarLiquidadaId}/liquidar", new
         {
-            dataLiquidacao = dataVencimentoLiquidada,
+            dataLiquidacao = hoje.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             contaBancariaId = fixture.ContaBancariaId,
             valorLiquidacao = 81m,
             atualizarValorConta = true
@@ -1126,15 +1127,15 @@ public sealed class DashboardControllerTests(CustomWebApplicationFactory factory
         using var client = _factory.CreateClient();
         var fixture = await FinancialFixtureSeed.CreateAsync(client);
         var id = receber
-            ? await CriarContaReceberAsync(client, fixture, "2027-01-01", "2027-01-20", 100m, "Parcial")
-            : await CriarContaPagarAsync(client, fixture, "2027-01-01", "2027-01-20", 100m, "Parcial");
+            ? await CriarContaReceberAsync(client, fixture, "2026-01-01", "2026-01-20", 100m, "Parcial")
+            : await CriarContaPagarAsync(client, fixture, "2026-01-01", "2026-01-20", 100m, "Parcial");
         var rota = receber ? "contas-receber" : "contas-pagar";
         (await client.PostAsJsonAsync($"/api/v1/{rota}/{id}/liquidar", new {
-            dataLiquidacao = "2027-01-10", contaBancariaId = fixture.ContaBancariaId,
+            dataLiquidacao = "2026-01-10", contaBancariaId = fixture.ContaBancariaId,
             valorLiquidacao = 40m, atualizarValorConta = false, cancelarValorRestante = false
         })).EnsureSuccessStatusCode();
-        var fluxo = await client.GetFromJsonAsync<DashboardFluxoCaixaResponse>("/api/v1/dashboard/fluxo-caixa?mesReferencia=2027-01");
-        var dia = fluxo!.Itens.Single(x => x.Data == new DateOnly(2027, 1, 20));
+        var fluxo = await client.GetFromJsonAsync<DashboardFluxoCaixaResponse>("/api/v1/dashboard/fluxo-caixa?mesReferencia=2026-01");
+        var dia = fluxo!.Itens.Single(x => x.Data == new DateOnly(2026, 1, 20));
         (receber ? dia.EntradasPrevistas : dia.SaidasPrevistas).Should().Be(60m);
         fluxo.Itens.Sum(x => receber ? x.EntradasPrevistas : x.SaidasPrevistas).Should().Be(100m);
     }

@@ -1,10 +1,10 @@
 ---
 grupo: recorrencia_reembolso
-resumo: Cancela um reembolso: contas abertas geradas são canceladas e a origem é liberada (só administrador).
+resumo: Cancela um reembolso: contas abertas geradas são canceladas e a origem é liberada (Membro e administrador, como na tela).
 ---
 ## Para que serve {#para_que_serve}
 
-Cancela um reembolso existente: as contas geradas pelo reembolso que ainda estão abertas são canceladas e a conta de origem é liberada (pode gerar novo reembolso depois). Apenas administradores.
+Cancela um reembolso existente: as contas geradas pelo reembolso que ainda estão abertas são canceladas e a conta de origem é liberada (pode gerar novo reembolso depois). Membro e administrador podem cancelar, como na tela.
 
 ## Quando usar e quando não usar {#quando_usar}
 

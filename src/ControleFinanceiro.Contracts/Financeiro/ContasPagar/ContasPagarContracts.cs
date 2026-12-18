@@ -112,7 +112,9 @@ public sealed record CriarContaPagarRequest(
     /// <summary>Com 2+ pessoas: uma conta por pessoa (padrão) ou uma conta única com cotas.</summary>
     ModoDivisaoConta? ModoDivisao = null,
     /// <summary>Pix copia-e-cola, chave Pix ou linha digitável/código de barras do boleto (tipo detectado e normalizado).</summary>
-    string? CodigoPagamento = null);
+    string? CodigoPagamento = null,
+    /// <summary>Confirma a criação mesmo com aviso de possível duplicata (409 CONTA_DUPLICADA).</summary>
+    bool CriarMesmoAssim = false);
 
 public sealed record AtualizarContaPagarRequest(
     Guid Id,

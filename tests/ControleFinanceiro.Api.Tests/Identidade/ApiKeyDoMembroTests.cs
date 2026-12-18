@@ -90,7 +90,7 @@ public sealed class ApiKeyDoMembroTests
     }
 
     [Fact]
-    public async Task ChaveDeMembro_NaoCriaReembolso()
+    public async Task ChaveDeMembro_NaoGerenciaFatura_MasCriaReembolsoComoNaTela()
     {
         await using var host = await HostVariasFamilias.CriarAsync();
         var (admin, sessao) = await host.EntrarAsync("ana");
@@ -100,11 +100,14 @@ public sealed class ApiKeyDoMembroTests
 
         using var agente = host.ClienteCom(raw);
         var contexto = await ChamarAsync(agente, "carregar_contexto");
+        var fatura = await ChamarAsync(agente, "gerenciar_fatura");
         var reembolso = await ChamarAsync(agente, "criar_reembolso");
 
         contexto["structuredContent"]!["papel"]!.GetValue<string>().Should().Be(nameof(PapelFamilia.Membro));
-        reembolso["isError"]!.GetValue<bool>().Should().BeTrue();
-        reembolso["structuredContent"]!["erro"]!.GetValue<string>().Should().StartWith(MensagemAdmin);
+        fatura["isError"]!.GetValue<bool>().Should().BeTrue();
+        fatura["structuredContent"]!["erro"]!.GetValue<string>().Should().StartWith(MensagemAdmin);
+        // Reembolso é permitido ao Membro na tela/API, então o MCP também não recusa por papel.
+        reembolso["structuredContent"]!.ToJsonString().Should().NotContain(MensagemAdmin);
     }
 
     [Fact]
@@ -154,10 +157,10 @@ public sealed class ApiKeyDoMembroTests
 
         using var agente = host.ClienteCom(raw);
         var contexto = await ChamarAsync(agente, "carregar_contexto");
-        var reembolso = await ChamarAsync(agente, "criar_reembolso");
+        var fatura = await ChamarAsync(agente, "gerenciar_fatura");
 
         contexto["structuredContent"]!["papel"]!.GetValue<string>().Should().Be(nameof(PapelFamilia.Membro));
-        reembolso["structuredContent"]!["erro"]!.GetValue<string>().Should().StartWith(MensagemAdmin);
+        fatura["structuredContent"]!["erro"]!.GetValue<string>().Should().StartWith(MensagemAdmin);
     }
 
     [Fact]

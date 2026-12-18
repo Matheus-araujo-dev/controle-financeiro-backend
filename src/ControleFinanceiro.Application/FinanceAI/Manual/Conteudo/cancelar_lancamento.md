@@ -21,7 +21,7 @@ Não use para:
 - Conta **liquidada** não pode ser cancelada: estorne antes. Com **pagamento parcial**, só o restante é cancelado e a conta fica liquidada pelo valor pago.
 - Compra em fatura fechada ou paga não pode ser cancelada.
 - `cancelarParcelasFuturas`: obrigatório quando há parcelas seguintes (inclusive na 1ª parcela).
-- `pausarRecorrencia` (só em conta de recorrência, obrigatório, sem padrão): `true` pausa a regra e cancela as ocorrências futuras não pagas; `false` cancela só este lançamento e a recorrência continua gerando contas. A prévia mostra a escolha e o efeito.
+- `pausarRecorrencia` (só em conta recorrente, `ehRecorrente`, esteja a recorrência ativa ou pausada; obrigatório, sem padrão): `true` pausa a regra e cancela as ocorrências futuras não pagas; `false` cancela só este lançamento e a recorrência continua gerando contas. A prévia mostra a escolha e o efeito.
 - `cancelarPlanejamento` (só em conta gerada de compra planejada, obrigatório, sem padrão): `true` cancela também a compra planejada; `false` a devolve a "planejada".
 - Ordem das perguntas, como na tela: compra planejada, recorrência, parcelas. Com pagamento parcial nenhuma delas se aplica (só o restante é cancelado).
 - A API (`POST …/{id}/cancelar`) aplica a mesma regra: sem `PausarRecorrenciaRelacionada`/`CancelarPlanejamentoRelacionado` quando se aplicam, responde 400.
@@ -65,6 +65,18 @@ Não use para:
 ### Lote
 ```json
 { "itens": [ { "id": "<ID 1>" }, { "id": "<ID 2>", "tipo": "receber" } ] }
+```
+
+### Lote com as escolhas
+Cada item leva as próprias escolhas, pelas mesmas regras do cancelamento individual. O item que precisar de uma escolha e não a tiver é recusado na prévia com a pergunta que falta (nunca escolha pelo usuário): pergunte e repita esse item com a resposta.
+```json
+{ "itens": [
+  { "id": "<ID da ocorrência recorrente>", "pausarRecorrencia": true },
+  { "id": "<ID da conta de compra planejada>", "cancelarPlanejamento": false },
+  { "id": "<ID da parcela 2 de 5>", "cancelarParcelasFuturas": true },
+  { "id": "<ID de conta planejada, recorrente e parcelada>", "cancelarPlanejamento": true, "pausarRecorrencia": false, "cancelarParcelasFuturas": false },
+  { "id": "<ID 5>", "tipo": "receber" }
+] }
 ```
 
 ## Erros comuns {#erros_comuns}

@@ -158,4 +158,110 @@ public sealed class CancelarEscolhasParidadeTests(CustomWebApplicationFactory fa
                 .Should().OnlyContain(x => x.StatusContaId == StatusConta.CanceladaId);
         }
     }
+    private async Task<Guid> CriarPlanejadaRecorrenteParceladaAsync(HttpClient client, FinancialFixtureSeed.FixtureIds f, string titulo)
+    {
+        var compra = await client.PostAsJsonAsync("/api/v1/compras-planejadas", new
+        {
+            titulo, descricao = "Teste combinado", valorEstimado = 300m, dataDesejada = Data(5), prioridade = "Alta", status = "Planejada",
+            parcelavel = true, quantidadeParcelasDesejada = 3, contaGerencialId = f.ContaGerencialDespesaId, pagadorId = f.PagadorId
+        });
+        compra.EnsureSuccessStatusCode();
+        var compraId = (await compra.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<Guid>();
+        var data = Data(5);
+        var conta = await client.PostAsJsonAsync("/api/v1/contas-pagar", new
+        {
+            origemCompraPlanejadaId = compraId, dataEmissao = data, dataVencimento = data, pagadorId = f.PagadorId, recebedorId = f.RecebedorId,
+            formaPagamentoId = f.FormaPagamentoManualId, valorOriginal = 300m, quantidadeParcelas = 3, descricao = titulo,
+            rateios = new[] { new { contaGerencialId = f.ContaGerencialDespesaId, valor = 300m } }
+        });
+        var corpo = await conta.Content.ReadAsStringAsync();
+        conta.IsSuccessStatusCode.Should().BeTrue(corpo);
+        var id = JsonNode.Parse(corpo)!["id"]!.GetValue<Guid>();
+
+        // A criação não combina recorrência inicial com parcelamento, mas a conta parcelada pode estar
+        // vinculada a uma recorrência (ehRecorrente): o vínculo é montado direto no banco, com a regra
+        // de uma conta recorrente criada pela API, para cobrir as três perguntas juntas.
+        var doadora = await CriarRecorrenteAsync(client, f, receber: false, $"{titulo} (regra)");
+        await using var escopo = NovoEscopo();
+        var db = escopo.ServiceProvider.GetRequiredService<IAppDbContext>();
+        var regraId = (await db.ContasPagar.AsNoTracking().SingleAsync(x => x.Id == doadora)).RegraRecorrenciaId!.Value;
+        var criada = await db.ContasPagar.AsNoTracking().SingleAsync(x => x.Id == id);
+        criada.OrigemCompraPlanejadaId.Should().Be(compraId);
+        criada.GrupoParcelamentoId.Should().NotBeNull();
+        await db.ContasPagar.Where(x => x.GrupoParcelamentoId == criada.GrupoParcelamentoId)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.EhRecorrente, true).SetProperty(x => x.RegraRecorrenciaId, regraId));
+        // A 1ª parcela tem parcelas seguintes: as três perguntas se aplicam.
+        return await db.ContasPagar.AsNoTracking()
+            .Where(x => x.GrupoParcelamentoId == criada.GrupoParcelamentoId && x.NumeroParcela == 1).Select(x => x.Id).SingleAsync();
+    }
+
+    private async Task<object> EstadoCombinadoAsync(Guid contaId)
+    {
+        await using var escopo = NovoEscopo();
+        var db = escopo.ServiceProvider.GetRequiredService<IAppDbContext>();
+        var conta = await db.ContasPagar.AsNoTracking().SingleAsync(x => x.Id == contaId);
+        var compra = await db.ComprasPlanejadas.AsNoTracking().SingleAsync(x => x.Id == conta.OrigemCompraPlanejadaId!.Value);
+        var regra = await db.RegrasRecorrencia.AsNoTracking().SingleAsync(x => x.Id == conta.RegraRecorrenciaId!.Value);
+        var parcelas = await db.ContasPagar.AsNoTracking().Where(x => x.GrupoParcelamentoId == conta.GrupoParcelamentoId)
+            .OrderBy(x => x.NumeroParcela).Select(x => x.StatusContaId).ToListAsync();
+        return new { conta.StatusContaId, compra = compra.Status.ToString(), regra.Ativa, parcelas = string.Join(",", parcelas) };
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    public async Task PlanejadaRecorrenteParcelada_PerguntaNaOrdemDaTela_EComAsTresEscolhasApiEMcpDaoOMesmoResultado(
+        bool cancelarPlanejamento, bool pausar, bool parcelasFuturas)
+    {
+        var (scope, f) = await PrepararAsync();
+        await using (scope)
+        {
+            using var client = Factory.CreateClient();
+            var viaApi = await CriarPlanejadaRecorrenteParceladaAsync(client, f, "Combinada API");
+            var viaMcp = await CriarPlanejadaRecorrenteParceladaAsync(client, f, "Combinada MCP");
+            var antes = await EstadoCombinadoAsync(viaApi);
+
+            // API: sem nada, recusa pelo planejamento; só com planejamento, recusa pela recorrência. Nada é gravado.
+            var r1 = await client.PostAsJsonAsync($"/api/v1/contas-pagar/{viaApi}/cancelar", new { });
+            r1.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            var c1 = await r1.Content.ReadAsStringAsync();
+            c1.Should().Contain("CancelarPlanejamentoRelacionado").And.NotContain("PausarRecorrenciaRelacionada");
+            var r2 = await client.PostAsJsonAsync($"/api/v1/contas-pagar/{viaApi}/cancelar", new { cancelarPlanejamentoRelacionado = cancelarPlanejamento });
+            r2.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await r2.Content.ReadAsStringAsync()).Should().Contain("PausarRecorrenciaRelacionada");
+            (await EstadoCombinadoAsync(viaApi)).Should().BeEquivalentTo(antes);
+
+            // MCP: uma pergunta por vez, na ordem da tela (planejamento, recorrência, parcelas), sem gravar.
+            var respostas = new (string Campo, object Args)[]
+            {
+                ("cancelarPlanejamento", new { id = viaMcp, tipo = "pagar" }),
+                ("pausarRecorrencia", new { id = viaMcp, tipo = "pagar", cancelarPlanejamento }),
+                ("cancelarParcelasFuturas", new { id = viaMcp, tipo = "pagar", cancelarPlanejamento, pausarRecorrencia = pausar }),
+            };
+            foreach (var (campo, argsParciais) in respostas)
+            {
+                var r = await ChamarAsync(scope.ServiceProvider, "cancelar_lancamento", argsParciais);
+                Status(r).Should().Be("incompleto", r.ToJsonString());
+                Campos(r).Should().Equal([campo], r.ToJsonString());
+                r["confirmacao"].Should().BeNull();
+            }
+            (await EstadoCombinadoAsync(viaMcp)).Should().BeEquivalentTo(antes);
+
+            // Com as três escolhas: mesmo resultado nos dois canais.
+            (await client.PostAsJsonAsync($"/api/v1/contas-pagar/{viaApi}/cancelar", new
+            {
+                cancelarPlanejamentoRelacionado = cancelarPlanejamento, pausarRecorrenciaRelacionada = pausar, cancelarParcelasFuturas = parcelasFuturas
+            })).EnsureSuccessStatusCode();
+            var args = new { id = viaMcp, tipo = "pagar", cancelarPlanejamento, pausarRecorrencia = pausar, cancelarParcelasFuturas = parcelasFuturas };
+            var previa = await ChamarAsync(scope.ServiceProvider, "cancelar_lancamento", args);
+            Preenchido(previa, "cancelarPlanejamento").Should().StartWith(cancelarPlanejamento ? "sim" : "não");
+            Preenchido(previa, "pausarRecorrencia").Should().StartWith(pausar ? "sim" : "não");
+            Preenchido(previa, "cancelarParcelasFuturas").Should().StartWith(parcelasFuturas ? "sim" : "não");
+            await ConfirmarAsync(scope.ServiceProvider, "cancelar_lancamento", args);
+
+            var api = await EstadoCombinadoAsync(viaApi);
+            (await EstadoCombinadoAsync(viaMcp)).Should().BeEquivalentTo(api);
+            api.Should().NotBeEquivalentTo(antes);
+        }
+    }
 }

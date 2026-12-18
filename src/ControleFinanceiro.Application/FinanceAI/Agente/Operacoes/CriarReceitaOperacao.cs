@@ -74,8 +74,9 @@ public sealed class CriarReceitaOperacao(
         var descricao = dados.Texto("descricao");
         if (descricao is null)
             plano.Pendente("descricao", "Do que se trata essa receita?");
-        else if (descricao.Length > CriarDespesaOperacao.TamanhoMaximoDescricao)
-            plano.Pendente("descricao", Financeiro.Common.RegrasLancamentoConta.MensagemDescricao);
+        // Mesma regra da execução (RegrasLancamentoConta): parcelada, o marcador " n/N" cabe nos 200.
+        else if (Financeiro.Common.RegrasLancamentoConta.ErroDescricao(descricao, dados.Inteiro("parcelas") ?? 1) is { } erroDescricao)
+            plano.Pendente("descricao", erroDescricao);
         else
             plano.Definir("descricao", "Descrição", descricao, descricao, OrigemValor.Informado);
 
@@ -272,9 +273,7 @@ public sealed class CriarReceitaOperacao(
             CriarMesmoAssim: dados.Booleano(PlanejadorLancamento.CampoMesmoAssim) == true);
 
         // Mesmo aviso de duplicata da tela/API: aparece na prévia e só grava com criarMesmoAssim=true.
-        var duplicadas = pagador.Nova ? [] : await duplicidade.BuscarReceberAsync(request.Descricao, request.DataVencimento, request.PagadorId,
-            CalculoFinanceiro.ValorLiquido(request.ValorOriginal, request.ValorDesconto, request.ValorJuros, request.ValorMulta),
-            cancellationToken);
+        var duplicadas = pagador.Nova ? [] : await duplicidade.BuscarReceberAsync(request, cancellationToken);
         if (!PlanejadorLancamento.PlanejarDuplicidade(plano, duplicadas, request.CriarMesmoAssim))
             return plano;
 

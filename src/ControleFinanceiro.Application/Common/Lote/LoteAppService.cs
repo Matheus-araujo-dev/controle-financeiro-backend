@@ -208,7 +208,9 @@ public sealed class LoteAppService(
         switch (acao)
         {
             case "criar":
-                return ResultadoItem.Sucesso((await contasPagar.CriarAsync(Dados<CriarContaPagarRequest>(item), ct)).Id);
+                // Criação manual, como o formulário da tela: passa pelo aviso de duplicata (item recusado
+                // com a mensagem do 409; o item com criarMesmoAssim=true cria).
+                return ResultadoItem.Sucesso((await contasPagar.CriarAsync(Dados<CriarContaPagarRequest>(item), (string?)null, ct)).Id);
             case "editar":
                 return Encontrado(await contasPagar.AtualizarAsync(Id(item), Dados<AtualizarContaPagarRequest>(item), ct), Id(item));
             case "excluir":
@@ -240,7 +242,7 @@ public sealed class LoteAppService(
         switch (acao)
         {
             case "criar":
-                return ResultadoItem.Sucesso((await contasReceber.CriarAsync(Dados<CriarContaReceberRequest>(item), ct)).Id);
+                return ResultadoItem.Sucesso((await contasReceber.CriarAsync(Dados<CriarContaReceberRequest>(item), (string?)null, ct)).Id);
             case "editar":
                 return Encontrado(await contasReceber.AtualizarAsync(Id(item), Dados<AtualizarContaReceberRequest>(item), ct), Id(item));
             case "excluir":

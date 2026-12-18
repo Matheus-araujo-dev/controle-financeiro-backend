@@ -4,7 +4,7 @@ resumo: Pausa, retoma, encerra, exclui regras de recorrência, gera ocorrências
 ---
 ## Para que serve {#para_que_serve}
 
-Ações sobre regras de recorrência já existentes: `pausar`, `retomar`, `encerrar` (com `dataFim`), `excluir` (regra e ocorrências futuras em aberto para a lixeira; as pagas ficam), `gerar_ocorrencias` (até `ateData`), `configurar_horizonte` (meses à frente ou gerar todas) e `definir_codigos_pagamento` (Pix/boleto por competência). Membro e administrador usam todas as ações, como na tela; só `configurar_horizonte` é do administrador.
+Ações sobre regras de recorrência já existentes: `pausar`, `retomar`, `encerrar` (com `dataFim`), `excluir` (regra e ocorrências futuras em aberto para a lixeira; as pagas ficam), `gerar_ocorrencias` (até `ateData`), `configurar_horizonte` (meses à frente ou gerar todas) e `definir_codigos_pagamento` (Pix/boleto por competência). Membro e administrador usam todas as ações, como na tela; só `configurar_horizonte` é do administrador: para Membro a resposta é `PERMISSAO` com a mesma mensagem do 403 da tela/API (`PUT /api/v1/recorrencias/configuracao`), já na prévia, e o horizonte não muda.
 
 ## Quando usar e quando não usar {#quando_usar}
 

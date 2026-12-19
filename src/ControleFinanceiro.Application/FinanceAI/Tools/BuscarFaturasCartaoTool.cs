@@ -14,7 +14,7 @@ public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock, Fatu
     private const int LimiteLancamentos = 50;
 
     public string Name => "buscar_faturas_cartao";
-    public string Description => "Lista faturas de cartão de crédito com detalhes (cartão, competência, vencimento, valor, status). Use para 'minhas faturas', 'fatura do cartão X', 'quanto devo no cartão'. Pode filtrar por mês/ano e cartão. Com incluirLancamentos, cada compra traz id, gerouReembolso e reembolsoContaReceberIds (como a coluna 'Gerou reembolso' da tela de itens da fatura) e ehRecorrente. Os lançamentos aceitam os mesmos filtros da tela de itens da fatura: descricao, recebedorIds, pagadorIds, dataInicial/dataFinal (data da compra), valorMinimo/valorMaximo, gerouReembolso, parcelado e recorrente.";
+    public string Description => "Lista faturas de cartão de crédito com detalhes (cartão, competência, vencimento, valor, status). Use para 'minhas faturas', 'fatura do cartão X', 'quanto devo no cartão'. Pode filtrar por mês/ano e cartão. Com incluirLancamentos, cada compra traz id, gerouReembolso e reembolsoContaReceberIds (como a coluna 'Gerou reembolso' da tela de itens da fatura) e ehRecorrente. Cada fatura traz codigoPagamento (linha digitável/código de barras ou Pix copia e cola), tipoCodigoPagamento e contaPagarFaturaId (conta a pagar consolidada gerada no fechamento, quando o cartão tem recebedor e forma de pagamento padrão da fatura; null se não houver). Os lançamentos aceitam os mesmos filtros da tela de itens da fatura: descricao, recebedorIds, pagadorIds, dataInicial/dataFinal (data da compra), valorMinimo/valorMaximo, gerouReembolso, parcelado e recorrente.";
     public string InputSchema => """
         {
           "type": "object",
@@ -71,7 +71,7 @@ public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock, Fatu
         if (cartaoId.HasValue)
             query = query.Where(x => x.f.CartaoId == cartaoId.Value);
 
-        var faturas = await query
+        var brutas = await query
             .OrderBy(x => x.f.DataVencimento)
             .Select(x => new
             {
@@ -86,9 +86,23 @@ public sealed class BuscarFaturasCartaoTool(IAppDbContext db, IClock clock, Fatu
                        : "Fechada",
                 dataPagamento = x.f.DataPagamento.HasValue
                     ? x.f.DataPagamento.Value.ToString("dd/MM/yyyy")
-                    : null
+                    : null,
+                codigoPagamento = x.f.CodigoPagamento,
+                x.f.TipoCodigoPagamento
             })
             .ToListAsync(cancellationToken);
+
+        // Mesma regra do detalhe da fatura na tela para achar a conta a pagar da fatura.
+        var contasDaFatura = await faturasApp.CarregarContasDaFaturaAsync(brutas.Select(x => x.id).ToArray(), cancellationToken);
+        var faturas = brutas.Select(x => new
+            {
+                x.id, x.cartao, x.competencia, x.fechamento, x.vencimento, x.valor, x.status, x.dataPagamento,
+                x.codigoPagamento,
+                tipoCodigoPagamento = FaturaCartaoAppService.TipoCodigoContrato(x.TipoCodigoPagamento),
+                tipoCodigoPagamentoDescricao = FaturaCartaoAppService.TipoCodigoDescricao(x.TipoCodigoPagamento),
+                contaPagarFaturaId = contasDaFatura.TryGetValue(x.id, out var contaId) ? contaId : null
+            })
+            .ToList();
 
         object? lancamentos = null;
         if (incluirLancamentos && faturas.Count > 0)

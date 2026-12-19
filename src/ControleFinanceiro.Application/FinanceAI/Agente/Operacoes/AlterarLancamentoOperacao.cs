@@ -39,7 +39,8 @@ public sealed class AlterarLancamentoOperacao(
     ContaReceberSharedHelper auxiliarReceber,
     PlanejadorLancamento planejador,
     ReclassificacaoCategoriaService reclassificacao,
-    PreviaAlteracaoRecorrenciaService previaRecorrencia) : IOperacaoAgente
+    PreviaAlteracaoRecorrenciaService previaRecorrencia,
+    ControleFinanceiro.Application.Financeiro.Faturas.FaturaCartaoAppService faturas) : IOperacaoAgente
 {
     public const string CampoRemoverDivisao = "removerDivisao";
     public const string CampoEscopoRecorrencia = "escopoRecorrencia";
@@ -146,6 +147,10 @@ public sealed class AlterarLancamentoOperacao(
             return plano;
 
         plano.Definir("id", lancamento.Rotulo, lancamento.Exibicao, lancamento.Id, OrigemValor.Informado);
+
+        if (lancamento.Pagar is not null && !lancamento.Cancelado
+            && await FaturaDaContaAsync(lancamento.Id, cancellationToken) is { } faturaId)
+            return PlanejarContaDaFatura(plano, dados, faturaId);
 
         // Vincular recorrência a lançamento já criado (inclusive liquidado, ex.: salário
         // recebido dia 1º) é a única alteração permitida em conta liquidada: o restante
@@ -367,6 +372,9 @@ public sealed class AlterarLancamentoOperacao(
 
     public async Task<object> ExecutarAsync(PlanoOperacao plano, ToolContext contexto, CancellationToken cancellationToken)
     {
+        if (plano.Comando is CodigoContaDaFatura codigoFatura)
+            return await AlterarCodigoContaDaFaturaAsync(plano, codigoFatura, cancellationToken);
+
         var alteracao = (Alteracao)plano.Comando!;
         var lancamento = alteracao.Lancamento;
 
@@ -789,6 +797,53 @@ public sealed class AlterarLancamentoOperacao(
             ? null
             : (object)new { id = regra.Id, diaVencimento = regra.DiaOrdemMensal, dataInicio = regra.DataInicio, dataFim = regra.DataFim, ativa = regra.Ativa }
     };
+
+    /// <summary>
+    /// Conta a pagar consolidada da fatura (INT-28): é gerida pela fatura. Só o código de pagamento
+    /// pode ser alterado por aqui, e vai para a fatura pelo mesmo serviço da tela
+    /// (<c>FaturaCartaoAppService.DefinirCodigoPagamentoAsync</c>), que o espelha na conta.
+    /// </summary>
+    private async Task<Guid?> FaturaDaContaAsync(Guid contaId, CancellationToken cancellationToken) =>
+        await db.ContasPagar.AsNoTracking()
+            .Where(x => x.Id == contaId && x.FaturaCartaoId.HasValue && !x.CartaoId.HasValue)
+            .Select(x => x.FaturaCartaoId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    private static PlanoOperacao PlanejarContaDaFatura(PlanoOperacao plano, DadosOperacao dados, Guid faturaId)
+    {
+        var outrosCampos = CamposAlteraveis.Where(c => c != CodigoPagamentoOperacao.Campo).Any(dados.Informado)
+            || CamposRecorrencia.Any(dados.Informado);
+        if (outrosCampos || !dados.Presente(CodigoPagamentoOperacao.Campo))
+        {
+            plano.Pendente("id",
+                "Esta é a conta da fatura do cartão: altere ou cancele pela fatura (gerenciar_fatura: reabrir/estornar). " +
+                "Por aqui só o codigoPagamento pode ser alterado (ele é gravado na fatura).");
+            return plano;
+        }
+
+        var codigo = CodigoPagamentoOperacao.Planejar(plano, dados, permiteRemover: true);
+        plano.Definir("faturaId", "Fatura do cartão", faturaId.ToString(), faturaId, OrigemValor.Cadastro);
+        if (codigo is not null)
+            plano.Comando = new CodigoContaDaFatura(faturaId);
+        plano.AdicionarPendencias(dados.ErrosFormato);
+        return plano;
+    }
+
+    private async Task<object> AlterarCodigoContaDaFaturaAsync(
+        PlanoOperacao plano, CodigoContaDaFatura comando, CancellationToken cancellationToken)
+    {
+        var codigo = plano.Valores.FirstOrDefault(v => v.Campo == CodigoPagamentoOperacao.Campo)?.Impressao;
+        _ = await faturas.DefinirCodigoPagamentoAsync(comando.FaturaId, string.IsNullOrEmpty(codigo) ? null : codigo, cancellationToken)
+            ?? throw new InvalidOperationException("Fatura não encontrada.");
+        var contaId = Guid.Parse(plano.Valores.First(v => v.Campo == "id").Impressao);
+        var conta = await consultaPagar.ObterPorIdAsync(contaId, cancellationToken)
+            ?? throw new InvalidOperationException("Conta a pagar não encontrada.");
+        return Resultado(conta.Id, LancamentoExistente.TipoPagar, conta.Descricao, conta.ValorLiquido, conta.DataVencimento, conta.StatusNome,
+            conta.Rateios.Select(r => new { categoria = r.ContaGerencialDescricao, valor = r.Valor }), conta.Recorrencia,
+            conta.Participantes, CodigoPagamentoOperacao.Descrever(conta.Pagamento));
+    }
+
+    private sealed record CodigoContaDaFatura(Guid FaturaId);
 
     private sealed record TextoAlteracao(bool Manter, string? Valor)
     {

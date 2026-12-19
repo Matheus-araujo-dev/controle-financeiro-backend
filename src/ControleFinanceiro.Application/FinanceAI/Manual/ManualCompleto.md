@@ -133,7 +133,7 @@ Mesma estrutura da conta a pagar, com os papéis invertidos: `PagadorId` (obriga
 
 ### Fatura de cartão (`FaturaCartao`)
 
-`CartaoId`, `Competencia` (`aaaa-MM`), `DataFechamento`, `DataVencimento`, `ValorTotal` (valor cobrado: total do documento importado quando existe, senão a soma dos itens), `ValorConferido` (soma das compras e estornos lançados), `ValorDocumento` (total lido do PDF/CSV/OFX; nulo sem documento), `DataPagamento`, `ContaBancariaPagamentoId`, `Status` (`Aberta`, `Fechada`, `Paga`), `Observacao`. O total pode ser zero ou negativo (créditos maiores que as compras).
+`CartaoId`, `Competencia` (`aaaa-MM`), `DataFechamento`, `DataVencimento`, `ValorTotal` (valor cobrado: total do documento importado quando existe, senão a soma dos itens), `ValorConferido` (soma das compras e estornos lançados), `ValorDocumento` (total lido do PDF/CSV/OFX; nulo sem documento), `DataPagamento`, `ContaBancariaPagamentoId`, `Status` (`Aberta`, `Fechada`, `Paga`), `Observacao`, `CodigoPagamento`/`TipoCodigoPagamento` (linha digitável, código de barras ou Pix copia e cola; só em fatura fechada ou paga). O total pode ser zero ou negativo (créditos maiores que as compras).
 
 ### Cadastros
 
@@ -308,6 +308,7 @@ Transições:
 - **Total da fatura**: soma do líquido dos itens (compras e estornos negativos) = `ValorConferido`; com documento importado, o `ValorTotal` é o total do documento (`ValorDocumento`). Fatura paga nunca muda de valor.
 - **Conta consolidada da fatura**: criada ao fechar (cartão com recebedor e forma padrão) ou ao aprovar importação; acompanha o total enquanto não paga; reabrir cancela; nunca é item da fatura; não entra nos totais do fechamento mensal.
 - **Remover da fatura** (`POST /contas-pagar/{id}/remover-da-fatura`): recusado se algum reembolso das parcelas já foi recebido; remover parcelas do meio apaga só os reembolsos e anexos delas; compra recorrente removida fica cancelada.
+- **Código de pagamento da fatura**: linha digitável/código de barras do boleto ou Pix copia e cola, detectado e validado pela **mesma regra** do código das contas a pagar (`CodigoPagamento`; código de barras de 44 dígitos é convertido em linha digitável). Só vale em fatura **fechada ou paga** (aberta → 400 "Feche a fatura antes…"). Gravar: no fechamento (`POST /faturas/{id}/fechar` com `{ codigoPagamento }` opcional; código inválido barra o fechamento) ou depois (`PUT /faturas/{id}/codigo-pagamento` com `{ codigoPagamento }`; nulo ou vazio remove). Não muda valor, status, itens nem cria despesa; a conta consolidada da fatura, quando existe, recebe o mesmo código. Detalhe e listagem (`GET /faturas`, `GET /faturas/{id}`) trazem `codigoPagamento`, `tipoCodigoPagamento`, `tipoCodigoPagamentoDescricao` e `contaPagarFaturaId` (conta consolidada; nula quando o cartão não tem recebedor/forma padrão da fatura). Auditado na fatura e na conta. Tela: detalhe da fatura fechada (web e celular) mostra o código com **Copiar**, **Editar** e **Remover**. MCP: `gerenciar_fatura` (`codigoPagamento` em `fechar` ou ação `codigo_pagamento`), `buscar_faturas_cartao` (devolve `codigoPagamento`, `tipoCodigoPagamento` e `contaPagarFaturaId`) e `alterar_lancamento` na conta da fatura só com `codigoPagamento` (grava na fatura pelo mesmo serviço; qualquer outro campo continua bloqueado, INT-28).
 - Ações da fatura: pagar, fechar, estornar (pagamento) e reabrir (`/api/v1/faturas/{id}/…` ou `gerenciar_fatura`). Listar itens: `GET /faturas/{id}/itens` (cada item traz `gerouReembolso`, `reembolsoContaReceberIds` — contas a receber ativas do reembolso gerado pelo item — e `reembolsoContaReceberId`, a primeira delas; na tela é a coluna **Gerou reembolso**, com link para o reembolso). MCP: `buscar_faturas_cartao` com `incluirLancamentos: true` traz `gerouReembolso`, `reembolsoContaReceberIds` e `ehRecorrente` em cada compra.
 - **Filtros dos itens da fatura** (painel de filtros da tela de detalhe da fatura, no mesmo padrão das demais listas): descrição (contém, sem diferenciar maiúsculas/acentos), recebedor, pagador, intervalo de data da compra, intervalo de valor, gerou reembolso (sim/não), parcelado (sim/não) e recorrente (sim/não). API: `GET /faturas/{id}/itens` com `descricao`, `recebedorIds`, `pagadorIds`, `dataInicial`, `dataFinal`, `valorMinimo`, `valorMaximo`, `gerouReembolso`, `parcelado`, `ehRecorrente`; cada item traz `ehRecorrente` (na tela, coluna/selo **Recorrente**). MCP: `buscar_faturas_cartao` com `incluirLancamentos: true` aceita `descricao`, `recebedorIds`, `pagadorIds`, `dataInicial`, `dataFinal`, `valorMinimo`, `valorMaximo`, `gerouReembolso`, `parcelado` e `recorrente`.
 
@@ -534,7 +535,7 @@ Atalhos: `N` abre o lançamento rápido; `Ctrl/⌘+Enter` salva; `/` vai para a 
 
 1. Faturas → escolha a fatura (cartão + competência) → veja itens, total do documento e conferido.
 2. Importar o PDF/CSV/OFX → acompanhar o processamento → **Conciliar** (`/faturas/:id/conciliar`): para cada linha, vincular, criar (com pagador, categoria, rateio, recorrência, reembolso, aprender) ou ignorar; aceitar leitura parcial se for o caso.
-3. Fechar (gera a conta consolidada) → Pagar (conta bancária e data) → compras liquidadas.
+3. Fechar (gera a conta consolidada; pode já informar o código de pagamento) → no card do código: Copiar / Editar / Remover → Pagar (conta bancária e data) → compras liquidadas.
 
 ### MCP: protocolo geral
 
@@ -1302,6 +1303,8 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 | `recorrente` | boolean | não | — | — | Filtro dos lançamentos: true só compras recorrentes; false só não recorrentes |
 
 ##### Regras de negócio
+
+- Cada fatura traz `codigoPagamento` (linha digitável ou Pix copia e cola gravado na fatura), `tipoCodigoPagamento` (`BOLETO_BANCARIO`, `BOLETO_ARRECADACAO`, `PIX_COPIA_E_COLA`, `CHAVE_PIX`), `tipoCodigoPagamentoDescricao` e `contaPagarFaturaId` (conta a pagar consolidada gerada no fechamento; `null` quando o cartão não tem recebedor e forma de pagamento padrão da fatura). Para gravar o código, `gerenciar_fatura`.
 
 - `incluirLancamentos: true` traz as compras (até 50, as mesmas da tela de itens da fatura, inclusive o par compra + estorno das canceladas), cada uma com `id`, `dataCompra`, `parcela`, recebedor, pagador, `gerouReembolso` e `reembolsoContaReceberIds` (contas a receber ativas do reembolso gerado pela compra), a mesma informação da coluna "Gerou reembolso" dos itens da fatura na tela. Para gerar um reembolso de uma compra, use `criar_reembolso` com `contaOrigemId` = `id` dela.
 - Cada compra traz também `ehRecorrente` (gerada por/ligada a uma regra de recorrência), a mesma informação da coluna/selo **Recorrente** dos itens da fatura na tela.
@@ -2291,6 +2294,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - `dataCompra` só vale para conta a pagar no cartão. Se a fatura de destino já estiver paga ou fechada, a resposta volta `FATURA_INDISPONIVEL` com a pergunta da tela: repita com `forcarProximaFatura: true` para lançar na próxima fatura em aberto.
 - Limites iguais aos da tela/API (mesma regra do serviço compartilhado): `descricao` até 200 — numa parcela, o marcador " n/N" conta uma vez só, e uma descrição que não mudou não é reavaliada —, `observacao` até 1000, `numeroDocumento` até 80; `desconto`/`juros`/`multa` não podem ser negativos. A quantidade de parcelas da conta é mantida mesmo acima de 120 (contas antigas continuam editáveis); o teto de 120 é só na criação. A data de pagamento/recebimento não pode ser futura.
 - `numeroDocumento` e `observacao`: `"-"` limpa. `codigoPagamento`: `""` remove (só conta a pagar).
+- Conta a pagar da fatura do cartão (`contaPagarFaturaId` de `buscar_faturas_cartao`): só `codigoPagamento` pode ser alterado aqui; ele é gravado na fatura (mesmo serviço da tela e de `gerenciar_fatura`) e espelhado na conta. Outros campos → altere pela fatura.
 - Parcelado: `atualizarParcelasFuturas: true` aplica às parcelas seguintes em aberto (na 1ª parcela isso sempre acontece).
 - `propagarParaVinculada: true` leva descrição, vencimento e valores à conta vinculada (reembolso) na mesma transação.
 - Recorrência: `recorrente: true` (+ dia/tipo/data fim) cria a regra para um lançamento que ainda não tem; se já tem, use `gerenciar_recorrencia`. A recorrência exige membro responsável (pagador na conta a pagar, recebedor na conta a receber).
@@ -3300,7 +3304,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 - `confirmar_importacao_fatura` [escrita] [admin] — Grava os itens novos de uma fatura importada (após a prévia e a revisão do usuário).
 - `criar_item_conciliacao` [escrita] — Cria o lançamento de um item da fatura sem correspondência.
-- `gerenciar_fatura` [escrita] [lote] [admin] — Paga, fecha, estorna o pagamento ou reabre uma fatura de cartão (só administrador).
+- `gerenciar_fatura` [escrita] [lote] [admin] — Paga, fecha, estorna o pagamento, reabre ou grava o código de pagamento de uma fatura de cartão (só administrador).
 - `ignorar_item_conciliacao` [escrita] — Marca um item da fatura como não relevante.
 - `iniciar_conciliacao_fatura` [escrita] — Inicia a revisão (conciliação) de uma fatura a partir do arquivo.
 - `listar_itens_pendentes_conciliacao` [leitura] — Itens pendentes de uma conciliação de fatura, com candidatos.
@@ -3408,11 +3412,11 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 #### `gerenciar_fatura` [escrita] [lote] [admin]
 
-Paga, fecha, estorna o pagamento ou reabre uma fatura de cartão (só administrador).
+Paga, fecha, estorna o pagamento, reabre ou grava o código de pagamento de uma fatura de cartão (só administrador).
 
 ##### Para que serve
 
-Ações sobre uma fatura de cartão: **pagar** (liquida as compras e a conta da fatura e registra a saída na conta bancária), **fechar**, **estornar** o pagamento (cancela a saída e devolve as compras para "Em fatura") e **reabrir** uma fatura fechada. Apenas administradores.
+Ações sobre uma fatura de cartão: **pagar** (liquida as compras e a conta da fatura e registra a saída na conta bancária), **fechar**, **estornar** o pagamento (cancela a saída e devolve as compras para "Em fatura") e **reabrir** uma fatura fechada; **codigo_pagamento** grava, troca ou remove o código de pagamento (boleto ou Pix) da fatura fechada ou paga. Apenas administradores.
 
 ##### Quando usar e quando não usar
 
@@ -3429,13 +3433,14 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 | Campo | Tipo | Obrigatório | Valores aceitos | Padrão (se omitido) | Descrição |
 |---|---|---|---|---|---|
-| `acao` | string | sim | `pagar`, `fechar`, `estornar`, `reabrir` | — | pagar, fechar, estornar (desfaz o pagamento) ou reabrir (reabre fatura fechada). |
+| `acao` | string | sim | `pagar`, `fechar`, `estornar`, `reabrir`, `codigo_pagamento` | — | pagar, fechar, estornar (desfaz o pagamento), reabrir (reabre fatura fechada) ou codigo_pagamento (grava/remove o código de pagamento da fatura fechada ou paga). |
 | `faturaId` | string | não | — | — | ID da fatura (alternativa a cartão + competência). |
 | `cartao` | string | não | — | — | Cartão da fatura. Aceita o nome (como o usuário falou) ou o ID. |
 | `competencia` | string | não | — | — | Competência da fatura, AAAA-MM (também aceita MM/AAAA). |
 | `contaBancaria` | string | não | — | conta de pagamento do cartão | Pagar: conta bancária de onde saiu o pagamento. Padrão: conta de pagamento do cartão. Aceita o nome (como o usuário falou) ou o ID. |
 | `dataPagamento` | string | não | — | hoje | Pagar: data do pagamento (padrão: hoje). Formato AAAA-MM-DD (também aceita dd/MM/aaaa, 'hoje', 'ontem'). |
 | `observacao` | string | não | — | — | Pagar: observação (opcional). |
+| `codigoPagamento` | string | não | — | — | Fechar (opcional) ou codigo_pagamento: linha digitável, código de barras ou Pix copia e cola da fatura. Em codigo_pagamento, null ou "" remove o código. |
 | `confirmacao` | string | não | — | — | Código devolvido em "aguardando_confirmacao". Envie SOMENTE depois que o usuário confirmar explicitamente o resumo. |
 | `itens` | array | não | — | — | Lote: lista de itens, cada um com os mesmos campos da chamada individual. Com "itens", não envie campos de item no topo. |
 | `atomico` | boolean | não | — | — | Lote: true = tudo ou nada; padrão false (cada item independente; um item recusado não impede os outros). |
@@ -3446,6 +3451,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 - Pagar: `contaBancaria` padrão = conta de pagamento do cartão; `dataPagamento` padrão hoje.
 - Fatura fechada/paga não recebe compras novas (a compra pede `forcarProximaFatura`).
 - Estornar desfaz o pagamento; reabrir volta a fatura fechada para aberta.
+- Código de pagamento (`codigoPagamento`): linha digitável, código de barras ou Pix copia e cola, com a mesma detecção/validação da tela e das contas a pagar. Opcional em `fechar`; na ação `codigo_pagamento` é obrigatório (`""` ou `null` remove) e só vale para fatura fechada ou paga. Não muda valor, status nem itens; a conta a pagar da fatura (se existir) recebe o mesmo código. Igual à tela: `PUT /api/v1/faturas/{id}/codigo-pagamento`.
 
 ##### Receitas
 
@@ -3457,6 +3463,19 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 ###### Fechar
 ```json
 { "acao": "fechar", "cartao": "Nubank", "competencia": "2026-12" }
+```
+
+###### Fechar já com o boleto
+```json
+{ "acao": "fechar", "cartao": "Nubank", "competencia": "2026-12", "codigoPagamento": "00190.50095 40144.816069 06809.350314 3 37370000000100" }
+```
+
+###### Trocar ou remover o código de uma fatura fechada
+```json
+{ "acao": "codigo_pagamento", "faturaId": "<ID da fatura>", "codigoPagamento": "000201...6304ABCD" }
+```
+```json
+{ "acao": "codigo_pagamento", "faturaId": "<ID da fatura>", "codigoPagamento": "" }
 ```
 
 ###### Estornar o pagamento
@@ -3478,6 +3497,7 @@ Gerado do mesmo schema que a ferramenta usa (não diverge). Campo opcional omiti
 
 - Competência errada (mês da compra × mês da fatura): confira com `buscar_faturas_cartao`.
 - Papel Membro → precisa de administrador.
+- `codigo_pagamento` em fatura aberta → feche antes (ou envie o código no `fechar`).
 
 ##### Sequência de chamadas
 

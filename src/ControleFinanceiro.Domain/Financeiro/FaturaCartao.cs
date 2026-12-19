@@ -43,6 +43,30 @@ public sealed class FaturaCartao : TenantEntity
 
     public string? Observacao { get; private set; }
 
+    /// <summary>
+    /// Código para pagar a fatura (linha digitável/código de barras do boleto ou Pix copia e cola),
+    /// já normalizado pela mesma regra das contas a pagar (<see cref="Financeiro.CodigoPagamento"/>).
+    /// É só informação de como pagar: não altera valor nem status da fatura.
+    /// </summary>
+    public string? CodigoPagamento { get; private set; }
+
+    public TipoCodigoPagamento? TipoCodigoPagamento { get; private set; }
+
+    /// <summary>
+    /// Define ou limpa (nulo) o código de pagamento. A fatura aberta ainda não tem documento do
+    /// banco: o código só é aceito depois do fechamento (fechada ou paga).
+    /// </summary>
+    public void DefinirCodigoPagamento(CodigoPagamento? codigo)
+    {
+        if (codigo is not null && Status == StatusFaturaCartao.Aberta)
+        {
+            throw new InvalidOperationException("Feche a fatura antes de informar o código de pagamento.");
+        }
+
+        CodigoPagamento = codigo?.Valor;
+        TipoCodigoPagamento = codigo?.Tipo;
+    }
+
     public static FaturaCartao Criar(
         Guid cartaoId,
         string competencia,

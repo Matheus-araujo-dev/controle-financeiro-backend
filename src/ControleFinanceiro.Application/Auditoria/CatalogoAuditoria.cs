@@ -167,7 +167,9 @@ public static class CatalogoAuditoria
             ("DataPagamento", D("Data de pagamento")),
             ("ContaBancariaPagamentoId", R("Conta de pagamento", TipoReferenciaAuditoria.ContaBancaria)),
             ("Status", E<StatusFaturaCartao>("Status")),
-            ("Observacao", T("Observações")))),
+            ("Observacao", T("Observações")),
+            ("CodigoPagamento", T("Código de pagamento")),
+            ("TipoCodigoPagamento", E<TipoCodigoPagamento>("Tipo do código de pagamento")))),
         new("cartoes", "Cartao", "Cartão", Campos(
             ("Nome", T("Nome")),
             ("Bandeira", T("Bandeira")),

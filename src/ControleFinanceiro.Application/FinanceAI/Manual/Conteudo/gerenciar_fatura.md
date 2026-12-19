@@ -1,10 +1,10 @@
 ---
 grupo: cartao_fatura
-resumo: Paga, fecha, estorna o pagamento ou reabre uma fatura de cartão (só administrador).
+resumo: Paga, fecha, estorna o pagamento, reabre ou grava o código de pagamento de uma fatura de cartão (só administrador).
 ---
 ## Para que serve {#para_que_serve}
 
-Ações sobre uma fatura de cartão: **pagar** (liquida as compras e a conta da fatura e registra a saída na conta bancária), **fechar**, **estornar** o pagamento (cancela a saída e devolve as compras para "Em fatura") e **reabrir** uma fatura fechada. Apenas administradores.
+Ações sobre uma fatura de cartão: **pagar** (liquida as compras e a conta da fatura e registra a saída na conta bancária), **fechar**, **estornar** o pagamento (cancela a saída e devolve as compras para "Em fatura") e **reabrir** uma fatura fechada; **codigo_pagamento** grava, troca ou remove o código de pagamento (boleto ou Pix) da fatura fechada ou paga. Apenas administradores.
 
 ## Quando usar e quando não usar {#quando_usar}
 
@@ -21,6 +21,7 @@ Não use para:
 - Pagar: `contaBancaria` padrão = conta de pagamento do cartão; `dataPagamento` padrão hoje.
 - Fatura fechada/paga não recebe compras novas (a compra pede `forcarProximaFatura`).
 - Estornar desfaz o pagamento; reabrir volta a fatura fechada para aberta.
+- Código de pagamento (`codigoPagamento`): linha digitável, código de barras ou Pix copia e cola, com a mesma detecção/validação da tela e das contas a pagar. Opcional em `fechar`; na ação `codigo_pagamento` é obrigatório (`""` ou `null` remove) e só vale para fatura fechada ou paga. Não muda valor, status nem itens; a conta a pagar da fatura (se existir) recebe o mesmo código. Igual à tela: `PUT /api/v1/faturas/{id}/codigo-pagamento`.
 
 ## Receitas {#receitas}
 
@@ -32,6 +33,19 @@ Não use para:
 ### Fechar
 ```json
 { "acao": "fechar", "cartao": "Nubank", "competencia": "2026-12" }
+```
+
+### Fechar já com o boleto
+```json
+{ "acao": "fechar", "cartao": "Nubank", "competencia": "2026-12", "codigoPagamento": "00190.50095 40144.816069 06809.350314 3 37370000000100" }
+```
+
+### Trocar ou remover o código de uma fatura fechada
+```json
+{ "acao": "codigo_pagamento", "faturaId": "<ID da fatura>", "codigoPagamento": "000201...6304ABCD" }
+```
+```json
+{ "acao": "codigo_pagamento", "faturaId": "<ID da fatura>", "codigoPagamento": "" }
 ```
 
 ### Estornar o pagamento
@@ -53,6 +67,7 @@ Não use para:
 
 - Competência errada (mês da compra × mês da fatura): confira com `buscar_faturas_cartao`.
 - Papel Membro → precisa de administrador.
+- `codigo_pagamento` em fatura aberta → feche antes (ou envie o código no `fechar`).
 
 ## Sequência de chamadas {#sequencia}
 

@@ -18,6 +18,9 @@ public sealed class CancelarLancamentoOperacao(
     ContaPagarAppService cancelamentoPagar,
     ContaReceberAppService cancelamentoReceber) : IOperacaoAgente
 {
+    public const string AvisoRecorrenciaMantida =
+        "A recorrência não é alterada: se estiver ativa, as próximas contas seguem sendo geradas; se estiver pausada, continua pausada.";
+
     public string Nome => "cancelar_lancamento";
 
     public string Titulo => "Cancelar lançamento";
@@ -38,7 +41,7 @@ public sealed class CancelarLancamentoOperacao(
         new("cancelarParcelasFuturas", TipoCampo.Booleano,
             "Lançamento parcelado com parcelas seguintes (inclusive a 1ª parcela): escolha obrigatória, como na tela. true cancela também as parcelas seguintes em aberto; false cancela só esta."),
         new("pausarRecorrencia", TipoCampo.Booleano,
-            "Lançamento de uma recorrência: escolha obrigatória, como na tela (sem padrão). true pausa a recorrência e cancela as ocorrências futuras não pagas; false cancela só este lançamento e a recorrência continua gerando contas."),
+            "Lançamento de uma recorrência: escolha obrigatória, como na tela (sem padrão). true pausa a recorrência e cancela as ocorrências futuras não pagas; false cancela só este lançamento e não altera a recorrência (se estiver ativa, continua gerando contas; se estiver pausada, segue pausada)."),
         new("cancelarPlanejamento", TipoCampo.Booleano,
             "Conta gerada de compra planejada: escolha obrigatória, como na tela (sem padrão). true cancela também o planejamento; false devolve a compra planejada a 'planejada'."),
         new("cancelarContaVinculada", TipoCampo.Booleano,
@@ -132,7 +135,7 @@ public sealed class CancelarLancamentoOperacao(
             plano.Definir("pausarRecorrencia", "Pausar a recorrência", Formato.SimNao(pausarRecorrencia.Value), pausarRecorrencia.Value, OrigemValor.Informado);
             plano.Avisar(pausarRecorrencia.Value
                 ? "A recorrência será pausada e as ocorrências futuras não pagas serão canceladas."
-                : "A recorrência continua ativa: as próximas contas seguem sendo geradas.");
+                : AvisoRecorrenciaMantida);
         }
 
         bool? parcelasFuturas = null;

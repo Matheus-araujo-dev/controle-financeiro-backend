@@ -21,7 +21,7 @@ Não use para:
 - Conta **liquidada** não pode ser cancelada: estorne antes. Com **pagamento parcial**, só o restante é cancelado e a conta fica liquidada pelo valor pago.
 - Compra em fatura fechada ou paga não pode ser cancelada.
 - `cancelarParcelasFuturas`: obrigatório quando há parcelas seguintes (inclusive na 1ª parcela).
-- `pausarRecorrencia` (só em conta recorrente, `ehRecorrente`, esteja a recorrência ativa ou pausada; obrigatório, sem padrão): `true` pausa a regra e cancela as ocorrências futuras não pagas; `false` cancela só este lançamento e a recorrência continua gerando contas. A prévia mostra a escolha e o efeito.
+- `pausarRecorrencia` (só em conta recorrente, `ehRecorrente`, esteja a recorrência ativa ou pausada; obrigatório, sem padrão): `true` pausa a regra e cancela as ocorrências futuras não pagas; `false` cancela só este lançamento e não altera a recorrência: se estiver ativa, continua gerando contas; se estiver pausada, segue pausada. A prévia mostra a escolha e o aviso "A recorrência não é alterada: se estiver ativa, as próximas contas seguem sendo geradas; se estiver pausada, continua pausada."
 - `cancelarPlanejamento` (só em conta gerada de compra planejada, obrigatório, sem padrão): `true` cancela também a compra planejada; `false` a devolve a "planejada".
 - Ordem das perguntas, como na tela: compra planejada, recorrência, parcelas. Com pagamento parcial nenhuma delas se aplica (só o restante é cancelado).
 - A API (`POST …/{id}/cancelar`) aplica a mesma regra: sem `PausarRecorrenciaRelacionada`/`CancelarPlanejamentoRelacionado` quando se aplicam, responde 400.

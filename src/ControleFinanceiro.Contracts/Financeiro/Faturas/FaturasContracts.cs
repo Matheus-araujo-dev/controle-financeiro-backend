@@ -25,6 +25,12 @@ public sealed record FaturaListQueryRequest : ListQueryRequest
     public DateOnly? DataFechamentoFinal { get; init; }
 }
 
+/// <summary>Fechamento da fatura; <c>CodigoPagamento</c> opcional (linha digitável, código de barras ou Pix copia e cola).</summary>
+public sealed record FecharFaturaRequest(string? CodigoPagamento = null);
+
+/// <summary>Define o código de pagamento da fatura fechada ou paga; nulo ou vazio remove.</summary>
+public sealed record DefinirCodigoPagamentoFaturaRequest(string? CodigoPagamento);
+
 public sealed record PagarFaturaRequest(
     DateOnly DataPagamento,
     Guid ContaBancariaPagamentoId,
@@ -33,6 +39,11 @@ public sealed record PagarFaturaRequest(
 /// <summary>
 /// <c>ValorTotal</c> é o valor da fatura: o total do documento importado (<c>ValorDocumento</c>) quando
 /// há um, senão a soma dos itens. <c>ValorConferido</c> é sempre a soma dos itens lançados.
+/// </summary>
+/// <summary>
+/// Fatura na listagem. <c>CodigoPagamento</c>/<c>TipoCodigoPagamento</c> (PIX_COPIA_E_COLA, CHAVE_PIX,
+/// BOLETO_BANCARIO, BOLETO_ARRECADACAO): código para pagar a fatura. <c>ContaPagarFaturaId</c>: conta a pagar
+/// consolidada gerada no fechamento (só quando o cartão tem recebedor e forma de pagamento padrão da fatura).
 /// </summary>
 public sealed record FaturaResumoResponse(
     Guid Id,
@@ -47,7 +58,11 @@ public sealed record FaturaResumoResponse(
     string StatusNome,
     int QuantidadeItens,
     decimal ValorConferido,
-    decimal? ValorDocumento);
+    decimal? ValorDocumento,
+    string? CodigoPagamento = null,
+    string? TipoCodigoPagamento = null,
+    string? TipoCodigoPagamentoDescricao = null,
+    Guid? ContaPagarFaturaId = null);
 
 public sealed record FaturaAgrupamentoResumoResponse(
     string Chave,
@@ -144,4 +159,8 @@ public sealed record FaturaDetalheResponse(
     DateTime CreatedAtUtc,
     DateTime UpdatedAtUtc,
     decimal ValorConferido,
-    decimal? ValorDocumento);
+    decimal? ValorDocumento,
+    string? CodigoPagamento = null,
+    string? TipoCodigoPagamento = null,
+    string? TipoCodigoPagamentoDescricao = null,
+    Guid? ContaPagarFaturaId = null);

@@ -62,9 +62,29 @@ public sealed class FaturasController(
     [ProducesResponseType(typeof(FaturaDetalheResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<FaturaDetalheResponse>> Fechar(Guid id, CancellationToken cancellationToken)
+    public async Task<ActionResult<FaturaDetalheResponse>> Fechar(
+        Guid id,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] FecharFaturaRequest? request,
+        CancellationToken cancellationToken)
     {
-        var response = await service.FecharAsync(id, cancellationToken);
+        var response = await service.FecharAsync(id, request?.CodigoPagamento, cancellationToken);
+        return response is null ? NotFoundResponse() : Ok(response);
+    }
+
+    /// <summary>
+    /// Grava, troca ou remove (código nulo ou vazio) o código de pagamento da fatura fechada ou paga:
+    /// linha digitável, código de barras ou Pix copia e cola. Não altera valor nem status.
+    /// </summary>
+    [HttpPut("{id:guid}/codigo-pagamento")]
+    [ProducesResponseType(typeof(FaturaDetalheResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<FaturaDetalheResponse>> DefinirCodigoPagamento(
+        Guid id,
+        [FromBody] DefinirCodigoPagamentoFaturaRequest request,
+        CancellationToken cancellationToken)
+    {
+        var response = await service.DefinirCodigoPagamentoAsync(id, request.CodigoPagamento, cancellationToken);
         return response is null ? NotFoundResponse() : Ok(response);
     }
 

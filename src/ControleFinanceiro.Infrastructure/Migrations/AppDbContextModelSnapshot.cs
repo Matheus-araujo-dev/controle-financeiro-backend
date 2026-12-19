@@ -2101,6 +2101,10 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                     b.Property<Guid>("CartaoId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CodigoPagamento")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<string>("Competencia")
                         .IsRequired()
                         .HasMaxLength(7)
@@ -2139,6 +2143,10 @@ namespace ControleFinanceiro.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<string>("TipoCodigoPagamento")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
 
                     b.Property<DateTime>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");

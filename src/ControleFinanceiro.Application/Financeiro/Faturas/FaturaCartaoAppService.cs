@@ -9,6 +9,7 @@ using ControleFinanceiro.Contracts.Filters;
 using ControleFinanceiro.Domain.Cadastros.Cartoes;
 using ControleFinanceiro.Domain.Cadastros.ContasBancarias;
 using ControleFinanceiro.Domain.Cadastros.Pessoas;
+using ControleFinanceiro.Application.Financeiro.ContasPagar;
 using ControleFinanceiro.Domain.Financeiro;
 using ControleFinanceiro.SharedKernel.Abstractions;
 using Microsoft.EntityFrameworkCore;
@@ -48,7 +49,9 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                 fatura.ValorConferido,
                 fatura.ValorDocumento,
                 fatura.DataPagamento,
-                fatura.Status
+                fatura.Status,
+                fatura.CodigoPagamento,
+                fatura.TipoCodigoPagamento
             };
 
         if (!string.IsNullOrWhiteSpace(query.Search))
@@ -221,6 +224,8 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                 .ToArray();
         }
 
+        var contasDaFatura = await CarregarContasDaFaturaAsync(selecionadas.Select(x => x.Id).ToArray(), cancellationToken);
+
         var items = selecionadas
             .Select(x =>
             {
@@ -238,7 +243,11 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                     status.Nome,
                     contagemItens.GetValueOrDefault(new FaturaLookupKey(x.CartaoId, x.Competencia)),
                     x.ValorConferido,
-                    x.ValorDocumento);
+                    x.ValorDocumento,
+                    x.CodigoPagamento,
+                    TipoCodigoContrato(x.TipoCodigoPagamento),
+                    TipoCodigoDescricao(x.TipoCodigoPagamento),
+                    contasDaFatura.TryGetValue(x.Id, out var contaFaturaId) ? contaFaturaId : null);
             })
             .ToArray();
 
@@ -280,6 +289,8 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                 ContaBancariaPagamentoNome = contaBancaria != null ? contaBancaria.Nome : null,
                 fatura.Status,
                 fatura.Observacao,
+                fatura.CodigoPagamento,
+                fatura.TipoCodigoPagamento,
                 fatura.CreatedAtUtc,
                 fatura.UpdatedAtUtc
             })
@@ -292,6 +303,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
         var itens = await ListarItensAsync(item.CartaoId, item.Competencia, pagadorId: null, cancellationToken);
         var status = MapearStatus(item.Status);
+        var contasDaFatura = await CarregarContasDaFaturaAsync([item.Id], cancellationToken);
 
         return new FaturaDetalheResponse(
             item.Id,
@@ -311,7 +323,11 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             item.CreatedAtUtc,
             item.UpdatedAtUtc,
             item.ValorConferido,
-            item.ValorDocumento);
+            item.ValorDocumento,
+            item.CodigoPagamento,
+            TipoCodigoContrato(item.TipoCodigoPagamento),
+            TipoCodigoDescricao(item.TipoCodigoPagamento),
+            contasDaFatura.TryGetValue(item.Id, out var contaFaturaId) ? contaFaturaId : null);
     }
 
     public async Task<FaturaDetalheResponse?> PagarAsync(
@@ -408,8 +424,16 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
         return await ObterPorIdAsync(id, cancellationToken);
     }
 
-    public async Task<FaturaDetalheResponse?> FecharAsync(Guid id, CancellationToken cancellationToken)
+    public Task<FaturaDetalheResponse?> FecharAsync(Guid id, CancellationToken cancellationToken) =>
+        FecharAsync(id, codigoPagamento: null, cancellationToken);
+
+    /// <summary>
+    /// Fecha a fatura e, se informado, grava o código de pagamento (mesma regra de
+    /// <see cref="DefinirCodigoPagamentoAsync"/>). Código inválido barra o fechamento inteiro.
+    /// </summary>
+    public async Task<FaturaDetalheResponse?> FecharAsync(Guid id, string? codigoPagamento, CancellationToken cancellationToken)
     {
+        var codigo = InterpretarCodigo(codigoPagamento);
         var fatura = await dbContext.FaturasCartao.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (fatura is null)
         {
@@ -444,12 +468,95 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
                     $"Fatura {cartao.Nome} — {fatura.Competencia}",
                     DataReferencia.Hoje(clock));
                 contaPagar.VincularFaturaCartao(fatura.Id);
+                // A conta da fatura nasce com o mesmo código da fatura (informado agora ou mantido).
+                contaPagar.DefinirCodigoPagamento(codigo ?? CodigoGravado(fatura));
                 dbContext.ContasPagar.Add(contaPagar);
             }
         }
 
+        if (codigo is not null)
+        {
+            fatura.DefinirCodigoPagamento(codigo);
+            await EspelharCodigoNaContaDaFaturaAsync(fatura, cancellationToken);
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
         return await ObterPorIdAsync(id, cancellationToken);
+    }
+
+    /// <summary>
+    /// Grava, troca ou remove (nulo/vazio) o código de pagamento da fatura fechada ou paga. Usa a
+    /// mesma detecção/validação das contas a pagar (<see cref="CodigoPagamento.Analisar"/>). Não
+    /// altera valor, status nem itens; a conta a pagar consolidada da fatura, quando existe,
+    /// recebe o mesmo código. Tela (API) e MCP (gerenciar_fatura e alterar_lancamento na conta da
+    /// fatura) passam por aqui.
+    /// </summary>
+    public async Task<FaturaDetalheResponse?> DefinirCodigoPagamentoAsync(
+        Guid id, string? codigoPagamento, CancellationToken cancellationToken)
+    {
+        var codigo = InterpretarCodigo(codigoPagamento);
+        var fatura = await dbContext.FaturasCartao.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+        if (fatura is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            fatura.DefinirCodigoPagamento(codigo);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw ValidationExceptionFactory.Create("CodigoPagamento", exception.Message);
+        }
+
+        await EspelharCodigoNaContaDaFaturaAsync(fatura, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return await ObterPorIdAsync(id, cancellationToken);
+    }
+
+    private async Task EspelharCodigoNaContaDaFaturaAsync(FaturaCartao fatura, CancellationToken cancellationToken)
+    {
+        var contaDaFatura = await dbContext.ContasPagar
+            .SingleOrDefaultAsync(
+                x => x.FaturaCartaoId == fatura.Id && !x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId,
+                cancellationToken);
+        contaDaFatura?.DefinirCodigoPagamento(CodigoGravado(fatura));
+    }
+
+    private static CodigoPagamento? CodigoGravado(FaturaCartao fatura) =>
+        fatura.CodigoPagamento is null ? null : CodigoPagamento.Analisar(fatura.CodigoPagamento);
+
+    private static CodigoPagamento? InterpretarCodigo(string? codigoPagamento)
+    {
+        try
+        {
+            return CodigoPagamentoContaHelper.Interpretar(codigoPagamento);
+        }
+        catch (ArgumentException exception)
+        {
+            throw ValidationExceptionFactory.Create("CodigoPagamento", exception.Message.Split(" (Parameter", 2)[0]);
+        }
+    }
+
+    public static string? TipoCodigoContrato(TipoCodigoPagamento? tipo) =>
+        tipo.HasValue ? CodigoPagamentoContaHelper.TipoContrato(tipo.Value) : null;
+
+    public static string? TipoCodigoDescricao(TipoCodigoPagamento? tipo) =>
+        tipo.HasValue ? CodigoPagamento.DescreverTipo(tipo.Value) : null;
+
+    /// <summary>Conta a pagar consolidada (não cancelada) de cada fatura, quando existe.</summary>
+    public async Task<Dictionary<Guid, Guid?>> CarregarContasDaFaturaAsync(
+        IReadOnlyCollection<Guid> faturaIds, CancellationToken cancellationToken)
+    {
+        if (faturaIds.Count == 0) return [];
+        var ids = faturaIds.ToArray();
+        var contas = await dbContext.ContasPagar.AsNoTracking()
+            .Where(x => x.FaturaCartaoId.HasValue && ids.Contains(x.FaturaCartaoId.Value)
+                        && !x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId)
+            .Select(x => new { FaturaId = x.FaturaCartaoId!.Value, x.Id })
+            .ToArrayAsync(cancellationToken);
+        return contas.GroupBy(x => x.FaturaId).ToDictionary(g => g.Key, g => (Guid?)g.First().Id);
     }
 
     public async Task<FaturaDetalheResponse?> ReabrirAsync(Guid id, CancellationToken cancellationToken)

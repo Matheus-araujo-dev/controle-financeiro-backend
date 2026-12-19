@@ -40,6 +40,13 @@ public sealed class FaturaCartaoConfiguration : IEntityTypeConfiguration<FaturaC
         builder.Property(x => x.Observacao)
             .HasMaxLength(1000);
 
+        builder.Property(x => x.CodigoPagamento)
+            .HasMaxLength(CodigoPagamento.TamanhoMaximo);
+
+        builder.Property(x => x.TipoCodigoPagamento)
+            .HasConversion<string>()
+            .HasMaxLength(30);
+
         builder.HasIndex(x => new { x.CartaoId, x.Competencia })
             .IsUnique();
 

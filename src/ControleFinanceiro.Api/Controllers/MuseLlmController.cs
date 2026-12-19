@@ -155,21 +155,23 @@ public sealed class MuseLlmController(
         if (currentUser.FamiliaId is null)
             return false;
 
-        // R2-BE-38: chave de escopo Worker opera a fila; Leitura e Escrita nunca. O escopo Worker
-        // basta: desde a chave vinculada ao membro (#314) o papel emitido é o do dono (ex.:
-        // Administrador), não "Agente". O PapelEscritaFilter já restringe essa chave à fila.
+        // R2-BE-38: só a chave de escopo Worker (ou a Legado com papel Agente) opera a fila;
+        // Leitura e Escrita nunca. Desde a chave vinculada ao membro (#314) o papel emitido é o do
+        // dono (ex.: Administrador), então para Worker não se exige "Agente". O PapelEscritaFilter
+        // continua restringindo a chave Worker à fila: ela nunca vira chave de escrita.
         var escopo = currentUser.EscopoApiKey;
-        if (Domain.Identidade.EscopoApiKey.EhWorker(escopo))
-            return true;
+        var ehWorker = Domain.Identidade.EscopoApiKey.EhWorker(escopo);
+        if (!ehWorker)
+        {
+            if (!string.Equals(currentUser.Papel, "Agente", StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!Domain.Identidade.EscopoApiKey.EhLegado(escopo))
+                return false;
+        }
 
-        // A chave antiga (Legado) segue a regra anterior: papel Agente e, quando configurado, o prefixo de nome.
-        if (!string.Equals(currentUser.Papel, "Agente", StringComparison.OrdinalIgnoreCase))
-            return false;
-        if (!Domain.Identidade.EscopoApiKey.EhLegado(escopo))
-            return false;
-
+        // Prefixo de nome, quando configurado, vale para Worker e Legado (não amplia permissão).
         var prefixo = configuration[ChavePrefixoNomeWorker];
         return string.IsNullOrWhiteSpace(prefixo)
-            || (User.Identity?.Name ?? string.Empty).StartsWith(prefixo.Trim(), StringComparison.OrdinalIgnoreCase);
+            || (User.FindFirst(Authentication.ApiKeyAuthenticationHandler.ApiKeyNomeClaim)?.Value ?? string.Empty).StartsWith(prefixo.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 }

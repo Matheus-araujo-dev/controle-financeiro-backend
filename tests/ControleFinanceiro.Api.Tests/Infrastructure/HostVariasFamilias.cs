@@ -26,7 +26,7 @@ internal sealed class HostVariasFamilias : IAsyncDisposable
 
     public IServiceProvider Services => _selfJwt.Services;
 
-    public static async Task<HostVariasFamilias> CriarAsync(Action<IServiceCollection>? configurar = null)
+    public static async Task<HostVariasFamilias> CriarAsync(Action<IServiceCollection>? configurar = null, IReadOnlyDictionary<string, string>? configuracoes = null)
     {
         var host = new HostVariasFamilias();
         await host._factory.InitializeAsync();
@@ -35,6 +35,8 @@ internal sealed class HostVariasFamilias : IAsyncDisposable
             builder.UseSetting("Auth:Mode", "SelfJwt");
             builder.UseSetting("Auth:JwtSigningKey", SigningKey);
             builder.UseSetting("Auth:GoogleClientId", "test-client-id");
+            foreach (var (chave, valor) in configuracoes ?? new Dictionary<string, string>())
+                builder.UseSetting(chave, valor);
             builder.ConfigureServices(services =>
             {
                 services.AddScoped<IGoogleTokenValidator, ValidadorGoogleDeTeste>();

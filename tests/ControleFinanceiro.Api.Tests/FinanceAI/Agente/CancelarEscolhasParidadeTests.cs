@@ -4,6 +4,8 @@ using System.Text.Json.Nodes;
 using ControleFinanceiro.Api.Tests.Financeiro;
 using ControleFinanceiro.Api.Tests.Infrastructure;
 using ControleFinanceiro.Application.Common.Persistence;
+using ControleFinanceiro.Application.FinanceAI.Agente.Operacoes;
+using ControleFinanceiro.Application.FinanceAI.Manual;
 using ControleFinanceiro.Domain.Financeiro;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -119,6 +121,14 @@ public sealed class CancelarEscolhasParidadeTests(CustomWebApplicationFactory fa
             var args = new { id = viaMcp, tipo, pausarRecorrencia = pausar };
             var previa = await ChamarAsync(scope.ServiceProvider, "cancelar_lancamento", args);
             Preenchido(previa, "pausarRecorrencia").Should().StartWith(pausar ? "sim" : "não");
+            if (!pausar)
+            {
+                // Review #396: o aviso da prévia é exatamente o citado no manual do MCP.
+                previa["avisos"]!.AsArray().Select(a => a!.GetValue<string>())
+                    .Should().Contain(CancelarLancamentoOperacao.AvisoRecorrenciaMantida);
+                ConteudoManual.Obter("cancelar_lancamento")!.Secoes.Select(x => x.Markdown)
+                    .Should().Contain(m => m.Contains(CancelarLancamentoOperacao.AvisoRecorrenciaMantida));
+            }
             await ConfirmarAsync(scope.ServiceProvider, "cancelar_lancamento", args);
 
             var api = await EstadoRecorrenteAsync(viaApi, receber);

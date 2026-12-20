@@ -41,7 +41,9 @@ public sealed partial class GerenciarFaturaOperacao(
         "Código de pagamento da fatura (linha digitável/código de barras do boleto ou Pix copia e cola, tipo detectado como nas contas a pagar): " +
         "envie codigoPagamento na ação fechar, ou use a ação codigo_pagamento para gravar/trocar/remover (codigoPagamento \"\" ou null) " +
         "numa fatura fechada ou paga. O código não muda valor, status nem itens; a conta a pagar da fatura, se existir, recebe o mesmo código. " +
-        "Localize a fatura pelo ID ou por cartão + competência (AAAA-MM). Apenas administradores. Para consultar, use buscar_faturas_cartao.";
+        "Remover um código que não existe não é erro: conclui sem mudança (a prévia avisa). Reabrir a fatura apaga o código (dela e da conta da fatura). " +
+        "Localize a fatura pelo ID ou por cartão + competência (AAAA-MM). Pagar, fechar (inclusive com codigoPagamento), estornar e reabrir: apenas administradores. " +
+        "A ação codigo_pagamento também é permitida ao membro (Visualizador não grava). Para consultar, use buscar_faturas_cartao.";
 
     public IReadOnlyList<CampoOperacao> Campos { get; } =
     [
@@ -173,8 +175,10 @@ public sealed partial class GerenciarFaturaOperacao(
         }
 
         var codigo = CodigoPagamentoOperacao.Planejar(plano, dados, permiteRemover: true);
+        // Remover o que não existe é idempotente, como na API (PUT com código vazio): sucesso sem
+        // mudança. A prévia avisa para a IA não anunciar uma remoção que não aconteceu.
         if (codigo == string.Empty && fatura.CodigoPagamento is null)
-            plano.Pendente(CodigoPagamentoOperacao.Campo, "A fatura não tem código de pagamento para remover.");
+            plano.Avisar("A fatura não tem código de pagamento: nada será removido (a operação não altera nada).");
     }
 
     private static string? Valor(PlanoOperacao plano, string campo)

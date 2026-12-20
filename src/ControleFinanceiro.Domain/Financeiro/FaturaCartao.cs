@@ -218,6 +218,10 @@ public sealed class FaturaCartao : TenantEntity
         }
 
         Status = StatusFaturaCartao.Aberta;
+        // O código era do documento do fechamento anterior: a fatura reaberta pode mudar de valor,
+        // então o boleto/Pix antigo não pode voltar no próximo fechamento.
+        CodigoPagamento = null;
+        TipoCodigoPagamento = null;
     }
 
     private void DefinirCampos(

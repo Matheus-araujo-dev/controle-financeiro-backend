@@ -64,7 +64,7 @@ public sealed class ExecutorFerramentas(
         var chaveEscritaGerenciaCategoria = ferramenta.Name == "gerenciar_categoria"
             && EscopoApiKey.PermiteEscrita(contexto.EscopoApiKey);
         if (contexto.Papel != PapelFamilia.Administrador
-            && FerramentasApenasAdministrador.Contem(ferramenta.Name)
+            && FerramentasApenasAdministrador.ExigeAdministrador(ferramenta.Name, EntradaParaPapel(ferramenta.Name, entradaJson))
             && !chaveEscritaGerenciaCategoria)
         {
             return Falha(ErroFerramenta.Criar(
@@ -179,6 +179,24 @@ public sealed class ExecutorFerramentas(
         {
             if (escrita)
                 operacaoCorrente!.Encerrar();
+        }
+    }
+
+    /// <summary>
+    /// Só lê a entrada (sem validar) quando a ferramenta [admin] tem ações liberadas ao membro;
+    /// JSON inválido conta como "sem ação" e exige administrador.
+    /// </summary>
+    private static JsonObject? EntradaParaPapel(string nome, string? entradaJson)
+    {
+        if (!FerramentasApenasAdministrador.AcoesLiberadasAoMembro.ContainsKey(nome) || string.IsNullOrWhiteSpace(entradaJson))
+            return null;
+        try
+        {
+            return JsonNode.Parse(entradaJson) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

@@ -46,6 +46,7 @@ public sealed class FaturasController(
     }
 
     [HttpPost("{id:guid}/pagar")]
+    [ApenasAdministrador]
     [ProducesResponseType(typeof(FaturaDetalheResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
@@ -59,6 +60,7 @@ public sealed class FaturasController(
     }
 
     [HttpPost("{id:guid}/fechar")]
+    [ApenasAdministrador]
     [ProducesResponseType(typeof(FaturaDetalheResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
@@ -74,6 +76,9 @@ public sealed class FaturasController(
     /// <summary>
     /// Grava, troca ou remove (código nulo ou vazio) o código de pagamento da fatura fechada ou paga:
     /// linha digitável, código de barras ou Pix copia e cola. Não altera valor nem status.
+    /// Permitido a administrador e membro (decisão do dono); pagar, fechar, estornar e reabrir são só
+    /// de administrador. Visualizador é barrado pelo PapelEscritaFilter. Remover código inexistente
+    /// é idempotente (200, sem mudança).
     /// </summary>
     [HttpPut("{id:guid}/codigo-pagamento")]
     [ProducesResponseType(typeof(FaturaDetalheResponse), StatusCodes.Status200OK)]
@@ -89,6 +94,7 @@ public sealed class FaturasController(
     }
 
     [HttpPost("{id:guid}/estornar")]
+    [ApenasAdministrador]
     [ProducesResponseType(typeof(FaturaDetalheResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]
@@ -99,6 +105,7 @@ public sealed class FaturasController(
     }
 
     [HttpPost("{id:guid}/reabrir")]
+    [ApenasAdministrador]
     [ProducesResponseType(typeof(FaturaDetalheResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiErrorResponse), StatusCodes.Status400BadRequest)]

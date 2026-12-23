@@ -205,7 +205,7 @@ public sealed class RecorrenciasControllerTests(CustomWebApplicationFactory fact
                 tipoDia = "DiaFixo",
                 diaOrdemMensal = 20,
                 dataInicio = (string?)null,
-                dataFim = "2026-12-01",
+                dataFim = "2027-12-01",
                 permiteEdicaoOcorrenciaIndividual = true,
                 observacao = (string?)null
             }

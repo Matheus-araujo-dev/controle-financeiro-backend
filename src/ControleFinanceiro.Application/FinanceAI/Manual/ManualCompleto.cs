@@ -94,7 +94,10 @@ public static class ManualCompleto
     private static string Marcas(string nome, bool somenteLeitura, bool aceitaLote) =>
         (somenteLeitura ? "[leitura]" : "[escrita]")
         + (aceitaLote ? " [lote]" : string.Empty)
-        + (FerramentasApenasAdministrador.Contem(nome) ? " [admin]" : string.Empty);
+        + (!FerramentasApenasAdministrador.Contem(nome) ? string.Empty
+            : FerramentasApenasAdministrador.AcoesLiberadasAoMembro.TryGetValue(nome, out var liberadas)
+                ? $" [admin; membro também: acao={string.Join(", ", liberadas.Order(StringComparer.Ordinal))}]"
+                : " [admin]");
 
     /// <summary>Rebaixa os títulos markdown (fora de blocos de código) em <paramref name="niveis"/>, até o nível 6.</summary>
     public static string RebaixarTitulos(string markdown, int niveis)

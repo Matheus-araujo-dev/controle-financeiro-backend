@@ -186,7 +186,7 @@ public sealed class RecorrenciasFluxoTests(CustomWebApplicationFactory factory) 
         await CriarRecorrenciaContaPagarAsync(client, fixture,
             descricao: "Aluguel recorrente",
             diaOrdemMensal: 20,
-            dataFim: "2026-12-01");
+            dataFim: "2027-12-01");
 
         var response = await client.PostAsync("/api/v1/recorrencias/gerar-ocorrencias", content: null);
         response.StatusCode.Should().Be(HttpStatusCode.OK);

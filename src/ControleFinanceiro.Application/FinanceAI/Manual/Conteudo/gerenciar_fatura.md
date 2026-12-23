@@ -1,10 +1,10 @@
 ---
 grupo: cartao_fatura
-resumo: Paga, fecha, estorna o pagamento, reabre ou grava o código de pagamento de uma fatura de cartão (só administrador).
+resumo: Paga, fecha, estorna o pagamento, reabre (só administrador) ou grava o código de pagamento de uma fatura de cartão (administrador e membro).
 ---
 ## Para que serve {#para_que_serve}
 
-Ações sobre uma fatura de cartão: **pagar** (liquida as compras e a conta da fatura e registra a saída na conta bancária), **fechar**, **estornar** o pagamento (cancela a saída e devolve as compras para "Em fatura") e **reabrir** uma fatura fechada; **codigo_pagamento** grava, troca ou remove o código de pagamento (boleto ou Pix) da fatura fechada ou paga. Apenas administradores.
+Ações sobre uma fatura de cartão: **pagar** (liquida as compras e a conta da fatura e registra a saída na conta bancária), **fechar**, **estornar** o pagamento (cancela a saída e devolve as compras para "Em fatura") e **reabrir** uma fatura fechada; **codigo_pagamento** grava, troca ou remove o código de pagamento (boleto ou Pix) da fatura fechada ou paga. Pagar, fechar, estornar e reabrir: apenas administradores. `codigo_pagamento`: administrador e membro (Visualizador não grava).
 
 ## Quando usar e quando não usar {#quando_usar}
 
@@ -20,7 +20,9 @@ Não use para:
 - Localize a fatura por `faturaId` ou por `cartao` + `competencia` (AAAA-MM; aceita MM/AAAA).
 - Pagar: `contaBancaria` padrão = conta de pagamento do cartão; `dataPagamento` padrão hoje.
 - Fatura fechada/paga não recebe compras novas (a compra pede `forcarProximaFatura`).
-- Estornar desfaz o pagamento; reabrir volta a fatura fechada para aberta.
+- Estornar desfaz o pagamento; reabrir volta a fatura fechada para aberta e **apaga o código de pagamento** (da fatura e da conta da fatura, que é cancelada): o boleto antigo não volta no próximo fechamento.
+- Permissão: `pagar`, `fechar` (com ou sem `codigoPagamento`), `estornar` e `reabrir` exigem Administrador; `codigo_pagamento` vale também para Membro, como na tela e no `PUT /api/v1/faturas/{id}/codigo-pagamento`. Em lote, o Membro só passa se todos os itens forem `codigo_pagamento`.
+- Remover (`""`/`null`) quando a fatura não tem código não é erro: a prévia traz um aviso e a confirmação conclui sem mudar nada (a API também responde 200 sem mudança).
 - Código de pagamento (`codigoPagamento`): linha digitável, código de barras ou Pix copia e cola, com a mesma detecção/validação da tela e das contas a pagar. Opcional em `fechar`; na ação `codigo_pagamento` é obrigatório (`""` ou `null` remove) e só vale para fatura fechada ou paga. Não muda valor, status nem itens; a conta a pagar da fatura (se existir) recebe o mesmo código. Igual à tela: `PUT /api/v1/faturas/{id}/codigo-pagamento`.
 
 ## Receitas {#receitas}
@@ -66,7 +68,7 @@ Não use para:
 ## Erros comuns {#erros_comuns}
 
 - Competência errada (mês da compra × mês da fatura): confira com `buscar_faturas_cartao`.
-- Papel Membro → precisa de administrador.
+- Papel Membro em `pagar`/`fechar`/`estornar`/`reabrir` → `PERMISSAO` (precisa de administrador). `codigo_pagamento` é permitido ao Membro.
 - `codigo_pagamento` em fatura aberta → feche antes (ou envie o código no `fechar`).
 
 ## Sequência de chamadas {#sequencia}

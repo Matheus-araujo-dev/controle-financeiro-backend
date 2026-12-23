@@ -517,10 +517,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
 
     private async Task EspelharCodigoNaContaDaFaturaAsync(FaturaCartao fatura, CancellationToken cancellationToken)
     {
-        var contaDaFatura = await dbContext.ContasPagar
-            .SingleOrDefaultAsync(
-                x => x.FaturaCartaoId == fatura.Id && !x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId,
-                cancellationToken);
+        var contaDaFatura = await ContasDaFatura(dbContext.ContasPagar, [fatura.Id]).FirstOrDefaultAsync(cancellationToken);
         contaDaFatura?.DefinirCodigoPagamento(CodigoGravado(fatura));
     }
 
@@ -551,13 +548,24 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
     {
         if (faturaIds.Count == 0) return [];
         var ids = faturaIds.ToArray();
-        var contas = await dbContext.ContasPagar.AsNoTracking()
-            .Where(x => x.FaturaCartaoId.HasValue && ids.Contains(x.FaturaCartaoId.Value)
-                        && !x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId)
+        var contas = await ContasDaFatura(dbContext.ContasPagar.AsNoTracking(), ids)
             .Select(x => new { FaturaId = x.FaturaCartaoId!.Value, x.Id })
             .ToArrayAsync(cancellationToken);
+        // A consulta já vem na ordem canônica: a primeira de cada fatura é a mesma que o espelho usa.
         return contas.GroupBy(x => x.FaturaId).ToDictionary(g => g.Key, g => (Guid?)g.First().Id);
     }
+
+    /// <summary>
+    /// Conta a pagar consolidada (não cancelada) das faturas, na ordem canônica (mais antiga primeiro).
+    /// Carga (detalhe/listagem), espelho do código e reabertura usam a mesma consulta e a mesma
+    /// semântica (a primeira da ordem), para nunca apontarem contas diferentes.
+    /// </summary>
+    private static IQueryable<ContaPagar> ContasDaFatura(IQueryable<ContaPagar> contas, IReadOnlyCollection<Guid> faturaIds) =>
+        contas
+            .Where(x => x.FaturaCartaoId.HasValue && faturaIds.Contains(x.FaturaCartaoId.Value)
+                        && !x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId)
+            .OrderBy(x => x.CreatedAtUtc)
+            .ThenBy(x => x.Id);
 
     public async Task<FaturaDetalheResponse?> ReabrirAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -567,10 +575,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             return null;
         }
 
-        var contaPagarFatura = await dbContext.ContasPagar
-            .SingleOrDefaultAsync(
-                x => x.FaturaCartaoId == fatura.Id && !x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId,
-                cancellationToken);
+        var contaPagarFatura = await ContasDaFatura(dbContext.ContasPagar, [fatura.Id]).FirstOrDefaultAsync(cancellationToken);
 
         if (contaPagarFatura is not null && contaPagarFatura.StatusContaId == StatusConta.LiquidadaId)
         {
@@ -590,6 +595,9 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
         {
             // Movimentações estornadas continuam referenciando a obrigação antiga.
             // Cancelar preserva esse histórico e permite consolidar novamente ao fechar.
+            // O código de pagamento sai junto com o da fatura (limpo em FaturaCartao.Reabrir):
+            // boleto/Pix antigo não pode reaparecer em lugar nenhum.
+            contaPagarFatura.DefinirCodigoPagamento(null);
             contaPagarFatura.Cancelar();
         }
 
@@ -623,10 +631,7 @@ public sealed class FaturaCartaoAppService(IAppDbContext dbContext, IClock clock
             movimento.Cancelar(StatusMovimentacao.CanceladaId);
         }
 
-        var contaPagarFatura = await dbContext.ContasPagar
-            .SingleOrDefaultAsync(
-                x => x.FaturaCartaoId == fatura.Id && !x.CartaoId.HasValue && x.StatusContaId != StatusConta.CanceladaId,
-                cancellationToken);
+        var contaPagarFatura = await ContasDaFatura(dbContext.ContasPagar, [fatura.Id]).FirstOrDefaultAsync(cancellationToken);
 
         if (contaPagarFatura is not null && contaPagarFatura.StatusContaId == StatusConta.LiquidadaId)
         {

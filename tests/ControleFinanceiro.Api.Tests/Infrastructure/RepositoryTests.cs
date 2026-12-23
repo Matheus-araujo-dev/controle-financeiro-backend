@@ -211,7 +211,7 @@ public sealed class RepositoryTests(CustomWebApplicationFactory factory)
         {
             dataEmissao = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd"),
             recebedorId = fixture.RecebedorId,
-            dataVencimento = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10).ToString("yyyy-MM-dd"),
+            dataVencimento = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd"),
             formaPagamentoId = fixture.FormaPagamentoManualId,
             valorOriginal = 100m,
             valorDesconto = 0m,
